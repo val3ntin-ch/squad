@@ -2961,6 +2961,22 @@ printf '2026-11-21 09:40:00 dev-a T-351 HEAVY_START sha=abc true\n' >>.team/even
 check "033: the next work event brings the timed pass back" obs33
 echo $(( $(date +%s) - 7200 )) >$O33/.last-pass; rm -f $O33/.last-work
 check "033: a team from an older squad (no count on record) keeps its timed pass" obs33
+
+# 039a: squad state, the one reader of events.log (dated and undated lines, one fold per task)
+st39() { "$squad" state "$1" 2>&1 | sed -n "s/^$2 //p"; }
+e33 dev-a T-390 DISPATCH round=1
+check "039a: squad state names the dev that holds a dispatched task" test "$(st39 T-390 holders)" = "dev-a"
+e33 dev-a T-390 DONE report=T-390-dev.md
+check "039a: a DONE frees the task" test -z "$(st39 T-390 holders)"
+printf '10:00:00 dev-b T-391 DISPATCH round=1\n' >>.team/events.log
+check "039a: a line from before dates were logged is read in the same place" test "$(st39 T-391 holders)" = "dev-b"
+e33 lead T-392 APPROVE head=abc1234
+check "039a: squad state gives the lead's newest verdict with its commit" test "$(st39 T-392 lead)" = "APPROVE abc1234"
+e33 tester CANDIDATE-7 CANDIDATE_FAIL task=T-393
+check "039a: a failed candidate that names the task marks it sent back" sh -c "'$squad' state T-393 | grep -qE '^sent_back CANDIDATE-7 [0-9]+$'"
+e33 lead T-393 MERGE def5678
+check "039a: a merge clears the send-back and records the commit" sh -c "'$squad' state T-393 | grep -qx 'sent_back ' && '$squad' state T-393 | grep -qx 'merged def5678'"
+check "039a: squad state refuses a task id that is not one" refuses "$squad" state 'T-1;x'
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -1,0 +1,55 @@
+# 039 · The task state machine: one reader, one transition table (architecture step B)
+Status: Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one"; rescoped
+27 Nov 2026: "add best solution for our squad based on the findings ... begin")
+Size: L — split: 039a reader; 039b table, replay test, warn mode; 039c enforce
+
+## Goal
+37 places in `bin/squad` parse `events.log` each on their own, with at least six meanings of
+"open"; several defects fixed on 23 Nov were readers that disagreed. The task lifecycle is a
+state machine that is written nowhere: hive's log (8,804 lines, 158 tasks, 27 Nov) shows 60
+different transitions between task events, agent-made event names (`DONE-FOR-SWITCH`, 3
+times) and transitions that may be defects (7 MERGE directly after DONE, 1 MERGE after FAIL,
+5 tasks that went back to work after MERGE). After this ticket one module owns the task
+lifecycle: a transition table as data and one function that folds the log into each task's
+state. Every caller asks that module.
+
+## Scope
+- In: 039a: one log reader (dated and undated lines in one place) and `squad state <task>`.
+  039b: the transition table (states, events, guards) as data in one place; the fold;
+  `squad state --check` that replays a log and lists every transition the table does not
+  allow; warn mode: a disallowed event is written and also logged as `ILLEGAL_TRANSITION`;
+  a Mermaid diagram generated from the table into the README; the 37 readers moved to the
+  module in groups. 039c: squad's own commands (dispatch, candidate, merge, done) refuse an
+  event the table does not allow; `squad ev` accepts only event names the table knows.
+- Out (not in this ticket): the file split (A); a rewrite (C); the seat state machine (045);
+  the gates of 038 and 042 (they become guards in this table, in their own tickets).
+
+## Done when
+- [ ] 039a: `squad state <task>` prints state, holder, round, verdicts by commit, batch and
+      merge; on hive's full log it gives the same answer as each old reader for every task
+      (a differential test), or each difference is listed with its cause.
+- [ ] 039b: `squad state --check` on hive's log classifies all 60 observed transitions as
+      allowed or as a named defect; the run output is committed as the proof.
+- [ ] 039b: no function outside the module parses event fields by position (a grep check in
+      CI); in warn mode a disallowed event logs `ILLEGAL_TRANSITION` and blocks nothing.
+- [ ] 039c: a disallowed dispatch, candidate, merge or done is refused with the current state
+      and the allowed events in the message; an unknown event name to `squad ev` is refused.
+- [ ] `test/smoke.sh` passes in CI; run time does not grow by more than 10 %.
+
+## Plan
+- The table is plain data (`state event -> next-state [guard]`), read by one awk program;
+  no library. The same table ports as-is to step C (TS with Effect or Go).
+- Reader and differential harness first; then the table from hive's 60 transitions; then
+  move readers in groups of 5 to 8, one commit each, each with the full suite.
+- Warn mode runs on hive for at least 3 days before 039c; the `ILLEGAL_TRANSITION` count is
+  the evidence for enforce.
+
+## Tests
+The differential test and the replay of hive's log (a copy as fixture, no personal data);
+one smoke test per guard and per refusal; the existing suite after each group.
+
+## Assumptions & open questions
+- Library choice (27 Nov): XState 5 and effect-machine were compared; squad only folds a log,
+  so a data table with no library was chosen. Revisit at step C.
+- Some of the suspect transitions may be batch approvals logged on the batch id; 039b checks
+  each one before it is called a defect.

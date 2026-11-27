@@ -1040,6 +1040,51 @@ seat_model_arg() { # <index> -> the --model / -m value in the seat's arguments, 
                                      if ($i ~ /^--model=/) { print substr($i, 9); exit } } }' <<<"${S_ARGS[$1]}"
 }
 
+# ---- the task ledger: the one reader of events.log (ticket 039) ---------------------------------
+# A line is "<date> <time> <seat> <task> <EVENT> [k=v...]", or, before 13 Nov 2026, the same with no date.
+# LEDGER_AWK is the only code that knows that: every reader runs it first and uses S, K, E and arg().
+LEDGER_AWK='
+function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = $4; E = $5; A = 6 } else { D = $1; S = $2; K = $3; E = $4; A = 5 } }
+function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
+{ lp() }'
+
+task_state() { # <task> -> one "key value" line per field: the task folded from events.log in one pass
+  # holders: dev seats whose dispatch of the task (sent, or queued) has no DONE or BLOCKED after it
+  # lead / reviewer: the newest verdict of the lead / of each reviewer seat, with the commit it covers
+  # sent_back: the newest failed candidate that names the task, while no MERGE came after it, and its line
+  # open: dispatches with no merge or withdrawal after them; last: the newest event of the task
+  local i n revs=""; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
+  awk -v t="$1" -v devs=" $(dev_seats) " -v revs="$revs " -v l="$LEAD" "$LEDGER_AWK"'
+    E == "CANDIDATE_FAIL" && arg("task") == t { sb = K; sbn = NR }
+    {   a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$)/) att[S] = "" }
+    K != t { next }
+    { last = E; lastd = D }
+    E == "REASSIGNED" { split("", w); split("", q); n = split($0, f, " "); rf = f[n - 2]; rt = f[n]; next }
+    E == "MERGE" { sb = ""; merged = $A }
+    E == "MERGE" || E == "WITHDRAWN" { split("", w); split("", q); rf = ""; open = 0; next }
+    E == "SENT_BACK" { sb = arg("from"); sbn = NR }
+    E == "DISPATCH" { open++; att[S] = t }
+    (E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && a == t && open > 0 { open-- }
+    (E == "APPROVE" || E == "CHANGES") && D ~ / / {
+      h = arg("head"); if (S == l) lv = E " " h; if (index(revs, " " S " ")) rv[S] = E " head=" h " line=" NR }
+    index(devs, " " S " ") {
+      if (E == "DISPATCH") { w[S] = 1; q[S] = 0 } else if (E == "DISPATCH_QUEUED") q[S] = 1
+      else if (E == "DISPATCH_FAILED") { if (q[S]) q[S] = 0; else w[S] = 0 }
+      else if (E == "DISPATCH_NOT_STARTED") w[S] = 0
+      else if (E == "DONE" || E == "BLOCKED") { w[S] = 0; q[S] = 0 }
+      if (rf != "" && S == rt) { if (E == "DONE" || E == "BLOCKED") rf = ""; else if (!w[S] && !q[S] && E ~ /^DISPATCH_(FAILED|NOT_STARTED)$/) { w[rf] = 1; rf = "" } } }
+    END {
+      hs = ""; for (s in w) if (w[s]) hs = hs " " s; for (s in q) if (q[s] && !w[s]) hs = hs " " s
+      print "task " t; print "last " last; print "last_at " lastd; print "open " (open > 0 ? open : 0)
+      print "holders" hs; print "lead " lv; for (s in rv) print "reviewer " s " " rv[s]
+      print "sent_back " (sb != "" ? sb " " sbn : ""); print "merged " merged }' "$TEAM_DIR/events.log" 2>/dev/null || true
+}
+
+cmd_state() { # squad state <task>: the task as the ledger reads it from events.log
+  [ $# -eq 1 ] || die "usage: squad state <task>"
+  find_repo; load_conf; valid_task "$1"; task_state "$1"
+}
+
 task_holder() { # <task> <seat> -> another dev seat that holds the task: its dispatch (sent, or waiting in its queue) has no DONE or BLOCKED after it
   # a dispatch that failed frees what waited in the queue, one that did not start frees what was sent; a dropped second
   # copy frees nothing (the dev works on the first). MERGE, WITHDRAWN and REASSIGNED free the task for every seat.
@@ -4602,6 +4647,7 @@ case "$cmd" in
   seat-hook) cmd_seat_hook "$@" ;;
   wait-owner) cmd_wait_owner "$@" ;;
   seen) cmd_seen "$@" ;;
+  state)   cmd_state "$@" ;;
   permissions) cmd_permissions ;;
   -v|--version|version) say "squad $VERSION" ;;
   -h|--help|help) usage ;;
