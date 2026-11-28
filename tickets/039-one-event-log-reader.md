@@ -45,7 +45,9 @@ state. Every caller asks that module.
   the evidence for enforce.
 
 ## Tests
-The differential test and the replay of hive's log (a copy as fixture, no personal data);
+The differential test and the replay of hive's log, run locally; in the repo and in CI a
+synthetic log that covers every transition type seen on hive (val3ntin-ch, 28 Nov 2026: the
+repo is public, hive's log stays out of it; the PR gives the local run's counts only);
 one smoke test per guard and per refusal; the existing suite after each group.
 
 ## Assumptions & open questions

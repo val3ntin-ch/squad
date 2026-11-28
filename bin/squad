@@ -1048,14 +1048,86 @@ function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = 
 function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
 { lp() }'
 
+# The task lifecycle as data (ticket 039b): <from states> <role:EVENT> <to state>. A '*' is any state or any
+# role; '=' keeps the state (a fact the ledger records). An event that is in no row is unknown; one whose row
+# does not list the task's state is illegal. Warn mode: both are reported, nothing is refused yet.
+TASK_TABLE='
+new|open|blocked|changes|built        dev:DISPATCH                    open
+approved                              dev:DISPATCH                    open
+open|blocked|changes                  dev:DONE                        built
+built                                 dev:DONE                        built
+approved                              dev:DONE                        approved
+new|open|built|changes|blocked        dev:BLOCKED                     blocked
+built|approved|changes                lead:CHANGES                    changes
+open                                  lead:CHANGES                    =
+built|approved|changes                reviewer:CHANGES                changes
+open                                  reviewer:CHANGES                =
+built|approved|changes                tester:FAIL                     changes
+built|approved                        lead:APPROVE                    approved
+approved                              lead:MERGE                      merged
+approved                              lead:MERGE_CONFLICT             approved
+*                                     lead:WITHDRAWN                  =
+open|blocked                          lead:REASSIGNED                 open
+built|approved|changes                *:SENT_BACK                     changes
+*                                     tester:DISPATCH                 =
+*                                     reviewer:DISPATCH               =
+*                                     tester:CONTRACT                 =
+*                                     dev:CONTRACT_DEFERRED           =
+*                                     tester:PASS                     =
+*                                     reviewer:APPROVE                =
+*                                     reviewer:BLOCKED                =
+*                                     *:DISPATCH_QUEUED               =
+*                                     *:DISPATCH_FAILED               =
+*                                     *:DISPATCH_DROPPED              =
+*                                     *:DISPATCH_NOT_STARTED          =
+*                                     *:SEEN                          =
+*                                     *:STALLED                       =
+*                                     *:HUNG                          =
+*                                     *:SEAT_STALLED                  =
+*                                     *:SEAT_BLOCKED                  =
+*                                     *:HEAVY_START                   =
+*                                     *:HEAVY_END                     =
+*                                     *:HEAVY_WAIT                    =
+*                                     *:HEAVY_STALE                   =
+*                                     *:DECISION                      =
+'
+# The fold over TASK_TABLE, for LEDGER_AWK readers: step(task, role) moves st[task] and returns "", "illegal" or
+# "unknown". Roles come from -v roles="<seat>=<role> ...".
+LEDGER_FOLD='
+BEGIN { n = split(ENVIRON["TASK_TABLE"], tl, "\n")
+  for (i = 1; i <= n; i++) { if (split(tl[i], c, " ") != 3) continue; ev = c[2]; known[substr(ev, index(ev, ":") + 1)] = 1; rows[ev] = rows[ev] " " c[1] "|" c[3] }
+  m = split(roles, rp, " "); for (i = 1; i <= m; i++) { p = index(rp[i], "="); role[substr(rp[i], 1, p - 1)] = substr(rp[i], p + 1) } }
+function step(t, r,   cur, k, rs, j, x, nf, from, to, q, first) {
+  cur = (t in st) ? st[t] : "new"
+  if (!(E in known)) return "unknown"
+  for (q = 1; q <= 2; q++) { k = (q == 1 ? r : "*") ":" E; if (!(k in rows)) continue
+    nf = split(rows[k], rs, " ")
+    for (j = 1; j <= nf; j++) { x = rs[j]; to = x; sub(/.*\|/, "", to); from = substr(x, 1, length(x) - length(to) - 1)
+      if (from == "*" || index("|" from "|", "|" cur "|")) { if (to != "=") st[t] = to; return "" }
+      if (j == 1) first = to } }
+  if (first != "" && first != "=") st[t] = first   # follow what happened, so one defect is reported once
+  return "illegal" }'
+
+task_roles() { local i n out=""; n=$(seat_count); for ((i = 0; i < n; i++)); do out="$out ${S_NAME[$i]}=${S_ROLE[$i]}"; done; echo "${out# }"; }
+
+task_check() { # [log]: replay the log through TASK_TABLE; one line per illegal or unknown event, then the counts
+  TASK_TABLE=$TASK_TABLE awk -v roles="$(task_roles) squad=squad" "$LEDGER_AWK$LEDGER_FOLD"'
+    K !~ /^T-/ { next }
+    !(K in seen) { seen[K] = 1; old[K] = (D !~ / /) }   # a task that began before dates were logged: its start is not on record
+    { before = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; v = step(K, r)
+      if (v != "") { if (old[K]) v = "history"; print toupper(v), NR, K, before, r ":" E; c[v " " before " " r ":" E]++ } }
+    END { for (x in c) print "COUNT", c[x], x }' "${1:-$TEAM_DIR/events.log}"
+}
+
 task_state() { # <task> -> one "key value" line per field: the task folded from events.log in one pass
   # holders: dev seats whose dispatch of the task (sent, or queued) has no DONE or BLOCKED after it
   # lead / reviewer: the newest verdict of the lead / of each reviewer seat, with the commit it covers
   # sent_back: the newest failed candidate that names the task, while no MERGE came after it, and its line
   # open: dispatches with no merge or withdrawal after them; last: the newest event of the task
   local i n revs=""; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
-  awk -v t="$1" -v devs=" $(dev_seats) " -v revs="$revs " -v l="$LEAD" "$LEDGER_AWK"'
+  TASK_TABLE=$TASK_TABLE awk -v t="$1" -v devs=" $(dev_seats) " -v revs="$revs " -v l="$LEAD" -v roles="$(task_roles)" "$LEDGER_AWK$LEDGER_FOLD"'
     E == "CANDIDATE_FAIL" && arg("task") == t { sb = K; sbn = NR }
+    K == t { step(t, (S in role) ? role[S] : "?") }
     {   a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$)/) att[S] = "" }
     K != t { next }
     { last = E; lastd = D }
@@ -1075,14 +1147,17 @@ task_state() { # <task> -> one "key value" line per field: the task folded from 
       if (rf != "" && S == rt) { if (E == "DONE" || E == "BLOCKED") rf = ""; else if (!w[S] && !q[S] && E ~ /^DISPATCH_(FAILED|NOT_STARTED)$/) { w[rf] = 1; rf = "" } } }
     END {
       hs = ""; for (s in w) if (w[s]) hs = hs " " s; for (s in q) if (q[s] && !w[s]) hs = hs " " s
-      print "task " t; print "last " last; print "last_at " lastd; print "open " (open > 0 ? open : 0)
+      print "task " t; print "state " ((t in st) ? st[t] : "new"); print "last " last; print "last_at " lastd; print "open " (open > 0 ? open : 0)
       print "holders" hs; print "lead " lv; for (s in rv) print "reviewer " s " " rv[s]
       print "sent_back " (sb != "" ? sb " " sbn : ""); print "merged " merged }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 
-cmd_state() { # squad state <task>: the task as the ledger reads it from events.log
-  [ $# -eq 1 ] || die "usage: squad state <task>"
-  find_repo; load_conf; valid_task "$1"; task_state "$1"
+cmd_state() { # squad state <task> | --check [log]: the task as the ledger reads it, or every event the table does not allow
+  [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: squad state <task> | squad state --check [log]"
+  find_repo; load_conf
+  if [ "$1" = --check ]; then task_check "${2:-}"; return; fi
+  [ $# -eq 1 ] || die "usage: squad state <task> | squad state --check [log]"
+  valid_task "$1"; task_state "$1"
 }
 
 task_holder() { # <task> <seat> -> another dev seat that holds the task: its dispatch (sent, or waiting in its queue) has no DONE or BLOCKED after it
