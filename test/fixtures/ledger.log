@@ -1,0 +1,52 @@
+10:00:00 dev-a T-916 DONE
+2026-11-20 09:00:00 tester T-901 DISPATCH contract=1 round=1
+2026-11-20 09:01:00 tester T-901 CONTRACT report=T-901-contract.md
+2026-11-20 09:02:00 dev-a T-901 DISPATCH round=1
+2026-11-20 09:03:00 dev-a T-901 HEAVY_START check
+2026-11-20 09:04:00 dev-a T-901 HEAVY_END check rc=0
+2026-11-20 09:05:00 dev-a T-901 DONE report=T-901-dev.md
+2026-11-20 09:06:00 rev T-901 DISPATCH round=1
+2026-11-20 09:07:00 rev T-901 APPROVE report=T-901-review-1.md head=aaa1111
+2026-11-20 09:08:00 tester T-901 PASS report=T-901-test.md
+2026-11-20 09:09:00 lead T-901 APPROVE report=T-901-review-1.md head=aaa1111
+2026-11-20 09:10:00 dev-a T-901 DONE report=T-901-dev.md
+2026-11-20 09:11:00 lead T-901 MERGE aaa1111
+2026-11-20 10:00:00 dev-b T-902 DISPATCH round=1
+2026-11-20 10:01:00 dev-b T-902 DONE report=T-902-dev.md
+2026-11-20 10:02:00 rev T-902 CHANGES report=T-902-review-1.md head=bbb1111
+2026-11-20 10:03:00 dev-b T-902 DISPATCH round=2
+2026-11-20 10:04:00 lead T-902 CHANGES report=T-902-review-1.md head=bbb1111
+2026-11-20 10:05:00 dev-b T-902 DONE report=T-902-dev.md
+2026-11-20 10:06:00 tester T-902 FAIL report=T-902-test.md
+2026-11-20 10:07:00 dev-b T-902 DONE report=T-902-dev.md
+2026-11-20 10:08:00 lead T-902 APPROVE report=T-902-review-2.md head=bbb2222
+2026-11-20 10:09:00 lead T-902 MERGE_CONFLICT integration moved
+2026-11-20 10:10:00 lead T-902 MERGE bbb2222
+2026-11-20 11:00:00 dev-a T-903 DISPATCH_QUEUED waits for dev-a to be free
+2026-11-20 11:01:00 dev-a T-903 DISPATCH round=1
+2026-11-20 11:02:00 dev-a T-903 BLOCKED needs a decision
+2026-11-20 11:03:00 dev-a T-903 BLOCKED still waiting
+2026-11-20 11:04:00 lead T-903 REASSIGNED dev-a -> dev-b
+2026-11-20 11:05:00 dev-b T-903 DISPATCH round=1
+2026-11-20 11:06:00 lead T-903 WITHDRAWN contract dispatch withdrawn
+2026-11-20 11:07:00 dev-b T-903 DONE report=T-903-dev.md
+2026-11-20 11:08:00 lead T-903 SENT_BACK from=CANDIDATE-3
+2026-11-20 12:00:00 dev-a T-911 DISPATCH round=1
+2026-11-20 12:01:00 dev-a T-911 DONE report=T-911-dev.md
+2026-11-20 12:02:00 rev T-911 CHANGES report=T-911-review-1.md head=ccc1111
+2026-11-20 12:03:00 lead T-911 APPROVE report=T-911-review-1.md head=ccc1111
+2026-11-20 12:04:00 lead T-911 MERGE ccc1111
+2026-11-20 13:00:00 dev-b T-912 DISPATCH round=1
+2026-11-20 13:01:00 dev-b T-912 DONE report=T-912-dev.md
+2026-11-20 13:02:00 lead T-912 APPROVE report=T-912-review-1.md head=ddd1111
+2026-11-20 13:03:00 lead T-912 MERGE ddd1111
+2026-11-20 13:04:00 dev-b T-912 DISPATCH round=2
+2026-11-20 14:00:00 dev-a T-913 DONE report=T-913-dev.md
+2026-11-20 15:00:00 dev-a T-914 DISPATCH round=1
+2026-11-20 15:01:00 dev-a T-914 DONE report=T-914-dev.md
+2026-11-20 15:02:00 lead T-914 APPROVE report=T-914-review-1.md head=eee1111
+2026-11-20 15:03:00 dev-a T-914 DISPATCH round=2
+2026-11-20 15:04:00 dev-a T-914 DONE report=T-914-dev.md
+2026-11-20 15:05:00 lead T-914 MERGE eee2222
+2026-11-20 16:00:00 dev-b T-915 DISPATCH round=1
+2026-11-20 16:01:00 dev-b T-915 DONE_SWITCH moving on

@@ -2977,6 +2977,17 @@ check "039a: a failed candidate that names the task marks it sent back" sh -c "'
 e33 lead T-393 MERGE def5678
 check "039a: a merge clears the send-back and records the commit" sh -c "'$squad' state T-393 | grep -qx 'sent_back ' && '$squad' state T-393 | grep -qx 'merged def5678'"
 check "039a: squad state refuses a task id that is not one" refuses "$squad" state 'T-1;x'
+# 039b: the transition table; a synthetic log (hive's own log stays out of this public repo) with the real flows and one of each defect
+fx39="$here/fixtures/ledger.log"
+check "039b: the replay reports exactly the planted defects, the unknown event and the history" sh -c "test \"\$('$squad' state --check '$fx39' | grep -v '^COUNT' | awk '{print \$1, \$3, \$4, \$5}' | tr '\n' ';')\" = 'HISTORY T-916 new dev:DONE;ILLEGAL T-911 changes lead:APPROVE;ILLEGAL T-912 merged dev:DISPATCH;ILLEGAL T-913 new dev:DONE;ILLEGAL T-914 built lead:MERGE;UNKNOWN T-915 open dev:DONE_SWITCH;'"
+cp .team/events.log "$tmp/ev39"; cp "$fx39" .team/events.log
+check "039b: squad state gives the state from the table" sh -c "test \"\$(st39() { '$squad' state \$1 | sed -n 's/^state //p'; }; echo \$(st39 T-901) \$(st39 T-902) \$(st39 T-903))\" = 'merged merged changes'"
+cp "$tmp/ev39" .team/events.log
+mkdir -p .team/reports; printf 'x\n' >.team/reports/T-931-test.md
+TEAM_ROLE=tester "$squad" "done" tester T-931 FAIL >/dev/null 2>&1 || true
+check "039b: warn mode: a FAIL the table does not allow is written and gets an ILLEGAL_TRANSITION line" sh -c "grep -q ' tester T-931 FAIL' .team/events.log && grep -q ' tester T-931 ILLEGAL_TRANSITION illegal from=new event=tester:FAIL' .team/events.log"
+e33 dev-a T-932 DISPATCH round=1
+check "039b: an allowed event gets no warning" refuses grep -q ' T-932 ILLEGAL_TRANSITION' .team/events.log
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
