@@ -1175,7 +1175,7 @@ cmd_state() { # squad state <task> | --check [log]: the task as the ledger reads
 task_holder() { # <task> <seat> -> another dev seat that holds the task: its dispatch (sent, or waiting in its queue) has no DONE or BLOCKED after it
   # a dispatch that failed frees what waited in the queue, one that did not start frees what was sent; a dropped second
   # copy frees nothing (the dev works on the first). MERGE, WITHDRAWN and REASSIGNED free the task for every seat.
-  awk -v t="$1" -v me="$2" -v devs=" $(dev_seats) " '{ if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { s = $3; id = $4; e = $5 } else { s = $2; id = $3; e = $4 } }
+  awk -v t="$1" -v me="$2" -v devs=" $(dev_seats) " "$LEDGER_AWK"'{ s = S; id = K; e = E }
     (id "") == (t "") {
       # a move (REASSIGNED <from> -> <to>) frees the old holder; when the send to the new dev then fails, the task goes back to the old holder
       if (e == "REASSIGNED") { split("", w); split("", q); n = split($0, f, " "); rf = f[n - 2]; rt = f[n]; next }
@@ -1472,8 +1472,8 @@ cmd_merge() { # squad merge CANDIDATE-<n>: the tested candidate becomes the inte
 }
 
 lead_verdict() { # <task> -> "APPROVE <head>" or "CHANGES <head>": the lead's newest verdict and the commit it covers
-  awk -v l="$LEAD" -v t="$1" '$1 ~ /^[0-9][0-9][0-9][0-9]-/ && $3 == l && $4 == t && ($5 == "APPROVE" || $5 == "CHANGES") {
-      e = $5; h = ""; for (i = 6; i <= NF; i++) if ($i ~ /^head=/) h = substr($i, 6) } END { if (e != "") print e " " h }' "$TEAM_DIR/events.log" 2>/dev/null || true
+  awk -v l="$LEAD" -v t="$1" "$LEDGER_AWK"'D ~ / / && S == l && K == t && (E == "APPROVE" || E == "CHANGES") {
+      e = E; h = arg("head") } END { if (e != "") print e " " h }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 
 candidate_check() { # <CANDIDATE-n>: its record, the runner's receipt and today's brief and check list agree; prints why not
@@ -1506,16 +1506,16 @@ failed_logs() { # <candidate> -> the log of each failed step of its run (the rec
 }
 sent_back_from() { # <task> -> "<candidate> <line>": the newest failed candidate that names the task (SENT_BACK, or the tester's
   # CANDIDATE_FAIL task=<task>), while no MERGE of the task came after it; nothing when the task was never sent back
-  awk -v t="$1" '$1 ~ /^[0-9][0-9][0-9][0-9]-/ {
-      if ($4 == t && $5 == "SENT_BACK") { x = $6; sub(/^from=/, "", x); n = NR }
-      else if ($5 == "CANDIDATE_FAIL" && $6 == "task=" t) { x = $4; n = NR }
-      else if ($4 == t && $5 == "MERGE") x = "" }
+  awk -v t="$1" "$LEDGER_AWK"'D ~ / / {
+      if (K == t && E == "SENT_BACK") { x = $A; sub(/^from=/, "", x); n = NR }
+      else if (E == "CANDIDATE_FAIL" && $A == "task=" t) { x = K; n = NR }
+      else if (K == t && E == "MERGE") x = "" }
     END { if (x != "") print x, n }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 reviewer_approved() { # <task> <commit> <line>: the newest reviewer verdict on the task after that line is APPROVE of exactly this commit
   local i n revs=""; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
-  awk -v t="$1" -v h="head=$2" -v after="${3:-0}" -v revs="$revs " 'NR > after && $1 ~ /^[0-9][0-9][0-9][0-9]-/ && $4 == t && ($5 == "APPROVE" || $5 == "CHANGES") && index(revs, " " $3 " ") {
-      f = 0; if ($5 == "APPROVE") for (i = 6; i <= NF; i++) if ($i == h) f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null
+  awk -v t="$1" -v h="head=$2" -v after="${3:-0}" -v revs="$revs " "$LEDGER_AWK"'NR > after && D ~ / / && K == t && (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") {
+      f = 0; if (E == "APPROVE") for (i = A; i <= NF; i++) if ($i == h) f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null
 }
 candidate_sent_back() { # <failed candidate> <tasks, joined by a comma> <why>: each task is open for its dev again, once for one failed candidate
   local t flog what="The log of the step that failed"
@@ -1638,9 +1638,9 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
 # ---- squad notify: tell the seats at work that a rule changed ---------------
 # squad notify "<file and section>" "<the new rule in one sentence>"
 open_tasks() { # -> "seat task" for each seat whose last dispatch has no answer yet
-  awk '{ if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { s = $3; t = $4; e = $5 } else { s = $2; t = $3; e = $4 }
-         if (e == "DISPATCH") open[s] = t
-         else if (e ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && open[s] == t) delete open[s] }
+  awk "$LEDGER_AWK"'
+         E == "DISPATCH" { open[S] = K }
+         E ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && open[S] == K { delete open[S] }
        END { for (s in open) print s, open[s] }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 
@@ -3292,14 +3292,14 @@ observer_index() { local i n; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "
 team_has_work() { # a task is open (a dispatch with no merge or withdrawal after it), or a candidate run holds the lock
   # a dispatch that failed or did not start (the seat's next event) closes what that attempt opened, not another seat's dispatch
   local lock=0; [ ! -L "$HEAVY_DIR/lock" ] || lock=1
-  awk -v lock="$lock" '$1 ~ /^[0-9][0-9][0-9][0-9]-/ {
-      a = att[$3]; if ($5 !~ /^(SEAT_|STALLED$|IDLE$)/) att[$3] = ""   # a finding of the watch about the seat is not the next event of the seat
-      if ($5 == "HEAVY_START") { run[$3] = ($4 ~ /^CANDIDATE-/); next }
-      if ($5 == "HEAVY_END") { run[$3] = 0; next }
-      if ($4 ~ /^CANDIDATE-/) next
-      if ($5 == "DISPATCH") { open[$4]++; att[$3] = $4 }
-      else if (($5 == "DISPATCH_FAILED" || $5 == "DISPATCH_NOT_STARTED") && a == $4 && ($4 in open)) { if (--open[$4] < 1) delete open[$4] }
-      else if ($5 == "MERGE" || $5 == "WITHDRAWN") delete open[$4] }
+  awk -v lock="$lock" "$LEDGER_AWK"'D ~ / / {
+      a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$)/) att[S] = ""   # a finding of the watch about the seat is not the next event of the seat
+      if (E == "HEAVY_START") { run[S] = (K ~ /^CANDIDATE-/); next }
+      if (E == "HEAVY_END") { run[S] = 0; next }
+      if (K ~ /^CANDIDATE-/) next
+      if (E == "DISPATCH") { open[K]++; att[S] = K }
+      else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && a == K && (K in open)) { if (--open[K] < 1) delete open[K] }
+      else if (E == "MERGE" || E == "WITHDRAWN") delete open[K] }
     END { for (t in open) exit 0; if (lock) for (s in run) if (run[s]) exit 0; exit 1 }' "$TEAM_DIR/events.log" 2>/dev/null
 }
 
