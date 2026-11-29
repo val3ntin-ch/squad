@@ -733,7 +733,14 @@ login_out=$(MOCK_DYNAMIC=1 MOCK_PANE_TEXT='Added the /login route' "$squad" watc
 check "a pane that only mentions /login is not a sign-in error" refuses grep -qF 'dev-a ○ login' <<<"$login_out"
 check "the watcher records each running seat's conversation from herdr" sh -c "MOCK_AGENTS='{\"result\":{\"agents\":[{\"name\":\"rev-gpt\",\"agent_status\":\"idle\",\"agent_session\":{\"value\":\"cdx-0001\"}}]}}' '$squad' watch --once >/dev/null && grep -qx cdx-0001 .team/seats/rev-gpt.session"
 reset_log; rm -f .team/observer/.last-pass .team/observer/.pass
+# 046 (CodeRabbit 2): no pass is typed into a seat that another squad command holds
+mkdir -p .team/seats; ln -s $$ .team/seats/observer.dispatching
+check "046 (CodeRabbit 2): no observer pass while the observer's delivery lock is held" sh -c "MOCK_DYNAMIC=1 '$squad' watch --once --observe >/dev/null; ! grep -q 'agent prompt observer' '$MOCK_LOG'"
+rm -f .team/seats/observer.dispatching
+printf '[ "$3" != observer ] || readlink "%s" >"%s"\n' "$PWD/.team/seats/observer.dispatching" "$tmp/lko46" >"$tmp/hook46"; export MOCK_ON_PROMPT=". $tmp/hook46"
 check "the watcher starts the observer's first pass" sh -c "MOCK_DYNAMIC=1 '$squad' watch --once --observe >/dev/null && grep -q 'agent prompt observer Observer pass 1 (first pass)' '$MOCK_LOG' && grep -q ' observer - OBSERVE pass=1' .team/events.log"
+unset MOCK_ON_PROMPT
+check "046 (CodeRabbit 2): the pass holds the lock while it is sent, and frees it" sh -c "test -s '$tmp/lko46' && ! test -L .team/seats/observer.dispatching"
 reset_log
 check "no second pass while nothing happened" sh -c "MOCK_DYNAMIC=1 '$squad' watch --once --observe >/dev/null; ! grep -q 'Observer pass 2' '$MOCK_LOG'"
 printf '%s lead T-401 MERGE abc\n' "$(date '+%Y-%m-%d %H:%M:%S')" >>.team/events.log
@@ -941,6 +948,12 @@ check "046 (review): an unlisted agent whose pane stops answering is never start
 # 046 (review): it is idle at the first check and works once squad has the lock
 MOCK_ON_LIST="[ ! -L '$PWD/.team/seats/dev-b.dispatching' ] || MOCK_AGENTS='$(b46 working)'" MOCK_AGENTS=$(b46 idle) MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT=$rdy46 up46 || true
 check "046 (review): a seat that got work just before the lock gets no key" left46
+# 046 (CodeRabbit 2): a list that cannot be read does not say that the agent has ended
+MOCK_ON_LIST="[ ! -e '$tmp/exited' ] || exit 1" MOCK_AGENTS=$(b46 idle) MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT=$rdy46 up46 || true
+check "046 (CodeRabbit 2): a failed agent list after /exit starts nothing" sh -c "grep -q 'agent prompt dev-b /exit' '$MOCK_LOG' && ! grep -q 'agent start dev-b' '$MOCK_LOG' && grep -q 'dev-b did not exit' '$tmp/up46'"
+# 046 (CodeRabbit 2): a pane that never answers is not a free pane
+MOCK_CMDLINE_AFTER=-0 MOCK_AGENTS=$none46 MOCK_CMDLINE=$bare46 up46 || true
+check "046 (CodeRabbit 2): an unlisted seat whose pane gives no answer gets no key" sh -c "! grep -qE 'agent (prompt|start|send-keys) dev-b|pane run w5:p3 ' '$MOCK_LOG' && grep -q 'dev-b: .*could not be checked' '$tmp/up46'"
 # 046 (review): a seat left as it is is not briefed and gets no restart note
 l46='{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w5:p1","workspace_id":"w5","agent":"claude"}]}}'
 rm -f .team/.briefed/lead; : >.team/seats/lead.resumed; MOCK_AGENTS=$l46 MOCK_PANE_TEXT=$rdy46 up46 || true

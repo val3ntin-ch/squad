@@ -851,8 +851,9 @@ wait_for_state() { # <seat> <seconds> <state...>: true once herdr shows one of t
   local seat=$1 secs=$2 end s; shift 2
   end=$(( $(date +%s) + secs ))
   while :; do
-    s=$(seat_state "$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')" "$seat")
-    case " $* " in *" $s "*) return 0 ;; esac
+    s=$(herdr_team agent list 2>/dev/null) || s=""   # a list that cannot be read says nothing, also not "off"
+    [ -z "$s" ] || s=$(seat_state "$s" "$seat" 2>/dev/null) || s=""
+    case " $* " in *" ${s:-unreadable} "*) return 0 ;; esac
     [ "$(date +%s)" -lt "$end" ] || return 1
     sleep 1
   done
@@ -2672,8 +2673,10 @@ seat_options() { # <agents json> <index> -> yes | no | nothing (not known): the 
 }
 
 seat_listed() { jq -e --arg n "$2" --arg p "$3" 'any(.result.agents[]; .name == $n or .pane_id == $p)' <<<"$1" >/dev/null 2>&1; }   # <agents json> <seat> <pane>
-pane_runs() { # <pane> <kind>: the pane's foreground is that agent's program
-  herdr_team pane process-info --pane "$1" 2>/dev/null | jq -e --arg k "$2" '[.result.process_info.foreground_processes[]?.cmdline // empty | select(test("^([^ ]*/)?" + $k + "( |$)"))] | length > 0' >/dev/null 2>&1
+pane_runs() { # <pane> <kind>: 0 the pane's foreground is that agent's program; 1 it is not; 2 no answer
+  local out; out=$(herdr_team pane process-info --pane "$1" 2>/dev/null | jq -r --arg k "$2" '[.result.process_info.foreground_processes[].cmdline | select(test("^([^ ]*/)?" + $k + "( |$)"))] | length' 2>/dev/null) || return 2
+  [ -n "$out" ] || return 2
+  [ "$out" != 0 ]
 }
 
 pane_shell() { # <pane> -> "shell" when its foreground is only a bare shell (the test revive_helpers uses); anything else, or no answer: nothing
@@ -3213,6 +3216,13 @@ observe_tick() {
   elif [ "${marks:-0}" != "$prev" ]; then due="new events"
   elif [ $((now - last)) -ge $((OBSERVE_MINUTES * 60)) ] && [ "$work" != "$(cat "$dir/.last-work" 2>/dev/null || echo -)" ]; then due="$OBSERVE_MINUTES min"; fi
   [ -n "$due" ] || return 0
+  # the delivery lock: 'squad up' may be ending this agent (end_bare); the pass comes at a later tick
+  local lock="$TEAM_DIR/seats/$name.dispatching" rc=0
+  ! queue_lock_held "$name" && mkdir -p "$TEAM_DIR/seats" && ln -s "$$" "$lock" 2>/dev/null || return 0
+  if wait_for_state "$name" 0 idle "done"; then observe_send || rc=$?; fi
+  rm -f "$lock"; return "$rc"
+}
+observe_send() { # observe_tick's last part, with its variables, while it holds the observer's delivery lock
   pass=$(( $(cat "$dir/.pass" 2>/dev/null || echo 0) + 1 ))
   # back to the seat's own model after a deep pass
   if [ -f "$dir/.deep" ]; then
@@ -4515,12 +4525,15 @@ cmd_up() {
     # right after a restore herdr does not list an agent that already runs in its pane: wait for it, never start over it
     runs=0
     while ! seat_listed "$agents_json" "$name" "$pane"; do
-      if pane_runs "$pane" "${S_KIND[$i]}"; then runs=1
-      elif [ "$runs" = 0 ] || [ "$(pane_shell "$pane")" = shell ]; then break; fi   # no answer after it ran is not a free pane
+      rc=0; pane_runs "$pane" "${S_KIND[$i]}" || rc=$?
+      if [ "$rc" = 0 ]; then runs=1
+      elif [ "$rc" = 1 ] && { [ "$runs" = 0 ] || [ "$(pane_shell "$pane")" = shell ]; }; then break; fi   # no answer is not a free pane
       fresh=$(herdr agent list 2>/dev/null) && agents_json=$fresh || true
       ! seat_listed "$agents_json" "$name" "$pane" || break
       if [ "$(date +%s)" -ge "$bare_until" ]; then
-        say "  $name: a ${S_KIND[$i]} runs in its pane that herdr does not list: see its pane, then run 'squad up' again."; START_FAILED=1; continue 2
+        if [ "$runs" = 1 ]; then say "  $name: a ${S_KIND[$i]} runs in its pane that herdr does not list: see its pane, then run 'squad up' again."
+        else say "  $name: its pane could not be checked: see its pane, then run 'squad up' again."; fi
+        START_FAILED=1; continue 2
       fi
       sleep 1
     done
