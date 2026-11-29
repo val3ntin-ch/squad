@@ -1958,7 +1958,7 @@ cmd_plan() {
 plan_gate() { # <task>: dies when the task's plan is not approved (in a team with a planner, or with 'plan required')
   [ "$PLAN_MODE" = required ] || [ -n "$(first_role planner)" ] || return 0
   local f="$TEAM_DIR/PLAN.md" fp
-  [ "$PLAN_MODE" != required ] || [ -f "$f" ] || die "no task starts without an approved plan ('plan required' in team.conf) and there is no PLAN.md: start it with squad plan \"<goal>\", then ${OWNER_NAME}: squad plan --approve."
+  [ "$PLAN_MODE" != required ] || [ -f "$f" ] || die "no task starts without an approved plan ('plan required' in team.conf) and there is no PLAN.md: $(if [ -n "$(first_role planner)" ]; then echo "start it with squad plan \"<goal>\", then ${OWNER_NAME}: squad plan --approve"; else echo "this team has no planner seat. Add one to .team/team.conf ('seat planner claude planner -') and run squad up, or write 'plan optional' there"; fi)."
   # a team that started before the planner has no PLAN.md: its work goes on, and only new features need a plan;
   # a new team gets a draft PLAN.md at init, so nothing starts there before the owner approves it
   [ ! -f "$f" ] || plan_approved "$f" || die "no task starts before $OWNER_NAME approves the plan: ${f#"$REPO"/} (the planner: squad plan \"<goal>\"; ${OWNER_NAME}: squad plan --approve)."
