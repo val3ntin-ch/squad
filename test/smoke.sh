@@ -3107,6 +3107,14 @@ r39=$(printf q | "$squad" report --live 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' 
 check "039b (verifier 3): the report shows the detail of a line with odd spaces once" test "$(printf '%s' "$r39" | grep -o 'DONE' | wc -l | tr -d ' ')" = 1
 fl39 'dev-a T-1 DISPATCH round=1' 'lead T-1 REASSIGNED dev-a -> dev-b because of the plan' 'dev-b T-1 DISPATCH round=1' 'dev-b T-1 DISPATCH_FAILED x'
 check "039b (verifier 3): a move with a reason after it is read right" test "$(of39 T-1 holders)" = dev-a
+# 039b (verifier 4): a warning that lands after a notice is no action of the lead
+fl39 'lead T-1 APPROVE head=a' 'dev-a T-1 DONE x' 'lead T-1 ILLEGAL_TRANSITION illegal from=open event=lead:APPROVE'
+NT39=.team/observer/.notices; mkdir -p $NT39; printf '%s 2 dev-a DONE T-1\n[squad] dev-a finished T-1: DONE\n' "$(date +%s)" >$NT39/T-1.dev-a; : >$NT39/.unsent-T-1.dev-a
+blk39='{"result":{"agents":[{"name":"lead","agent_status":"blocked","pane_id":"w2:p1"},{"name":"dev-a","agent_status":"idle","pane_id":"w2:p2"}]}}'
+MOCK_AGENTS=$blk39 "$squad" watch --once >/dev/null 2>&1 || true
+check "039b (verifier 4): a late warning does not end a notice that the lead did not get" test -f $NT39/T-1.dev-a -a -e $NT39/.unsent-T-1.dev-a
+printf '2026-11-29 10:09:00 lead T-1 SEEN\n' >>.team/events.log; MOCK_AGENTS=$blk39 "$squad" watch --once >/dev/null 2>&1 || true
+check "039b (verifier 4): the lead's own event does" test ! -e $NT39/T-1.dev-a
 # 042 (verifier): every way to a new team
 check "042: every shipped preset gives plan required" test "$(for k in default small large; do grep -cx 'plan required' "$here/../presets/$k.conf"; done | tr -d '\n')" = 111
 mkdir -p "$XDG_CONFIG_HOME/squad"; mv "$XDG_CONFIG_HOME/squad/team.conf" "$tmp/uconf42" 2>/dev/null || true

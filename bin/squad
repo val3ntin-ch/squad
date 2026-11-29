@@ -3023,7 +3023,7 @@ notices_tick_1() {
          K == t && E == "CANDIDATE" { mine = $0; sub(/.*tasks=/, "", mine); mine = " " mine " " }   # a candidate: its tasks
          NR <= n { next }
          { disp = (E == "DISPATCH" || E == "DISPATCH_QUEUED") }
-         S == l && K == t { f = 1 }
+         S == l && K == t && E != "ILLEGAL_TRANSITION" { f = 1 }   # a warning is no action
          t ~ /^CANDIDATE-/ {
            if (S == l && E == "CANDIDATE") f = 1
            if (st == "FAIL" && disp && (K == t || index(mine, " " K " "))) f = 1
