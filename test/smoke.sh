@@ -3021,6 +3021,10 @@ fl39 'dev-a T-1 DISPATCH round=2' 'lead CANDIDATE-4 CANDIDATE sha=x tasks=T-9 T-
 check "039b (review): squad state prints the round, the batch and the last real event" test "$(of39 T-1 round) $(of39 T-1 batch) $(of39 T-1 last)" = '2 CANDIDATE-4 DONE_SWITCH'
 fl39 'dev-a T-1 DISPATCH round=1' 'dev-a T-1 DONE x' 'lead T-1 APPROVE head=a' 'lead T-1 MERGE a' 'dev-a T-1 DISPATCH round=2' 'dev-a T-1 DONE_SWITCH x'; sed -i.bak '1,2s/^2026-11-29 //' .team/events.log
 check "039b (review): history ends at the first known move; an unknown event stays unknown" test "$(bad39)" = 'ILLEGAL merged dev:DISPATCH;UNKNOWN open dev:DONE_SWITCH;'
+fl39 'dev-a T-1 DISPATCH round=1' 'tester T-1 BLOCKED x' 'dev-a T-1 DISPATCH_NOT_STARTED x'
+check "039b (review): a fact between a dispatch and its failure does not hide the failure" test "$(of39 T-1 state)" = new
+fl39 'dev-a T-1 DONE x' 'lead T-1 MERGE a'; sed -i.bak '1s/^2026-11-29 //' .team/events.log
+check "039b (review): history covers only the event that had no start on record" test "$(bad39)" = 'HISTORY new dev:DONE;ILLEGAL built lead:MERGE;'
 cp "$tmp/ev39c" .team/events.log; rm -f .team/events.log.bak
 printf '%s\n' "tail -3 \"\$TEAM_DIR/events.log\" | awk '\$3 == s { n++ } END { print n }'" >"$tmp/raw39"
 check "039b (review): the parser check finds a raw reader behind a pipe" test "$(raw39 "$tmp/raw39")" = 1
