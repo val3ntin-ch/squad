@@ -452,16 +452,32 @@ run_in_group() {
 
 # The lock is a symbolic link whose target is "<seat>:<pid>:<epoch>": ln -s
 # creates it and names its owner in one atomic step, and fails if it exists.
-mutex() { # <path>: a short critical section, ended with rm -f <path>; a mutex older than a minute is left over from a crash
-  # bounded (about 2 min, past the 1-min stale rule): a folder that cannot be written fails, never hangs
+mutex_dead() { # <path> -> the claim, when it is left over: its process is gone (this host), or it has no owner (an older squad) and is older than a minute
+  local c="" pid host
+  if [ ! -d "$1" ]; then c=$(cat "$1" 2>/dev/null) || return 1; fi
+  read -r pid host _ <<<"$c" || true
+  if [[ "${pid:-}" =~ ^[0-9]+$ ]] && [ -n "${host:-}" ]; then
+    [ "$host" = "$(uname -n)" ] && ! kill -0 "$pid" 2>/dev/null && ! ps -p "$pid" >/dev/null 2>&1 || return 1
+  else [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1; fi
+  printf '%s.' "$c"
+}
+
+mutex() { # <path>: a short critical section, ended with rm -f <path>
+  # bounded (about 2 min): a folder that cannot be written, or an owner that stays, fails, never hangs
   # The claim is a file that bash itself makes in one step (set -C: a new file, or a failure), not mkdir: the mkdir of
   # uutils 0.2.2 to 0.10.0 answers "made" for a folder that another caller made in between, so two callers held the
   # mutex. A folder at the path (the mutex of an older squad on this machine) is a held mutex here too.
-  local m=$1 tries=0 max=${SQUAD_MUTEX_TRIES:-600}
-  until ( set -C; : >"$m" ) 2>/dev/null; do
-    [ -z "$(find "$m" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rmdir "$m" 2>/dev/null || rm -f "$m" 2>/dev/null || true
+  # It names its owner (ticket 031): "<process> <host> <a number of its own>". A left-over claim is removed under <path>.break,
+  # and only when it is still the claim that was read: a waiter that was slow never removes the next owner's claim.
+  local m=$1 tries=0 max=${SQUAD_MUTEX_TRIES:-600} me dead
+  me=$(exec sh -c 'echo "$PPID"')   # not $$: in a background subshell that is the shell that started it
+  until ( set -C; printf '%s %s %s\n' "$me" "$(uname -n)" "$RANDOM$RANDOM" >"$m" ) 2>/dev/null; do
+    if dead=$(mutex_dead "$m") && ( set -C; : >"$m.break" ) 2>/dev/null; then
+      [ "$(mutex_dead "$m")" != "$dead" ] || rmdir "$m" 2>/dev/null || rm -f "$m" 2>/dev/null || true
+      rm -f "$m.break"
+    fi
     tries=$((tries + 1))
-    [ "$tries" -lt "$max" ] || die "cannot create the lock $m (is its folder writable?)."
+    [ "$tries" -lt "$max" ] || die "cannot create the lock $m ($(if [ -e "$m.break" ]; then echo "a removal of it stopped halfway: delete $m.break"; else read -r me dead _ <"$m" && echo "held by process $me on $dead"; fi 2>/dev/null || echo "is its folder writable?"))."
     sleep 0.2
   done
 }
@@ -1372,13 +1388,16 @@ request_kind() { # <dispatch arguments...> -> 1 for a contract request (the opti
   shift 2; [ "${1:-}" != --escalate ] || shift
   if [ "${1:-}" = --contract ]; then echo 1; else echo 0; fi
 }
+request_withdrawn() { # <task> <line of events.log>: the lead withdrew it after that line
+  awk -v t="$1" -v n="$2" -v l="$LEAD" "$LEDGER_AWK"'NR > n && D ~ / / && S == l && K == t { if (E == "WITHDRAWN") w = 1 } END { exit !w }' "$TEAM_DIR/events.log" 2>/dev/null
+}
 dispatch_queue() { # <seat> <task> <the dispatch arguments...>: wait in the background until the seat is free, then dispatch
   local seat=$1 task=$2; shift 2
   local log="$TEAM_DIR/seats/$seat.queue.log" since contract=0 a
   contract=$(request_kind "$@")
   reassign_commit "$seat" "$task"
   mkdir -p "$TEAM_DIR/seats/$seat.pending"
-  since=$(wc -l <"$TEAM_DIR/events.log" | tr -d ' ')   # before the QUEUED line: a DISPATCH right after it still counts
+  since=0; [ ! -f "$TEAM_DIR/events.log" ] || since=$(wc -l <"$TEAM_DIR/events.log" | tr -d ' ')   # before the QUEUED line: a DISPATCH right after it still counts
   log_event "$seat" "$task" DISPATCH_QUEUED "$([ "$contract" = 1 ] && printf 'contract=1 ')waits for $seat to be free"
   (
     set +e
@@ -1396,8 +1415,10 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...>: wait in the back
         D ~ / / && S == s && K == t && (E == "DISPATCH_NOT_STARTED" || E == "DISPATCH_FAILED") && k == c { ok = 0 }
         END { exit !ok }' 
     }
+    withdrawn() { request_withdrawn "$task" "$since"; }
     while [ "$(date +%s)" -lt "$end" ]; do
       [ -d "$TEAM_DIR" ] || exit 0   # the team is gone (deleted, or a test's folder): nothing to send to
+      if withdrawn; then log_event "$seat" "$task" DISPATCH_DROPPED "withdrawn"; exit 0; fi
       if sent; then log_event "$seat" "$task" DISPATCH_DROPPED "already sent or done"; exit 0; fi
       st=$(seat_state "$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')" "$seat" 2>/dev/null) || st=off
       ! seat_busy "$seat" || st=working   # its own heavy run, the heavy queue, or background work (ticket 024)
@@ -1407,6 +1428,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...>: wait in the back
           if ! queue_pending "$seat" "$mine" && ! queue_lock_held "$seat" && ln -s "$me" "$lockd" 2>/dev/null; then
             st=$(seat_state "$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')" "$seat" 2>/dev/null) || st=off
             ! seat_busy "$seat" || st=working
+            if withdrawn; then log_event "$seat" "$task" DISPATCH_DROPPED "withdrawn"; exit 0; fi
             if sent; then log_event "$seat" "$task" DISPATCH_DROPPED "already sent or done"; exit 0; fi
             case "$st" in idle|done) ;; *) rm -f "$lockd"; sleep "${SQUAD_QUEUE_POLL:-15}"; continue ;; esac
             rc=0; SQUAD_DISPATCH_QUEUED=1 "$SQUAD_HOME/bin/squad" dispatch "$@" || rc=$?
@@ -1441,6 +1463,10 @@ report_lost_requests() { # a queued request whose waiter is gone (a restart): th
     [ "${args[0]:-}" = squad-request ] && [ "${#args[@]}" -ge 3 ] || { rm -f "$c"; continue; }   # an older file without its request
     args=("${args[@]:1}"); kc=$(request_kind "${args[@]}")
     if [ "$kc" = 1 ] && [ -f "$TEAM_DIR/reports/${args[1]}-contract.md" ]; then rm -f "$c"; continue; fi   # the contract is written meanwhile
+    # withdrawn after it was queued: nothing to send (ticket 031)
+    if request_withdrawn "${args[1]}" "$(awk -v s="${args[0]}" -v t="${args[1]}" "$LEDGER_AWK"'D ~ / / && S == s && K == t && E == "DISPATCH_QUEUED" { n = NR } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null)"; then
+      log_event "${args[0]}" "${args[1]}" DISPATCH_DROPPED "withdrawn"; rm -f "$c"; continue
+    fi
     # delivered: its newest send for this seat, task and purpose is a DISPATCH that did not fail afterwards
     if awk -v s="${args[0]}" -v t="${args[1]}" -v c="$kc" "$LEDGER_AWK"'D ~ / / && S == s && K == t {
          if (E == "DISPATCH") { k = (index($0, "contract=1") > 0) ? 1 : 0; if (k == c) ok = 1 }
