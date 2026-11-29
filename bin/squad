@@ -3043,7 +3043,7 @@ notices_tick_1() {
          K == t && E == "CANDIDATE" { mine = $0; sub(/.*tasks=/, "", mine); mine = " " mine " " }   # a candidate: its tasks
          NR <= n { next }
          { disp = (E == "DISPATCH" || E == "DISPATCH_QUEUED") }
-         S == l && K == t { f = 1 }
+         S == l && K == t && E != "ILLEGAL_TRANSITION" { f = 1 }   # a warning is no action
          t ~ /^CANDIDATE-/ {
            if (S == l && E == "CANDIDATE") f = 1
            if (st == "FAIL" && disp && (K == t || index(mine, " " K " "))) f = 1
@@ -3717,7 +3717,9 @@ cmd_init() {
   mkdir -p "$(dirname "$exclude")"
   grep -qxF '.team/' "$exclude" 2>/dev/null || printf '.team/\n' >>"$exclude"
 
-  CONF_NEW=$new_conf update_conf
+  # a new team has 'plan required', also from a default of yours that update_conf leaves alone ('upgrade off', an own preset)
+  [ "$new_conf" = 0 ] || grep -qE '^[[:space:]]*plan([[:space:]]|$)' "$TEAM_DIR/team.conf" || printf 'plan required\n' >>"$TEAM_DIR/team.conf"
+  update_conf
   load_conf
   # a new team starts with a draft plan: no task starts before the planner proves it and the owner approves it
   [ "$new_conf" = 1 ] && grep -qE '^[[:space:]]*seat[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+planner([[:space:]]|$)' "$TEAM_DIR/team.conf" 2>/dev/null && [ ! -f "$TEAM_DIR/PLAN.md" ] \
@@ -3774,7 +3776,7 @@ update_conf_locked() {
     grep -qE "^[[:space:]]*$key([[:space:]]|$)" "$conf" && continue
     [ "$key" != rounds ] || ! grep -qE '^[[:space:]]*round_limit([[:space:]]|$)' "$conf" || continue   # the same setting under its other name
     [ "$key" = setup ] && [ -z "$rest" ] && rest=$(detect_setup)
-    [ "$key" != plan ] || [ "${CONF_NEW:-0}" = 1 ] || rest=optional   # a team that already works is not stopped
+    [ "$key" != plan ] || rest=optional   # a team that already works is not stopped
     adds="$adds$key${rest:+ $rest}"$'\n'
   done <"$src"
   # seats: each role of the preset that team.conf has no seat for

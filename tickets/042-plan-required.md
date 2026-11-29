@@ -4,7 +4,7 @@ Size: S (≤ 2 h)
 
 ## Goal
 squad's plan gate (proofs, GPT critique, a sealed approval) is skipped when a team has no
-`PLAN.md`; hive never used it (0 approvals in 8,773 log lines). With `plan required` a team
+`PLAN.md`, so a team can work without it. With `plan required` a team
 cannot dispatch a first task until the owner approved a plan.
 
 ## Scope
@@ -28,4 +28,4 @@ cannot dispatch a first task until the owner approved a plan.
 Smoke tests.
 
 ## Assumptions & open questions
-- Hive gets `plan optional` until the owner changes it.
+- A team that exists gets `plan optional` until the owner changes it.
