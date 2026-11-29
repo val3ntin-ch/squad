@@ -3070,8 +3070,9 @@ unused39=$( eval "$(tbl39)"; TASK_TABLE=$TASK_TABLE awk -v roles="lead=lead dev-
     END { for (k in rows) { n = split(rows[k], q, " ")
       for (i = 1; i <= n; i++) { m = split(q[i], f, "|"); for (j = 1; j < m; j++) if (f[j] == "*" ? !(k in any) : !((f[j] " " k) in done)) print f[j], k } } }' "$fx39" | sort | tr '\n' ';' )
 check "039b (verifier): the synthetic log uses every row of the table ($unused39)" test -z "$unused39"
-# what it finds: $1 to $9 (also "$(3)", "$ 3") in a program behind the ledger; cut, read or a raw awk on events.log, on its line or
-# at the end of its { } block. What it cannot find: a program in a variable, or a second stage that parses what a reader printed.
+# what it finds: $1 to $9 (also "$(3)", "$ 3") in a program behind the ledger; on a line that names events.log: cut, a pipe to read, a
+# read from it, a raw awk; a "} | awk" that closes a block with events.log. It is a help, not a proof: other shapes (a program in
+# double quotes or a variable, "< file" with a space, a loop closed on its own line, split with a separator) are for the review.
 num39() { awk 'BEGIN { RS = "\001" } { x = $0; while (i = index(x, "\"$LEDGER_AWK")) { x = substr(x, i + 12); j = index(x, "\047"); x = substr(x, j + 1); j = index(x, "\047"); p = substr(x, 1, j - 1); x = substr(x, j + 1)
     gsub(/\$1 == "E"/, "", p); if (match(p, /\$[ (]*[1-9]|split\(\$0, *[a-z]+\)/)) print substr(p, RSTART, 40) } }' "$1"
   grep -nE 'events\.log' "$1" | grep -E '(^|[^a-z])cut -|\| *(while [^|]*read|read) |read [^|]*< ?["<]' | grep -v LEDGER_AWK || true
@@ -3087,6 +3088,20 @@ printf '%s\n' "x=\$(awk '\$3 == s { n++ }" "  END { print n }' \"\$TEAM_DIR/even
 check "039b: and that check finds a raw reader" test "$(raw39 "$tmp/raw39")" = 1
 # 039b: the README diagram is the table
 check "039b: squad state --diagram prints the table's moves" sh -c "'$squad' state --diagram | grep -qx '  built --> approved: lead APPROVE'"
+# 039b (verifier 3): a hand-made line with odd spaces shows its detail once; a move is read by the ledger's own fields
+fl39 'dev-a T-1 DISPATCH round=1'; printf '2026-11-29  10:05:00 dev-a T-4 DONE  hdr double\n' >>.team/events.log
+r39=$(printf q | "$squad" report --live 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep 'hdr double' || true)
+check "039b (verifier 3): the report shows the detail of a line with odd spaces once" test "$(printf '%s' "$r39" | grep -o 'DONE' | wc -l | tr -d ' ')" = 1
+fl39 'dev-a T-1 DISPATCH round=1' 'lead T-1 REASSIGNED dev-a -> dev-b because of the plan' 'dev-b T-1 DISPATCH round=1' 'dev-b T-1 DISPATCH_FAILED x'
+check "039b (verifier 3): a move with a reason after it is read right" test "$(of39 T-1 holders)" = dev-a
+# 039b (verifier 4): a warning that lands after a notice is no action of the lead
+fl39 'lead T-1 APPROVE head=a' 'dev-a T-1 DONE x' 'lead T-1 ILLEGAL_TRANSITION illegal from=open event=lead:APPROVE'
+NT39=.team/observer/.notices; mkdir -p $NT39; printf '%s 2 dev-a DONE T-1\n[squad] dev-a finished T-1: DONE\n' "$(date +%s)" >$NT39/T-1.dev-a; : >$NT39/.unsent-T-1.dev-a
+blk39='{"result":{"agents":[{"name":"lead","agent_status":"blocked","pane_id":"w2:p1"},{"name":"dev-a","agent_status":"idle","pane_id":"w2:p2"}]}}'
+MOCK_AGENTS=$blk39 "$squad" watch --once >/dev/null 2>&1 || true
+check "039b (verifier 4): a late warning does not end a notice that the lead did not get" test -f $NT39/T-1.dev-a -a -e $NT39/.unsent-T-1.dev-a
+printf '2026-11-29 10:09:00 lead T-1 SEEN\n' >>.team/events.log; MOCK_AGENTS=$blk39 "$squad" watch --once >/dev/null 2>&1 || true
+check "039b (verifier 4): the lead's own event does" test ! -e $NT39/T-1.dev-a
 check "039b: the README has exactly that diagram" sh -c "'$squad' state --diagram >'$tmp/dia39'; test -s '$tmp/dia39' && awk '/^stateDiagram-v2/ { p = 1 } p && /^\`\`\`/ { exit } p' '$here/../README.md' | cmp - '$tmp/dia39'"
 # ---- 037 · squad metrics: numbers counted by hand on a synthetic log ----------
 cd "$tmp"; "$squad" new m37 >/dev/null 2>&1; cd m37; reset_log

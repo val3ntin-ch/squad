@@ -1177,7 +1177,7 @@ task_state() { # <task> -> one "key value" line per field: the task folded from 
     K != t { next }
     E != "ILLEGAL_TRANSITION" { last = E; lastd = D }
     E == "DISPATCH" && arg("round") != "" { round = arg("round") }
-    E == "REASSIGNED" { split("", w); split("", q); n = split($0, f, " "); rf = f[n - 2]; rt = f[n]; next }
+    E == "REASSIGNED" { split("", w); split("", q); rf = $A; rt = $(A + 2); next }   # <from> -> <to>
     E == "MERGE" { sb = ""; merged = $A }
     E == "MERGE" || E == "WITHDRAWN" { split("", w); split("", q); rf = ""; open = 0; next }
     E == "SENT_BACK" { sb = arg("from"); sbn = NR }
@@ -1213,7 +1213,7 @@ task_holder() { # <task> <seat> -> another dev seat that holds the task: its dis
   awk -v t="$1" -v me="$2" -v devs=" $(dev_seats) " "$LEDGER_AWK"'{ s = S; id = K; e = E }
     (id "") == (t "") {
       # a move (REASSIGNED <from> -> <to>) frees the old holder; when the send to the new dev then fails, the task goes back to the old holder
-      if (e == "REASSIGNED") { split("", w); split("", q); n = split($0, f, " "); rf = f[n - 2]; rt = f[n]; next }
+      if (e == "REASSIGNED") { split("", w); split("", q); rf = $A; rt = $(A + 2); next }   # <from> -> <to>
       if (e == "MERGE" || e == "WITHDRAWN") { split("", w); split("", q); rf = ""; next }
       if (!index(devs, " " s " ")) next
       if (e == "DISPATCH") { w[s] = 1; q[s] = 0 } else if (e == "DISPATCH_QUEUED") q[s] = 1
@@ -2355,7 +2355,7 @@ report_text() { # the live view: what each seat does now, what waits for the own
   done
   # 5. the newest events, without the observer's routine passes
   head_ "EVENTS" "$MAU" "newest last"
-  { awk "$LEDGER_AWK"'E != "OBSERVE" && E != "" { x = $0; for (i = 1; i < A; i++) sub(/^[^ ]* ?/, "", x); tm = D; sub(/.* /, "", tm); print tm, S, K, E, x }' "$TEAM_DIR/events.log" 2>/dev/null || true; } | tail -6 | while read -r tm seat tk ev rest; do   # an older log has no date
+  { awk "$LEDGER_AWK"'E != "OBSERVE" && E != "" { x = $0; for (i = 1; i < A; i++) sub(/^[ \t]*[^ \t]+[ \t]*/, "", x); tm = D; sub(/.* /, "", tm); print tm, S, K, E, x }' "$TEAM_DIR/events.log" 2>/dev/null || true; } | tail -6 | while read -r tm seat tk ev rest; do   # an older log has no date
     pc=$(phase_c "$(ev_phase "$ev")")
     rc=$TXT; for ((i = 0; i < $(seat_count); i++)); do [ "${S_NAME[$i]}" != "$seat" ] || rc=$(role_c "${S_ROLE[$i]}"); done
     printf '  %s%s%s  %s%-10s%s %-15s %s%s%s %s%s%s\n' "$SUB" "${tm%:*}" "$R" "$rc" "$seat" "$R" "$tk" "$pc$B" "$ev" "$R" "$D" "$([ $((w - 50)) -lt 8 ] || fit $((w - 50)) "$rest")" "$R"
@@ -3029,7 +3029,7 @@ notices_tick_1() {
          K == t && E == "CANDIDATE" { mine = $0; sub(/.*tasks=/, "", mine); mine = " " mine " " }   # a candidate: its tasks
          NR <= n { next }
          { disp = (E == "DISPATCH" || E == "DISPATCH_QUEUED") }
-         S == l && K == t { f = 1 }
+         S == l && K == t && E != "ILLEGAL_TRANSITION" { f = 1 }   # a warning is no action
          t ~ /^CANDIDATE-/ {
            if (S == l && E == "CANDIDATE") f = 1
            if (st == "FAIL" && disp && (K == t || index(mine, " " K " "))) f = 1
