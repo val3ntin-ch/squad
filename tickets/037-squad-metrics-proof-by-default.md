@@ -38,12 +38,18 @@ Fixture logs with hand-counted results; the hive reproduction (item 2) run once 
 
 ## Assumptions & open questions
 - Python 3 becomes a runtime dependency of `squad metrics` only (not of the team's work).
-- Measured, 29 Nov 2026 (local, a live team's log up to 22 Nov): the study's main table P2, P4 to P7
-  is reproduced: active hours, merges, dispatch to merge, rounds, sent back, batches, approve to
-  merge are equal; changed lines per active hour differ by at most 2 of 3,500 (rounding of the
-  hours); the p-values of P4 against P5 are equal (0.000, 0.030, 0.029). The tokens row is not
-  checked yet (it reads all session files; the machine was in use). P3 is not in the study's main
-  table.
+- Measured, 29 and 30 Nov 2026 (local, a live team's log up to 22 Nov): the study's main table P2, P4 to
+  P7 is reproduced: active hours, merges, dispatch to merge, rounds, sent back, batches, the lead's
+  answer, approve to merge are equal; the p-values of P4 against P5 are equal. Changed lines per
+  active hour differ by at most 3 of 3,554: a commit that names another valid id (`T-12-b`) counts
+  for that id only, the study counted it for `T-12` too. P3 is not in the study's main table; its
+  flow rows are equal too.
+- Tokens: the study read every session file of the dev and tester worktrees, because squad recorded
+  a seat's sessions only from 22 Nov on; `squad metrics` reads them the same way since 30 Nov.
+  Run on 30 Nov, P2, P4, P5, P6: 102.7, 238.7, 27.9 and 51.6 M per merged task (study: 102.8, 238.8,
+  28.0, 51.7; the difference of 0.1 is not explained further: squad counts the last record of a model
+  call, the study the first); per active hour 124, 104, 90 and 122 M (equal). P7 was still open when the
+  study was made, so its numbers grew with the log.
 - Chosen: `python3 -I`, standard library only, in `bin/squad-metrics.py`; a decision cuts a period
   with a `- Period: <name>` line. `squad defect` logs `<seat> <ID> DEFECT <what>`, the form of every event.
 - Review, 29 Nov 2026: the alarm STALLED is named SEAT_STALLED since 21 Nov; both count as one

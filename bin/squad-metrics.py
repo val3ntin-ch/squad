@@ -11,7 +11,9 @@ A task is an id that starts with T-. Only dated lines count. Definitions (those 
 - alarms: STALLED or SEAT_STALLED, HUNG, HEAVY_STALE, SEAT_BLOCKED and a dev's BLOCKED. Defect: a DEFECT line (squad
   defect) of a merged task. Still open: first dispatched in the period, not merged and not withdrawn by now.
 - changed lines: non-merge commits whose subject names a task merged in the period (a proxy for size).
-- tokens: input + cache read + cache write + output of the seats' own session files, each model call once, by its time.
+- lead's answer: from the first reviewer verdict to the lead's next verdict; a dev's DONE in between ends the wait uncounted.
+- tokens: input + cache read + cache write + output of the seats' own session files, each model call once, by its time. The
+  lead, observer, planner and Codex seats have only the sessions that squad recorded.
 """
 import argparse, collections, csv, glob, json, os, random, re, subprocess, sys
 from datetime import datetime
@@ -76,6 +78,7 @@ class Log:
         self.changes, self.fails, self.defects, self.alarms = collections.Counter(), [], [], []
         self.batch = {}
         self.approve, self.approve_merge = {}, []
+        self.review, self.answer = {}, []
         for t, s, k, e, rest, _ in ev:
             role = roles.get(s)
             if e in ('STALLED', 'SEAT_STALLED', 'HUNG', 'HEAVY_STALE', 'SEAT_BLOCKED') or (e == 'BLOCKED' and role == 'dev'):
@@ -102,6 +105,13 @@ class Log:
                 self.first.setdefault(k, t)
             if k in self.merged:
                 continue
+            if role == 'reviewer' and e in ('APPROVE', 'CHANGES'):
+                self.review.setdefault(k, t)
+            if role == 'dev' and e == 'DONE':
+                self.review.pop(k, None)
+            if role == 'lead' and e in ('APPROVE', 'CHANGES') and k in self.review:
+                x = self.review.pop(k)
+                self.answer.append((x, (t - x).total_seconds()))
             if role == 'lead' and e == 'CHANGES':
                 self.changes[k] += 1
             if role == 'lead' and e in ('APPROVE', 'CHANGES'):
@@ -125,6 +135,7 @@ def measure(log, a, b, lines, tokens, seats):
     res = [x for x in log.batch.values() if inside(x['start']) and x['result'] and not x['withdrawn']]
     passed = [(x['end'] - x['start']).total_seconds() for x in res if x['result'] == 'PASS']
     am = [s for t, s in log.approve_merge if inside(t)]
+    la = [s for t, s in log.answer if inside(t)]
     num = lambda v, d=2: '-' if v is None else f'{v:.{d}f}'
     per = lambda v, n: num(v / n) if n else '-'
     div = lambda v, d: None if v is None else v / d
@@ -140,14 +151,16 @@ def measure(log, a, b, lines, tokens, seats):
         ('review_rounds_n', str(nm)), ('sent_back', f'{sum(r > 1 for r in rounds)} of {nm}'),
         ('failed_batches', f"{sum(x['result'] == 'FAIL' for x in res)} of {len(res)}"),
         ('batch_pass_median_min', num(div(quantile(passed, .5), 60))), ('batch_pass_n', str(len(passed))),
+        ('lead_answer_median_min', num(div(quantile(la, .5), 60))), ('lead_answer_n', str(len(la))),
         ('approve_to_merge_median_min', num(div(quantile(am, .5), 60))), ('approve_to_merge_n', str(len(am))),
         ('tester_fails_per_merged', per(sum(map(inside, log.fails)), nm)),
         ('alarms_per_10_merged', per(10 * sum(map(inside, log.alarms)), nm)),
         ('defects_per_merged', per(sum(map(inside, log.defects)), nm)),
         ('tokens_per_merged_million', '-' if tok is None or not nm else num(tok / nm / 1e6, 1)),
+        ('tokens_per_active_hour_million', '-' if tok is None or not hours else num(tok / hours / 1e6, 0)),
         ('tokens_seats_measured', '-' if tokens is None else f'{len({s for _, s in calls})} of {seats}'),
     ]
-    return rows, {'dispatch to merge': d2m, 'review rounds': rounds, 'batch start to PASS': passed, 'approve to merge': am}
+    return rows, {'dispatch to merge': d2m, 'review rounds': rounds, 'batch start to PASS': passed, 'lead answer': la, 'approve to merge': am}
 
 
 def task_lines(repo):
@@ -164,45 +177,49 @@ def task_lines(repo):
     return out
 
 
-def token_calls(team, seats):
-    """[(time, tokens, seat)] of every model call in the session files that squad recorded for its seats (seats/<seat>.sessions)"""
+def token_calls(team, seats, repo, start):
+    """[(time, tokens, seat)] of every model call in the seats' session files: the ones that squad recorded (seats/<seat>.sessions)
+    and, for a Claude seat with a worktree of its own, every session of that folder. A file last written before start is not read."""
     out, home = [], os.path.expanduser('~')
     local = lambda s: datetime.fromisoformat(s.replace('Z', '+00:00')).astimezone().replace(tzinfo=None)
     cl, cx = os.environ.get('CLAUDE_CONFIG_DIR', home + '/.claude'), os.environ.get('CODEX_HOME', home + '/.codex')
     for seat, kind in seats:
         try:
-            ids = open(f'{team}/seats/{seat}.sessions').read().split()
+            ids = [i for i in open(f'{team}/seats/{seat}.sessions').read().split() if re.match(r'[A-Za-z0-9-]+$', i)]
         except OSError:
-            continue
-        calls = {}   # the last record of a call counts, as in squad tokens
+            ids = []
+        calls, files = {}, set()   # the last record of a call counts, as in squad tokens
         for i in ids:
-            if not re.match(r'[A-Za-z0-9-]+$', i):
+            files.update(glob.glob(f'{cl}/projects/*/{i}.jsonl') + glob.glob(f'{cl}/projects/*/{i}/subagents/*.jsonl') if kind == 'claude'
+                         else glob.glob(f'{cx}/sessions/*/*/*/rollout-*{i}*.jsonl'))
+        if kind == 'claude':
+            own = glob.escape(cl + '/projects/' + re.sub(r'[^A-Za-z0-9]', '-', f'{repo}-team/{seat}'))   # Claude Code's folder of that worktree
+            files.update(glob.glob(own + '/*.jsonl') + glob.glob(own + '/*/subagents/*.jsonl'))
+        for f in sorted(files, key=os.path.getmtime):
+            if os.path.getmtime(f) < start.timestamp():
                 continue
-            files = glob.glob(f'{cl}/projects/*/{i}.jsonl') + glob.glob(f'{cl}/projects/*/{i}/subagents/*.jsonl') if kind == 'claude' \
-                else glob.glob(f'{cx}/sessions/*/*/*/rollout-*{i}*.jsonl')
-            for f in files:
-                for line in open(f, encoding='utf-8', errors='replace'):
-                    if ('"usage"' if kind == 'claude' else '"token_count"') not in line:
-                        continue
-                    try:
-                        o = json.loads(line)
-                        if kind == 'claude':
-                            m = o['message']
-                            key, u = m['id'], m['usage']
-                            if o.get('type') != 'assistant' or m.get('model') == '<synthetic>' or not isinstance(key, str):
-                                continue
-                            v = sum(u.get(x) or 0 for x in ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'output_tokens'))
-                        else:
-                            if o.get('type') != 'event_msg' or o['payload'].get('type') != 'token_count':
-                                continue
-                            info = o['payload']['info']
-                            u = info['last_token_usage']
-                            key = os.path.basename(f) + str((info.get('total_token_usage') or {}).get('total_tokens', 0))
-                            v = sum(u.get(x) or 0 for x in ('input_tokens', 'cache_write_input_tokens', 'output_tokens'))
-                        t = local(o['timestamp'])
-                    except (ValueError, KeyError, TypeError, AttributeError):
-                        continue
-                    calls[key] = (t, v, seat)
+            for line in open(f, encoding='utf-8', errors='replace'):
+                if ('"usage"' if kind == 'claude' else '"token_count"') not in line:
+                    continue
+                try:
+                    o = json.loads(line)
+                    if kind == 'claude':
+                        m = o['message']
+                        key, u = m['id'], m['usage']
+                        if o.get('type') != 'assistant' or m.get('model') == '<synthetic>' or not isinstance(key, str):
+                            continue
+                        v = sum(u.get(x) or 0 for x in ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'output_tokens'))
+                    else:
+                        if o.get('type') != 'event_msg' or o['payload'].get('type') != 'token_count':
+                            continue
+                        info = o['payload']['info']
+                        u = info['last_token_usage']
+                        key = os.path.basename(f) + str((info.get('total_token_usage') or {}).get('total_tokens', 0))
+                        v = sum(u.get(x) or 0 for x in ('input_tokens', 'cache_write_input_tokens', 'output_tokens'))
+                    t = local(o['timestamp'])
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+                calls[key] = (t, v, seat)
         out += calls.values()
     return out
 
@@ -258,7 +275,7 @@ def main():
         marks = [(start, 'start')] + cuts
         per = [(label, t, marks[i + 1][0] if i + 1 < len(marks) else end) for i, (t, label) in enumerate(marks)]
     log = Log(ev, {s[0]: s[1] for s in seats})
-    lines, tokens = task_lines(repo), None if a.no_tokens else token_calls(team, [(s[0], s[2]) for s in seats])
+    lines, tokens = task_lines(repo), None if a.no_tokens else token_calls(team, [(s[0], s[2]) for s in seats], repo, min(x for _, x, _ in per))
     got = [(n, *measure(log, x, y, lines, tokens, len(seats))) for n, x, y in per if any(x <= t < y for t in log.work)]
     if not got:
         sys.exit('squad metrics: no work event in the period(s).')
