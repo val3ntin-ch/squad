@@ -55,3 +55,21 @@ one smoke test per guard and per refusal; the existing suite after each group.
   so a data table with no library was chosen. Revisit at step C.
 - Some of the suspect transitions may be batch approvals logged on the batch id; 039b checks
   each one before it is called a defect.
+- Measured, 29 Nov 2026 (local, a live team's log of 9,320 lines; only counts are kept here): old
+  readers against new, 24 readers: 4,774 comparisons, 0 differences (the log, and the log with its
+  first 400 lines undated); the queue's `sent`: 960, 0; the token report: 630 lines, same.
+  `squad state --check`: 15 illegal events: 5 after a MERGE, 3 DONE with no dispatch, 2 APPROVE over
+  changes, 2 + 2 MERGE that skips an approval (from built, from changes), 1 tester FAIL on a blocked
+  task; 3 unknown names; 32 history (their start was logged before dates). Warn mode: 49 ms for one
+  event on that log (load average 13).
+- Review, 29 Nov 2026: a reviewer's CHANGES is the state `objected`; the lead may overrule it
+  (`roles/lead.md`), so it is not one of the illegal classes any more. An APPROVE over a tester's
+  FAIL, a send-back or the lead's own CHANGES stays illegal.
+- **Open decision for val3ntin-ch (039c), merge after a send-back:** today squad merges a task that
+  was sent back and came back with the same approved commit and a new reviewer APPROVE. The table
+  warns (`changes lead:MERGE`). (a, recommended) 039c asks for a new lead APPROVE after SENT_BACK;
+  (b) the table allows it.
+- **Open decision for val3ntin-ch (039c), WITHDRAWN:** `PROTOCOL.md` says it ends a task; on the live
+  team it was used 3 times for a withdrawn contract dispatch, and a DISPATCH followed each time.
+  Today it keeps the state. (a, recommended) a state `withdrawn`, left by a new dispatch; (b) as
+  today.

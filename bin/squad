@@ -1065,45 +1065,58 @@ function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) retu
 # role; '=' keeps the state (a fact the ledger records). An event that is in no row is unknown; one whose row
 # does not list the task's state is illegal. Warn mode: both are reported, nothing is refused yet.
 TASK_TABLE='
-new|open|blocked|changes|built        dev:DISPATCH                    open
-approved                              dev:DISPATCH                    open
-open|blocked|changes                  dev:DONE                        built
-built                                 dev:DONE                        built
-approved                              dev:DONE                        approved
-new|open|built|changes|blocked        dev:BLOCKED                     blocked
-built|approved|changes                lead:CHANGES                    changes
-open                                  lead:CHANGES                    =
-built|approved|changes                reviewer:CHANGES                changes
-open                                  reviewer:CHANGES                =
-built|approved|changes                tester:FAIL                     changes
-built|approved                        lead:APPROVE                    approved
-approved                              lead:MERGE                      merged
-approved                              lead:MERGE_CONFLICT             approved
-*                                     lead:WITHDRAWN                  =
-open|blocked                          lead:REASSIGNED                 open
-built|approved|changes                *:SENT_BACK                     changes
-*                                     tester:DISPATCH                 =
-*                                     reviewer:DISPATCH               =
-*                                     tester:CONTRACT                 =
-*                                     dev:CONTRACT_DEFERRED           =
-*                                     tester:PASS                     =
-*                                     reviewer:APPROVE                =
-*                                     reviewer:BLOCKED                =
-*                                     *:DISPATCH_QUEUED               =
-*                                     *:DISPATCH_FAILED               =
-*                                     *:DISPATCH_DROPPED              =
-*                                     *:DISPATCH_NOT_STARTED          =
-*                                     *:SEEN                          =
-*                                     *:STALLED                       =
-*                                     *:HUNG                          =
-*                                     *:SEAT_STALLED                  =
-*                                     *:SEAT_BLOCKED                  =
-*                                     *:HEAVY_START                   =
-*                                     *:HEAVY_END                     =
-*                                     *:HEAVY_WAIT                    =
-*                                     *:HEAVY_STALE                   =
-*                                     *:DECISION                      =
-*                                     *:ILLEGAL_TRANSITION            =
+new|open|blocked|changes|objected|built  dev:DISPATCH                    open
+approved                                 dev:DISPATCH                    open
+open|blocked|changes|objected            dev:DONE                        built
+built                                    dev:DONE                        built
+approved                                 dev:DONE                        approved
+new|open|built|changes|objected|blocked  dev:BLOCKED                     blocked
+built|approved|changes|objected          lead:CHANGES                    changes
+open                                     lead:CHANGES                    =
+built|approved|objected                  reviewer:CHANGES                objected
+open|changes                             reviewer:CHANGES                =
+built|approved|changes|objected          tester:FAIL                     changes
+built|approved|objected                  lead:APPROVE                    approved
+approved                                 lead:MERGE                      merged
+approved                                 lead:MERGE_CONFLICT             approved
+*                                        lead:WITHDRAWN                  =
+*                                        lead:REASSIGNED                 =
+built|approved|changes|objected          *:SENT_BACK                     changes
+open|blocked                             *:SENT_BACK                     =
+*                                        tester:DISPATCH                 =
+*                                        reviewer:DISPATCH               =
+*                                        tester:CONTRACT                 =
+*                                        dev:CONTRACT_DEFERRED           =
+*                                        tester:PASS                     =
+*                                        reviewer:APPROVE                =
+*                                        reviewer:BLOCKED                =
+*                                        tester:BLOCKED                  =
+*                                        *:DISPATCH_QUEUED               =
+*                                        *:DISPATCH_FAILED               =
+*                                        *:DISPATCH_DROPPED              =
+*                                        *:DISPATCH_NOT_STARTED          =
+*                                        *:DISPATCH_LOST                 =
+*                                        *:ROUND_LIMIT                   =
+*                                        *:SEEN                          =
+*                                        *:STALLED                       =
+*                                        *:HUNG                          =
+*                                        *:FLAKE                         =
+*                                        *:SEAT_STALLED                  =
+*                                        *:SEAT_BLOCKED                  =
+*                                        *:SEAT_DEAD                     =
+*                                        *:SEAT_LOGIN                    =
+*                                        *:SEAT_GONE                     =
+*                                        *:SEAT_STOPPED                  =
+*                                        *:SEAT_NO_OPTIONS               =
+*                                        *:SEAT_RESTART                  =
+*                                        *:SEAT_RESTART_FAILED           =
+*                                        *:SEAT_RESTART_STOPPED          =
+*                                        *:HEAVY_START                   =
+*                                        *:HEAVY_END                     =
+*                                        *:HEAVY_WAIT                    =
+*                                        *:HEAVY_STALE                   =
+*                                        *:DECISION                      =
+*                                        *:ILLEGAL_TRANSITION            =
 '
 # The fold over TASK_TABLE, for LEDGER_AWK readers: step(task, role) moves st[task] and returns "", "illegal" or
 # "unknown". Roles come from -v roles="<seat>=<role> ...".
@@ -1114,6 +1127,12 @@ BEGIN { n = split(ENVIRON["TASK_TABLE"], tl, "\n")
 function step(t, r,   cur, k, rs, j, x, nf, from, to, q, first) {
   cur = (t in st) ? st[t] : "new"
   if (!(E in known)) return "unknown"
+  # a dispatch that never ran leaves the task as it was; a failed copy from the queue leaves the dispatch that runs
+  if (E == "DISPATCH_QUEUED") qd[t, S] = 1
+  else if (E == "DISPATCH") { qd[t, S] = 0; if (r == "dev") { was[t] = cur; by[t] = S } }
+  else if (E == "DISPATCH_FAILED" && qd[t, S]) qd[t, S] = 0
+  else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && by[t] == S) { st[t] = was[t]; by[t] = "" }
+  else if (E ~ /^(DONE|BLOCKED|CHANGES|APPROVE|FAIL|MERGE|SENT_BACK|REASSIGNED|WITHDRAWN)$/) by[t] = ""
   for (q = 1; q <= 2; q++) { k = (q == 1 ? r : "*") ":" E; if (!(k in rows)) continue
     nf = split(rows[k], rs, " ")
     for (j = 1; j <= nf; j++) { x = rs[j]; to = x; sub(/.*\|/, "", to); from = substr(x, 1, length(x) - length(to) - 1)
@@ -1135,7 +1154,7 @@ task_check() { # [log]: replay the log through TASK_TABLE; one line per illegal 
     K !~ /^T-/ { next }
     !(K in seen) { seen[K] = 1; old[K] = (D !~ / /) }   # a task that began before dates were logged: its start is not on record
     { before = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; v = step(K, r)
-      if (v != "") { if (old[K]) v = "history"; print toupper(v), NR, K, before, r ":" E; c[v " " before " " r ":" E]++ } }
+      if (v == "") { if ((K in st) && st[K] != before) old[K] = 0 } else { if (old[K] && v == "illegal") v = "history"; print toupper(v), NR, K, before, r ":" E; c[v " " before " " r ":" E]++ } }
     END { for (x in c) print "COUNT", c[x], x }' "${1:-$TEAM_DIR/events.log}"
 }
 
@@ -1147,10 +1166,12 @@ task_state() { # <task> -> one "key value" line per field: the task folded from 
   local i n revs=""; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
   TASK_TABLE=$TASK_TABLE awk -v t="$1" -v devs=" $(dev_seats) " -v revs="$revs " -v l="$LEAD" -v roles="$(task_roles)" "$LEDGER_AWK$LEDGER_FOLD"'
     E == "CANDIDATE_FAIL" && arg("task") == t { sb = K; sbn = NR }
+    E == "CANDIDATE" { x = $0; sub(/.*tasks=/, "", x); if (index(" " x " ", " " t " ")) batch = K }
     K == t { step(t, (S in role) ? role[S] : "?") }
     {   a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/) att[S] = "" }
     K != t { next }
-    { last = E; lastd = D }
+    E != "ILLEGAL_TRANSITION" { last = E; lastd = D }
+    E == "DISPATCH" && arg("round") != "" { round = arg("round") }
     E == "REASSIGNED" { split("", w); split("", q); n = split($0, f, " "); rf = f[n - 2]; rt = f[n]; next }
     E == "MERGE" { sb = ""; merged = $A }
     E == "MERGE" || E == "WITHDRAWN" { split("", w); split("", q); rf = ""; open = 0; next }
@@ -1169,7 +1190,7 @@ task_state() { # <task> -> one "key value" line per field: the task folded from 
       hs = ""; for (s in w) if (w[s]) hs = hs " " s; for (s in q) if (q[s] && !w[s]) hs = hs " " s
       print "task " t; print "state " ((t in st) ? st[t] : "new"); print "last " last; print "last_at " lastd; print "open " (open > 0 ? open : 0)
       print "holders" hs; print "lead " lv; for (s in rv) print "reviewer " s " " rv[s]
-      print "sent_back " (sb != "" ? sb " " sbn : ""); print "merged " merged }' "$TEAM_DIR/events.log" 2>/dev/null || true
+      print "round " round; print "batch " batch; print "sent_back " (sb != "" ? sb " " sbn : ""); print "merged " merged }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 
 cmd_state() { # squad state <task> | --check [log]: the task as the ledger reads it, or every event the table does not allow
@@ -3140,7 +3161,7 @@ watchdog_tick() {
   local now last lastev wait key mk="$TEAM_DIR/observer/.watchdog" agents i name st text p7
   mkdir -p "$mk"; now=$(date +%s)
   # 1. a stall: no team event for stall_alert_minutes, and a verdict, a DONE or a test result is the newest event of a task
-  lastev=$(awk "$LEDGER_AWK"'D ~ / / && S != "observer" && E != "IDLE" && E != "OBSERVE" && E != "STALLED" && E != "NOTIFY_NOT_SHOWN" && E != "NIGHTLY" && E !~ /^SEAT_/ { l = D } END { print l }' "$TEAM_DIR/events.log" 2>/dev/null)
+  lastev=$(awk "$LEDGER_AWK"'D ~ / / && S != "observer" && E != "IDLE" && E != "OBSERVE" && E != "STALLED" && E != "NOTIFY_NOT_SHOWN" && E != "NIGHTLY" && E != "ILLEGAL_TRANSITION" && E !~ /^SEAT_/ { l = D } END { print l }' "$TEAM_DIR/events.log" 2>/dev/null)
   if [ -n "$lastev" ]; then
     last=$(date -j -f '%Y-%m-%d %H:%M:%S' "$lastev" +%s 2>/dev/null || date -d "$lastev" +%s 2>/dev/null || echo "$now")
     agents=$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')
@@ -3327,7 +3348,7 @@ observe_tick() {
   # (the marks too: the merge that closed the last task is no "new event" for the next pass)
   # ticket 033: a timed pass needs a work event since the last pass (hive: 43 passes in 14 h in which nothing happened).
   # The watch's own lines and the observer's are no work; a stall the watch finds is a mark above and brings a pass.
-  local work; work=$(awk "$LEDGER_AWK"'D ~ / / && E !~ /^(OBSERVE|IDLE|STALLED|SEAT_[A-Z_]+)$/ { n++ } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
+  local work; work=$(awk "$LEDGER_AWK"'D ~ / / && E !~ /^(OBSERVE|IDLE|STALLED|ILLEGAL_TRANSITION|SEAT_[A-Z_]+)$/ { n++ } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
   if ! team_has_work; then [ "$last" = 0 ] || { echo "$now" >"$dir/.last-pass"; echo "${marks:-0}" >"$dir/.last-marks"; echo "$work" >"$dir/.last-work"; }; return 0; fi
   prev=$(cat "$dir/.last-marks" 2>/dev/null || echo 0)
   if [ "$last" = 0 ]; then due="first pass"

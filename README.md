@@ -220,36 +220,41 @@ stateDiagram-v2
   open --> open: dev DISPATCH
   blocked --> open: dev DISPATCH
   changes --> open: dev DISPATCH
+  objected --> open: dev DISPATCH
   built --> open: dev DISPATCH
   approved --> open: dev DISPATCH
   open --> built: dev DONE
   blocked --> built: dev DONE
   changes --> built: dev DONE
+  objected --> built: dev DONE
   built --> built: dev DONE
   approved --> approved: dev DONE
   new --> blocked: dev BLOCKED
   open --> blocked: dev BLOCKED
   built --> blocked: dev BLOCKED
   changes --> blocked: dev BLOCKED
+  objected --> blocked: dev BLOCKED
   blocked --> blocked: dev BLOCKED
   built --> changes: lead CHANGES
   approved --> changes: lead CHANGES
   changes --> changes: lead CHANGES
-  built --> changes: reviewer CHANGES
-  approved --> changes: reviewer CHANGES
-  changes --> changes: reviewer CHANGES
+  objected --> changes: lead CHANGES
+  built --> objected: reviewer CHANGES
+  approved --> objected: reviewer CHANGES
+  objected --> objected: reviewer CHANGES
   built --> changes: tester FAIL
   approved --> changes: tester FAIL
   changes --> changes: tester FAIL
+  objected --> changes: tester FAIL
   built --> approved: lead APPROVE
   approved --> approved: lead APPROVE
+  objected --> approved: lead APPROVE
   approved --> merged: lead MERGE
   approved --> approved: lead MERGE_CONFLICT
-  open --> open: lead REASSIGNED
-  blocked --> open: lead REASSIGNED
   built --> changes: any SENT_BACK
   approved --> changes: any SENT_BACK
   changes --> changes: any SENT_BACK
+  objected --> changes: any SENT_BACK
   merged --> [*]
 ```
 
