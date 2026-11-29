@@ -57,7 +57,8 @@ one smoke test per guard and per refusal; the existing suite after each group.
   each one before it is called a defect.
 - Measured, 29 Nov 2026 (local, a live team's log of 9,320 lines; only counts are kept here): old
   readers against new, 24 readers: 4,774 comparisons, 0 differences (the log, and the log with its
-  first 400 lines undated); the queue's `sent`: 960, 0; the token report: 630 lines, same.
+  first 400 lines undated); the verifier's later run on 9,558 lines: 5,584, 2 listed: the report's
+  EVENTS reader prints named fields on purpose (the shown lines are the same); the queue's `sent`: 960, 0; the token report: 630 lines, same.
   `squad state --check`: 17 illegal events: 5 after a MERGE, 3 DONE with no dispatch, 2 APPROVE over
   changes, 4 + 2 MERGE that skips an approval (from built, from changes), 1 tester FAIL on a blocked
   task; 3 unknown names; 30 history (their start was logged before dates). Warn mode: 49 ms for one

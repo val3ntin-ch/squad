@@ -3041,18 +3041,28 @@ fl39 'dev-a T-938 DISPATCH round=1'; : >.team/reports/T-939-test.md
 check "039b (verifier): an event that arrives meanwhile does not hide the warning" grep -q ' tester T-939 ILLEGAL_TRANSITION illegal from=new event=tester:FAIL' .team/events.log
 fl39 'dev-a 1 DISPATCH round=1'
 check "039b (CodeRabbit): task 01 is not task 1" test "$(of39 01 open)$(of39 1 open)" = 01
+cp .team/team.conf "$tmp/conf39s"; printf 'seat squad claude dev -\n' >>.team/team.conf; fl39 'squad T-1 DISPATCH round=1'
+check "039b (CodeRabbit): a dev seat named squad keeps its role" test -z "$(bad39)"
+TEAM_ROLE='' "$squad" "done" squad T-1 DONE >/dev/null 2>&1 || true
+check "039b (CodeRabbit): and gets no warning" refuses grep -q ILLEGAL_TRANSITION .team/events.log
+cp "$tmp/conf39s" .team/team.conf
 # 039b (verifier): the synthetic log makes every move of the table; no program behind the ledger reads a field by its number
 tbl39() { sed -n "/^LEDGER_AWK='/,/lp() }'/p; /^TASK_TABLE='/,/^'/p; /^LEDGER_FOLD='/,/return \"illegal\" }'/p" "$here/../bin/squad"; }
 unused39=$( eval "$(tbl39)"; TASK_TABLE=$TASK_TABLE awk -v roles="lead=lead dev-a=dev dev-b=dev rev=reviewer tester=tester" "$LEDGER_AWK$LEDGER_FOLD"'
-    { b = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; if (step(K, r) == "") { done[b " " r ":" E] = 1; done[b " *:" E] = 1 } }
-    END { for (k in rows) { if (rows[k] !~ /\|[a-z]+$/ && rows[k] !~ /\|[a-z]+ /) continue; n = split(rows[k], q, " ")
-      for (i = 1; i <= n; i++) { m = split(q[i], f, "|"); if (f[m] != "=" && f[1] != "*") for (j = 1; j < m; j++) if (!((f[j] " " k) in done)) print f[j], k } } }' "$fx39" | sort | tr '\n' ';' )
-check "039b (verifier): the synthetic log makes every move of the table ($unused39)" test -z "$unused39"
+    { b = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; if (step(K, r) == "") { done[b " " r ":" E] = 1; done[b " *:" E] = 1; any[r ":" E] = 1; any["*:" E] = 1 } }
+    END { for (k in rows) { n = split(rows[k], q, " ")
+      for (i = 1; i <= n; i++) { m = split(q[i], f, "|"); for (j = 1; j < m; j++) if (f[j] == "*" ? !(k in any) : !((f[j] " " k) in done)) print f[j], k } } }' "$fx39" | sort | tr '\n' ';' )
+check "039b (verifier): the synthetic log uses every row of the table ($unused39)" test -z "$unused39"
+# what it finds: $1 to $9 (also "$(3)", "$ 3") in a program behind the ledger; cut, read or a raw awk on events.log, on its line or
+# at the end of its { } block. What it cannot find: a program in a variable, or a second stage that parses what a reader printed.
 num39() { awk 'BEGIN { RS = "\001" } { x = $0; while (i = index(x, "\"$LEDGER_AWK")) { x = substr(x, i + 12); j = index(x, "\047"); x = substr(x, j + 1); j = index(x, "\047"); p = substr(x, 1, j - 1); x = substr(x, j + 1)
-    gsub(/\$1 == "E"/, "", p); if (match(p, /\$[1-9]/)) print substr(p, RSTART, 40) } }' "$1"; grep -nE 'events\.log' "$1" | grep -E '\| *(cut|while [^|]*read|read) ' | grep -v LEDGER_AWK || true; }
+    gsub(/\$1 == "E"/, "", p); if (match(p, /\$[ (]*[1-9]|split\(\$0, *[a-z]+\)/)) print substr(p, RSTART, 40) } }' "$1"
+  grep -nE 'events\.log' "$1" | grep -E '(^|[^a-z])cut -|\| *(while [^|]*read|read) |read [^|]*< ?["<]' | grep -v LEDGER_AWK || true
+  awk '/events\.log/ { near = NR } /^ *\} \| awk / && near && NR - near < 15 && !/LEDGER_AWK/ { print NR }' "$1"; }
 check "039b (verifier): no field is read by its number behind the ledger, by cut or by read" test -z "$(num39 "$here/../bin/squad")"
-sed 's/S == l \&\& K == t \&\& (E == "APPROVE"/$3 == l \&\& $4 == t \&\& (E == "APPROVE"/' "$here/../bin/squad" >"$tmp/num39"; printf '%s\n' 'cut -f5 "$TEAM_DIR/events.log" | cut -c1-3' >>"$tmp/num39"
-check "039b (verifier): and that check finds both" test "$(num39 "$tmp/num39" | wc -l | tr -d ' ')" = 2
+sed 's/S == l \&\& K == t \&\& (E == "APPROVE"/$3 == l \&\& $4 == t \&\& (E == "APPROVE"/' "$here/../bin/squad" >"$tmp/num39"; printf '%s\n' 'cut -f5 "$TEAM_DIR/events.log"' 'x=$(awk "$LEDGER_AWK"'"'"'{ print $(3) }'"'"' "$TEAM_DIR/events.log")' 'while read -r a b; do :; done <"$TEAM_DIR/events.log"' >>"$tmp/num39"
+sed 's/  } | awk "\$LEDGER_AWK"/  } | awk /' "$here/../bin/squad" >"$tmp/num39b"
+check "039b (verifier): and that check finds each of these" test "$(num39 "$tmp/num39" | wc -l | tr -d ' ')/$(num39 "$tmp/num39b" | wc -l | tr -d ' ')" = 4/1
 # 039b: one parser: no code outside the ledger reads a field of events.log by its position, or tests its date
 check "039b: the date of a log line is tested in one place" test "$(grep -c '\[0-9\]\[0-9\]\[0-9\]\[0-9\]-/' "$here/../bin/squad")" = 1
 check "039b: every awk that reads events.log runs the ledger first" test -z "$(raw39 "$here/../bin/squad")"
