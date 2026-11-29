@@ -385,15 +385,16 @@ log_event() { # <seat> <task> <EVENT> [detail...]
   local seat=$1 task=$2 ev=$3; shift 3
   mkdir -p "$TEAM_DIR"
   local d="$*"; d=${d//$'\n'/ }; d=${d//$'\r'/ }   # one event is one line: a text cannot add a forged event
-  local line v=""; line="$(date '+%Y-%m-%d %H:%M:%S') $seat ${task:--} $ev${d:+ $d}"
-  case "$task:$ev" in T-*:ILLEGAL_TRANSITION) ;; T-*:*) v=$(task_warn "$task" "$line") ;; esac
-  printf '%s\n' "$line" ${v:+"$v"} >>"$TEAM_DIR/events.log"
+  local line v; line="$(date '+%Y-%m-%d %H:%M:%S') $seat ${task:--} $ev${d:+ $d}"
+  printf '%s\n' "$line" >>"$TEAM_DIR/events.log"
+  # after the append: the event is judged at its own place in the log, whatever another seat writes at the same moment
+  case "$task:$ev" in T-*:ILLEGAL_TRANSITION) ;; T-*:*) v=$(task_warn "$task" "$line"); [ -z "$v" ] || printf '%s\n' "$v" >>"$TEAM_DIR/events.log" ;; esac
 }
 
 task_warn() { # <task> <the event's line> -> warn mode (039b): the ILLEGAL_TRANSITION line for an event the table does not allow, or nothing
-  local v; v=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; printf '%s\n' "$2"; } | TASK_TABLE=$TASK_TABLE awk -v t="$1" -v roles="squad=squad $(task_roles 2>/dev/null)" "$LEDGER_AWK$LEDGER_FOLD"'
-    K == t { before = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; v = step(K, r); last = v ? D " " S " " K " ILLEGAL_TRANSITION " v " from=" before " event=" r ":" E : "" }
-    END { print last }' 2>/dev/null) || return 0
+  local v; v=$(TASK_TABLE=$TASK_TABLE LINE=$2 awk -v t="$1" -v roles="squad=squad $(task_roles 2>/dev/null)" "$LEDGER_AWK$LEDGER_FOLD"'
+    K == t { before = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; v = step(K, r); if ($0 == ENVIRON["LINE"]) last = v ? D " " S " " K " ILLEGAL_TRANSITION " v " from=" before " event=" r ":" E : "" }
+    END { print last }' "$TEAM_DIR/events.log" 2>/dev/null) || return 0
   printf '%s' "$v"
 }
 
@@ -1189,6 +1190,8 @@ task_check() { # [log]: replay the log through TASK_TABLE; one line per illegal 
 }
 
 task_state() { # <task> -> one "key value" line per field: the task folded from events.log in one pass
+  local log="$TEAM_DIR/events.log"; [ -e "$log" ] || log=/dev/null   # no event yet: the task is new
+  if [ "$log" != /dev/null ] && { [ ! -f "$log" ] || [ ! -r "$log" ]; }; then die "cannot read $log."; fi
   # holders: dev seats whose dispatch of the task (sent, or queued) has no DONE or BLOCKED after it
   # lead / reviewer: the newest verdict of the lead / of each reviewer seat, with the commit it covers
   # sent_back: the newest failed candidate that names the task, while no MERGE came after it, and its line
@@ -1220,7 +1223,7 @@ task_state() { # <task> -> one "key value" line per field: the task folded from 
       hs = ""; for (s in w) if (w[s]) hs = hs " " s; for (s in q) if (q[s] && !w[s]) hs = hs " " s
       print "task " t; print "state " ((t in st) ? st[t] : "new"); print "last " last; print "last_at " lastd; print "open " (open > 0 ? open : 0)
       print "holders" hs; print "lead " lv; for (s in rv) print "reviewer " s " " rv[s]
-      print "round " round; print "batch " batch; print "sent_back " (sb != "" ? sb " " sbn : ""); print "merged " merged }' "$TEAM_DIR/events.log" 2>/dev/null || true
+      print "round " round; print "batch " batch; print "sent_back " (sb != "" ? sb " " sbn : ""); print "merged " merged }' "$log"
 }
 
 cmd_state() { # squad state <task> | --check [log]: the task as the ledger reads it, or every event the table does not allow
