@@ -3185,7 +3185,7 @@ check "038 (review): a review records the commit its report names" grep -q " rev
 grep -v 'Tested:' "$tmp/r382" >.team/reports/T-382-test.md; "$squad" "done" tester T-382 PASS >"$tmp/o38" 2>&1 || true
 check "038 (review): a PASS whose report names no commit records none" sh -c "tail -1 .team/events.log | grep ' tester T-382 PASS' | grep -qv 'head='"
 check "038 (review): the refusal says what to do with an old PASS" sh -c "'$squad' done lead T-382 APPROVE 2>&1 | grep -q 'dispatch the tester on it again'"
-e38 rev T-385 CHANGES x; e38 rev T-385 CHANGES x; e38 dev-a T-385 DONE x; printf 'x\n' >.team/reports/T-385-contract.md
+e38 rev T-385 CHANGES head=a; e38 rev T-385 CHANGES head=a; e38 dev-a T-385 DONE x; printf 'x\n' >.team/reports/T-385-contract.md
 MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=3 "$squad" dispatch dev-a T-385 >/dev/null 2>&1 || true
 check "038 (verifier): a PASS with no commit in its report says so to the tester" grep -q 'names no commit of T-382.*Tested: task/T-382 @' "$tmp/o38"
 form38() { printf '%s\n' "$1" | cat - "$tmp/r382b" >.team/reports/T-382-test.md; "$squad" "done" tester T-382 PASS >"$tmp/o38" 2>&1 || true; tail -1 .team/events.log | grep -q " tester T-382 PASS .*head=$2"; }   # <the Tested line> <commit>
@@ -3198,6 +3198,11 @@ check "038 (verifier): and gets no note" refuses grep -q 'names commit' "$tmp/o3
 e38 rev T-387 CHANGES x; e38 dev-a T-387 DONE x; e38 lead T-387 CHANGES x; e38 lead T-387 APPROVE x; e38 lead T-387 APPROVE x; printf 'x\n' >.team/reports/T-387-contract.md
 rm -f "$tmp/state"; MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=3 "$squad" dispatch dev-a T-387 >/dev/null 2>&1 || true
 check "038 (verifier): a verdict after the dev's DONE is a new round, the lead's APPROVE logged again is not" grep -q ' dev-a T-387 DISPATCH round=3' .team/events.log
+for c in '' head=a; do e38 rev T-389 CHANGES $c; done; e38 rev T-389 CHANGES head=b; e38 dev-a T-389 DONE x; printf 'x\n' >.team/reports/T-389-contract.md
+rm -f "$tmp/state"; MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=3 "$squad" dispatch dev-a T-389 >/dev/null 2>&1 || true
+check "038 (verifier): a verdict corrected with the commit it names is the same round" grep -q ' dev-a T-389 DISPATCH round=2' .team/events.log
+for c in 'no commit line' 'Reviewed: task/T-382 @ 0000000'; do printf '%s\n' "$c" >.team/reports/T-382-review-1.md; "$squad" "done" rev T-382 APPROVE >"$tmp/o38" 2>&1 || true
+  check "038 (verifier): a review is evidence for no commit, with: $c" sh -c "tail -1 .team/events.log | grep ' rev T-382 APPROVE' | grep -qv 'head=' && grep -q 'names no commit of T-382' '$tmp/o38'"; done
 e38 rev T-388 CHANGES x; e38 dev-a T-388 DONE x; : >.team/reports/T-388-review-1.md; : >.team/reports/T-388-review-2.md; reset_log; rm -f "$tmp/state"
 MOCK_AGENTS='{"result":{"agents":[{"name":"rev","agent_status":"idle","pane_id":"w2:p3"},{"name":"lead","agent_status":"idle","pane_id":"w2:p1"}]}}' MOCK_PANE_TEXT=$'Claude Code\n❯ ' SQUAD_DISPATCH_WAIT=2 "$squad" dispatch rev T-388 >"$tmp/o38r" 2>&1 || true
 check "038 (verifier): the reviewer gets a file name that no review has" grep -qE "agent prompt rev Review task T-388, round 2\. .*write your review to .*/reports/T-388-review-3\.md" "$MOCK_LOG"

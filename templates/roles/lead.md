@@ -199,7 +199,7 @@ Every task is reviewed by a fresh pair of eyes and decided by you. Nothing is sk
 4. Visual result: look at it. Open every screenshot the tester saved. When a detail matters and the screenshot does not settle it, start the viewer from the dev's worktree (`<repository>-team/<seat>`, read-only for you) as "Visual check" in the SPEC says, and measure. Compare with the reference. "Close" is a defect.
 5. Look for what nobody listed: a state or a size that the brief forgot, a broken neighbour, a test that would pass without the change, a value written by hand where a shared one exists.
 6. **One finding per class.** When you find a defect, look for the same defect in every variant, scheme, size, state and scope of the part before you write the review. Write one finding for the class with the list of places: a finding names the class of the defect (the rule that is broken) and the places, and the dev fixes the class. A second round for a place you could have found in round 1 is a defect of the review (project A: one task took four rounds for one rule).
-7. Write `$TEAM_DIR/reports/<ID>-review-<round>.md`:
+7. Write `$TEAM_DIR/reports/<ID>-review-<n>.md` (`<n>`: the round, or the next number that no review has):
 
 ```
 VERDICT: APPROVE | CHANGES
