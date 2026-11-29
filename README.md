@@ -108,6 +108,7 @@ sample_percent 10
 stall_minutes 15
 observe_minutes 20
 verify_hook off
+plan required
 setup pnpm install --frozen-lockfile
 ```
 
@@ -133,6 +134,7 @@ setup pnpm install --frozen-lockfile
 - **done_check** (none): each `done_check <command>` line names a cheap check that a dev runs before DONE, for example `done_check yarn knip`. `squad done <dev> <task> DONE` is refused unless, for each line, that dev has a `squad heavy <dev> <task> -- <command>` run of exactly that command, on the commit the dev's worktree is at, with exit 0. The text is the whole command: a run with one more argument (one test file) or a command that only contains the text does not count, and a `--sample` run does not count. A step of a `--batch` file that is exactly the command counts. The refusal lists each missing check as the command to run, and the commit. The command has no quote, `&&`, `;` or `|` (`team.conf` refuses it: a run is logged without its quotes and could never match): put such a command in a script or a package script and name that. Runs of spaces count as one. A `#` ends the line, as in every `team.conf` line. Only a dev's DONE is checked (not BLOCKED, not the tester's PASS). No `done_check` line: nothing changes.
 - **seat_mcp** (inherit): `seat_mcp none` starts every Claude seat with no MCP server (`claude --strict-mcp-config --mcp-config .team/seats/no-mcp.json`, a file with an empty server list: fewer processes on the machine, and no MCP tools in the seat); `seat_mcp none tester observer` does that only for the seats it names; `seat_mcp inherit` starts each seat with the MCP servers of your Claude Code configuration, as before. It takes effect when a seat starts (`squad up`). Codex seats are not affected: they keep the MCP servers of your Codex configuration.
 - **nightly_workflow** (empty: off): the file name of the GitHub Actions workflow that runs the full suite once a night on the integration branch, for example `nightly_workflow nightly.yml`. With it, `squad nightly` reads the newest scheduled run through `gh`, and `squad watch` asks GitHub every 10 minutes: each new run is one `NIGHTLY PASS` or `NIGHTLY FAIL` event; a failed run is one line to the lead and one notification to you, with the number of failed jobs and the first 5 (name and URL); for more, the line gives the run's URL.
+- **plan required** refuses a task's first dispatch until you approved a plan (`squad plan "<goal>"`, then `squad plan --approve`), also when there is no `PLAN.md`. New teams have it. `plan optional`: a team with no `PLAN.md` works without one; `squad update-conf` writes it into an existing team, so nothing stops there.
 - **verify_hook off** writes `.agents-verify-off` into every team worktree, so a global Stop hook that runs the whole repository's verify at every turn end skips them. The tester's runs are the gate.
 - **session** is the herdr session name (default: the repository's name).
 - **setup** runs once in every new worktree, so each agent can build and test.
@@ -216,13 +218,13 @@ A team needs a tester seat to merge: `squad merge` takes only a candidate that t
 ```mermaid
 stateDiagram-v2
   [*] --> new
-  new --> open: dev DISPATCH
-  open --> open: dev DISPATCH
-  blocked --> open: dev DISPATCH
-  changes --> open: dev DISPATCH
-  objected --> open: dev DISPATCH
-  built --> open: dev DISPATCH
-  approved --> open: dev DISPATCH
+  new --> open: dev DISPATCH [plan_gate]
+  open --> open: dev DISPATCH [plan_gate]
+  blocked --> open: dev DISPATCH [plan_gate]
+  changes --> open: dev DISPATCH [plan_gate]
+  objected --> open: dev DISPATCH [plan_gate]
+  built --> open: dev DISPATCH [plan_gate]
+  approved --> open: dev DISPATCH [plan_gate]
   open --> built: dev DONE
   blocked --> built: dev DONE
   changes --> built: dev DONE

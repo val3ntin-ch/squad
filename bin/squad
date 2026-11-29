@@ -103,6 +103,7 @@ SETUP_CMD=""
 REVIEW_ROUNDS=5
 LEAD=""
 HEAVY_TIMEOUT=20        # minutes a heavy run may hold the lock
+PLAN_MODE=optional      # required: no task starts without an approved PLAN.md, also when the file is missing
 HEAVY_TIMEOUT_DEV=""    # minutes for a dev seat's run (default: heavy_timeout)
 SAMPLE_PERCENT=10       # squad heavy --sample: the share of the tests one dev run takes
 HEAVY_SILENT_MINUTES=5  # a heavy run with no new output and no CPU for this long is hung (0: off)
@@ -171,6 +172,7 @@ load_conf() {
               rest=$((10#$rest))
               case "$kw" in notice_redeliver_minutes) NOTICE_REDELIVER_MINUTES=$rest ;; notice_owner_minutes) NOTICE_OWNER_MINUTES=$rest ;; *) OWNER_REMINDER_HOURS=$rest ;; esac ;;
       notify_os) case "$rest" in on|off) NOTIFY_OS=$rest ;; *) die "team.conf line $line_no: 'notify_os' is on or off." ;; esac ;;
+      plan) case "$rest" in required|optional) PLAN_MODE=$rest ;; *) die "team.conf line $line_no: 'plan' is required or optional." ;; esac ;;
       seat_restart) case "$rest" in on|off) SEAT_RESTART=$rest ;; *) die "team.conf line $line_no: 'seat_restart' is on or off." ;; esac ;;
       done_check) [ -n "$rest" ] || die "team.conf line $line_no: 'done_check' needs the text of a check command, e.g. done_check yarn knip"
                   # the text is compared with a run's command as events.log has it: its words joined by one space, with no quotes
@@ -1061,12 +1063,13 @@ function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = 
 function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
 { lp() }'
 
-# The task lifecycle as data (ticket 039b): <from states> <role:EVENT> <to state>. A '*' is any state or any
+# The task lifecycle as data (ticket 039b): <from states> <role:EVENT> <to state> [<guard>]. A '*' is any state or any
 # role; '=' keeps the state (a fact the ledger records). An event that is in no row is unknown; one whose row
 # does not list the task's state is illegal. Warn mode: both are reported, nothing is refused yet.
+# A guard is a function that gets the task and dies when the event may not happen; task_guards runs it.
 TASK_TABLE='
-new|open|blocked|changes|objected|built  dev:DISPATCH                    open
-approved                                 dev:DISPATCH                    open
+new|open|blocked|changes|objected|built  dev:DISPATCH                    open plan_gate
+approved                                 dev:DISPATCH                    open plan_gate
 open|blocked|changes|objected            dev:DONE                        built
 built                                    dev:DONE                        built
 approved                                 dev:DONE                        approved
@@ -1083,8 +1086,12 @@ approved                                 lead:MERGE_CONFLICT             approve
 *                                        lead:REASSIGNED                 =
 built|approved|changes|objected          *:SENT_BACK                     changes
 open|blocked                             *:SENT_BACK                     =
-*                                        tester:DISPATCH                 =
-*                                        reviewer:DISPATCH               =
+*                                        tester:DISPATCH                 = plan_gate
+*                                        reviewer:DISPATCH               = plan_gate
+*                                        lead:DISPATCH                   = plan_gate
+*                                        planner:DISPATCH                = plan_gate
+*                                        critic:DISPATCH                 = plan_gate
+*                                        observer:DISPATCH               = plan_gate
 *                                        tester:CONTRACT                 =
 *                                        dev:CONTRACT_DEFERRED           =
 *                                        tester:PASS                     =
@@ -1122,7 +1129,7 @@ open|blocked                             *:SENT_BACK                     =
 # "unknown". Roles come from -v roles="<seat>=<role> ...".
 LEDGER_FOLD='
 BEGIN { n = split(ENVIRON["TASK_TABLE"], tl, "\n")
-  for (i = 1; i <= n; i++) { if (split(tl[i], c, " ") != 3) continue; ev = c[2]; known[substr(ev, index(ev, ":") + 1)] = 1; rows[ev] = rows[ev] " " c[1] "|" c[3] }
+  for (i = 1; i <= n; i++) { if (split(tl[i], c, " ") < 3) continue; ev = c[2]; known[substr(ev, index(ev, ":") + 1)] = 1; rows[ev] = rows[ev] " " c[1] "|" c[3] }
   m = split(roles, rp, " "); for (i = 1; i <= m; i++) { p = index(rp[i], "="); role[substr(rp[i], 1, p - 1)] = substr(rp[i], p + 1) } }
 function step(t, r,   cur, k, rs, j, x, nf, from, to, q, first) {
   cur = (t in st) ? st[t] : "new"
@@ -1143,8 +1150,12 @@ function step(t, r,   cur, k, rs, j, x, nf, from, to, q, first) {
 
 task_diagram() { # the moves of TASK_TABLE as a Mermaid diagram (README)
   printf 'stateDiagram-v2\n  [*] --> new\n'
-  awk 'NF == 3 && $3 != "=" { sub(/^\*:/, "any ", $2); sub(/:/, " ", $2); n = split($1, f, "|"); for (i = 1; i <= n; i++) print "  " f[i] " --> " $3 ": " $2 }' <<<"$TASK_TABLE"
+  awk 'NF >= 3 && $3 != "=" { sub(/^\*:/, "any ", $2); sub(/:/, " ", $2); n = split($1, f, "|"); for (i = 1; i <= n; i++) print "  " f[i] " --> " $3 ": " $2 (NF > 3 ? " [" $4 "]" : "") }' <<<"$TASK_TABLE"
   printf '  merged --> [*]\n'
+}
+
+task_guards() { # <role> <EVENT> <task>: run the guards the table names for this event
+  local g; for g in $(awk -v e="$1:$2" '$2 == e && NF > 3 { print $4 }' <<<"$TASK_TABLE" | sort -u); do "$g" "$3"; done
 }
 
 task_roles() { local i n out=""; n=$(seat_count); for ((i = 0; i < n; i++)); do out="$out ${S_NAME[$i]}=${S_ROLE[$i]}"; done; echo "${out# }"; }
@@ -1247,7 +1258,7 @@ cmd_dispatch() {
   # the gate holds a task's first start; a task already under way (its test, review, a fix) goes on
   # (started = real work on it: a run, a report, a verdict; a dispatch that failed does not count)
   awk -v t="$task" "$LEDGER_AWK"'K == t && E ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|HEAVY_START|HEAVY_END|BLOCKED|CONTRACT|DONE-FOR-SWITCH)$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null && started=1
-  [ "$started" = 1 ] || plan_gate "$task"
+  [ "$started" = 1 ] || task_guards "$role" DISPATCH "$task"
   round=$(review_round "$task")
   # the round limit: a later round is refused; the owner is told once per task and limit (027)
   # (not a task whose newest verdict of the lead is APPROVE: it goes back to its dev when its candidate fails)
@@ -1322,7 +1333,7 @@ cmd_dispatch() {
   fi
   [ "$ready" = 1 ] || wait_ready "$seat" "$kind" 5 || { log_event "$seat" "$task" DISPATCH_FAILED "not at its prompt"; die "$seat is not at its prompt (a menu, a dialog or its start screen). Read its pane: squad herdr agent read $seat --source visible"; }
   # logged before the task is sent: a fast seat's report can never come before its dispatch
-  [ "$started" = 1 ] || plan_gate "$task"   # again: the plan may have changed during the waits above
+  [ "$started" = 1 ] || task_guards "$role" DISPATCH "$task"   # again: the plan may have changed during the waits above
   if held; then return 0; fi
   reassign_commit "$seat" "$task"
   log_event "$seat" "$task" DISPATCH "$([ "${CONTRACT_TEXT:-0}" = 1 ] && printf 'contract=1 ')round=$round${model:+ model=$model} $(usage_tag)"
@@ -1921,9 +1932,10 @@ cmd_plan() {
   esac
 }
 
-plan_gate() { # <task>: dies when the task's plan is not approved (only in a team with a planner)
-  [ -n "$(first_role planner)" ] || return 0
+plan_gate() { # <task>: dies when the task's plan is not approved (in a team with a planner, or with 'plan required')
+  [ "$PLAN_MODE" = required ] || [ -n "$(first_role planner)" ] || return 0
   local f="$TEAM_DIR/PLAN.md" fp
+  [ "$PLAN_MODE" != required ] || [ -f "$f" ] || die "no task starts without an approved plan ('plan required' in team.conf) and there is no PLAN.md: start it with squad plan \"<goal>\", then ${OWNER_NAME}: squad plan --approve."
   # a team that started before the planner has no PLAN.md: its work goes on, and only new features need a plan;
   # a new team gets a draft PLAN.md at init, so nothing starts there before the owner approves it
   [ ! -f "$f" ] || plan_approved "$f" || die "no task starts before $OWNER_NAME approves the plan: ${f#"$REPO"/} (the planner: squad plan \"<goal>\"; ${OWNER_NAME}: squad plan --approve)."
@@ -3676,7 +3688,7 @@ cmd_init() {
   mkdir -p "$(dirname "$exclude")"
   grep -qxF '.team/' "$exclude" 2>/dev/null || printf '.team/\n' >>"$exclude"
 
-  update_conf
+  CONF_NEW=$new_conf update_conf
   load_conf
   # a new team starts with a draft plan: no task starts before the planner proves it and the owner approves it
   [ "$new_conf" = 1 ] && grep -qE '^[[:space:]]*seat[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+planner([[:space:]]|$)' "$TEAM_DIR/team.conf" 2>/dev/null && [ ! -f "$TEAM_DIR/PLAN.md" ] \
@@ -3733,6 +3745,7 @@ update_conf_locked() {
     grep -qE "^[[:space:]]*$key([[:space:]]|$)" "$conf" && continue
     [ "$key" != rounds ] || ! grep -qE '^[[:space:]]*round_limit([[:space:]]|$)' "$conf" || continue   # the same setting under its other name
     [ "$key" = setup ] && [ -z "$rest" ] && rest=$(detect_setup)
+    [ "$key" != plan ] || [ "${CONF_NEW:-0}" = 1 ] || rest=optional   # a team that already works is not stopped
     adds="$adds$key${rest:+ $rest}"$'\n'
   done <"$src"
   # seats: each role of the preset that team.conf has no seat for

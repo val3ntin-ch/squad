@@ -322,6 +322,15 @@ check "new creates a project with the shipped default team" "$squad" new proj4
 cd proj4; reset_log
 check "init creates the goal, the decisions log and the task template" test -f .team/GOAL.md -a -f .team/DECISIONS.md -a -f .team/tasks/_TEMPLATE.md
 check "a new team starts with a draft plan (no task before the owner approves it)" grep -qx 'Status: draft' .team/PLAN.md
+# 042: plan required: a new team has the setting; with no PLAN.md the first dispatch is refused and names the command
+check "042: a new team has plan required" grep -qx 'plan required' .team/team.conf
+mv .team/PLAN.md "$tmp/PLAN042"; p42=$("$squad" dispatch dev-a T-042 2>&1 || true)
+check "042: with no PLAN.md the first dispatch is refused with the command that starts the plan" sh -c "printf '%s' \"\$1\" | grep -q 'squad plan \"<goal>\"' && ! grep -q 'agent prompt dev-a' '$MOCK_LOG'" _ "$p42"
+sed -i.bak 's/^plan required/plan optional/' .team/team.conf; p42=$("$squad" dispatch dev-a T-042 2>&1 || true)
+check "042: with plan optional a missing PLAN.md stops nothing (the contract comes first)" sh -c "! printf '%s' \"\$1\" | grep -q 'squad plan'" _ "$p42"
+sed -i.bak 's/^plan optional/plan maybe/' .team/team.conf
+check "042: plan is required or optional" refuses "$squad" status
+mv .team/team.conf.bak .team/team.conf; sed -i.bak 's/^plan .*/plan required/' .team/team.conf; rm -f .team/team.conf.bak; mv "$tmp/PLAN042" .team/PLAN.md; rm -f .team/seats/*.pending/* 2>/dev/null || true
 printf '# Plan: tests\n\nStatus: approved by the owner 2026-11-16 10:00\n' >.team/PLAN.md   # the dispatch tests below start tasks
 mkdir -p "$HOME/.config/squad/approvals"; { shasum -a 256 .team/PLAN.md 2>/dev/null || sha256sum .team/PLAN.md; } | cut -d' ' -f1 >"$HOME/.config/squad/approvals/proj4-PLAN.md.sha256"   # the owner's seal
 check "up starts the shipped team" "$squad" up
@@ -639,6 +648,7 @@ check "the planner has its own tab, plan" grep -q 'tab create --workspace .* --l
 check "the plan tab has two agents: Claude plans, GPT Sol critiques with -a never" sh -c "grep -qE '^herdr agent start planner --kind claude .* --model claude-fable-5-2' '$MOCK_LOG' && grep -qE '^herdr agent start plan-gpt --kind codex .* -m gpt-6.1-sol .*-a never' '$MOCK_LOG'"
 # ---- 012: the plan -----------------------------------------------------------------
 cp .team/PLAN.md "$tmp/plan.keep"; rm -f .team/PLAN.md
+sed -i.bak 's/^plan required/plan optional/' .team/team.conf; rm -f .team/team.conf.bak   # 042: a team from before the planner has plan optional
 sha() { { shasum -a 256 "$1" 2>/dev/null || sha256sum "$1"; } | cut -d' ' -f1; }
 # the owner types APPROVE at a terminal: the tests give the command a pseudo-terminal
 approve() { if script --version 2>/dev/null | grep -q util-linux; then (sleep 2; printf 'APPROVE\n'; sleep 2) | script -qec "$squad plan --approve" /dev/null; else (sleep 2; printf 'APPROVE\n'; sleep 2) | script -q /dev/null "$squad" plan --approve; fi; }
@@ -1003,6 +1013,9 @@ rounds 4
 setup npm ci
 OLDCONF
 cd old
+cp .team/team.conf "$tmp/old42"; o42=$("$squad" update-conf); 
+check "042: update-conf writes plan optional into an existing team and says so" sh -c "grep -qx 'plan optional' .team/team.conf && printf '%s' \"\$1\" | grep -q 'plan optional'" _ "$o42"
+cp "$tmp/old42" .team/team.conf
 check "update-conf adds what an old team.conf lacks and says so" sh -c "'$squad' update-conf | grep -q 'line(s) added from preset .default.'"
 check "it adds the new settings" sh -c "for k in heavy_timeout heavy_timeout_dev sample_percent verify_hook consult stall_minutes observe_minutes escalate_model; do grep -qE \"^\$k \" .team/team.conf || exit 1; done"
 check "it adds the GPT reviewer for the team's own devs, and the observer" sh -c "grep -qE '^seat rev-gpt codex reviewer dev-a,dev-b -m gpt-6.1-sol' .team/team.conf && grep -qE '^seat +observer +claude +observer' .team/team.conf"
@@ -3001,7 +3014,7 @@ cp .team/events.log "$tmp/ev39c"
 fl39() { : >.team/events.log; local l n=10; for l in "$@"; do n=$((n + 1)); printf '2026-11-29 10:00:%s %s\n' "$n" "$l" >>.team/events.log; done; }   # <line...>: a log of its own
 bad39() { "$squad" state --check | grep -v '^COUNT' | awk '{ print $1, $4, $5 }' | tr '\n' ';'; }
 of39() { "$squad" state "$1" | sed -n "s/^$2 //p"; }
-miss39=""; for n in $(grep -oE 'log_event "[^"]*" "[^"]*" [A-Z_]+' "$here/../bin/squad" | awk '{ print $NF }' | grep -vE '^(CANDIDATE|PLAN_)' | sort -u) SEAT_DEAD SEAT_LOGIN SEAT_STALLED SEAT_BLOCKED; do grep -qE "^[^ ]+ +[a-z*]+:$n +[^ ]+\$" "$here/../bin/squad" || miss39="$miss39 $n"; done
+miss39=""; for n in $(grep -oE 'log_event "[^"]*" "[^"]*" [A-Z_]+' "$here/../bin/squad" | awk '{ print $NF }' | grep -vE '^(CANDIDATE|PLAN_)' | sort -u) SEAT_DEAD SEAT_LOGIN SEAT_STALLED SEAT_BLOCKED; do grep -qE "^[^ ]+ +[a-z*]+:$n +[^ ]+( [a-z_]+)?\$" "$here/../bin/squad" || miss39="$miss39 $n"; done
 check "039b (review): each event squad logs for a task is in the table" test -z "$miss39"
 fl39 'dev-a T-1 DISPATCH round=1' 'dev-a T-1 DONE x' 'rev T-1 CHANGES head=a' 'lead T-1 APPROVE head=a' 'lead T-1 MERGE a'
 check "039b (review): the lead may overrule a reviewer's CHANGES (roles/lead.md)" test -z "$(bad39)"
@@ -3031,6 +3044,14 @@ printf '%s\n' "x=\$(awk '\$3 == s { n++ }" "  END { print n }' \"\$TEAM_DIR/even
 check "039b: and that check finds a raw reader" test "$(raw39 "$tmp/raw39")" = 1
 # 039b: the README diagram is the table
 check "039b: squad state --diagram prints the table's moves" sh -c "'$squad' state --diagram | grep -qx '  built --> approved: lead APPROVE'"
+# 042: a guard is a column of the table, and dispatch runs what the table names
+check "042: the first dispatch of every role is guarded by the plan in the table" sh -c "test \"\$(awk '/^TASK_TABLE=/ { p = 1 } p && \$2 ~ /:DISPATCH\$/ { n++; if (\$4 == \"plan_gate\") g++ } p && /^.\$/ { exit } END { print (n > 0 && n == g) }' '$here/../bin/squad')\" = 1"
+check "042: the diagram shows the guard" sh -c "'$squad' state --diagram | grep -qxF '  new --> open: dev DISPATCH [plan_gate]'"
+sed 's/ plan_gate$//' "$here/../bin/squad" >"$tmp/nogate"; chmod +x "$tmp/nogate"; mkdir -p "$tmp/ng/bin"; cp "$tmp/nogate" "$tmp/ng/bin/squad"; cp -R "$here/../presets" "$here/../templates" "$tmp/ng/"
+cp .team/team.conf "$tmp/conf42"; printf 'plan required\n' >>.team/team.conf; mv .team/PLAN.md "$tmp/plan42b" 2>/dev/null || true
+g42=$("$squad" dispatch dev-a T-942 2>&1 || true); n42=$("$tmp/ng/bin/squad" dispatch dev-a T-942 2>&1 || true)
+check "042: dispatch refuses because the table names the guard, and only then" sh -c "printf '%s' \"\$1\" | grep -q 'plan required' && ! printf '%s' \"\$2\" | grep -q 'plan required'" _ "$g42" "$n42"
+cp "$tmp/conf42" .team/team.conf; mv "$tmp/plan42b" .team/PLAN.md 2>/dev/null || true; rm -f .team/seats/*.pending/* 2>/dev/null || true
 check "039b: the README has exactly that diagram" sh -c "'$squad' state --diagram >'$tmp/dia39'; test -s '$tmp/dia39' && awk '/^stateDiagram-v2/ { p = 1 } p && /^\`\`\`/ { exit } p' '$here/../README.md' | cmp - '$tmp/dia39'"
 echo
 echo "$pass passed, $fail failed"
