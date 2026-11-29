@@ -52,6 +52,8 @@ case "$1 $2" in
                 elif [ "${MOCK_DYNAMIC:-}" = 1 ]; then st=$(cat "$(dirname "$MOCK_LOG")/state" 2>/dev/null || echo idle)
                   if [ "$st" = working ]; then printf '✻ Working… (esc to interrupt)\n❯ \n'; else printf 'Claude Code\n❯ \n'; fi
                 fi ;;
+  # MOCK_REDRAW=<file>: a resize makes the pane draw its screen again (the broken one, MOCK_PANE_FILE, goes); a stale resize changes nothing
+  "pane resize") if [ -n "${MOCK_NO_RESIZE:-}" ]; then echo '{"result":{"resize":{"changed":false}}}'; else [ -z "${MOCK_REDRAW:-}" ] || rm -f "$MOCK_REDRAW"; echo '{"result":{"resize":{"changed":true}}}'; fi ;;
   "agent send-keys") echo '{}' ;;
   # MOCK_BUSY_PANES: panes whose program runs; any other pane has only its shell
   # MOCK_CMDLINE: the command line of the program in every pane (MOCK_CMDLINE_PANE: only in this one)
@@ -954,6 +956,15 @@ check "046 (CodeRabbit 2): a failed agent list after /exit starts nothing" sh -c
 # 046 (CodeRabbit 2): a pane that never answers is not a free pane
 MOCK_CMDLINE_AFTER=-0 MOCK_AGENTS=$none46 MOCK_CMDLINE=$bare46 up46 || true
 check "046 (CodeRabbit 2): an unlisted seat whose pane gives no answer gets no key" sh -c "! grep -qE 'agent (prompt|start|send-keys) dev-b|pane run w5:p3 ' '$MOCK_LOG' && grep -q 'dev-b: .*could not be checked' '$tmp/up46'"
+# 046 (trial): herdr resizes a restored pane while its agent draws, and the prompt is drawn over (real screen, 29 Nov 2026)
+brk46() { printf '     more.\n──────────────\n──Haiku 5.5  5h   —    7d ░░░░░   7%%──\n─ ⏵⏵ auto mode on (shift+tab to cycle) ─\n' >"$tmp/brk46"; }
+brk46; MOCK_PANE_FILE="$tmp/brk46" MOCK_REDRAW="$tmp/brk46" MOCK_AGENTS=$(b46 idle) MOCK_AGENTS_GONE=$none46 MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT=$rdy46 up46 1 || true
+check "046 (trial): a broken screen is drawn again by a resize and its exact undo, then the seat is repaired" sh -c "grep -E '^herdr pane resize --pane w5:p3 ' '$MOCK_LOG' | sed -n 's/.*--direction \([a-z]*\).*/\1/p' | tr '\n' ' ' | grep -qx 'left right ' && grep -q 'agent prompt dev-b /exit' '$MOCK_LOG' && grep -q 'agent start dev-b' '$MOCK_LOG'"
+brk46; MOCK_NO_RESIZE=1 MOCK_PANE_FILE="$tmp/brk46" MOCK_AGENTS=$(b46 idle) MOCK_CMDLINE=$bare46 up46 1 || true
+check "046 (trial): a pane that cannot be resized is left alone: no undo, no key" sh -c "! grep -qE 'pane resize .*--direction (right|down)' '$MOCK_LOG' && ! grep -qE 'agent (prompt|start|send-keys) dev-b' '$MOCK_LOG'"
+MOCK_AGENTS=$(b46 idle) MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT="$(printf 'Claude Code\n❯ draft')" up46 1 || true
+check "046 (trial): a screen that shows its prompt is never resized" refuses grep -q 'pane resize' "$MOCK_LOG"
+rm -f "$tmp/brk46"
 # 046 (review): a seat left as it is is not briefed and gets no restart note
 l46='{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w5:p1","workspace_id":"w5","agent":"claude"}]}}'
 rm -f .team/.briefed/lead; : >.team/seats/lead.resumed; MOCK_AGENTS=$l46 MOCK_PANE_TEXT=$rdy46 up46 || true
