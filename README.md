@@ -225,12 +225,12 @@ stateDiagram-v2
   objected --> open: dev DISPATCH [plan_gate]
   built --> open: dev DISPATCH [plan_gate]
   approved --> open: dev DISPATCH [plan_gate]
-  open --> built: dev DONE
-  blocked --> built: dev DONE
-  changes --> built: dev DONE
-  objected --> built: dev DONE
-  built --> built: dev DONE
-  approved --> approved: dev DONE
+  open --> built: dev DONE [rows_gate]
+  blocked --> built: dev DONE [rows_gate]
+  changes --> built: dev DONE [rows_gate]
+  objected --> built: dev DONE [rows_gate]
+  built --> built: dev DONE [rows_gate]
+  approved --> approved: dev DONE [rows_gate]
   new --> blocked: dev BLOCKED
   open --> blocked: dev BLOCKED
   built --> blocked: dev BLOCKED
@@ -248,9 +248,9 @@ stateDiagram-v2
   approved --> changes: tester FAIL
   changes --> changes: tester FAIL
   objected --> changes: tester FAIL
-  built --> approved: lead APPROVE
-  approved --> approved: lead APPROVE
-  objected --> approved: lead APPROVE
+  built --> approved: lead APPROVE [evidence_gate]
+  approved --> approved: lead APPROVE [evidence_gate]
+  objected --> approved: lead APPROVE [evidence_gate]
   approved --> merged: lead MERGE
   approved --> approved: lead MERGE_CONFLICT
   built --> changes: any SENT_BACK

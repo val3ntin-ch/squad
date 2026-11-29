@@ -95,6 +95,11 @@ check() { # <description> <command...>
   local d=$1; shift
   if "$@" >/dev/null 2>&1; then pass=$((pass + 1)); echo "ok   $d"; else fail=$((fail + 1)); echo "FAIL $d"; fi
 }
+evid() { # <task>: the tester's PASS and a reviewer's verdict on the task's commit, as the lead's APPROVE needs them (038)
+  local h r; h=$(git rev-parse -q --verify "refs/heads/task/$1") || return 0; r=$(awk '$1 == "seat" && $4 == "reviewer" { print $2; exit }' .team/team.conf)
+  printf '%s tester %s PASS head=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" "$h" >>.team/events.log
+  [ -z "$r" ] || printf '%s %s %s CHANGES head=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$r" "$1" "$h" >>.team/events.log
+}
 refuses() { ! "$@"; }
 log_has() { grep -qF -- "$1" "$MOCK_LOG"; }
 wait_log() { local k=0; until log_has "$1"; do k=$((k + 1)); [ "$k" -lt 80 ] || return 1; sleep 0.1; done; }   # a line a background command writes
@@ -507,9 +512,9 @@ check "the next dispatch puts the seat back on its own model" sh -c "MOCK_DYNAMI
 
 # 027 · the round limit is in code: round 5 goes out, round 6 is refused and the owner is told once
 reset_log; rm -f "$tmp/state"; printf 'x\n' >.team/reports/T-R27-contract.md
-for r in 1 2 3 4; do printf 'VERDICT: CHANGES\n' >".team/reports/T-R27-review-$r.md"; done
+for r in 1 2 3 4; do printf 'VERDICT: CHANGES\n' >".team/reports/T-R27-review-$r.md"; printf '%s rev-gpt T-R27 CHANGES x\n%s dev-a T-R27 DONE x\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(date '+%Y-%m-%d %H:%M:%S')" >>.team/events.log; done
 check "027: a dispatch of round 5 (the limit) goes out" env MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch dev-a T-R27
-printf 'VERDICT: CHANGES\n' >.team/reports/T-R27-review-5.md; reset_log; rm -f "$tmp/state"
+printf 'VERDICT: CHANGES\n' >.team/reports/T-R27-review-5.md; printf '%s lead T-R27 CHANGES x\n' "$(date '+%Y-%m-%d %H:%M:%S')" >>.team/events.log; reset_log; rm -f "$tmp/state"
 check "027: a dispatch of round 6 is refused with a message" sh -c "out=\$(MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 '$squad' dispatch dev-a T-R27 2>&1); test \$? != 0 && printf '%s' \"\$out\" | grep -q 'T-R27 is at round 6: the round limit is 5'"
 check "027: the refusal is logged as ROUND_LIMIT" ev ' dev-a T-R27 ROUND_LIMIT round=6 limit=5$'
 check "027: nothing is sent to the seat" refuses log_has "agent prompt dev-a"
@@ -1456,11 +1461,11 @@ printf '# CANDIDATE-1\n## Acceptance\n| # | Check |\n|---|---|\n| 1 | the suite 
 printf '  # the commit the checks see\ngit rev-parse HEAD >%s/seen\n   \n' "$tmp" >.team/tasks/CANDIDATE-1.checks   # an indented comment and a blank line count as no check
 check "018: a candidate is refused for a task the lead did not approve" refuses "$squad" candidate CANDIDATE-1 T-910 T-911
 printf 'x\n' >.team/reports/T-910-review-1.md; printf 'x\n' >.team/reports/T-911-review-1.md
-"$squad" "done" lead T-910 APPROVE >/dev/null 2>&1; "$squad" "done" lead T-911 APPROVE >/dev/null 2>&1
+evid T-910; evid T-911; "$squad" "done" lead T-910 APPROVE >/dev/null 2>&1; "$squad" "done" lead T-911 APPROVE >/dev/null 2>&1
 check "018: an approval records the exact task commit" grep -qE " lead T-910 APPROVE .*head=$(git -C "$DB" rev-parse task/T-910)" .team/events.log
 git -C "$DB" switch -q task/T-911 && echo c >>"$DB/t911.txt" && git -C "$DB" commit -qam "T-911 after review"
 check "018: a task changed after its approval stays out of a candidate" refuses "$squad" candidate CANDIDATE-1 T-910 T-911
-"$squad" "done" lead T-911 APPROVE >/dev/null 2>&1
+evid T-911; "$squad" "done" lead T-911 APPROVE >/dev/null 2>&1
 check "018: the lead builds the candidate from the approved commits" "$squad" candidate CANDIDATE-1 T-910 T-911
 cand=$(git -C "$I" rev-parse candidate/CANDIDATE-1 2>/dev/null || echo none)
 check "018: the candidate holds the base and both task commits" sh -c "for c in $base0 $(git -C "$DB" rev-parse task/T-910) $(git -C "$DB" rev-parse task/T-911); do git -C '$I' merge-base --is-ancestor \$c '$cand' || exit 1; done"
@@ -1519,7 +1524,7 @@ check "018: the integration worktree shows the merged files" test -f "$I/t911.tx
 check "018: the report shows the promoted candidate as merged" grep -qE 'CANDIDATE-1 +merged' <<<"$(printf q | "$squad" report --live 2>/dev/null || true)"
 # a base that moved after the candidate was built stops the promotion
 git -C "$DB" switch -q -c task/T-912 team/integration && echo e >"$DB/t912.txt" && git -C "$DB" add t912.txt && git -C "$DB" commit -qm "T-912"
-printf 'x\n' >.team/reports/T-912-review-1.md; "$squad" "done" lead T-912 APPROVE >/dev/null 2>&1
+printf 'x\n' >.team/reports/T-912-review-1.md; evid T-912; "$squad" "done" lead T-912 APPROVE >/dev/null 2>&1
 cp .team/tasks/CANDIDATE-1.md .team/tasks/CANDIDATE-2.md; printf 'true\n' >.team/tasks/CANDIDATE-2.checks
 "$squad" candidate CANDIDATE-2 T-912 >/dev/null 2>&1 || true
 "$squad" heavy tester CANDIDATE-2 --batch .team/tasks/CANDIDATE-2.checks >/dev/null 2>&1 || true
@@ -2467,7 +2472,7 @@ I="$tmp/b28-team/integration"; DA="$tmp/b28-team/dev-a"
 for k in 1 2 3; do
   git -C "$DA" switch -q -c "task/T-$k" team/integration && echo "$k" >"$DA/t$k.txt" && git -C "$DA" add "t$k.txt" && git -C "$DA" commit -qm "T-$k"
   printf '%s dev-a T-%s DISPATCH round=1\n%s dev-a T-%s DONE\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$k" "$(date '+%Y-%m-%d %H:%M:%S')" "$k" >>.team/events.log
-  printf 'x\n' >".team/reports/T-$k-review-1.md"; "$squad" "done" lead "T-$k" APPROVE >/dev/null 2>&1 || true
+  printf 'x\n' >".team/reports/T-$k-review-1.md"; evid "T-$k"; "$squad" "done" lead "T-$k" APPROVE >/dev/null 2>&1 || true
 done
 printf '# CANDIDATE-1\n## Acceptance\n| # | Check |\n|---|---|\n| 1 | the suite passes |\n' >.team/tasks/CANDIDATE-1.md
 printf 'echo one\ntest ! -f t2.txt || { echo t2 breaks the suite; exit 3; }\necho three\n' >.team/tasks/CANDIDATE-1.checks
@@ -2524,7 +2529,7 @@ check "trial 6: a rebuild from a candidate with no failed step on record says so
 task28() { # <n> <start point>: task/T-<n> with one commit, done by dev-a and approved by the lead
   git -C "$DA" switch -q -c "task/T-$1" "$2" && echo "$1" >"$DA/t$1.txt" && git -C "$DA" add "t$1.txt" && git -C "$DA" commit -qm "T-$1"
   printf '%s dev-a T-%s DISPATCH round=1\n%s dev-a T-%s DONE\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >>.team/events.log
-  printf 'x\n' >".team/reports/T-$1-review-1.md"; "$squad" "done" lead "T-$1" APPROVE >/dev/null 2>&1 || true
+  printf 'x\n' >".team/reports/T-$1-review-1.md"; evid "T-$1"; "$squad" "done" lead "T-$1" APPROVE >/dev/null 2>&1 || true
 }
 task28 5 team/integration; task28 6 team/integration; task28 7 task/T-5; task28 8 team/integration   # T-7 is branched from T-5
 cp .team/tasks/CANDIDATE-1.md .team/tasks/CANDIDATE-5.md; printf 'true\n' >.team/tasks/CANDIDATE-5.checks
@@ -2550,7 +2555,7 @@ check "028: with the dependent task left out too, the candidate is built and hol
 check "028: a built rebuild keeps its copied brief and check list" test -f .team/tasks/CANDIDATE-6.md -a -f .team/tasks/CANDIDATE-6.checks
 check "028: the dependent task may be left out alone (the task it was branched from stays)" sh -c "'$squad' candidate CANDIDATE-7 --from CANDIDATE-5 --without T-7 >/dev/null 2>&1 && grep -q ' lead CANDIDATE-7 CANDIDATE .*tasks=T-5 T-6 T-8\$' .team/events.log"
 old6=$(git -C "$I" rev-parse task/T-6)
-git -C "$DA" switch -q task/T-6 && echo more >>"$DA/t6.txt" && git -C "$DA" commit -qam "T-6 again"; "$squad" "done" lead T-6 APPROVE >/dev/null 2>&1 || true
+git -C "$DA" switch -q task/T-6 && echo more >>"$DA/t6.txt" && git -C "$DA" commit -qam "T-6 again"; evid T-6; "$squad" "done" lead T-6 APPROVE >/dev/null 2>&1 || true
 new6=$(git -C "$I" rev-parse task/T-6)
 "$squad" candidate CANDIDATE-8 --from CANDIDATE-5 --without T-8 >"$tmp/cout" 2>&1 && crc=0 || crc=$?
 check "028: a kept task with a newer approved commit than the earlier candidate carried is refused; the message names the task and both commits" sh -c "[ $crc != 0 ] && [ $old6 != $new6 ] && grep -q 'T-6 .*$old6.*$new6' '$tmp/cout'"
@@ -2884,7 +2889,7 @@ check "033: a failed queued second copy does not free the first" grep -q 'T-337 
 printf '10:00:00 dev-a T-338 DISPATCH\n' >>.team/events.log
 check "033: a dispatch line of an older squad (no date) holds the task" grep -q 'T-338 is with dev-a' <<<"$(d33 dev-b T-338)"
 e33 dev-a T-339 DISPATCH round=1; printf 'x\n' >.team/reports/T-339-contract.md
-for r in 1 2 3 4 5; do printf 'VERDICT: CHANGES\n' >".team/reports/T-339-review-$r.md"; done
+for r in 1 2 3 4 5; do printf 'VERDICT: CHANGES\n' >".team/reports/T-339-review-$r.md"; printf '%s rev T-339 CHANGES x\n%s dev-a T-339 DONE x\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(date '+%Y-%m-%d %H:%M:%S')" >>.team/events.log; done
 d33 dev-b T-339 --reassign >/dev/null
 check "033: a --reassign that is refused for another reason moves nothing" sh -c "! grep -q ' T-339 REASSIGNED' .team/events.log"
 e33 dev-b T-346 DISPATCH round=1; rm -f "$tmp/state"
@@ -2905,7 +2910,7 @@ e33 dev-b T-349 DISPATCH round=1; e33 lead T-349 REASSIGNED "dev-b -> dev-a"; e3
 check "033: once the new dev reports, the old holder holds nothing" refuses grep -q 'is with' <<<"$(d33 dev-b T-349)"
 printf 'x\n' >.team/reports/T-347-contract.md; e33 dev-a T-347 DONE; echo working >"$tmp/state"
 MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_WAIT=3 "$squad" dispatch dev-a T-347 >/dev/null 2>&1 || true
-for r in 1 2 3 4 5; do printf 'VERDICT: CHANGES\n' >".team/reports/T-347-review-$r.md"; done
+for r in 1 2 3 4 5; do printf 'VERDICT: CHANGES\n' >".team/reports/T-347-review-$r.md"; printf '%s rev T-347 CHANGES x\n%s dev-a T-347 DONE x\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(date '+%Y-%m-%d %H:%M:%S')" >>.team/events.log; done
 echo idle >"$tmp/state"
 k=0; until grep -q ' dev-a T-347 DISPATCH_FAILED' .team/events.log || [ $k -ge 100 ]; do sleep 0.1; k=$((k + 1)); done
 check "033: a queued delivery that squad refuses ends with DISPATCH_FAILED and holds nothing" sh -c "grep -q ' dev-a T-347 DISPATCH_FAILED queued dispatch refused' .team/events.log && ! grep -q ' dev-a T-347 DISPATCH round' .team/events.log"
@@ -2916,7 +2921,7 @@ t33() { # <task> <file text>: one more commit on the task's branch, DONE, and th
   git -C "$DA33" switch -q "task/$1" 2>/dev/null || git -C "$DA33" switch -q -c "task/$1" team/integration
   echo "$2" >"$DA33/$1.txt" && git -C "$DA33" add "$1.txt" && git -C "$DA33" commit -qm "$1 $2"
   e33 dev-a "$1" DISPATCH round=1; e33 dev-a "$1" DONE
-  printf 'x\n' >".team/reports/$1-review-1.md"; "$squad" "done" lead "$1" APPROVE >/dev/null 2>&1 || true
+  printf 'x\n' >".team/reports/$1-review-1.md"; evid "$1"; "$squad" "done" lead "$1" APPROVE >/dev/null 2>&1 || true
 }
 c33() { # <n> <task...>: build CANDIDATE-<n>; its messages
   printf '# CANDIDATE-%s\n## Acceptance\n| # | Check |\n|---|---|\n| 1 | the suite passes |\n' "$1" >".team/tasks/CANDIDATE-$1.md"; printf 'true\n' >".team/tasks/CANDIDATE-$1.checks"
@@ -3047,7 +3052,7 @@ check "039b: every awk that reads events.log runs the ledger first" test -z "$(r
 printf '%s\n' "x=\$(awk '\$3 == s { n++ }" "  END { print n }' \"\$TEAM_DIR/events.log\")" >"$tmp/raw39"
 check "039b: and that check finds a raw reader" test "$(raw39 "$tmp/raw39")" = 1
 # 039b: the README diagram is the table
-check "039b: squad state --diagram prints the table's moves" sh -c "'$squad' state --diagram | grep -qx '  built --> approved: lead APPROVE'"
+check "039b: squad state --diagram prints the table's moves" sh -c "'$squad' state --diagram | grep -qxF '  built --> approved: lead APPROVE [evidence_gate]'"
 # 042: a guard is a column of the table, and dispatch runs what the table names
 check "042: the first dispatch of every role is guarded by the plan in the table" sh -c "test \"\$(awk '/^TASK_TABLE=/ { p = 1 } p && \$2 ~ /:DISPATCH\$/ { n++; if (\$4 == \"plan_gate\") g++ } p && /^.\$/ { exit } END { print (n > 0 && n == g) }' '$here/../bin/squad')\" = 1"
 check "042: the diagram shows the guard" sh -c "'$squad' state --diagram | grep -qxF '  new --> open: dev DISPATCH [plan_gate]'"
@@ -3057,6 +3062,38 @@ g42=$("$squad" dispatch dev-a T-942 2>&1 || true); n42=$("$tmp/ng/bin/squad" dis
 check "042: dispatch refuses because the table names the guard, and only then" sh -c "printf '%s' \"\$1\" | grep -q 'plan required' && ! printf '%s' \"\$2\" | grep -q 'plan required'" _ "$g42" "$n42"
 cp "$tmp/conf42" .team/team.conf; mv "$tmp/plan42b" .team/PLAN.md 2>/dev/null || true; rm -f .team/seats/*.pending/* 2>/dev/null || true
 check "039b: the README has exactly that diagram" sh -c "'$squad' state --diagram >'$tmp/dia39'; test -s '$tmp/dia39' && awk '/^stateDiagram-v2/ { p = 1 } p && /^\`\`\`/ { exit } p' '$here/../README.md' | cmp - '$tmp/dia39'"
+# ---- 038 · every gate in code: a guard on the transition ----------
+cd "$tmp"; "$squad" new p38 >/dev/null 2>&1; cd p38; reset_log
+printf 'seat lead claude lead -\nseat dev-a claude dev -\nseat rev claude reviewer dev-a\nseat tester claude tester -\nupgrade off\n' >.team/team.conf
+"$squad" up >/dev/null 2>&1 || true
+DA38="$tmp/p38-team/dev-a"; e38() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>.team/events.log; }
+git -C "$DA38" switch -q -c task/T-381 team/integration && echo 1 >"$DA38/a.txt" && git -C "$DA38" add a.txt && git -C "$DA38" commit -qm one
+h38=$(git rev-parse task/T-381); printf 'x\n' >.team/reports/T-381-review-1.md
+a38() { "$squad" "done" lead T-381 APPROVE 2>&1; }
+check "038: an APPROVE with no test and no review of the commit is refused and names both" sh -c "printf '%s' \"\$1\" | grep -q 'tester.*PASS' && printf '%s' \"\$1\" | grep -q 'reviewer'" _ "$(a38)"
+e38 tester T-381 PASS "head=$h38"
+check "038: with the tester's PASS only the review is missing" sh -c "printf '%s' \"\$1\" | grep -q 'reviewer' && ! printf '%s' \"\$1\" | grep -q 'PASS of'" _ "$(a38)"
+e38 rev T-381 CHANGES "head=$h38"; e38 tester T-381 FAIL x
+check "038: a FAIL after the PASS is no PASS" sh -c "printf '%s' \"\$1\" | grep -q 'PASS'" _ "$(a38)"
+check "038: nothing was approved so far" refuses grep -q ' lead T-381 APPROVE' .team/events.log
+e38 tester T-381 PASS "head=$h38"; a38 >/dev/null
+check "038: with a PASS and a reviewer's verdict on the same commit the APPROVE is logged" grep -q " lead T-381 APPROVE .*head=$h38" .team/events.log
+echo 2 >>"$DA38/a.txt"; git -C "$DA38" commit -qam two
+check "038: a new commit needs new evidence" sh -c "printf '%s' \"\$1\" | grep -q 'PASS'" _ "$(a38)"
+sed -i.bak '/ reviewer /d' .team/team.conf; e38 tester T-381 PASS "head=$(git rev-parse task/T-381)"; a38 >/dev/null
+check "038: a team with no reviewer seat asks for no review" grep -q " lead T-381 APPROVE .*head=$(git rev-parse task/T-381)" .team/events.log
+sed -i.bak2 '/ tester /d' .team/team.conf; echo 3 >>"$DA38/a.txt"; git -C "$DA38" commit -qam three; a38 >/dev/null
+check "038: a team with neither keeps the rule of before" grep -q " lead T-381 APPROVE .*head=$(git rev-parse task/T-381)" .team/events.log
+mv .team/team.conf.bak .team/team.conf; rm -f .team/team.conf.bak2
+printf '# T-382\n## Acceptance\n| # | Check |\n|---|---|\n| 1 | x |\n' >.team/tasks/T-382.md; printf '## Acceptance\n| # | Result |\n|---|---|\n| 1 | pass |\n' >.team/reports/T-382-test.md
+git branch -q task/T-382 team/integration; "$squad" "done" tester T-382 PASS >/dev/null 2>&1 || true
+check "038: the tester's PASS of a task records its commit" grep -q " tester T-382 PASS .*head=$(git rev-parse task/T-382)" .team/events.log
+for r in 1 2 3; do e38 rev T-383 CHANGES x; e38 lead T-383 CHANGES x; e38 dev-a T-383 DONE x; done; printf 'x\n' >.team/reports/T-383-review-1.md; printf 'x\n' >.team/reports/T-383-contract.md
+MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=3 "$squad" dispatch dev-a T-383 >/dev/null 2>&1 || true
+check "038: the round counts review rounds in the log, not report files" grep -q ' dev-a T-383 DISPATCH round=4' .team/events.log
+printf '# T-384\n## Acceptance\n\nnone yet\n' >.team/tasks/T-384.md; printf 'x\n' >.team/reports/T-384-dev.md
+check "038: a dev's DONE on a brief with no acceptance rows is refused" sh -c "! '$squad' done dev-a T-384 DONE >'$tmp/o38' 2>&1 && grep -q 'acceptance row' '$tmp/o38'"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

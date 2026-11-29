@@ -189,7 +189,7 @@ The tester goes first on purpose: you only spend your review on work whose check
 
 Every task is reviewed by a fresh pair of eyes and decided by you. Nothing is skipped, sampled or taken on trust. A dev's report and a tester's report are claims.
 
-**With a reviewer seat** (usually GPT, another vendor with a fresh context): it writes `reports/<ID>-review-<round>.md`. You adjudicate: for each finding, check it against the code and mark it `accepted` or `rejected — <reason>` in that file. Then do what only you can do: the visual check (step 4 below) and the acceptance rows it did not settle. Your verdict is the one that counts; log it with `squad done <your seat name> <ID> APPROVE` or `CHANGES`.
+**With a reviewer seat** (usually GPT, another vendor with a fresh context): it writes `reports/<ID>-review-<round>.md`. You adjudicate: for each finding, check it against the code and mark it `accepted` or `rejected — <reason>` in that file. Then do what only you can do: the visual check (step 4 below) and the acceptance rows it did not settle. squad refuses your APPROVE until the tester's PASS and a reviewer's verdict name the task's commit. Your verdict is the one that counts; log it with `squad done <your seat name> <ID> APPROVE` or `CHANGES`.
 
 **Without a reviewer seat**, or when the reviewer is down, review it yourself:
 

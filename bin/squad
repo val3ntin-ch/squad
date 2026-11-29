@@ -1044,10 +1044,12 @@ default_task_line() { # <role> <task> <round>
   esac
 }
 
-review_round() { # <task> -> the round the next review gets (1 + review files so far)
-  local n=0 f
-  for f in "$TEAM_DIR/reports/$1"-review-*.md; do [ -f "$f" ] && n=$((n + 1)); done
-  echo $((n + 1))
+review_round() { # <task> -> the round the next review gets: 1 + the review rounds in the log (the verdicts of reviewer and lead up to the dev's next DONE are one round)
+  local i n revs=" $LEAD"; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
+  awk -v t="$1" -v revs="$revs " -v devs=" $(dev_seats) " "$LEDGER_AWK"'(K "") != (t "") { next }
+    (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") { if (!in_round) n++; in_round = 1 }
+    E == "DONE" && index(devs, " " S " ") { in_round = 0 }
+    END { print n + 1 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 1
 }
 
 seat_model_arg() { # <index> -> the --model / -m value in the seat's arguments, or nothing
@@ -1070,16 +1072,16 @@ function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) retu
 TASK_TABLE='
 new|open|blocked|changes|objected|built  dev:DISPATCH                    open plan_gate
 approved                                 dev:DISPATCH                    open plan_gate
-open|blocked|changes|objected            dev:DONE                        built
-built                                    dev:DONE                        built
-approved                                 dev:DONE                        approved
+open|blocked|changes|objected            dev:DONE                        built rows_gate
+built                                    dev:DONE                        built rows_gate
+approved                                 dev:DONE                        approved rows_gate
 new|open|built|changes|objected|blocked  dev:BLOCKED                     blocked
 built|approved|changes|objected          lead:CHANGES                    changes
 open                                     lead:CHANGES                    =
 built|approved|objected                  reviewer:CHANGES                objected
 open|changes                             reviewer:CHANGES                =
 built|approved|changes|objected          tester:FAIL                     changes
-built|approved|objected                  lead:APPROVE                    approved
+built|approved|objected                  lead:APPROVE                    approved evidence_gate
 approved                                 lead:MERGE                      merged
 approved                                 lead:MERGE_CONFLICT             approved
 *                                        lead:WITHDRAWN                  =
@@ -1156,6 +1158,23 @@ task_diagram() { # the moves of TASK_TABLE as a Mermaid diagram (README)
 
 task_guards() { # <role> <EVENT> <task>: run the guards the table names for this event
   local g; for g in $(awk -v e="$1:$2" '$2 == e && NF > 3 { print $4 }' <<<"$TASK_TABLE" | sort -u); do "$g" "$3"; done
+}
+
+# Guards of TASK_TABLE: each gets the task and dies when the event may not happen (tickets 038 and 042).
+evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdict name the task's commit (only for the seats the team has)
+  has_role tester || has_role reviewer || return 0
+  local head i n tst=" " revs=" " miss
+  head=$(git -C "$REPO" rev-parse -q --verify "refs/heads/task/$1" 2>/dev/null) || return 0   # no task branch: there is no commit to approve
+  n=$(seat_count); for ((i = 0; i < n; i++)); do case "${S_ROLE[$i]}" in tester) tst="$tst${S_NAME[$i]} " ;; reviewer) revs="$revs${S_NAME[$i]} " ;; esac; done
+  miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" "$LEDGER_AWK"'D !~ / / || (K "") != (t "") { next }
+    (E == "PASS" || E == "FAIL") && index(tst, " " S " ") { p = (E == "PASS" && arg("head") == h) }
+    (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") && arg("head") == h { r = 1 }
+    END { if (tst != " " && !p) print "the tester\047s PASS"; if (revs != " " && !r) print "a reviewer\047s verdict" }' | paste -sd, - | sed 's/,/ and /')
+  [ -z "$miss" ] || die "APPROVE refused: $miss of ${head:0:7}, the commit of task/$1, is not on record."
+}
+rows_gate() { # a dev's DONE: its brief says what done means
+  [ ! -f "$TEAM_DIR/tasks/$1.md" ] || [ -n "$(acceptance_rows "$TEAM_DIR/tasks/$1.md")" ] \
+    || die "DONE refused: the brief $TEAM_DIR/tasks/$1.md has no acceptance rows. Ask the lead to add them."
 }
 
 task_roles() { local i n out=""; n=$(seat_count); for ((i = 0; i < n; i++)); do out="$out ${S_NAME[$i]}=${S_ROLE[$i]}"; done; echo "${out# }"; }
@@ -3545,11 +3564,12 @@ cmd_done() {
     *) report="" ;;
   esac
   DONE_NOTE=""
+  task_guards "$role" "$status" "$task"
   case "$role:$status" in dev:DONE|tester:PASS) done_gate "$i" "$task" "$status" "$report" ;; esac
   [ "$role:$status" != dev:DONE ] || done_checks "$i" "$task"
   local head="" build=""   # a verdict covers one exact commit of the task; a candidate's PASS one build (ticket 018)
   case "$task:$status" in CANDIDATE-*:PASS) build=$(plan_hash "$TEAM_DIR/candidates/$task" 2>/dev/null || true) ;; esac
-  case "$status" in APPROVE|CHANGES) head=$(git -C "$WT_ROOT/integration" rev-parse -q --verify "task/$task" 2>/dev/null || true) ;; esac
+  case "$status" in APPROVE|CHANGES|PASS) head=$(git -C "$WT_ROOT/integration" rev-parse -q --verify "task/$task" 2>/dev/null || true) ;; esac
   [ -z "$report" ] || [ -f "$report" ] || say "squad: note — $report does not exist yet; write the report first."
   log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$(usage_tag)${DONE_UNTESTED:+ untested=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}"
   [ -z "$culprit" ] || log_event "$seat" "$task" CANDIDATE_FAIL "task=$culprit"
