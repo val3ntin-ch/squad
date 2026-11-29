@@ -3245,7 +3245,8 @@ cmd_watch() {
   local once=0 observe=0 a self="$SQUAD_HOME/bin/squad" sum csum
   if [ -n "$RELEASE" ]; then self="$(release_pin "$REPO")/bin/squad"; [ -e "$self" ] || self="$SQUAD_HOME/bin/squad"; fi   # an upgrade moves the pin: the file changes
   for a in "$@"; do case "$a" in --once) once=1 ;; --observe) observe=1 ;; esac; done
-  sum=$(cksum <"$self" 2>/dev/null || true); csum=$(cksum <"$TEAM_DIR/team.conf" 2>/dev/null || true)
+  watch_sum() { cat "$self" "${self%/bin/squad}/.tag" 2>/dev/null | cksum; }   # the program and its release: two releases can have the same program
+  sum=$(watch_sum); csum=$(cksum <"$TEAM_DIR/team.conf" 2>/dev/null || true)
   [ "$observe" = 1 ] || [ "$once" = 1 ] || ui_reset   # a new strip (squad up, a herdr restart): send herdr everything again; one check (--once) leaves the running strip's folder
   while :; do
     watch_once
@@ -3254,7 +3255,7 @@ cmd_watch() {
     [ "$once" = 1 ] && return 0
     sleep "${SQUAD_WATCH_POLL:-20}"
     # a new bin/squad on disk (an update): run it, so a long watch never keeps old code; a file that does not parse is not run
-    if [ -n "$sum" ] && [ "$(cksum <"$self" 2>/dev/null || true)" != "$sum" ] && bash -n "$self" 2>/dev/null; then exec "$self" watch "$@"; fi
+    if [ "$(watch_sum)" != "$sum" ] && bash -n "$self" 2>/dev/null; then exec "$self" watch "$@"; fi
     # a changed team.conf (seat_restart on, a new limit): the same new start, so every setting is read again; a file that does not load is not used
     if [ "$(cksum <"$TEAM_DIR/team.conf" 2>/dev/null || true)" != "$csum" ] && ( load_conf ) >/dev/null 2>&1 && bash -n "$self" 2>/dev/null; then exec "$self" watch "$@"; fi
   done

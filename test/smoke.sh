@@ -3019,6 +3019,12 @@ check "040: a folder that is not a whole release is named, not used" sh -c "! '$
 rmdir "$sh40/v1.11.0"; mkdir -p "$tmp/b40"; printf '#!/bin/sh\ncase "$*" in *.new.*) sleep 2 ;; esac\nexec /bin/mv "$@"\n' >"$tmp/b40/mv"; chmod +x "$tmp/b40/mv"   # every install looks before the first one has moved its folder
 for k in 1 2 3; do ( export PATH="$tmp/b40:$PATH"; "$q40" upgrade v1.11.0 >/dev/null 2>&1 ) & done; wait
 check "040: three installs of one release at once: one whole folder, no copy in it" sh -c "test \"\$(v=\$('$q40' version); echo \$v)\" = 'squad v1.11.0' && ! ls -A '$sh40/v1.11.0' '$sh40' | grep -q '^.new'"
+"$q40" upgrade v1.10.0 >/dev/null 2>&1; rm -f "$tmp/home/watch-new"; SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
+for k in 1 2 3 4 5 6 7 8 9 10; do [ ! -e "$tmp/home/watch-new" ] || break; sleep 1; done; rm -f "$tmp/home/watch-new"; sleep 2
+check "040 (CodeRabbit): a watch does not start again with no upgrade" test ! -e "$tmp/home/watch-new"
+"$q40" upgrade v1.11.0 >/dev/null 2>&1
+check "040 (CodeRabbit): the watch starts again on a release with the same bin/squad" sh -c "for k in \$(seq 1 20); do [ ! -e '$tmp/home/watch-new' ] || exit 0; sleep 1; done; exit 1"
+kill "$wpid" 2>/dev/null || true
 check "040: a checkout has no release to leave: squad upgrade says what to run" sh -c "'$squad' upgrade v1.0.0 2>&1 | grep -q install.sh"
 unset XDG_DATA_HOME SQUAD_BIN_DIR
 echo
