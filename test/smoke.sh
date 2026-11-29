@@ -3109,23 +3109,47 @@ for k in 1 2 3 4 5 6 7 8 9 10; do [ ! -L .team/seats/dev-a.dispatching ] && brea
 q31 T-311; echo idle >"$tmp/state"
 check "031: a task dispatched again after its withdrawal is sent" ev31 ' dev-a T-311 DISPATCH round='
 for k in 1 2 3 4 5 6 7 8 9 10; do [ ! -L .team/seats/dev-a.dispatching ] && break; sleep 1; done
+# withdrawn while the delivery is between the clear and the send, queued or direct
+printf 'x\n' >.team/reports/T-314-contract.md; printf 'x\n' >.team/reports/T-315-contract.md
+"$squad" "done" dev-a T-311 DONE >/dev/null 2>&1 || true; reset_log; q31 T-314; echo idle >"$tmp/state"
+for k in $(seq 1 60); do grep -q 'agent prompt dev-a /clear' "$MOCK_LOG" && break; sleep 0.2; done; "$squad" "done" lead T-314 WITHDRAWN >/dev/null 2>&1 || true
+check "031 (review): a withdrawal during the delivery stops it" ev31 ' dev-a T-314 DISPATCH_DROPPED withdrawn'
+sleep 1; check "031 (review): nothing was sent, and the lead gets no failure" sh -c "! grep -q 'Task T-314 is yours' '$MOCK_LOG' && ! grep -q ' dev-a T-314 DISPATCH round' .team/events.log && ! grep -q 'T-314 to dev-a failed' '$MOCK_LOG'"
+echo idle >"$tmp/state"; reset_log; ( for k in $(seq 1 60); do grep -q 'agent prompt dev-a /clear' "$MOCK_LOG" && break; sleep 0.2; done; "$squad" "done" lead T-315 WITHDRAWN >/dev/null 2>&1 ) &
+MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch dev-a T-315 >"$tmp/o31" 2>&1 || true; wait
+check "031 (review): a direct dispatch is stopped too, with the reason" sh -c "grep -q 'withdrawn' '$tmp/o31' && ! grep -q ' dev-a T-315 DISPATCH round' .team/events.log"
+echo idle >"$tmp/state"
 # a request whose waiter is gone (a restart), for a task withdrawn meanwhile: the lead is not asked to send it again
 mkdir -p .team/seats/dev-a.pending; printf 'squad-request\0dev-a\0T-313\0' >".team/seats/dev-a.pending/1795000000000000000-999999-T-313"
 printf '%s dev-a T-313 DISPATCH_QUEUED waits for dev-a to be free\n%s lead T-313 WITHDRAWN\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(date '+%Y-%m-%d %H:%M:%S')" >>.team/events.log
 reset_log; "$squad" watch --once >/dev/null 2>&1 || true
 check "031: a lost request of a withdrawn task is dropped, with its event, and the lead gets no line" sh -c "! ls .team/seats/dev-a.pending .team/seats/claims 2>/dev/null | grep -q T-313 && grep -q ' dev-a T-313 DISPATCH_DROPPED withdrawn' .team/events.log && ! grep -q 'T-313 waited' '$MOCK_LOG'"
+# queued, withdrawn, queued again, and both waiters stopped: one request is left to ask about
+printf 'squad-request 0\0dev-a\0T-316\0' >".team/seats/dev-a.pending/1795000000000000001-999998-T-316"; e31() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>.team/events.log; }
+e31 dev-a T-316 DISPATCH_QUEUED waits; e31 lead T-316 WITHDRAWN; n31=$(wc -l <.team/events.log | tr -d ' '); e31 dev-a T-316 DISPATCH_QUEUED waits
+printf "squad-request $n31\\0dev-a\\0T-316\\0" >".team/seats/dev-a.pending/1795000000000000002-999997-T-316"; reset_log
+"$squad" watch --once >/dev/null 2>&1 || true
+check "031 (review): each lost request is judged by its own place in the log" sh -c "[ \$(grep -c 'T-316 waited' '$MOCK_LOG') = 1 ] && [ \$(grep -c ' dev-a T-316 DISPATCH_DROPPED withdrawn' .team/events.log) = 1 ]"
 # a short lock: its owner decides, not its age
 L31=.team/.feedback.lock
-host31=$(uname -n); old31() { touch -t 202601010000 "$L31"; }
+id31=$("$squad" _machine); host31=${id31% *}; boot31=${id31#* }; old31() { touch -t 202601010000 "$L31"; }
 sleep 300 & alive31=$!
-printf '%s %s 1\n' "$alive31" "$host31" >"$L31"; old31
+printf '%s %s %s 1\n' "$alive31" "$host31" "$boot31" >"$L31"; old31
 check "031: a lock whose owner is alive is never removed, however old it is" sh -c "SQUAD_MUTEX_TRIES=3 '$squad' feedback 'x' 2>&1 | grep -q 'cannot create the lock' && grep -q '^$alive31 ' $L31"
 check "031: and the message names the owner" sh -c "SQUAD_MUTEX_TRIES=3 '$squad' feedback 'x' 2>&1 | grep -q 'process $alive31'"
 kill "$alive31"; wait "$alive31" 2>/dev/null || true
-printf '%s %s 1\n' "$alive31" "$host31" >"$L31"
+printf '%s %s %s 1\n' "$alive31" "$host31" "$boot31" >"$L31"
 check "031: a lock whose owner is gone is taken at once, also a new one" env SQUAD_MUTEX_TRIES=3 "$squad" feedback "y31"
-printf '%s other-host 1\n' "$alive31" >"$L31"; old31
-check "031: a lock of another host is not removed" refuses env SQUAD_MUTEX_TRIES=3 "$squad" feedback "z"
+printf '%s other-machine %s 1\n' "$alive31" "$boot31" >"$L31"; old31
+check "031: a lock of another machine is not removed, and the message says what to do" sh -c "SQUAD_MUTEX_TRIES=3 '$squad' feedback z 2>&1 | grep -q 'if that process is gone, delete .*feedback.lock'"
+printf '%s %s an-older-boot 1\n' $$ "$host31" >"$L31"
+check "031 (review): a lock from before a restart of this machine is left over, also when its number runs again" env SQUAD_MUTEX_TRIES=3 "$squad" feedback "y34"
+check "031 (review): the machine's identity is not its network name" sh -c "mkdir -p '$tmp/h31'; printf '#!/bin/sh\necho other-name\n' >'$tmp/h31/uname'; chmod +x '$tmp/h31/uname'; test \"\$(PATH='$tmp/h31':\$PATH '$squad' _machine)\" = '$id31'"
+# a sandbox refuses the look at a process: that is no proof that it is gone
+sed 's/^mutex_dead() {/kill() { case "$*" in "-0 $SBX31") echo "kill: ($2) - Operation not permitted" >\&2; return 1 ;; *) builtin kill "$@" ;; esac; }\nps() { return 126; }\n&/' "$here/../bin/squad" >"$tmp/sq31"; mkdir -p "$tmp/sb31/bin"; cp "$tmp/sq31" "$tmp/sb31/bin/squad"; chmod +x "$tmp/sb31/bin/squad"; cp -R "$here/../templates" "$here/../presets" "$tmp/sb31/"
+sleep 300 & alive31=$!; printf '%s %s %s 1\n' "$alive31" "$host31" "$boot31" >"$L31"
+check "031 (review): a process that cannot be looked at is alive" sh -c "! SBX31=$alive31 SQUAD_MUTEX_TRIES=3 '$tmp/sb31/bin/squad' feedback z >/dev/null 2>&1 && grep -q '^$alive31 ' $L31"
+kill "$alive31"; wait "$alive31" 2>/dev/null || true; rm -f "$L31"
 : >"$L31"
 check "031: a lock with no owner (an older squad) younger than a minute is held" refuses env SQUAD_MUTEX_TRIES=3 "$squad" feedback "z"
 old31
@@ -3139,7 +3163,7 @@ case "$*" in *.feedback.lock) if mkdir "$B31/first" 2>/dev/null; then sleep 2; f
 exec /bin/rm "$@"
 SH
 printf '#!/bin/sh\n%s "$@"; rc=$?; case "$*" in -n) sleep 0.6 ;; esac; exit $rc\n' "$(command -v sort)" >"$tmp/b31/sort"   # the section takes time between its number and its entry
-chmod +x "$tmp/b31/rm" "$tmp/b31/sort"; printf '%s %s 1\n' "$alive31" "$host31" >"$L31"
+chmod +x "$tmp/b31/rm" "$tmp/b31/sort"; printf '%s %s %s 1\n' "$alive31" "$host31" "$boot31" >"$L31"
 n31=$(grep -c '^## F-' .team/FEEDBACK.md 2>/dev/null || echo 0)
 for k in 1 2 3 4 5 6; do ( export B31="$tmp/b31"; PATH="$tmp/b31:$PATH" "$squad" feedback "w31-$k" >"$tmp/f31.$k" 2>&1 ) & done; wait
 check "031: waiters that find the same abandoned lock at the same moment take it one at a time: no number is used twice" sh -c "grep -oE ' owner - FEEDBACK F-[0-9]+' .team/events.log | sort | uniq -d | wc -l | grep -q '^ *0$' && [ \$(grep -c ' FEEDBACK .* w31-' .team/events.log) = 6 ]"
