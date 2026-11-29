@@ -52,9 +52,9 @@ case "$1 $2" in
                 fi ;;
   "agent send-keys") echo '{}' ;;
   # MOCK_BUSY_PANES: panes whose program runs; any other pane has only its shell
-  # MOCK_CMDLINE: the command line of the program in every pane
+  # MOCK_CMDLINE: the command line of the program in every pane (MOCK_CMDLINE_PANE: only in this one)
   "pane process-info") [ -z "${MOCK_AGENTS_LATER:-}" ] || : >"$(dirname "$MOCK_LOG")/pinfo"
-                       if [ -n "${MOCK_CMDLINE:-}" ]; then echo "{\"result\":{\"process_info\":{\"foreground_processes\":[{\"cmdline\":\"$MOCK_CMDLINE\"}]}}}"; exit 0; fi
+                       if [ -n "${MOCK_CMDLINE:-}" ] && [ "${MOCK_CMDLINE_PANE:-$4}" = "$4" ]; then echo "{\"result\":{\"process_info\":{\"foreground_processes\":[{\"cmdline\":\"$MOCK_CMDLINE\"}]}}}"; exit 0; fi
                        case " ${MOCK_BUSY_PANES:-} " in *" $4 "*) echo "{\"result\":{\"process_info\":{\"foreground_processes\":[{\"cmdline\":\"-zsh -c /x/check.sh\"}]}}}" ;;
                          *) echo '{"result":{"process_info":{"foreground_processes":[{"cmdline":"-zsh"}]}}}' ;; esac ;;
   "config check") if [ "${MOCK_BAD_CONFIG:-}" = 1 ]; then echo '{"error":"bad config"}'; exit 1; fi; echo '{}' ;;
@@ -166,7 +166,7 @@ check "019: a helper pane whose program runs is left alone" refuses grep -q 'pan
 # a seat that runs but was never briefed (its first run stopped early) gets briefed
 reset_log; rm -f .team/.briefed/dev-a
 agents2='{"result":{"agents":[{"name":"lead","pane_id":"w2:p1","workspace_id":"w2","agent":"codex"},{"name":"dev-a","pane_id":"w2:p2","workspace_id":"w2","agent":"claude"}]}}'
-check "up on a running team succeeds" env MOCK_CMDLINE="claude $tmp/proj/.team/seats/dev-a.md" MOCK_WS="$ws" MOCK_PANES="$panes" MOCK_AGENTS="$agents2" "$squad" up
+check "up on a running team succeeds" env MOCK_CMDLINE_PANE=w2:p2 MOCK_CMDLINE="claude $tmp/proj/.team/seats/dev-a.md" MOCK_WS="$ws" MOCK_PANES="$panes" MOCK_AGENTS="$agents2" "$squad" up
 check "a running seat that was never briefed gets marked briefed" test -f .team/.briefed/dev-a
 check "a running seat that was briefed is left alone" refuses log_has "agent prompt lead"
 
@@ -851,20 +851,20 @@ reset_log; rm -f .team/.briefed/rev-gpt
 ws4='{"result":{"workspaces":[{"workspace_id":"w5","label":"proj4 team"}]}}'
 panes4='{"result":{"panes":[{"pane_id":"w5:p1","label":"lead"},{"pane_id":"w5:p2","label":"dev-a"},{"pane_id":"w5:p3","label":"dev-b"},{"pane_id":"w5:p4","label":"dev-c"},{"pane_id":"w5:p5","label":"tester"},{"pane_id":"w5:p6","label":"rev-gpt"},{"pane_id":"w5:p7","label":"observer"},{"pane_id":"w5:p8","label":"planner"},{"pane_id":"w5:p9","label":"plan-gpt"}]}}'
 evn=$(wc -l <.team/events.log)
-MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_CMDLINE="codex $PWD/.team/seats/rev-gpt.md" MOCK_AGENTS='{"result":{"agents":[{"name":"rev-gpt","agent_status":"idle","pane_id":"w5:p6","workspace_id":"w5","agent":"codex"}]}}' MOCK_WIDTH=160 "$squad" up --fresh dev-b >/dev/null 2>&1 || true
+MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_CMDLINE_PANE=w5:p6 MOCK_CMDLINE="codex $PWD/.team/seats/rev-gpt.md" MOCK_AGENTS='{"result":{"agents":[{"name":"rev-gpt","agent_status":"idle","pane_id":"w5:p6","workspace_id":"w5","agent":"codex"}]}}' MOCK_WIDTH=160 "$squad" up --fresh dev-b >/dev/null 2>&1 || true
 check "036 (review): the next run counts that seat as resumed, not as started blank" sh -c "tail -n +$((evn + 1)) .team/events.log | grep -qE ' squad - RESTART resumed: .*rev-gpt' && test ! -f .team/seats/rev-gpt.resumed"
 # 036 (CodeRabbit): a briefed observer that a stopped run resumed still gets the restart note
 reset_log; mkdir -p .team/.briefed; : >.team/.briefed/observer; : >.team/seats/observer.resumed
-MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_CMDLINE="claude $PWD/.team/seats/observer.md" MOCK_AGENTS='{"result":{"agents":[{"name":"observer","agent_status":"idle","pane_id":"w5:p7","workspace_id":"w5","agent":"claude"}]}}' MOCK_WIDTH=160 "$squad" up --fresh dev-b >/dev/null 2>&1 || true
+MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_CMDLINE_PANE=w5:p7 MOCK_CMDLINE="claude $PWD/.team/seats/observer.md" MOCK_AGENTS='{"result":{"agents":[{"name":"observer","agent_status":"idle","pane_id":"w5:p7","workspace_id":"w5","agent":"claude"}]}}' MOCK_WIDTH=160 "$squad" up --fresh dev-b >/dev/null 2>&1 || true
 check "036 (CodeRabbit): a briefed observer with the resumed mark gets the restart note" sh -c "grep -q '^herdr agent prompt observer .*restart' '$MOCK_LOG' && test ! -f .team/seats/observer.resumed"
 # 036 (CodeRabbit): the observer's mark stays when its note could not be sent, so a later run sends it again
 reset_log; : >.team/seats/observer.resumed
-MOCK_FAIL_PROMPT=observer MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_CMDLINE="claude $PWD/.team/seats/observer.md" MOCK_AGENTS='{"result":{"agents":[{"name":"observer","agent_status":"idle","pane_id":"w5:p7","workspace_id":"w5","agent":"claude"}]}}' MOCK_WIDTH=160 "$squad" up --fresh dev-b >/dev/null 2>&1 || true
+MOCK_FAIL_PROMPT=observer MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_CMDLINE_PANE=w5:p7 MOCK_CMDLINE="claude $PWD/.team/seats/observer.md" MOCK_AGENTS='{"result":{"agents":[{"name":"observer","agent_status":"idle","pane_id":"w5:p7","workspace_id":"w5","agent":"claude"}]}}' MOCK_WIDTH=160 "$squad" up --fresh dev-b >/dev/null 2>&1 || true
 check "036 (CodeRabbit): a restart note that could not be sent keeps the observer's mark" test -f .team/seats/observer.resumed
 rm -f .team/seats/observer.resumed
 # 036 (CodeRabbit): a resumed lead that is already briefed gets its restart note by prompt
 reset_log; : >.team/.briefed/lead; : >.team/seats/lead.resumed
-MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_CMDLINE="claude $PWD/.team/seats/lead.md" MOCK_AGENTS='{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w5:p1","workspace_id":"w5","agent":"claude"}]}}' MOCK_WIDTH=160 "$squad" up --fresh dev-b >/dev/null 2>&1 || true
+MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_CMDLINE_PANE=w5:p1 MOCK_CMDLINE="claude $PWD/.team/seats/lead.md" MOCK_AGENTS='{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w5:p1","workspace_id":"w5","agent":"claude"}]}}' MOCK_WIDTH=160 "$squad" up --fresh dev-b >/dev/null 2>&1 || true
 check "036 (CodeRabbit): a briefed lead with the resumed mark gets the restart note" sh -c "grep -q '^herdr agent prompt lead .*restarted the team' '$MOCK_LOG' && test ! -f .team/seats/lead.resumed"
 # 036 (CodeRabbit): a fresh start clears a pending resumed mark; an adopted agent whose resume timed out keeps it
 reset_log; : >.team/seats/dev-b.resumed
@@ -874,12 +874,12 @@ reset_log; rm -f .team/.briefed/* .team/seats/dev-b.resumed; echo 0 >.team/seats
 MOCK_FAIL_RESUME=dev-b MOCK_WIDTH=160 "$squad" up >/dev/null 2>&1 || true
 check "036 (CodeRabbit): a resume that did not become ready leaves the resumed mark for an adoption" test -f .team/seats/dev-b.resumed
 reset_log; evn=$(wc -l <.team/events.log)
-MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_CMDLINE="claude $PWD/.team/seats/dev-b.md" MOCK_AGENTS='{"result":{"agents":[{"name":null,"agent_status":"idle","pane_id":"w5:p3","workspace_id":"w5","agent":"claude"}]}}' MOCK_WIDTH=160 "$squad" up >/dev/null 2>&1 || true
+MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_CMDLINE_PANE=w5:p3 MOCK_CMDLINE="claude $PWD/.team/seats/dev-b.md" MOCK_AGENTS='{"result":{"agents":[{"name":null,"agent_status":"idle","pane_id":"w5:p3","workspace_id":"w5","agent":"claude"}]}}' MOCK_WIDTH=160 "$squad" up >/dev/null 2>&1 || true
 check "036 (CodeRabbit): the adopted agent is counted as resumed" sh -c "tail -n +$((evn + 1)) .team/events.log | grep -qE ' squad - RESTART resumed: .*dev-b'"
 rm -f .team/seats/dev-b.resumed
 # 046: 'squad up' repairs a seat that runs without its squad options (hive, 29 Nov 2026: herdr restored it as a bare claude --resume)
 rdy46="$(printf 'Claude Code\n❯ ')"
-up46() { reset_log; rm -f "$tmp/exited"; MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_WIDTH=160 SQUAD_BARE_WAIT=0 SQUAD_EXIT_WAIT=1 "$squad" up >"$tmp/up46" 2>&1; }
+up46() { reset_log; rm -f "$tmp/exited"; MOCK_CMDLINE_PANE=${MOCK_CMDLINE_PANE:-w5:p3} MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_WIDTH=160 SQUAD_BARE_WAIT=${1:-0} SQUAD_EXIT_WAIT=1 "$squad" up >"$tmp/up46" 2>&1; }
 b46() { printf '{"result":{"agents":[{"name":"dev-b","agent_status":"%s","pane_id":"w5:p3","workspace_id":"w5","agent":"claude"}]}}' "$1"; }
 none46='{"result":{"agents":[]}}'; bare46='claude --resume 11111111-2222-3333-4444-555555555555'; opt46="claude --append-system-prompt-file $PWD/.team/seats/dev-b.md"
 echo 0 >.team/seats/dev-b.floor; echo 11111111-2222-3333-4444-555555555555 >.team/seats/dev-b.session
@@ -901,7 +901,7 @@ MOCK_AGENTS=$(b46 idle) MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT=$rdy46 up46 || true
 check "046: a bare seat that does not exit is not started a second time" sh -c "grep -q 'agent prompt dev-b /exit' '$MOCK_LOG' && ! grep -q 'agent start dev-b' '$MOCK_LOG' && grep -q 'dev-b did not exit' '$tmp/up46'"
 # 046 (verifier): a bare Codex seat is repaired too, with /quit and its own session
 echo cdx-0001 >.team/seats/rev-gpt.session
-MOCK_AGENTS='{"result":{"agents":[{"name":"rev-gpt","agent_status":"idle","pane_id":"w5:p6","workspace_id":"w5","agent":"codex"}]}}' MOCK_AGENTS_GONE=$none46 MOCK_CMDLINE='codex resume cdx-0001' MOCK_PANE_TEXT='› ' up46 || true
+MOCK_AGENTS='{"result":{"agents":[{"name":"rev-gpt","agent_status":"idle","pane_id":"w5:p6","workspace_id":"w5","agent":"codex"}]}}' MOCK_AGENTS_GONE=$none46 MOCK_CMDLINE_PANE=w5:p6 MOCK_CMDLINE='codex resume cdx-0001' MOCK_PANE_TEXT='› ' up46 || true
 check "046 (verifier): an idle bare Codex seat is ended and started with its options and its session" sh -c "grep -q 'agent prompt rev-gpt /quit' '$MOCK_LOG' && grep -qE '^herdr agent start rev-gpt --kind codex --pane w5:p6 .* -- resume cdx-0001 -m gpt-6.1-sol .*seats/rev-gpt.md' '$MOCK_LOG'"
 # 046 (review): /exit goes only to a seat that is free at an empty prompt, as in the watch's restart
 MOCK_AGENTS=$(b46 idle) MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT="$(printf 'Claude Code\n❯ please delete the old migr')" up46 || true
@@ -922,6 +922,11 @@ rm -f "$tmp/lk46"; MOCK_ON_PROMPT="[ \"\$4\" != /exit ] || readlink '$PWD/.team/
 check "046 (CodeRabbit): the delivery lock is held while /exit is sent, and is free after" sh -c "test -s '$tmp/lk46' && ! test -L .team/seats/dev-b.dispatching && grep -q 'agent start dev-b' '$MOCK_LOG'"
 MOCK_AGENTS=$(b46 idle) MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT="$(printf 'Claude Code\n❯ draft')" up46 || true
 check "046 (CodeRabbit): the delivery lock is free after a seat is left alone" sh -c "! test -L .team/seats/dev-b.dispatching"
+# 046 (trial): right after a restore herdr does not list an agent that already runs in its pane (real herdr, 29 Nov 2026)
+rm -f "$tmp/pinfo"; MOCK_AGENTS=$none46 MOCK_AGENTS_LATER=$(b46 idle) MOCK_AGENTS_GONE=$none46 MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT=$rdy46 up46 5 || true
+check "046 (trial): a restored agent herdr lists late is ended and started, never started over" sh -c "grep -q 'agent prompt dev-b /exit' '$MOCK_LOG' && test \$(grep -c 'agent start dev-b' '$MOCK_LOG') = 1"
+rm -f "$tmp/pinfo"; MOCK_AGENTS=$none46 MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT=$rdy46 up46 || true
+check "046 (trial): one that herdr never lists gets no key, and up says so" sh -c "! grep -qE 'agent (prompt|start|send-keys) dev-b|pane run w5:p3 ' '$MOCK_LOG' && grep -q 'dev-b: a claude runs in its pane that herdr does not list' '$tmp/up46'"
 # 046 (review): a seat left as it is is not briefed and gets no restart note
 l46='{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w5:p1","workspace_id":"w5","agent":"claude"}]}}'
 rm -f .team/.briefed/lead; : >.team/seats/lead.resumed; MOCK_AGENTS=$l46 MOCK_PANE_TEXT=$rdy46 up46 || true

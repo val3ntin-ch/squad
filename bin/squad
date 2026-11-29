@@ -2671,6 +2671,11 @@ seat_options() { # <agents json> <index> -> yes | no | nothing (not known): the 
   return 0
 }
 
+seat_listed() { jq -e --arg n "$2" --arg p "$3" 'any(.result.agents[]; .name == $n or .pane_id == $p)' <<<"$1" >/dev/null 2>&1; }   # <agents json> <seat> <pane>
+pane_runs() { # <pane> <kind>: the pane's foreground is that agent's program
+  herdr_team pane process-info --pane "$1" 2>/dev/null | jq -e --arg k "$2" '[.result.process_info.foreground_processes[]?.cmdline // empty | select(test("^([^ ]*/)?" + $k + "( |$)"))] | length > 0' >/dev/null 2>&1
+}
+
 pane_shell() { # <pane> -> "shell" when its foreground is only a bare shell (the test revive_helpers uses); anything else, or no answer: nothing
   herdr_team pane process-info --pane "$1" 2>/dev/null | jq -r '.result.process_info.foreground_processes | if length > 0 and all(.cmdline | test("^-?([^ ]*/)?(zsh|bash|sh|fish)$")) then "shell" else empty end' 2>/dev/null || true
 }
@@ -4505,6 +4510,15 @@ cmd_up() {
   local name detected rc bare_until=$(( $(date +%s) + ${SQUAD_BARE_WAIT:-20} ))
   for ((i = 0; i < n; i++)); do
     name=${S_NAME[$i]}; pane=${PANES[$i]}
+    # right after a restore herdr does not list an agent that already runs in its pane: wait for it, never start over it
+    while ! seat_listed "$agents_json" "$name" "$pane" && pane_runs "$pane" "${S_KIND[$i]}"; do
+      agents_json=$(herdr agent list 2>/dev/null || echo '{"result":{"agents":[]}}')
+      ! seat_listed "$agents_json" "$name" "$pane" || break
+      if [ "$(date +%s)" -ge "$bare_until" ]; then
+        say "  $name: a ${S_KIND[$i]} runs in its pane that herdr does not list: see its pane, then run 'squad up' again."; START_FAILED=1; continue 2
+      fi
+      sleep 1
+    done
     if [ -n "$(jq -r --arg n "$name" '.result.agents[] | select(.name == $n) | .pane_id' <<<"$agents_json")" ]; then
       rc=0; end_bare "$agents_json" "$i" "$bare_until" || rc=$?
       if [ "$rc" = 0 ]; then start_seat "$i" "$pane"; [ "$START_FAILED" != stopped ] || exit 1; fi
