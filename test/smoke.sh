@@ -3124,6 +3124,8 @@ check "042: a new team from a default of the user with no plan line has plan req
 check "042: also with upgrade off" test "$(n42 'upgrade off')" = "plan required"
 check "042: also with a preset squad does not have" test "$(n42 '# preset: mine')" = "plan required"
 check "042: a plan line of the user's default stays" test "$(n42 'plan optional')" = "plan optional"
+n42 'upgrade off' >/dev/null; ( cd "$tmp/nn42" && git commit -q --allow-empty -m i 2>/dev/null; mkdir -p .team/reports; printf 'x\n' >.team/reports/T-1-contract.md; "$squad" dispatch dev-a T-1 >"$tmp/o42n" 2>&1 || true )
+check "042 (verifier): a team with no planner is told the two ways out, not a command that refuses" sh -c "grep -q 'no planner seat' '$tmp/o42n' && grep -q 'plan optional' '$tmp/o42n' && ! grep -q 'squad plan \"' '$tmp/o42n'"
 rm -f "$XDG_CONFIG_HOME/squad/team.conf"; mv "$tmp/uconf42" "$XDG_CONFIG_HOME/squad/team.conf" 2>/dev/null || true
 # 042: a guard is a column of the table, and dispatch runs what the table names
 check "042: the first dispatch of every role is guarded by the plan in the table" sh -c "test \"\$(awk '/^TASK_TABLE=/ { p = 1 } p && \$2 ~ /:DISPATCH\$/ { n++; if (\$4 == \"plan_gate\") g++ } p && /^.\$/ { exit } END { print (n > 0 && n == g) }' '$here/../bin/squad')\" = 1"
