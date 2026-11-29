@@ -73,3 +73,8 @@ one smoke test per guard and per refusal; the existing suite after each group.
   team it was used 3 times for a withdrawn contract dispatch, and a DISPATCH followed each time.
   Today it keeps the state. (a, recommended) a state `withdrawn`, left by a new dispatch; (b) as
   today.
+- **Open decision for val3ntin-ch (039c), a FAIL that passes on a rerun:** tester FAIL, then PASS on
+  the same commit, then MERGE with the lead's APPROVE from before. The FAIL moves the task to
+  `changes` and the PASS keeps it there, so the table warns on the MERGE. (a, recommended) a PASS
+  after a FAIL, with no new DONE, gives back the state from before the FAIL; (b) the lead approves
+  again.

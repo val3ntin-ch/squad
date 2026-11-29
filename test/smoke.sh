@@ -2992,7 +2992,7 @@ check "039a: a merge clears the send-back and records the commit" sh -c "'$squad
 check "039a: squad state refuses a task id that is not one" refuses "$squad" state 'T-1;x'
 # 039b: the transition table; a synthetic log (hive's own log stays out of this public repo) with the real flows and one of each defect
 fx39="$here/fixtures/ledger.log"
-check "039b: the replay reports exactly the planted defects, the unknown event and the history" sh -c "test \"\$('$squad' state --check '$fx39' | grep -v '^COUNT' | awk '{print \$1, \$3, \$4, \$5}' | tr '\n' ';')\" = 'HISTORY T-916 new dev:DONE;ILLEGAL T-912 merged dev:DISPATCH;ILLEGAL T-913 new dev:DONE;ILLEGAL T-914 built lead:MERGE;UNKNOWN T-915 open dev:DONE_SWITCH;'"
+check "039b: the replay reports exactly the planted defects, the unknown event and the history" sh -c "test \"\$('$squad' state --check '$fx39' | grep -v '^COUNT' | awk '{print \$1, \$3, \$4, \$5}' | tr '\n' ';')\" = 'HISTORY T-916 new dev:DONE;ILLEGAL T-912 merged dev:DISPATCH;ILLEGAL T-913 new dev:DONE;ILLEGAL T-914 built lead:MERGE;UNKNOWN T-915 open dev:DONE_SWITCH;ILLEGAL T-923 blocked lead:MERGE;ILLEGAL T-924 blocked tester:FAIL;ILLEGAL T-925 changes lead:MERGE;ILLEGAL T-926 merged dev:DONE;ILLEGAL T-927 merged tester:FAIL;'"
 cp .team/events.log "$tmp/ev39"; cp "$fx39" .team/events.log
 check "039b: squad state gives the state from the table" sh -c "test \"\$(st39() { '$squad' state \$1 | sed -n 's/^state //p'; }; echo \$(st39 T-901) \$(st39 T-902) \$(st39 T-903))\" = 'merged merged changes'"
 cp "$tmp/ev39" .team/events.log
@@ -3041,6 +3041,31 @@ check "039b (review): history covers only the event that had no start on record"
 cp "$tmp/ev39c" .team/events.log; rm -f .team/events.log.bak
 printf '%s\n' "tail -3 \"\$TEAM_DIR/events.log\" | awk '\$3 == s { n++ } END { print n }'" >"$tmp/raw39"
 check "039b (review): the parser check finds a raw reader behind a pipe" test "$(raw39 "$tmp/raw39")" = 1
+# 039b (verifier): the verdict of a warning is about its own event, also when another seat writes at the same moment
+: >"$tmp/late39"; cat >"$tmp/awk39" <<'AWK'
+#!/bin/sh
+case "$*" in *t=T-939*roles=*) ;; *) exec /usr/bin/awk "$@" ;; esac
+if [ -e "$LATE39" ]; then rm -f "$LATE39"; printf '2026-11-29 11:00:00 tester T-939 BLOCKED x\n' >>.team/events.log; fi
+exec /usr/bin/awk "$@"
+AWK
+mkdir -p "$tmp/b39"; mv "$tmp/awk39" "$tmp/b39/awk"; chmod +x "$tmp/b39/awk"
+fl39 'dev-a T-938 DISPATCH round=1'; : >.team/reports/T-939-test.md
+( export LATE39="$tmp/late39" TEAM_ROLE=tester; PATH="$tmp/b39:$PATH" "$squad" "done" tester T-939 FAIL >/dev/null 2>&1 || true )
+check "039b (verifier): an event that arrives meanwhile does not hide the warning" grep -q ' tester T-939 ILLEGAL_TRANSITION illegal from=new event=tester:FAIL' .team/events.log
+fl39 'dev-a 1 DISPATCH round=1'
+check "039b (CodeRabbit): task 01 is not task 1" test "$(of39 01 open)$(of39 1 open)" = 01
+# 039b (verifier): the synthetic log makes every move of the table; no program behind the ledger reads a field by its number
+tbl39() { sed -n "/^LEDGER_AWK='/,/lp() }'/p; /^TASK_TABLE='/,/^'/p; /^LEDGER_FOLD='/,/return \"illegal\" }'/p" "$here/../bin/squad"; }
+unused39=$( eval "$(tbl39)"; TASK_TABLE=$TASK_TABLE awk -v roles="lead=lead dev-a=dev dev-b=dev rev=reviewer tester=tester" "$LEDGER_AWK$LEDGER_FOLD"'
+    { b = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; if (step(K, r) == "") { done[b " " r ":" E] = 1; done[b " *:" E] = 1 } }
+    END { for (k in rows) { if (rows[k] !~ /\|[a-z]+$/ && rows[k] !~ /\|[a-z]+ /) continue; n = split(rows[k], q, " ")
+      for (i = 1; i <= n; i++) { m = split(q[i], f, "|"); if (f[m] != "=" && f[1] != "*") for (j = 1; j < m; j++) if (!((f[j] " " k) in done)) print f[j], k } } }' "$fx39" | sort | tr '\n' ';' )
+check "039b (verifier): the synthetic log makes every move of the table ($unused39)" test -z "$unused39"
+num39() { awk 'BEGIN { RS = "\001" } { x = $0; while (i = index(x, "\"$LEDGER_AWK")) { x = substr(x, i + 12); j = index(x, "\047"); x = substr(x, j + 1); j = index(x, "\047"); p = substr(x, 1, j - 1); x = substr(x, j + 1)
+    gsub(/\$1 == "E"/, "", p); if (match(p, /\$[1-9]/)) print substr(p, RSTART, 40) } }' "$1"; grep -nE 'events\.log' "$1" | grep -E '\| *(cut|while [^|]*read|read) ' | grep -v LEDGER_AWK || true; }
+check "039b (verifier): no field is read by its number behind the ledger, by cut or by read" test -z "$(num39 "$here/../bin/squad")"
+sed 's/S == l \&\& K == t \&\& (E == "APPROVE"/$3 == l \&\& $4 == t \&\& (E == "APPROVE"/' "$here/../bin/squad" >"$tmp/num39"; printf '%s\n' 'cut -f5 "$TEAM_DIR/events.log" | cut -c1-3' >>"$tmp/num39"
+check "039b (verifier): and that check finds both" test "$(num39 "$tmp/num39" | wc -l | tr -d ' ')" = 2
 # 039b: one parser: no code outside the ledger reads a field of events.log by its position, or tests its date
 check "039b: the date of a log line is tested in one place" test "$(grep -c '\[0-9\]\[0-9\]\[0-9\]\[0-9\]-/' "$here/../bin/squad")" = 1
 check "039b: every awk that reads events.log runs the ledger first" test -z "$(raw39 "$here/../bin/squad")"
