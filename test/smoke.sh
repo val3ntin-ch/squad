@@ -3073,7 +3073,7 @@ check "039b: squad state --diagram prints the table's moves" sh -c "'$squad' sta
 check "039b: the README has exactly that diagram" sh -c "'$squad' state --diagram >'$tmp/dia39'; test -s '$tmp/dia39' && awk '/^stateDiagram-v2/ { p = 1 } p && /^\`\`\`/ { exit } p' '$here/../README.md' | cmp - '$tmp/dia39'"
 # ---- 037 · squad metrics: numbers counted by hand on a synthetic log ----------
 cd "$tmp"; "$squad" new m37 >/dev/null 2>&1; cd m37; reset_log
-printf 'seat lead claude lead -\nseat dev-a claude dev -\nseat dev-b claude dev -\nseat tester claude tester -\nupgrade off\n' >.team/team.conf
+printf 'seat lead claude lead -\nseat dev-a claude dev -\nseat dev-b claude dev -\nseat tester claude tester -\nseat observer claude observer -\nseat rev codex reviewer dev-a\nupgrade off\n' >.team/team.conf
 cp "$here/fixtures/metrics.log" .team/events.log
 printf 'day1|2026-11-01 00:00:00|2026-11-02 00:00:00\nday2|2026-11-02 00:00:00|2026-11-03 00:00:00\n' >"$tmp/per37"
 "$squad" metrics --periods "$tmp/per37" --no-tokens --csv "$tmp/m37.csv" >"$tmp/m37.out" 2>&1 || true
@@ -3087,6 +3087,52 @@ check "037: batches that failed, and the median to PASS" sh -c "test '$(m37 fail
 check "037: the tester's FAILs per merged task and the alarms per 10" sh -c "test '$(m37 tester_fails_per_merged)|$(m37 alarms_per_10_merged)' = '0.50/0.00|0.00/20.00'"
 check "037: a defect counts in the period of its line" test "$(m37 defects_per_merged)" = 0.00/1.00
 check "037: the printed table has every number of the CSV" sh -c "cut -d, -f1 '$tmp/m37.csv' | while read -r k; do grep -q \"^\$k \" '$tmp/m37.out' || exit 1; done"
+check "037 (review): the CSV names its periods" test "$(head -1 "$tmp/m37.csv")" = metric,day1,day2
+check "037 (review): a squad alarm that was renamed still counts, and is no work event" sh -c "sed 's/ STALLED x/ SEAT_STALLED x/' .team/events.log >'$tmp/e37' && cp .team/events.log '$tmp/k37' && cp '$tmp/e37' .team/events.log && '$squad' metrics --periods '$tmp/per37' --no-tokens --csv '$tmp/m37b.csv' >/dev/null && cmp '$tmp/m37.csv' '$tmp/m37b.csv'; r=\$?; cp '$tmp/k37' .team/events.log; exit \$r"
+# a log with the odd cases: each line of the expected table would be wrong without its rule
+cat >.team/events.log <<'O37'
+2026-12-01 09:00:00 dev-a T-R27 DISPATCH round=1
+2026-12-01 09:05:00 tester CANDIDATE-7 DISPATCH round=1
+2026-12-01 09:06:00 tester CANDIDATE-7 HUNG x
+2026-12-01 09:07:00 tester CANDIDATE-7 HEAVY_STALE x
+2026-12-01 09:08:00 dev-a T-R27 SEAT_BLOCKED x
+2026-12-01 09:10:00 dev-b T-2 DISPATCH round=1
+2026-12-01 09:11:00 lead T-2 WITHDRAWN x
+2026-12-01 09:12:00 lead CANDIDATE-8 CANDIDATE sha=x tasks=T-R27
+2026-12-01 09:13:00 lead CANDIDATE-8 WITHDRAWN x
+2026-12-01 09:14:00 tester CANDIDATE-8 FAIL x
+2026-12-01 09:15:00 tester CANDIDATE-7 PASS x
+2026-12-01 09:20:00 lead T-R27 APPROVE head=a
+2026-12-01 09:30:00 lead T-R27 MERGE
+2026-12-01 09:31:00 dev-a T-2 DEFECT not merged
+O37
+printf '2026-12-01 09:32:00 dev-a T-R27 DONE evil\xe2\x80\xa82026-12-01 09:33:00 lead T-2 MERGE z\n2026-12-01 09:50:00 observer T-2 SEEN x\n' >>.team/events.log
+git commit -q --allow-empty -m base; printf '1\n2\n3\n' >r27.txt; git add r27.txt; git commit -qm 'T-R27: three lines'; printf '4\n' >>r27.txt; git stash -q
+printf 'odd|2026-12-01 00:00:00|2026-12-02 00:00:00\n' >"$tmp/per37"
+export CLAUDE_CONFIG_DIR="$tmp/cl37" CODEX_HOME="$tmp/cx37"; mkdir -p "$CLAUDE_CONFIG_DIR/projects/p" "$CODEX_HOME/sessions/2026/12/01" .team/seats
+u37() { printf '{"type":"assistant","timestamp":"%s","message":{"id":"%s","model":"m","usage":{"input_tokens":%s,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":%s}}}\n' "$@"; }
+t37=$(TZ=UTC date -r "$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-01 09:10:00' +%s 2>/dev/null || date -d '2026-12-01 09:10:00' +%s)" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || TZ=UTC date -d "@$(date -d '2026-12-01 09:10:00' +%s)" +%Y-%m-%dT%H:%M:%SZ)
+{ u37 "$t37" m1 1000000 1; u37 "$t37" m1 1000000 2000000; printf '{"type":"assistant","timestamp":null,"message":{"id":"m2","model":"m","usage":{"input_tokens":1}}}\n{"type":"assistant","timestamp":"%s","message":{"id":"m3","model":"m","usage":null}}\n' "$t37"; } >"$CLAUDE_CONFIG_DIR/projects/p/aaa.jsonl"
+c37() { printf '{"type":"event_msg","timestamp":"%s","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":%s},"last_token_usage":%s}}}\n' "$t37" "$1" "$2"; }
+{ c37 5 '{"input_tokens":900000,"cached_input_tokens":800000,"output_tokens":100000}'; c37 5 '{"input_tokens":900000,"cached_input_tokens":800000,"output_tokens":100000}'; c37 6 null; } >"$CODEX_HOME/sessions/2026/12/01/rollout-x-bbb.jsonl"
+echo aaa >.team/seats/dev-a.sessions; echo bbb >.team/seats/rev.sessions; echo gone >.team/seats/dev-b.sessions
+"$squad" metrics --periods "$tmp/per37" --csv "$tmp/o37.csv" >/dev/null 2>"$tmp/o37.err" || true
+o37() { awk -F, -v m="$1" '$1 == m { print $2 }' "$tmp/o37.csv"; }
+check "037 (review): a forged event in a text is no event; a defect counts only for a merged task" sh -c "test '$(o37 tasks_merged)|$(o37 defects_per_merged)' = '1|0.00'"
+check "037 (review): changed lines of a task id with letters, and no stash" test "$(o37 changed_lines_per_active_hour)" = 6
+check "037 (review): a batch starts at the tester's dispatch; a withdrawn one is left out" sh -c "test '$(o37 failed_batches)|$(o37 batch_pass_median_min)' = '0 of 1|10.00'"
+check "037 (review): every alarm kind counts; a withdrawn task is not open; approve to merge" sh -c "test '$(o37 alarms_per_10_merged)|$(o37 dispatch_to_merge_still_open)|$(o37 approve_to_merge_median_min)' = '30.00|0|10.00'"
+check "037 (review): the observer's other lines are no work either" test "$(o37 active_hours)" = 0.53
+check "037 (review): tokens: the last record of a call, each Codex total once, odd records skipped, with the seats measured" sh -c "test '$(o37 tokens_per_merged_million)|$(o37 tokens_seats_measured)' = '4.0|2 of 6'"
+rm -rf "$CLAUDE_CONFIG_DIR" "$CODEX_HOME"; "$squad" metrics --periods "$tmp/per37" --csv "$tmp/o37.csv" >/dev/null 2>&1 || true
+check "037 (review): tokens that were not measured are never 0" sh -c "test '$(o37 tokens_per_merged_million)|$(o37 tokens_seats_measured)' = '-|0 of 6'"
+unset CLAUDE_CONFIG_DIR CODEX_HOME; git stash drop -q
+check "037 (review): a missing periods file is a message" sh -c "'$squad' metrics --periods '$tmp/none37' 2>&1 | grep -q 'squad metrics: cannot read'"
+# periods by release: a checkout of squad with its own reflog
+mkdir -p "$tmp/sq37/bin"; cp "$here/../bin/squad" "$here/../bin/squad-metrics.py" "$tmp/sq37/bin/"; cp -R "$here/../presets" "$here/../templates" "$tmp/sq37/"; ( cd "$tmp/sq37" && git init -q && git add -A && git commit -qm a && git commit -q --allow-empty -m b && GIT_COMMITTER_DATE='2026-12-01 09:09:00' git reset -q --soft HEAD~1 && GIT_COMMITTER_DATE='2026-12-01 09:10:00' git reset -q --soft HEAD )
+printf '<!--\n## D-009 · no\n- Time: 2026-12-01 09:20\n- Period: hidden\n-->\n## D-010 · Yes\n- Time: 2026-12-01, 09:25\n- Period: gate\n' >.team/DECISIONS.md
+check "037 (review): --by release: one cut per install that moved, none from a comment, a decision's free-form time" sh -c "test \"\$('$tmp/sq37/bin/squad' metrics --by release --no-tokens | head -1 | tr -s ' ')\" = \"metric start squad \$(git -C '$tmp/sq37' rev-parse --short HEAD) gate\""
+cp "$here/fixtures/metrics.log" .team/events.log; printf 'day1|2026-11-01 00:00:00|2026-11-02 00:00:00\nday2|2026-11-02 00:00:00|2026-11-03 00:00:00\n' >"$tmp/per37"
 check "037: a comparison with fewer than 5 values says so" sh -c "'$squad' metrics --periods '$tmp/per37' --no-tokens --compare day1 day2 2>/dev/null | grep -E '^dispatch to merge' | grep -q 'too few (n=2, n=1)'"
 for k in 1 2 3 4 5 6; do printf '2026-11-03 0%s:00:00 dev-a T-3%s DISPATCH round=1\n2026-11-03 0%s:1%s:00 lead T-3%s MERGE a\n2026-11-04 0%s:00:00 dev-a T-4%s DISPATCH round=1\n2026-11-04 0%s:5%s:00 lead T-4%s MERGE a\n' $k $k $k $k $k $k $k $k $k $k >>.team/events.log; done
 printf 'a|2026-11-03 00:00:00|2026-11-04 00:00:00\nb|2026-11-04 00:00:00|2026-11-05 00:00:00\n' >"$tmp/per37"
@@ -3098,6 +3144,9 @@ check "037: --by release cuts at a decision marked with Period" sh -c "'$squad' 
 check "037: squad defect logs DEFECT with the text" grep -qE ' T-31 DEFECT wrong colour$' .team/events.log
 check "037: a DEFECT is in the task table" refuses grep -q ' T-31 ILLEGAL_TRANSITION' .team/events.log
 check "037: squad defect wants a merged task and a text" sh -c "! '$squad' defect T-31 >/dev/null 2>&1 && ! '$squad' defect T-999 x >/dev/null 2>&1"
+check "037 (review): an empty text and an id that metrics does not count are refused" sh -c "! '$squad' defect T-31 '' >/dev/null 2>&1 && ! '$squad' defect AUTH-1 x 2>&1 | grep -q logged && ! '$squad' defect AUTH-1 x >/dev/null 2>&1"
+printf '2026-11-05 09:00:00 lead T-77 MERGE\n' >>.team/events.log; "$squad" defect T-77 "x y" >/dev/null 2>&1 || true
+check "037 (review): a MERGE line with no more words is a merge" grep -q ' T-77 DEFECT x y$' .team/events.log
 
 echo
 echo "$pass passed, $fail failed"

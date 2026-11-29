@@ -45,5 +45,7 @@ Fixture logs with hand-counted results; the hive reproduction (item 2) run once 
   checked yet (it reads all session files; the machine was in use). P3 is not in the study's main
   table.
 - Chosen: `python3 -I`, standard library only, in `bin/squad-metrics.py`; a decision cuts a period
-  with a `- Period: <name>` line.
+  with a `- Period: <name>` line. `squad defect` logs `<seat> <ID> DEFECT <what>`, the form of every event.
+- Review, 29 Nov 2026: the alarm STALLED is named SEAT_STALLED since 21 Nov; both count as one
+  alarm, so the alarm rows differ from the study's after that date.
 

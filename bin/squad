@@ -2121,9 +2121,10 @@ cmd_metrics() { # squad metrics [--by release | --since <date> | --periods <file
 }
 
 cmd_defect() { # squad defect <task> "<what>": a defect found after the task was merged
-  [ $# -ge 2 ] || die 'usage: squad defect <task> "<what>"'
+  [ $# -ge 2 ] && [ -n "${2// /}" ] || die 'usage: squad defect <task> "<what>"'
   local task=$1; shift; valid_task "$task"; find_repo; load_conf
-  [ -n "$(task_state "$task" | sed -n 's/^merged //p')" ] || die "$task is not merged: report it to the lead instead (squad done … CHANGES)."
+  case "$task" in T-*) ;; *) die "squad defect takes a task (T-…): squad metrics counts only those." ;; esac
+  awk -v t="$task" -v l="$LEAD" "$LEDGER_AWK"'K == t && S == l && E == "MERGE" { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null || die "$task is not merged: report it to the lead instead (squad done … CHANGES)."
   log_event "${TEAM_ROLE:-owner}" "$task" DEFECT "$*"
 }
 
