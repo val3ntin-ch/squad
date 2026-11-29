@@ -897,6 +897,10 @@ MOCK_AGENTS=$(b46 idle) MOCK_CMDLINE=$opt46 up46 || true
 check "046: a seat with its squad options stays as it is" sh -c "! grep -qE 'agent (prompt|start|send-keys) dev-b|pane run w5:p3 ' '$MOCK_LOG' && grep -q 'dev-b already running' '$tmp/up46' && ! grep -q 'dev-b.*options' '$tmp/up46'"
 MOCK_AGENTS=$(b46 idle) MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT=$rdy46 up46 || true
 check "046: a bare seat that does not exit is not started a second time" sh -c "grep -q 'agent prompt dev-b /exit' '$MOCK_LOG' && ! grep -q 'agent start dev-b' '$MOCK_LOG' && grep -q 'dev-b did not exit' '$tmp/up46'"
+# 046 (verifier): a bare Codex seat is repaired too, with /quit and its own session
+echo cdx-0001 >.team/seats/rev-gpt.session
+MOCK_AGENTS='{"result":{"agents":[{"name":"rev-gpt","agent_status":"idle","pane_id":"w5:p6","workspace_id":"w5","agent":"codex"}]}}' MOCK_AGENTS_GONE=$none46 MOCK_CMDLINE='codex resume cdx-0001' MOCK_PANE_TEXT='› ' up46 || true
+check "046 (verifier): an idle bare Codex seat is ended and started with its options and its session" sh -c "grep -q 'agent prompt rev-gpt /quit' '$MOCK_LOG' && grep -qE '^herdr agent start rev-gpt --kind codex --pane w5:p6 .* -- resume cdx-0001 -m gpt-6.1-sol .*seats/rev-gpt.md' '$MOCK_LOG'"
 # 046 (review): /exit goes only to a seat that is free at an empty prompt, as in the watch's restart
 MOCK_AGENTS=$(b46 idle) MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT="$(printf 'Claude Code\n❯ please delete the old migr')" up46 || true
 check "046 (review): a bare seat with a draft in its input line gets no key" left46
@@ -940,6 +944,8 @@ reset_log; rm -f .team/.briefed/* "$tmp/stopped"; rc=0
 MOCK_STOPPED=dev-b MOCK_WIDTH=160 "$squad" up >"$tmp/up46" 2>&1 || rc=$?
 check "046 (review): from outside herdr too: exit 1, and the session is not opened again" sh -c "test $rc = 1 && grep -q 'herdr is not running' '$tmp/up46' && ! grep -q 'session attach' '$MOCK_LOG'"
 rm -f "$tmp/stopped"
+reset_log; rc=0; HERDR_ENV=1 MOCK_STOPPED_RUN=1 MOCK_WS="$ws4" MOCK_PANES="$panes4" "$squad" start-seat planner >"$tmp/up46" 2>&1 || rc=$?
+check "046 (verifier): start-seat says only that herdr is not running" sh -c "test $rc = 1 && grep -q 'herdr is not running' '$tmp/up46' && ! grep -q 'did not start' '$tmp/up46'"
 # 046: the shipped presets: Opus 5.5 leads and plans, and no model of the old tier is left
 check "046: every preset runs its lead, its planner and its escalation on Opus 5.5" sh -c "for f in default large small; do f=$(dirname "$squad")/../presets/\$f.conf; grep -qE '^seat +lead +claude .*--model claude-opus-5-5' \$f && grep -qE '^seat +planner +claude .*--model claude-opus-5-5' \$f && grep -qx 'escalate_model claude-opus-5-5' \$f || exit 1; done"
 check "046: no file squad ships names Fable" refuses grep -rqi fable "$here/../bin" "$here/../presets" "$here/../templates" "$here/../docs" "$here/../README.md" "$here/../install.sh"

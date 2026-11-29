@@ -1666,11 +1666,13 @@ cmd_start_seat() { # <seat>: start one seat in the running team (a seat added to
     *) die "start-seat starts a planner (and its critic), a critic or an observer; for other seats run 'squad up'." ;;
   esac
   START_FAILED=0; start_seat "$i" "$pane"
+  [ "$START_FAILED" != stopped ] || exit 1
   [ "$START_FAILED" = 0 ] || die "$seat did not start: see its pane in the plan tab."
   say "$seat started in its tab."
   local c ci; c=$(first_role critic)
   if [ "${S_ROLE[$i]}" = planner ] && [ -n "$c" ] && [ -z "$(herdr_team agent list 2>/dev/null | jq -r --arg n "$c" '.result.agents[] | select(.name == $n) | .name' | head -1)" ]; then
     ci=$(seat_index "$c"); START_FAILED=0; start_seat "$ci" "$(split "$pane" right "$WT_ROOT/integration" 0.5)"
+    [ "$START_FAILED" != stopped ] || exit 1
     [ "$START_FAILED" = 0 ] || die "$c did not start beside it: close its pane and run squad start-seat $c."
     say "$c started beside it."
   fi
