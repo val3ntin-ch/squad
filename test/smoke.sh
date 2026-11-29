@@ -2961,6 +2961,53 @@ printf '2026-11-21 09:40:00 dev-a T-351 HEAVY_START sha=abc true\n' >>.team/even
 check "033: the next work event brings the timed pass back" obs33
 echo $(( $(date +%s) - 7200 )) >$O33/.last-pass; rm -f $O33/.last-work
 check "033: a team from an older squad (no count on record) keeps its timed pass" obs33
+# ---- 040: a live team runs a tagged squad; an upgrade and a rollback are one command ----
+cd "$tmp"; git init -q --bare -b main rel.git; git clone -q rel.git rel 2>/dev/null; cd rel; git checkout -q -b main 2>/dev/null || true
+cp -R "$here/../bin" "$here/../templates" "$here/../presets" "$here/../install.sh" .
+git add -A; git commit -qm one; git push -q origin main
+export XDG_DATA_HOME="$tmp/home/.local/share" SQUAD_BIN_DIR="$tmp/home/.local/bin"
+q40="$SQUAD_BIN_DIR/squad"; sh40="$XDG_DATA_HOME/squad"; rel="$tmp/rel"
+check "040: install.sh with no release tag installs nothing" sh -c "! ./install.sh && test ! -e '$q40'"
+check "040: install.sh --link runs the checkout, as before" sh -c "./install.sh --link && test \"\$(readlink '$q40')\" = \"\$(pwd -P)/bin/squad\""
+git tag v1.0.0; git push -q origin v1.0.0
+check "040: install.sh installs the newest release tag" ./install.sh
+check "040: squad version prints the tag" test "$("$q40" version 2>&1)" = "squad v1.0.0"
+echo 'echo merged; exit 9' >bin/squad; git commit -qam bad; git push -q origin main
+check "040: a merge to main does not change what the team runs" test "$("$q40" version 2>&1)" = "squad v1.0.0"
+git checkout -q v1.0.0 -- bin; awk '{ print } /^cmd_watch\(\) \{/ { print "  : >\"$HOME/watch-new\"" }' bin/squad >sq.new; cat sq.new >bin/squad; rm sq.new
+echo 'A rule of v1.10.0.' >>templates/roles/dev.md; git add -A; git commit -qm two; git tag v1.10.0; git push -q origin main v1.10.0
+echo 'if then' >>bin/squad; git commit -qam three; git tag v1.9.0; git push -q origin main v1.9.0; git checkout -q v1.10.0
+check "040: the newest tag is the highest version, not the last text (v1.10.0 after v1.9.0)" sh -c "'$rel/install.sh' && test \"\$('$q40' version)\" = 'squad v1.10.0' && '$q40' upgrade v1.0.0"
+cd "$tmp"; "$q40" new p40 >/dev/null 2>&1; cd p40; printf 'seat lead claude lead -\nseat dev-a claude dev -\nupgrade off\n' >.team/team.conf; rm -f "$tmp/home/watch-new"
+HERDR_ENV=1 "$q40" up >/dev/null 2>&1 || true
+check "040: what a seat keeps for its whole life (its settings) names the current squad, not a version" sh -c "grep -rqF '$sh40/current/bin/squad' .team/seats && ! grep -rqF '$sh40/v1.0.0' .team/seats"
+SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
+sleep 2
+check "040: a tag that does not exist is refused" refuses "$q40" upgrade v7.7.7
+check "040: a tag whose squad does not parse is refused" refuses "$q40" upgrade v1.9.0
+check "040: something that is not a tag is refused" refuses "$q40" upgrade ../../evil
+cp .team/team.conf "$tmp/conf40"; echo 'setting_of_a_newer_squad on' >>.team/team.conf
+check "040: a release that cannot read the team's team.conf is refused" refuses "$q40" upgrade v1.10.0
+cp "$tmp/conf40" .team/team.conf
+check "040: a seat cannot upgrade the squad" refuses env TEAM_ROLE=dev-a "$q40" upgrade v1.10.0
+check "040: after a refused upgrade the team runs what it ran, and no event is written" sh -c "test \"\$('$q40' version)\" = 'squad v1.0.0' && ! grep -q UPGRADE .team/events.log"
+check "040: squad upgrade switches to the tag" "$q40" upgrade v1.10.0
+check "040: it logs the upgrade, once" test "$(grep -c ' squad - UPGRADE from=v1.0.0 to=v1.10.0$' .team/events.log)" = 1
+check "040: it renders the role files of the new tag" grep -q 'A rule of v1.10.0' .team/roles/dev.md
+check "040: the running watch starts again on the new tag" sh -c "for k in \$(seq 1 20); do [ ! -e '$tmp/home/watch-new' ] || exit 0; sleep 1; done; exit 1"
+check "040: and it is the same process" kill -0 "$wpid"
+kill "$wpid" 2>/dev/null || true
+mv "$tmp/rel.git" "$tmp/rel.gone"
+check "040: a rollback is one command, and needs no network" sh -c "'$q40' upgrade v1.0.0 && test \"\$('$q40' version)\" = 'squad v1.0.0' && grep -q ' squad - UPGRADE from=v1.10.0 to=v1.0.0$' .team/events.log && ! grep -q 'A rule of v1.10.0' .team/roles/dev.md"
+mv "$tmp/rel.gone" "$tmp/rel.git"
+check "040: squad upgrade alone takes the newest release" sh -c "'$q40' upgrade && test \"\$('$q40' version)\" = 'squad v1.10.0'"
+n40=$(grep -c UPGRADE .team/events.log); "$q40" upgrade v1.10.0 >/dev/null 2>&1 || true
+check "040: an upgrade to the tag that runs already writes no event" test "$(grep -c UPGRADE .team/events.log)" = "$n40"
+git -C "$rel" tag -f v1.0.0 HEAD >/dev/null 2>&1; git -C "$rel" push -qf origin v1.0.0
+"$q40" upgrade v1.0.0 >/dev/null 2>&1 || true
+check "040: a tag moved later does not change an installed release" sh -c "bash -n '$sh40/v1.0.0/bin/squad' && test \"\$('$q40' version)\" = 'squad v1.0.0'"
+check "040: a checkout has no release to leave: squad upgrade says what to run" sh -c "'$squad' upgrade v1.0.0 2>&1 | grep -q install.sh"
+unset XDG_DATA_HOME SQUAD_BIN_DIR
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
