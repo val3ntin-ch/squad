@@ -2947,7 +2947,7 @@ notice_keep() { # <seat> <task> <status> <the line sent to the lead>
   local d="$TEAM_DIR/observer/.notices"; mkdir -p "$d"
   # the boundary is the report's own line: an event of the lead that came after it (a 'squad seen') counts
   [ -z "${SQUAD_TEST_NOTICE_PAUSE:-}" ] || sleep "$SQUAD_TEST_NOTICE_PAUSE"   # the test adds an event of the lead here
-  put "$d/$2.$1" "$(date +%s) $(awk -v s="$1" -v t="$2" -v e="$3" '$3 == s && $4 == t && $5 == e { n = NR } END { print n + 0 }' "$TEAM_DIR/events.log") $1 $3 $2" "$4"
+  put "$d/$2.$1" "$(date +%s) $(awk -v s="$1" -v t="$2" -v e="$3" "$LEDGER_AWK"'D ~ / / && S == s && K == t && E == e { n = NR } END { print n + 0 }' "$TEAM_DIR/events.log") $1 $3 $2" "$4"
   rm -f "$d/.sent-$2.$1" "$d/.owner-$2.$1" "$d/.unsent-$2.$1"
 }
 
@@ -2974,19 +2974,19 @@ notices_tick_1() {
     # that holds it), a new dispatch of it (not a contract request to another seat: squad sends those itself), or, for
     # a BLOCKED, a wait for the owner. A candidate's notice: the lead's event for it (CANDIDATE_MERGED, a new build of
     # it, 'squad seen'), any newer candidate build, or, after a FAIL, a dispatch of the candidate or of one of its tasks.
-    if awk -v n="$nr" -v l="$LEAD" -v t="$task" -v st="$status" -v s="$seat" '
-         $1 !~ /^[0-9][0-9][0-9][0-9]-/ { next }
-         $4 == t && $5 == "CANDIDATE" { mine = $0; sub(/.*tasks=/, "", mine); mine = " " mine " " }   # a candidate: its tasks
+    if awk -v n="$nr" -v l="$LEAD" -v t="$task" -v st="$status" -v s="$seat" "$LEDGER_AWK"'
+         D !~ / / { next }
+         K == t && E == "CANDIDATE" { mine = $0; sub(/.*tasks=/, "", mine); mine = " " mine " " }   # a candidate: its tasks
          NR <= n { next }
-         { disp = ($5 == "DISPATCH" || $5 == "DISPATCH_QUEUED") }
-         $3 == l && $4 == t { f = 1 }
+         { disp = (E == "DISPATCH" || E == "DISPATCH_QUEUED") }
+         S == l && K == t { f = 1 }
          t ~ /^CANDIDATE-/ {
-           if ($3 == l && $5 == "CANDIDATE") f = 1
-           if (st == "FAIL" && disp && ($4 == t || index(mine, " " $4 " "))) f = 1
+           if (S == l && E == "CANDIDATE") f = 1
+           if (st == "FAIL" && disp && (K == t || index(mine, " " K " "))) f = 1
            next }
-         disp && $4 == t && (index($0, "contract=1") == 0 || $3 == s) { f = 1 }
-         $3 == l && $5 == "CANDIDATE" { x = $0; sub(/tasks=/, " ", x); if (index(x " ", " " t " ")) f = 1 }
-         st == "BLOCKED" && $3 == l && $5 == "WAIT_OWNER" { f = 1 }
+         disp && K == t && (index($0, "contract=1") == 0 || S == s) { f = 1 }
+         S == l && E == "CANDIDATE" { x = $0; sub(/tasks=/, " ", x); if (index(x " ", " " t " ")) f = 1 }
+         st == "BLOCKED" && S == l && E == "WAIT_OWNER" { f = 1 }
          END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null; then
       rm -f "$f" "$d/.sent-$b" "$d/.owner-$b" "$d/.unsent-$b"; continue
     fi
@@ -3048,7 +3048,7 @@ owner_wait_tick() {
   local f="$TEAM_DIR/owner-wait" at nr last what now r; now=$(date +%s)
   [ -f "$f" ] || return 0
   { read -r at nr last && IFS= read -r what; } <"$f" || return 0
-  if [ -n "$(awk -v n="$nr" 'NR > n && $5 == "DISPATCH" { print; exit }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
+  if [ -n "$(awk -v n="$nr" "$LEDGER_AWK"'NR > n && D ~ / / && E == "DISPATCH" { print; exit }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
     rm -f "$f" "$f.reminded"; log_event "$LEAD" - WAIT_OWNER_DONE "a new dispatch"; return 0
   fi
   r=$(num_in "$f.reminded"); [ "$r" -le "$last" ] || last=$r   # the newest reminder of this wait (one of an earlier wait is older than its start)
@@ -3131,7 +3131,7 @@ watchdog_tick() {
   local now last lastev wait key mk="$TEAM_DIR/observer/.watchdog" agents i name st text p7
   mkdir -p "$mk"; now=$(date +%s)
   # 1. a stall: no team event for stall_alert_minutes, and a verdict, a DONE or a test result is the newest event of a task
-  lastev=$(awk '$1 ~ /^[0-9][0-9][0-9][0-9]-/ && $3 != "observer" && $5 != "IDLE" && $5 != "OBSERVE" && $5 != "STALLED" && $5 != "NOTIFY_NOT_SHOWN" && $5 != "NIGHTLY" && $5 !~ /^SEAT_/ { l = $1 " " $2 } END { print l }' "$TEAM_DIR/events.log" 2>/dev/null)
+  lastev=$(awk "$LEDGER_AWK"'D ~ / / && S != "observer" && E != "IDLE" && E != "OBSERVE" && E != "STALLED" && E != "NOTIFY_NOT_SHOWN" && E != "NIGHTLY" && E !~ /^SEAT_/ { l = D } END { print l }' "$TEAM_DIR/events.log" 2>/dev/null)
   if [ -n "$lastev" ]; then
     last=$(date -j -f '%Y-%m-%d %H:%M:%S' "$lastev" +%s 2>/dev/null || date -d "$lastev" +%s 2>/dev/null || echo "$now")
     agents=$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')
@@ -3139,10 +3139,10 @@ watchdog_tick() {
        && ! jq -e '.result.agents[] | select(.agent_status == "working")' <<<"$agents" >/dev/null 2>&1; then
       # waiting for the lead: a task whose newest event is a verdict, a DONE or a test result, with no
       # queued dispatch after it, and (for an approved task) no candidate run started after it
-      wait=$(awk '$1 ~ /^[0-9][0-9][0-9][0-9]-/ {
-          if ($4 ~ /^CANDIDATE-/ && $5 == "DISPATCH") { open[$4] = NR }
-          if ($4 ~ /^CANDIDATE-/ && ($5 == "PASS" || $5 == "FAIL")) { delete open[$4]; ended = NR }
-          if ($4 ~ /^T-/ && $5 ~ /^(DISPATCH|DISPATCH_QUEUED|DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK|MERGE|BLOCKED)$/) { e[$4] = $5; at[$4] = NR } }
+      wait=$(awk "$LEDGER_AWK"'D ~ / / {
+          if (K ~ /^CANDIDATE-/ && E == "DISPATCH") { open[K] = NR }
+          if (K ~ /^CANDIDATE-/ && (E == "PASS" || E == "FAIL")) { delete open[K]; ended = NR }
+          if (K ~ /^T-/ && E ~ /^(DISPATCH|DISPATCH_QUEUED|DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK|MERGE|BLOCKED)$/) { e[K] = E; at[K] = NR } }
         END { held = 0; for (c in open) if (open[c] > held) held = open[c]
           for (t in e) if (e[t] ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK)$/ && !(e[t] == "APPROVE" && held > at[t])) printf "%s %s ", t, e[t] }' "$TEAM_DIR/events.log" 2>/dev/null)
       key="$mk/stall-$last"
@@ -3318,7 +3318,7 @@ observe_tick() {
   # (the marks too: the merge that closed the last task is no "new event" for the next pass)
   # ticket 033: a timed pass needs a work event since the last pass (hive: 43 passes in 14 h in which nothing happened).
   # The watch's own lines and the observer's are no work; a stall the watch finds is a mark above and brings a pass.
-  local work; work=$(awk '$1 ~ /^[0-9][0-9][0-9][0-9]-/ && $5 !~ /^(OBSERVE|IDLE|STALLED|SEAT_[A-Z_]+)$/ { n++ } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
+  local work; work=$(awk "$LEDGER_AWK"'D ~ / / && E !~ /^(OBSERVE|IDLE|STALLED|SEAT_[A-Z_]+)$/ { n++ } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
   if ! team_has_work; then [ "$last" = 0 ] || { echo "$now" >"$dir/.last-pass"; echo "${marks:-0}" >"$dir/.last-marks"; echo "$work" >"$dir/.last-work"; }; return 0; fi
   prev=$(cat "$dir/.last-marks" 2>/dev/null || echo 0)
   if [ "$last" = 0 ]; then due="first pass"
@@ -3461,14 +3461,14 @@ done_checks() { # <index> <task>: a dev's DONE needs, for each done_check of tea
     [ -n "$c" ] || continue
     # a run is its HEAVY_START and the HEAVY_END that follows it. The start's text after the first " HEAVY_START " (a
     # command can hold those words too): squad's own fields in their fixed order, then the command.
-    DONE_CHECK=$c awk -v s="$seat" -v t="$task" -v sha="sha=$full" '
-      $3 != s || $4 != t { next }
-      $5 == "HEAVY_START" { ok = 0
-        if ($6 == sha) { x = substr($0, index($0, " HEAVY_START ") + 13); c = ENVIRON["DONE_CHECK"]
+    DONE_CHECK=$c awk -v s="$seat" -v t="$task" -v sha="sha=$full" "$LEDGER_AWK"'
+      D !~ / / || S != s || K != t { next }
+      E == "HEAVY_START" { ok = 0
+        if ($A == sha) { x = substr($0, index($0, " HEAVY_START ") + 13); c = ENVIRON["DONE_CHECK"]
           sub(/^sha=[^ ]* limit=[^ ]*/, "", x); sub(/^ waited=[^ ]*/, "", x); part = sub(/^ sample=[^ ]*/, "", x)
           sub(/^ in=[^ ]*/, "", x); st = sub(/^ step=[^ ]*/, "", x); sub(/^ /, "", x)
           ok = !part && (x == c || (st && x == "bash -c " c)) } }
-      $5 == "HEAVY_END" { if (ok && $6 == "rc=0") pass = 1; ok = 0 }
+      E == "HEAVY_END" { if (ok && $A == "rc=0") pass = 1; ok = 0 }
       END { exit !pass }' "$TEAM_DIR/events.log" 2>/dev/null && continue
     missing="$missing"$'\n'"  squad heavy $seat $task -- $c"; n=$((n + 1))
   done <<<"$DONE_CHECKS"
