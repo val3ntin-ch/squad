@@ -1859,7 +1859,7 @@ hout=$("$squad" plan --help 2>&1) || true
 check "024: squad plan --help prints the help" grep -q '^Usage:' <<<"$hout"
 check "024: squad plan --help writes no plan and starts no planner" sh -c "test ! -e .team/PLAN.md && test \"\$(grep -c ' PLAN_START ' .team/events.log)\" = '$p0' && ! grep -qv '^herdr agent list' '$MOCK_LOG'"
 hbad=0
-for c in new init up brief status clean down config doctor presets "done" usage watch git heavy update-conf dispatch merge candidate notify consult plan ui-setup timed start-seat decisions feedback report permissions; do
+for c in new init up brief status clean down config doctor presets "done" usage watch git heavy update-conf dispatch merge candidate notify consult plan ui-setup timed start-seat decisions feedback report permissions state; do
   for h in -h --help; do o=$("$squad" "$c" "$h" 2>/dev/null </dev/null) || hbad=$((hbad + 1)); grep -q '^Usage:' <<<"$o" || hbad=$((hbad + 1)); done
 done
 check "024: -h and --help print the help on every command" test "$hbad" = 0
@@ -2988,6 +2988,21 @@ TEAM_ROLE=tester "$squad" "done" tester T-931 FAIL >/dev/null 2>&1 || true
 check "039b: warn mode: a FAIL the table does not allow is written and gets an ILLEGAL_TRANSITION line" sh -c "grep -q ' tester T-931 FAIL' .team/events.log && grep -q ' tester T-931 ILLEGAL_TRANSITION illegal from=new event=tester:FAIL' .team/events.log"
 e33 dev-a T-932 DISPATCH round=1
 check "039b: an allowed event gets no warning" refuses grep -q ' T-932 ILLEGAL_TRANSITION' .team/events.log
+# 039b: a warning is not the seat's next event: the failure that follows it still closes the dispatch
+d39() { printf '2026-11-29 10:00:0%s dev-b T-933 %s\n' "$1" "$2" >>.team/events.log; }
+d39 1 'DISPATCH round=1'; d39 2 'ILLEGAL_TRANSITION illegal from=merged event=dev:DISPATCH'; d39 3 'DISPATCH_FAILED not at its prompt'
+check "039b: a dispatch that failed after a warning is closed" sh -c "'$squad' state T-933 | grep -qx 'open 0'"
+# 039b: one parser: no code outside the ledger reads a field of events.log by its position, or tests its date
+check "039b: the date of a log line is tested in one place" test "$(grep -c '\[0-9\]\[0-9\]\[0-9\]\[0-9\]-/' "$here/../bin/squad")" = 1
+raw39() {   # <file>: the line of each awk program that gets events.log and does not start with the ledger
+  awk '/awk / { start = NR; led = /LEDGER_AWK/ }
+    /[^ ]'\'' ?(\\$|"\$(TEAM_DIR|\{1:-\$TEAM_DIR)\/events\.log)/ && /events\.log/ && !led { print start }' "$1"; }
+check "039b: every awk that reads events.log runs the ledger first" test -z "$(raw39 "$here/../bin/squad")"
+printf '%s\n' "x=\$(awk '\$3 == s { n++ }" "  END { print n }' \"\$TEAM_DIR/events.log\")" >"$tmp/raw39"
+check "039b: and that check finds a raw reader" test "$(raw39 "$tmp/raw39")" = 1
+# 039b: the README diagram is the table
+check "039b: squad state --diagram prints the table's moves" sh -c "'$squad' state --diagram | grep -qx '  built --> approved: lead APPROVE'"
+check "039b: the README has exactly that diagram" sh -c "'$squad' state --diagram >'$tmp/dia39'; test -s '$tmp/dia39' && awk '/^stateDiagram-v2/ { p = 1 } p && /^\`\`\`/ { exit } p' '$here/../README.md' | cmp - '$tmp/dia39'"
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

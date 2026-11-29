@@ -76,7 +76,7 @@ Each repository's team runs in its own herdr session, named after the repository
 | `squad doctor` | Checks what is installed. |
 | `squad permissions` | Once per machine: Claude Code's status line, and the Codex rules for the squad commands its seats run. |
 
-Used by the agents (you do not need them): `squad dispatch`, `squad done`, `squad heavy`, `squad candidate`, `squad merge`, `squad notify`, `squad seen`, `squad consult`, `squad decisions`, `squad git`, `squad herdr`, `squad session-id`, `squad seat-hook`.
+Used by the agents (you do not need them): `squad dispatch`, `squad done`, `squad heavy`, `squad candidate`, `squad merge`, `squad notify`, `squad seen`, `squad consult`, `squad decisions`, `squad state`, `squad git`, `squad herdr`, `squad session-id`, `squad seat-hook`.
 
 `init`, `new` and `config` accept `--preset NAME`. `-h` or `--help` as the first argument of any command prints the help and does nothing else (`squad herdr` passes it on to herdr).
 
@@ -208,6 +208,50 @@ lead   converge, LESSONS.md, READY.md ──▶ you   (only when everything is g
 ```
 
 A team needs a tester seat to merge: `squad merge` takes only a candidate that the tester passed (add a `tester` seat to team.conf first).
+
+### The states of a task
+
+`TASK_TABLE` in `bin/squad` holds the task lifecycle as data. `squad state <task>` prints where a task is, `squad state --check` lists each event of the log that the table does not allow, and `squad state --diagram` prints this diagram. An event that the table does not allow is written and gets an `ILLEGAL_TRANSITION` line after it; nothing is refused.
+
+```mermaid
+stateDiagram-v2
+  [*] --> new
+  new --> open: dev DISPATCH
+  open --> open: dev DISPATCH
+  blocked --> open: dev DISPATCH
+  changes --> open: dev DISPATCH
+  built --> open: dev DISPATCH
+  approved --> open: dev DISPATCH
+  open --> built: dev DONE
+  blocked --> built: dev DONE
+  changes --> built: dev DONE
+  built --> built: dev DONE
+  approved --> approved: dev DONE
+  new --> blocked: dev BLOCKED
+  open --> blocked: dev BLOCKED
+  built --> blocked: dev BLOCKED
+  changes --> blocked: dev BLOCKED
+  blocked --> blocked: dev BLOCKED
+  built --> changes: lead CHANGES
+  approved --> changes: lead CHANGES
+  changes --> changes: lead CHANGES
+  built --> changes: reviewer CHANGES
+  approved --> changes: reviewer CHANGES
+  changes --> changes: reviewer CHANGES
+  built --> changes: tester FAIL
+  approved --> changes: tester FAIL
+  changes --> changes: tester FAIL
+  built --> approved: lead APPROVE
+  approved --> approved: lead APPROVE
+  approved --> merged: lead MERGE
+  approved --> approved: lead MERGE_CONFLICT
+  open --> open: lead REASSIGNED
+  blocked --> open: lead REASSIGNED
+  built --> changes: any SENT_BACK
+  approved --> changes: any SENT_BACK
+  changes --> changes: any SENT_BACK
+  merged --> [*]
+```
 
 ### The fast gate and the nightly full run
 

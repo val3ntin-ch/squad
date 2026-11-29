@@ -68,6 +68,8 @@ Usage:
   squad timed <seconds> -- <cmd>    run a command and stop it after the seconds (a viewer or screenshot script)
   squad plan --check|--critique|--approve [F-n]   check it, let GPT critique it, approve it (the owner only)
   squad decisions [--check]         list the decisions; --check: every field filled
+  squad state <task>                where a task is, read from the event log; --check [log]: the events the table
+                                    does not allow; --diagram: the table as a Mermaid diagram
   squad feedback "<text>"           your feedback after testing what can be seen: saved, logged, sent to the lead
   squad wait-owner "<what>"|--done  the team waits for you: you are told now and reminded; --done ends the wait (the lead)
   squad seen <task>                 a task's pending notices need no action: they are not sent again (the lead)
@@ -1120,6 +1122,12 @@ function step(t, r,   cur, k, rs, j, x, nf, from, to, q, first) {
   if (first != "" && first != "=") st[t] = first   # follow what happened, so one defect is reported once
   return "illegal" }'
 
+task_diagram() { # the moves of TASK_TABLE as a Mermaid diagram (README)
+  printf 'stateDiagram-v2\n  [*] --> new\n'
+  awk 'NF == 3 && $3 != "=" { sub(/^\*:/, "any ", $2); sub(/:/, " ", $2); n = split($1, f, "|"); for (i = 1; i <= n; i++) print "  " f[i] " --> " $3 ": " $2 }' <<<"$TASK_TABLE"
+  printf '  merged --> [*]\n'
+}
+
 task_roles() { local i n out=""; n=$(seat_count); for ((i = 0; i < n; i++)); do out="$out ${S_NAME[$i]}=${S_ROLE[$i]}"; done; echo "${out# }"; }
 
 task_check() { # [log]: replay the log through TASK_TABLE; one line per illegal or unknown event, then the counts
@@ -1140,7 +1148,7 @@ task_state() { # <task> -> one "key value" line per field: the task folded from 
   TASK_TABLE=$TASK_TABLE awk -v t="$1" -v devs=" $(dev_seats) " -v revs="$revs " -v l="$LEAD" -v roles="$(task_roles)" "$LEDGER_AWK$LEDGER_FOLD"'
     E == "CANDIDATE_FAIL" && arg("task") == t { sb = K; sbn = NR }
     K == t { step(t, (S in role) ? role[S] : "?") }
-    {   a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$)/) att[S] = "" }
+    {   a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/) att[S] = "" }
     K != t { next }
     { last = E; lastd = D }
     E == "REASSIGNED" { split("", w); split("", q); n = split($0, f, " "); rf = f[n - 2]; rt = f[n]; next }
@@ -1165,10 +1173,11 @@ task_state() { # <task> -> one "key value" line per field: the task folded from 
 }
 
 cmd_state() { # squad state <task> | --check [log]: the task as the ledger reads it, or every event the table does not allow
-  [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: squad state <task> | squad state --check [log]"
+  [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: squad state <task> | squad state --check [log] | squad state --diagram"
   find_repo; load_conf
   if [ "$1" = --check ]; then task_check "${2:-}"; return; fi
-  [ $# -eq 1 ] || die "usage: squad state <task> | squad state --check [log]"
+  if [ "$1" = --diagram ]; then task_diagram; return; fi
+  [ $# -eq 1 ] || die "usage: squad state <task> | squad state --check [log] | squad state --diagram"
   valid_task "$1"; task_state "$1"
 }
 
@@ -3293,7 +3302,7 @@ team_has_work() { # a task is open (a dispatch with no merge or withdrawal after
   # a dispatch that failed or did not start (the seat's next event) closes what that attempt opened, not another seat's dispatch
   local lock=0; [ ! -L "$HEAVY_DIR/lock" ] || lock=1
   awk -v lock="$lock" "$LEDGER_AWK"'D ~ / / {
-      a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$)/) att[S] = ""   # a finding of the watch about the seat is not the next event of the seat
+      a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/) att[S] = ""   # a finding of the watch about the seat is not the next event of the seat
       if (E == "HEAVY_START") { run[S] = (K ~ /^CANDIDATE-/); next }
       if (E == "HEAVY_END") { run[S] = 0; next }
       if (K ~ /^CANDIDATE-/) next
