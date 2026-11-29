@@ -3061,10 +3061,10 @@ check "039b (CodeRabbit): and gets no warning" refuses grep -q ILLEGAL_TRANSITIO
 cp "$tmp/conf39s" .team/team.conf
 # 039b (verifier): the synthetic log makes every move of the table; no program behind the ledger reads a field by its number
 tbl39() { sed -n "/^LEDGER_AWK='/,/lp() }'/p; /^TASK_TABLE='/,/^'/p; /^LEDGER_FOLD='/,/return \"illegal\" }'/p" "$here/../bin/squad"; }
-unused39=$( eval "$(tbl39)"; TASK_TABLE=$TASK_TABLE awk -v roles="lead=lead dev-a=dev dev-b=dev rev=reviewer tester=tester" "$LEDGER_AWK$LEDGER_FOLD"'
+unused39=$( eval "$(tbl39)"; { cat "$fx39"; printf '2026-11-23 09:00:00 %s T-929 DISPATCH round=1\n' lead planner critic observer; } | TASK_TABLE=$TASK_TABLE awk -v roles="lead=lead dev-a=dev dev-b=dev rev=reviewer tester=tester planner=planner critic=critic observer=observer" "$LEDGER_AWK$LEDGER_FOLD"'
     { b = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; if (step(K, r) == "") { done[b " " r ":" E] = 1; done[b " *:" E] = 1; any[r ":" E] = 1; any["*:" E] = 1 } }
     END { for (k in rows) { n = split(rows[k], q, " ")
-      for (i = 1; i <= n; i++) { m = split(q[i], f, "|"); for (j = 1; j < m; j++) if (f[j] == "*" ? !(k in any) : !((f[j] " " k) in done)) print f[j], k } } }' "$fx39" | sort | tr '\n' ';' )
+      for (i = 1; i <= n; i++) { m = split(q[i], f, "|"); for (j = 1; j < m; j++) if (f[j] == "*" ? !(k in any) : !((f[j] " " k) in done)) print f[j], k } } }' | sort | tr '\n' ';' )
 check "039b (verifier): the synthetic log uses every row of the table ($unused39)" test -z "$unused39"
 # what it finds: $1 to $9 (also "$(3)", "$ 3") in a program behind the ledger; cut, read or a raw awk on events.log, on its line or
 # at the end of its { } block. What it cannot find: a program in a variable, or a second stage that parses what a reader printed.
