@@ -34,18 +34,31 @@ Causes (29 Nov 2026):
   layout that herdr restores (a review seat in the team tab: the saved layout was of 13 Nov).
 
 ## Done when
-- [ ] `squad up` ends a named seat that runs without its squad options and is idle, and starts
+- [x] `squad up` ends a named seat that runs without its squad options and is idle, and starts
       it in the same pane with its options and its own conversation (`--resume <its id>`).
-- [ ] `squad up` sends no key to a bare seat that works, shows a dialog or cannot be checked:
+      Evidence: smoke "046: up ends an idle seat…", "and starts it in its pane…", "046 (review): the
+      conversation the bare seat runs…", "an adopted agent without options…"; the trial below.
+- [x] `squad up` sends no key to a bare seat that works, shows a dialog or cannot be checked:
       it prints the seat and what the owner must do.
-- [ ] When herdr answers `server_not_running` during a start, squad logs `HERDR_STOPPED` once,
+      Evidence: smoke "046: a bare seat at work / on a dialog / that shows a menu / cannot be checked",
+      "046 (review): a draft / an empty screen / a run / a dispatch / no conversation", "a lead that
+      cannot be checked is not briefed".
+- [x] When herdr answers `server_not_running` during a start, squad logs `HERDR_STOPPED` once,
       prints "herdr is not running", stops the run with exit 1 and logs no `RESUME_FAILED`.
       A refused resume still logs `RESUME_FAILED`, as in 036.
-- [ ] A team made from each preset has `--model claude-opus-5-5` for the lead and the planner and
+      Evidence: smoke "046: herdr stops during a resume…", "the same for a fresh start / when the server
+      is gone before the start", "from outside herdr too", "the watch's restart…"; 036's tests; real
+      herdr 0.9.5, 29 Nov: `squad up` with the server stopped after the first seat gave one
+      `HERDR_STOPPED`, no `RESUME_FAILED`, exit 1.
+- [x] A team made from each preset has `--model claude-opus-5-5` for the lead and the planner and
       `escalate_model claude-opus-5-5`; `grep -ri fable bin presets templates README.md docs test`
-      finds nothing, except a CI check that refuses the word.
-- [ ] Real trial on a throwaway herdr session: stop the server, attach again with the restore
+      finds nothing, except the test that refuses the word.
+      Evidence: smoke "046: every preset runs…", "046: no file squad ships names Fable".
+- [x] Real trial on a throwaway herdr session: stop the server, attach again with the restore
       on, run `squad up` once: every seat's process shows its seat file.
+      Evidence: 29 Nov, throwaway team (3 Claude seats, herdr 0.9.5, Claude Code 2.1.323), `squad up`
+      2 s after the restore. main: 3 of 3 seats stay bare ("already running"). This branch: 3 of 3
+      ended and started with their seat file, same conversation ids, 22 s, exit 0.
 - [ ] `test/smoke.sh` passes in CI, with a test for each item above, except the trial, that
       fails before the change.
 
