@@ -4364,6 +4364,11 @@ up_lock() { # .team/up.lock -> <pid>: a link, created atomically; a dead owner's
   trap '[ "$(readlink "$TEAM_DIR/up.lock" 2>/dev/null)" = "$$" ] && rm -f "$TEAM_DIR/up.lock"' EXIT
 }
 
+bare_seat() { # <agents json> <index>: true when the seat's agent runs without its squad options (said): it gets no brief and no note
+  loads_role "${S_KIND[$2]}" && [ "$(seat_options "$1" "$2")" = no ] || return 1
+  say "  ${S_NAME[$2]} runs without its squad options: herdr restored it. End its agent in its pane when its work is finished, then run 'squad up' again. To stop this for good: resume_agents_on_restore = false in herdr's config.toml ([session])."
+}
+
 cmd_up() {
   find_repo
   if [ "${HERDR_ENV:-}" = 1 ]; then up_lock; fi
@@ -4460,9 +4465,7 @@ cmd_up() {
   for ((i = 0; i < n; i++)); do
     name=${S_NAME[$i]}; pane=${PANES[$i]}
     if [ -n "$(jq -r --arg n "$name" '.result.agents[] | select(.name == $n) | .pane_id' <<<"$agents_json")" ]; then
-      if loads_role "${S_KIND[$i]}" && [ "$(seat_options "$agents_json" "$i")" = no ]; then
-        say "  $name runs without its squad options: herdr restored it. End its agent in its pane when its work is finished, then run 'squad up' again. To stop this for good: resume_agents_on_restore = false in herdr's config.toml ([session])."
-      fi
+      ! bare_seat "$agents_json" "$i" || continue
       if is_briefed "$name"; then say "  $name already running"
       else say "  $name already running, not briefed yet"; STARTED+=("$name"); fi
       # resumed by a run that stopped before the restart note was sent (a briefed observer too)
@@ -4474,6 +4477,7 @@ cmd_up() {
     detected=$(jq -r --arg p "$pane" '.result.agents[] | select(.pane_id == $p and .name == null) | .agent' <<<"$agents_json" | head -1)
     if [ -n "$detected" ] && herdr agent rename "$pane" "$name" >/dev/null; then
       say "  adopted the running $detected in $name's pane"
+      ! bare_seat "$(jq --arg p "$pane" --arg n "$name" '(.result.agents[] | select(.pane_id == $p)).name = $n' <<<"$agents_json")" "$i" || continue
       STARTED+=("$name")
       [ ! -f "$TEAM_DIR/seats/$name.resumed" ] || RESUMED+=("$name")   # its start was a resume that timed out
       continue

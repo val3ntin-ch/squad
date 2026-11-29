@@ -877,12 +877,17 @@ MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_AGENTS='{"result":{"agents":[{"name":nu
 check "036 (CodeRabbit): the adopted agent is counted as resumed" sh -c "tail -n +$((evn + 1)) .team/events.log | grep -qE ' squad - RESTART resumed: .*dev-b'"
 rm -f .team/seats/dev-b.resumed
 # 046: a seat that herdr restored without its squad options (29 Nov 2026): squad up says so, names the setting, and types nothing
-b46='{"result":{"agents":[{"name":"dev-b","agent_status":"idle","pane_id":"w5:p3","workspace_id":"w5","agent":"claude"}]}}'
-up46() { reset_log; MOCK_AGENTS=$b46 MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_WIDTH=160 "$squad" up >"$tmp/up46" 2>&1 || true; }
-MOCK_CMDLINE='claude --resume 11111111-2222-3333-4444-555555555555' up46
+a46() { printf '{"result":{"agents":[{"name":%s,"agent_status":"idle","pane_id":"%s","workspace_id":"w5","agent":"claude"}]}}' "$1" "$2"; }
+up46() { reset_log; MOCK_AGENTS=$1 MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_WIDTH=160 "$squad" up >"$tmp/up46" 2>&1 || true; }
+MOCK_CMDLINE='claude --resume 11111111-2222-3333-4444-555555555555' up46 "$(a46 '"dev-b"' w5:p3)"
 check "046: up names a running seat without its squad options, what to do and the herdr setting" grep -q "dev-b runs without its squad options: .*resume_agents_on_restore = false" "$tmp/up46"
-check "046: and types nothing into it" sh -c "! grep -qE 'agent (prompt|start|send-keys) dev-b|pane run w5:p3 ' '$MOCK_LOG'"
-MOCK_CMDLINE="claude --append-system-prompt-file $PWD/.team/seats/dev-b.md" up46
+for n46 in lead:w5:p1 observer:w5:p7; do p46=${n46#*:}; n46=${n46%%:*}; rm -f .team/.briefed/$n46; : >.team/seats/$n46.resumed
+MOCK_CMDLINE='claude --resume 11111111-2222-3333-4444-555555555555' up46 "$(a46 "\"$n46\"" "$p46")"
+check "046: it types nothing into it, and keeps its marks for the right start ($n46)" sh -c "grep -q '$n46 runs without its squad options' '$tmp/up46' && ! grep -qE 'agent (prompt|start|send-keys) $n46|pane run $p46 ' '$MOCK_LOG' && test ! -f .team/.briefed/$n46 && test -f .team/seats/$n46.resumed"
+rm -f .team/seats/$n46.resumed; done
+rm -f .team/.briefed/dev-b; MOCK_CMDLINE='claude --resume 11111111-2222-3333-4444-555555555555' up46 "$(a46 null w5:p3)"
+check "046: an agent that herdr restored without a name is named too, and is not briefed" sh -c "grep -q 'dev-b runs without its squad options' '$tmp/up46' && test ! -f .team/.briefed/dev-b"
+MOCK_CMDLINE="claude --append-system-prompt-file $PWD/.team/seats/dev-b.md" up46 "$(a46 '"dev-b"' w5:p3)"
 check "046: a running seat with its options is only already running" sh -c "grep -q 'dev-b already running' '$tmp/up46' && ! grep -q 'dev-b runs without' '$tmp/up46'"
 # 046: a herdr server that stops during a start is named as the cause (29 Nov 2026: a false RESUME_FAILED)
 echo 0 >.team/seats/dev-b.floor; echo 11111111-2222-3333-4444-555555555555 >.team/seats/dev-b.session
