@@ -1859,7 +1859,7 @@ hout=$("$squad" plan --help 2>&1) || true
 check "024: squad plan --help prints the help" grep -q '^Usage:' <<<"$hout"
 check "024: squad plan --help writes no plan and starts no planner" sh -c "test ! -e .team/PLAN.md && test \"\$(grep -c ' PLAN_START ' .team/events.log)\" = '$p0' && ! grep -qv '^herdr agent list' '$MOCK_LOG'"
 hbad=0
-for c in new init up brief status clean down config doctor presets "done" usage watch git heavy update-conf dispatch merge candidate notify consult plan ui-setup timed start-seat decisions feedback report permissions state; do
+for c in new init up brief status clean down config doctor presets "done" usage watch git heavy update-conf dispatch merge candidate notify consult plan ui-setup timed start-seat decisions feedback report permissions state metrics defect; do
   for h in -h --help; do o=$("$squad" "$c" "$h" 2>/dev/null </dev/null) || hbad=$((hbad + 1)); grep -q '^Usage:' <<<"$o" || hbad=$((hbad + 1)); done
 done
 check "024: -h and --help print the help on every command" test "$hbad" = 0
@@ -3061,6 +3061,34 @@ check "039b: and that check finds a raw reader" test "$(raw39 "$tmp/raw39")" = 1
 # 039b: the README diagram is the table
 check "039b: squad state --diagram prints the table's moves" sh -c "'$squad' state --diagram | grep -qx '  built --> approved: lead APPROVE'"
 check "039b: the README has exactly that diagram" sh -c "'$squad' state --diagram >'$tmp/dia39'; test -s '$tmp/dia39' && awk '/^stateDiagram-v2/ { p = 1 } p && /^\`\`\`/ { exit } p' '$here/../README.md' | cmp - '$tmp/dia39'"
+# ---- 037 · squad metrics: numbers counted by hand on a synthetic log ----------
+cd "$tmp"; "$squad" new m37 >/dev/null 2>&1; cd m37; reset_log
+printf 'seat lead claude lead -\nseat dev-a claude dev -\nseat dev-b claude dev -\nseat tester claude tester -\nupgrade off\n' >.team/team.conf
+cp "$here/fixtures/metrics.log" .team/events.log
+printf 'day1|2026-11-01 00:00:00|2026-11-02 00:00:00\nday2|2026-11-02 00:00:00|2026-11-03 00:00:00\n' >"$tmp/per37"
+"$squad" metrics --periods "$tmp/per37" --no-tokens --csv "$tmp/m37.csv" >"$tmp/m37.out" 2>&1 || true
+m37() { awk -F, -v m="$1" '$1 == m { print $2 "/" $3 }' "$tmp/m37.csv"; }   # <metric>: day1/day2
+check "037: active hours leave out a pause of 30 min or more, and the observer" test "$(m37 active_hours)" = 2.00/0.83
+check "037: a task counts as merged once" test "$(m37 tasks_merged)" = 2/1
+check "037: merged per active hour" test "$(m37 merged_per_active_hour)" = 1.00/1.20
+check "037: dispatch to merge, median and p90, with n" sh -c "test '$(m37 dispatch_to_merge_median_h)|$(m37 dispatch_to_merge_p90_h)|$(m37 dispatch_to_merge_n)' = '1.62/0.67|1.79/0.67|2/1'"
+check "037: review rounds and the share sent back" sh -c "test '$(m37 review_rounds_median)|$(m37 sent_back)' = '1.50/1.00|1 of 2/0 of 1'"
+check "037: batches that failed, and the median to PASS" sh -c "test '$(m37 failed_batches)|$(m37 batch_pass_median_min)|$(m37 batch_pass_n)' = '0 of 1/1 of 1|10.00/-|1/0'"
+check "037: the tester's FAILs per merged task and the alarms per 10" sh -c "test '$(m37 tester_fails_per_merged)|$(m37 alarms_per_10_merged)' = '0.50/0.00|0.00/20.00'"
+check "037: a defect counts in the period of its line" test "$(m37 defects_per_merged)" = 0.00/1.00
+check "037: the printed table has every number of the CSV" sh -c "cut -d, -f1 '$tmp/m37.csv' | while read -r k; do grep -q \"^\$k \" '$tmp/m37.out' || exit 1; done"
+check "037: a comparison with fewer than 5 values says so" sh -c "'$squad' metrics --periods '$tmp/per37' --no-tokens --compare day1 day2 2>/dev/null | grep -E '^dispatch to merge' | grep -q 'too few (n=2, n=1)'"
+for k in 1 2 3 4 5 6; do printf '2026-11-03 0%s:00:00 dev-a T-3%s DISPATCH round=1\n2026-11-03 0%s:1%s:00 lead T-3%s MERGE a\n2026-11-04 0%s:00:00 dev-a T-4%s DISPATCH round=1\n2026-11-04 0%s:5%s:00 lead T-4%s MERGE a\n' $k $k $k $k $k $k $k $k $k $k >>.team/events.log; done
+printf 'a|2026-11-03 00:00:00|2026-11-04 00:00:00\nb|2026-11-04 00:00:00|2026-11-05 00:00:00\n' >"$tmp/per37"
+check "037: a comparison with enough values prints a p-value, the same each time" sh -c "x=\$('$squad' metrics --periods '$tmp/per37' --no-tokens --compare a b | grep '^dispatch to merge'); printf '%s' \"\$x\" | grep -qE 'p=0\.0' && test \"\$x\" = \"\$('$squad' metrics --periods '$tmp/per37' --no-tokens --compare a b | grep '^dispatch to merge')\""
+check "037: --since leaves out what came before" sh -c "'$squad' metrics --since 2026-11-04 --no-tokens | grep -E '^tasks_merged ' | grep -qE ' 6\$'"
+printf '## D-001 · Fast gate\n- Time: 2026-11-04 00:00\n- Question: x\n- Period: fast gate\n- Status: final\n' >.team/DECISIONS.md
+check "037: --by release cuts at a decision marked with Period" sh -c "'$squad' metrics --by release --no-tokens | head -1 | grep -q 'fast gate'"
+"$squad" defect T-31 "wrong colour" >/dev/null 2>&1 || true
+check "037: squad defect logs DEFECT with the text" grep -qE ' T-31 DEFECT wrong colour$' .team/events.log
+check "037: a DEFECT is in the task table" refuses grep -q ' T-31 ILLEGAL_TRANSITION' .team/events.log
+check "037: squad defect wants a merged task and a text" sh -c "! '$squad' defect T-31 >/dev/null 2>&1 && ! '$squad' defect T-999 x >/dev/null 2>&1"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
