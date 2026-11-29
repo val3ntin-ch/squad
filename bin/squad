@@ -1038,16 +1038,17 @@ default_task_line() { # <role> <task> <round>
          elif [ "$3" -gt 1 ] || [ -f "$TEAM_DIR/reports/$2-test.md" ]; then echo "$2 needs changes. Read the newest review in $TEAM_DIR/reports/$2-review-*.md (and $TEAM_DIR/reports/$2-test.md if it failed), fix every finding, update your report."
          else echo "Task $2 is yours. Read $TEAM_DIR/tasks/$2.md and follow your role file."; fi ;;
     tester) echo "Test task $2. Read $TEAM_DIR/tasks/$2.md and follow your role file." ;;
-    reviewer) echo "Review task $2, round $3. Read $TEAM_DIR/tasks/$2.md and follow your role file." ;;
+    reviewer) local f=$3; while [ -e "$TEAM_DIR/reports/$2-review-$f.md" ]; do f=$((f + 1)); done   # two reviewers of one round, or a seat that has another name now: no review is written over
+              echo "Review task $2, round $3. Read $TEAM_DIR/tasks/$2.md, follow your role file, and write your review to $TEAM_DIR/reports/$2-review-$f.md." ;;
     *) echo "Task $2: read $TEAM_DIR/tasks/$2.md." ;;
   esac
 }
 
 review_round() { # <task> -> the round the next review gets: 1 + the review rounds in the log (the verdicts of reviewer and lead up to the dev's next DONE are one round)
   local i n revs=" $LEAD"; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
-  # a second verdict of the same seat is a new round too (a review that was sent again)
-  { cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v revs="$revs " -v devs=" $(dev_seats) " "$LEDGER_AWK"'(K "") != (t "") { next }
-    (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") { if (!in_round || (S in seen)) { n++; split("", seen) } seen[S] = 1; in_round = 1 }
+  # a second verdict of the same seat is a new round too (a review that was sent again); the lead's APPROVE logged again is not
+  { cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v l="$LEAD" -v revs="$revs " -v devs=" $(dev_seats) " "$LEDGER_AWK"'(K "") != (t "") { next }
+    (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") { if (!in_round || ((S in seen) && !(S == l && E == "APPROVE"))) { n++; split("", seen) } seen[S] = 1; in_round = 1 }
     E == "DONE" && index(devs, " " S " ") { in_round = 0; split("", seen) }
     END { print n + 1 }'
 }
@@ -1174,7 +1175,7 @@ evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdi
 }
 rows_gate() { # a dev's DONE: its brief says what done means
   [ ! -f "$TEAM_DIR/tasks/$1.md" ] || [ -n "$(acceptance_rows "$TEAM_DIR/tasks/$1.md")" ] \
-    || die "DONE refused: the brief $TEAM_DIR/tasks/$1.md has no acceptance rows. Ask the lead to add them."
+    || die "DONE refused: the brief $TEAM_DIR/tasks/$1.md has no acceptance rows (a heading with the word Acceptance, then table rows '| 1 | ... |'). Ask the lead to add them."
 }
 
 task_roles() { local i n out=""; n=$(seat_count); for ((i = 0; i < n; i++)); do out="$out ${S_NAME[$i]}=${S_ROLE[$i]}"; done; echo "${out# }"; }
@@ -3574,8 +3575,12 @@ cmd_done() {
   case "$role:$status" in lead:APPROVE|lead:CHANGES|reviewer:APPROVE|reviewer:CHANGES) head=$(git -C "$WT_ROOT/integration" rev-parse -q --verify "task/$task" 2>/dev/null || true) ;; esac
   # the tester and a reviewer: the commit their report says they checked (the branch may have moved meanwhile)
   case "$role:$status" in tester:PASS|reviewer:APPROVE|reviewer:CHANGES)
-    local named; named=$(sed -nE "s/.*(Tested|Reviewed): *task\/${task//./\\.} @ *\`*([0-9a-f]{7,40}).*/\2/p" "$report" 2>/dev/null | head -1 || true)
-    [ -z "$named" ] || named=$(git -C "$REPO" rev-parse -q --verify "$named^{commit}" 2>/dev/null || true)
+    local named raw; raw=$(tr -d '*`' <"$report" 2>/dev/null | sed -nE "s/.*(Tested|Reviewed): *(task\/)?${task//./\\.} *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\4/p" | tail -1 || true)   # the newest one: a retest is written below
+    named=""; [ -z "$raw" ] || named=$(git -C "$REPO" rev-parse -q --verify "$raw^{commit}" 2>/dev/null || true)
+    local tip=$head; [ -n "$tip" ] || tip=$(git -C "$REPO" rev-parse -q --verify "refs/heads/task/$task" 2>/dev/null || true)
+    if [ -n "$tip" ] && [ "$named" != "$tip" ]; then
+      say "squad: note — your report names $(if [ -n "$named" ]; then echo "commit ${named:0:7}"; else echo "no commit of $task"; fi), and ${tip:0:7} is the newest commit of task/$task. Write '$(if [ "$role" = tester ]; then echo Tested; else echo Reviewed; fi): task/$task @ <short sha>' with the commit you checked. When that is the newest one, run squad done again."
+    fi
     [ -z "$named" ] || head=$named ;;
   esac
   [ -z "$report" ] || [ -f "$report" ] || say "squad: note — $report does not exist yet; write the report first."

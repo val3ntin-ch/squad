@@ -26,7 +26,7 @@ GitHub's agent enforce this in code. After this ticket squad does too.
 - [ ] A task whose tokens or elapsed time pass `task_budget` in team.conf (off by default)
       logs `OVER_BUDGET` once and tells the lead and the owner.
 - [ ] Proof: `squad metrics` (037) on the trial team before and after shows the share of
-      tasks approved without a reviewer verdict go to 0 (hive 22 Nov: 3 of 5 merged tasks).
+      tasks approved without a reviewer verdict go to 0.
 
 ## Plan
 - One helper "evidence on commit <sha>" used by APPROVE and by `squad candidate`.
@@ -40,9 +40,8 @@ One smoke test per item, each failing before the change; the trial for item 6.
   week of `squad metrics` data.
 - Built, 29 Nov 2026: items 1 to 3 as guards in `TASK_TABLE` (`evidence_gate`, `rows_gate`). A task
   with no `task/<ID>` branch has no commit to approve and keeps the rule of before.
-- **Open decision for val3ntin-ch, item 4 (the dev check under `squad heavy`):** measured on a live
-  team on 29 Nov 2026 by the owner's study: the heavy lock was held 202 of 209 minutes and seats
-  waited 347 minutes. (a, recommended) build the time limit only (`squad timed`), outside the lock,
+- **Open decision for val3ntin-ch, item 4 (the dev check under `squad heavy`):** the heavy lock is
+  the busiest resource of a live team (the owner's study of 29 Nov 2026). (a, recommended) build the time limit only (`squad timed`), outside the lock,
   until 047 is merged and measured; (b) as approved, under the lock.
 - **Open decision for val3ntin-ch, item 5 (`task_budget`):** the form of the setting. (a,
   recommended) `task_budget <minutes>` first, tokens after 037, which reads them once for
@@ -52,3 +51,6 @@ One smoke test per item, each failing before the change; the trial for item 6.
   refused, and the owner is told to bring the reviewer back or take its seat out of team.conf;
   (b) an explicit `--no-review "<why>"` that is logged.
 - Item 6 (the proof) needs 037.
+- Differs from the plan: `squad candidate` does not run the helper again. It takes the lead's APPROVE
+  of the exact commit, and that APPROVE is logged only with the evidence. A tester's FAIL after the
+  APPROVE moves the task to `changes` in 039's table; 039c refuses a candidate of such a task.

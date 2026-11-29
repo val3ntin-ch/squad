@@ -3150,12 +3150,22 @@ check "038: an APPROVE with no test and no review of the commit is refused and n
 e38 tester T-381 PASS "head=$h38"
 check "038: with the tester's PASS only the review is missing" sh -c "printf '%s' \"\$1\" | grep -q 'reviewer' && ! printf '%s' \"\$1\" | grep -q 'PASS of'" _ "$(a38)"
 e38 rev T-381 CHANGES "head=$h38"; e38 tester T-381 FAIL x
-check "038: a FAIL after the PASS is no PASS" sh -c "printf '%s' \"\$1\" | grep -q 'PASS'" _ "$(a38)"
+check "038: a FAIL after the PASS is no PASS" sh -c "printf '%s' \"\$1\" | grep -q 'PASS of'" _ "$(a38)"
 check "038: nothing was approved so far" refuses grep -q ' lead T-381 APPROVE' .team/events.log
 e38 tester T-381 PASS "head=$h38"; a38 >/dev/null
 check "038: with a PASS and a reviewer's verdict on the same commit the APPROVE is logged" grep -q " lead T-381 APPROVE .*head=$h38" .team/events.log
 echo 2 >>"$DA38/a.txt"; git -C "$DA38" commit -qam two
-check "038: a new commit needs new evidence" sh -c "printf '%s' \"\$1\" | grep -q 'PASS'" _ "$(a38)"
+n38=$(git rev-parse task/T-381)
+check "038: a new commit needs new evidence, both" sh -c "printf '%s' \"\$1\" | grep -q 'PASS and a reviewer.s verdict of'" _ "$(a38)"
+e38 rev T-381 APPROVE "head=$n38"
+check "038 (verifier): a fresh review with the old commit's PASS is not enough" sh -c "printf '%s' \"\$1\" | grep -q \"refused: the tester's PASS of ${n38:0:7}\"" _ "$(a38)"
+e38 tester T-380 PASS "head=$n38"
+check "038 (verifier): another task's PASS does not count" sh -c "printf '%s' \"\$1\" | grep -q \"refused: the tester's PASS of\"" _ "$(a38)"
+echo 2b >>"$DA38/a.txt"; git -C "$DA38" commit -qam two-b; n38=$(git rev-parse task/T-381); e38 tester T-381 PASS "head=$n38"
+check "038 (verifier): a fresh PASS with the old commit's review is not enough" sh -c "printf '%s' \"\$1\" | grep -q \"refused: a reviewer's verdict of ${n38:0:7}\"" _ "$(a38)"
+e38 rev T-380 APPROVE "head=$n38"
+check "038 (verifier): another task's review does not count" sh -c "printf '%s' \"\$1\" | grep -q \"refused: a reviewer's verdict of\"" _ "$(a38)"
+check "038 (verifier): no refused APPROVE was logged" test "$(grep -c ' lead T-381 APPROVE' .team/events.log)" = 1
 sed -i.bak '/ reviewer /d' .team/team.conf; e38 tester T-381 PASS "head=$(git rev-parse task/T-381)"; a38 >/dev/null
 check "038: a team with no reviewer seat asks for no review" grep -q " lead T-381 APPROVE .*head=$(git rev-parse task/T-381)" .team/events.log
 sed -i.bak2 '/ tester /d' .team/team.conf; echo 3 >>"$DA38/a.txt"; git -C "$DA38" commit -qam three; a38 >/dev/null
@@ -3174,6 +3184,20 @@ check "038 (review): a PASS whose report names no commit records none" sh -c "ta
 check "038 (review): the refusal says what to do with an old PASS" sh -c "'$squad' done lead T-382 APPROVE 2>&1 | grep -q 'dispatch the tester on it again'"
 e38 rev T-385 CHANGES x; e38 rev T-385 CHANGES x; e38 dev-a T-385 DONE x; printf 'x\n' >.team/reports/T-385-contract.md
 MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=3 "$squad" dispatch dev-a T-385 >/dev/null 2>&1 || true
+check "038 (verifier): a PASS with no commit in its report says so to the tester" grep -q 'names no commit of T-382.*Tested: task/T-382 @' "$tmp/o38"
+form38() { printf '%s\n' "$1" | cat - "$tmp/r382b" >.team/reports/T-382-test.md; "$squad" "done" tester T-382 PASS >"$tmp/o38" 2>&1 || true; tail -1 .team/events.log | grep -q " tester T-382 PASS .*head=$2"; }   # <the Tested line> <commit>
+grep -v 'Tested:' "$tmp/r382" >"$tmp/r382b"; s38=$(git rev-parse --short "$old38"); new38=$(git rev-parse task/T-382)
+for k in "**Tested:** task/T-382 @ $s38" "Tested: \`task/T-382\` @ \`$s38\`" "Tested: task/T-382 at $s38 (clean)" "Tested: task/T-382@$s38" "Tested: T-382 @ $s38"; do check "038 (verifier): the commit is read from: $k" form38 "$k" "$old38"; done
+check "038 (verifier): an old commit is named back to the tester" grep -q "names commit ${old38:0:7}, and ${new38:0:7} is the newest" "$tmp/o38"
+printf 'Tested: task/T-382 @ %s\n' "$(git rev-parse --short "$new38")" >>"$tmp/r382b"
+check "038 (verifier): a retest written below is the one that counts" form38 "Tested: task/T-382 @ $s38" "$new38"
+check "038 (verifier): and gets no note" refuses grep -q 'names commit' "$tmp/o38"
+e38 rev T-387 CHANGES x; e38 dev-a T-387 DONE x; e38 lead T-387 CHANGES x; e38 lead T-387 APPROVE x; e38 lead T-387 APPROVE x; printf 'x\n' >.team/reports/T-387-contract.md
+rm -f "$tmp/state"; MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=3 "$squad" dispatch dev-a T-387 >/dev/null 2>&1 || true
+check "038 (verifier): a verdict after the dev's DONE is a new round, the lead's APPROVE logged again is not" grep -q ' dev-a T-387 DISPATCH round=3' .team/events.log
+e38 rev T-388 CHANGES x; e38 dev-a T-388 DONE x; : >.team/reports/T-388-review-1.md; : >.team/reports/T-388-review-2.md; reset_log; rm -f "$tmp/state"
+MOCK_AGENTS='{"result":{"agents":[{"name":"rev","agent_status":"idle","pane_id":"w2:p3"},{"name":"lead","agent_status":"idle","pane_id":"w2:p1"}]}}' MOCK_PANE_TEXT=$'Claude Code\n❯ ' SQUAD_DISPATCH_WAIT=2 "$squad" dispatch rev T-388 >"$tmp/o38r" 2>&1 || true
+check "038 (verifier): the reviewer gets a file name that no review has" grep -qE "agent prompt rev Review task T-388, round 2\. .*write your review to .*/reports/T-388-review-3\.md" "$MOCK_LOG"
 check "038 (review): a second verdict of the same seat is a new round" grep -q ' dev-a T-385 DISPATCH round=3' .team/events.log
 e38 lead T-386 SENT_BACK from=CANDIDATE-1; : >.team/reports/T-386-dev.md; h86=$("$squad" "done" dev-a T-386 DONE 2>&1 || true)
 check "038 (review): the hint after a sent-back task's DONE names the tester, then the reviewer" sh -c "printf '%s' \"\$1\" | grep -q 'dispatch tester, then rev'" _ "$h86"

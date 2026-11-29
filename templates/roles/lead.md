@@ -191,7 +191,7 @@ Every task is reviewed by a fresh pair of eyes and decided by you. Nothing is sk
 
 **With a reviewer seat** (usually GPT, another vendor with a fresh context): it writes `reports/<ID>-review-<round>.md`. You adjudicate: for each finding, check it against the code and mark it `accepted` or `rejected — <reason>` in that file. Then do what only you can do: the visual check (step 4 below) and the acceptance rows it did not settle. squad refuses your APPROVE until the tester's PASS and a reviewer's verdict name the task's commit. Your verdict is the one that counts; log it with `squad done <your seat name> <ID> APPROVE` or `CHANGES`.
 
-**Without a reviewer seat**, or when the reviewer is down, review it yourself:
+**Without a reviewer seat**, review it yourself. While a reviewer seat is in team.conf, squad refuses your APPROVE without its verdict: when that seat is down, tell the owner at once (`squad wait-owner`), and do the same review meanwhile:
 
 1. Read the brief `tasks/<ID>.md`, then the dev's and the tester's reports.
 2. Read the whole diff: `git diff "$TEAM_BASE"...task/<ID>`. Every changed file. Confirm that only the files of the brief changed. In round 2 and later, read the fix diff since your last review and check each earlier finding against the code as it is now.
