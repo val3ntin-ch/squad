@@ -1,5 +1,5 @@
 # 039 · The task state machine: one reader, one transition table (architecture step B)
-Status: Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one"; rescoped
+Status: 039a and 039b: Done — awaiting PR review; 039c waits (warn mode on a live team first). Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one"; rescoped
 27 Nov 2026: "add best solution for our squad based on the findings ... begin")
 Size: L — split: 039a reader; 039b table, replay test, warn mode; 039c enforce
 
@@ -25,12 +25,12 @@ state. Every caller asks that module.
   the gates of 038 and 042 (they become guards in this table, in their own tickets).
 
 ## Done when
-- [ ] 039a: `squad state <task>` prints state, holder, round, verdicts by commit, batch and
+- [x] 039a: `squad state <task>` prints state, holder, round, verdicts by commit, batch and
       merge; on hive's full log it gives the same answer as each old reader for every task
       (a differential test), or each difference is listed with its cause.
-- [ ] 039b: `squad state --check` on hive's log classifies all 60 observed transitions as
+- [x] 039b: `squad state --check` on hive's log classifies all 60 observed transitions as
       allowed or as a named defect; the run output is committed as the proof.
-- [ ] 039b: no function outside the module parses event fields by position (a grep check in
+- [x] 039b: no function outside the module parses event fields by position (a grep check in
       CI); in warn mode a disallowed event logs `ILLEGAL_TRANSITION` and blocks nothing.
 - [ ] 039c: a disallowed dispatch, candidate, merge or done is refused with the current state
       and the allowed events in the message; an unknown event name to `squad ev` is refused.
@@ -79,3 +79,20 @@ one smoke test per guard and per refusal; the existing suite after each group.
   `changes` and the PASS keeps it there, so the table warns on the MERGE. (a, recommended) a PASS
   after a FAIL, with no new DONE, gives back the state from before the FAIL; (b) the lead approves
   again.
+
+## Verification
+Independent verifier on 4fe4f30 (30 Nov 2026), the fifth round: READY except CI, which is checked on the
+pull request before the merge. Earlier rounds found 13 + 3 points; all are fixed with a test.
+
+| Item | Result |
+|---|---|
+| 039a: `squad state` prints state, holder, round, verdicts by commit, batch, merge; differential with the old readers (counts above) | PASS |
+| 039b: `state --check` classifies every transition; counts by class above, the log stays out of the repository | PASS |
+| 039b: one parser, the grep checks in CI find planted readers; warn mode writes the line and refuses nothing | PASS |
+| 039b: an event is judged at its own place in the log; a late warning is no action of the lead | PASS |
+| No other reader takes an ILLEGAL_TRANSITION line as activity (307 output lines equal with and without) | PASS |
+| Each fix of the last rounds fails its test when it is taken out (mutations) | PASS |
+| 039c | waits |
+| Run time: Ubuntu +5.7 % to +7.9 % against the last two runs of main (limit 10 %) | PASS |
+| Review threads | all resolved |
+| No secrets, no personal data, no log line of a live team | PASS |
