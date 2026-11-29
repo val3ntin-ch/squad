@@ -956,6 +956,11 @@ check "046 (CodeRabbit 2): a failed agent list after /exit starts nothing" sh -c
 # 046 (CodeRabbit 2): a pane that never answers is not a free pane
 MOCK_CMDLINE_AFTER=-0 MOCK_AGENTS=$none46 MOCK_CMDLINE=$bare46 up46 || true
 check "046 (CodeRabbit 2): an unlisted seat whose pane gives no answer gets no key" sh -c "! grep -qE 'agent (prompt|start|send-keys) dev-b|pane run w5:p3 ' '$MOCK_LOG' && grep -q 'dev-b: .*could not be checked' '$tmp/up46'"
+# 046 (trial): until the agent has drawn, the screen shows the shell's own line "❯ claude --resume …": no draft, squad looks again
+printf 'proj on main\n❯ claude --resume 11111111\n' >"$tmp/shl46"; rm -f "$tmp/cnt46"
+MOCK_ON_LIST="[ ! -L '$PWD/.team/seats/dev-b.dispatching' ] || { echo x >>'$tmp/cnt46'; [ \$(wc -l <'$tmp/cnt46') -lt 4 ] || rm -f '$tmp/shl46'; }" MOCK_PANE_FILE="$tmp/shl46" MOCK_AGENTS=$(b46 idle) MOCK_AGENTS_GONE=$none46 MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT=$rdy46 up46 10 || true
+check "046 (trial): the shell's command line on the screen is waited out, then the seat is repaired" sh -c "grep -q 'agent prompt dev-b /exit' '$MOCK_LOG' && grep -q 'agent start dev-b' '$MOCK_LOG'"
+rm -f "$tmp/shl46" "$tmp/cnt46"
 # 046 (trial): herdr resizes a restored pane while its agent draws, and the prompt is drawn over (real screen, 29 Nov 2026)
 brk46() { printf '     more.\n──────────────\n──Haiku 5.5  5h   —    7d ░░░░░   7%%──\n─ ⏵⏵ auto mode on (shift+tab to cycle) ─\n' >"$tmp/brk46"; }
 brk46; MOCK_PANE_FILE="$tmp/brk46" MOCK_REDRAW="$tmp/brk46" MOCK_AGENTS=$(b46 idle) MOCK_AGENTS_GONE=$none46 MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT=$rdy46 up46 1 || true

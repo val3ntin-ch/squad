@@ -4422,13 +4422,21 @@ pane_redraw() { # <pane>: make its program draw its screen again: resize it and 
   done
   return 1
 }
+bare_hold() { # <index> <seconds>: why the bare seat may not be ended, looked at again until it is free or the time is over; nothing: it is free
+  # (an agent that has not drawn yet shows the shell's "❯ claude --resume …", which reads as a draft; a dispatch may have ended just before the lock)
+  local hold end; end=$(( $(date +%s) + $2 ))
+  while :; do
+    hold="it is not idle"; ! wait_for_state "${S_NAME[$1]}" 0 idle "done" || hold=$(seat_hold "$1" 0)
+    [ -n "$hold" ] && [ "$(date +%s)" -lt "$end" ] || break
+    sleep 1
+  done
+  echo "$hold"
+}
 end_bare_locked() { # <index> <seconds> <pane>: end_bare's last check and the end itself, while squad holds the seat's delivery lock
   local name=${S_NAME[$1]} hold fresh=${SQUAD_FRESH:-0}
-  hold="it is not idle"; ! wait_for_state "$name" 0 idle "done" || hold=$(seat_hold "$1" "$2")   # again: a dispatch may have ended just before the lock
+  hold=$(bare_hold "$1" "$2")
   # no prompt on the whole screen: herdr resized the restored pane while its agent drew, and the drawing stays broken. One redraw, no key.
-  if [ -n "$hold" ] && [ "$hold" != "it is not idle" ] && ! pane_text "$name" | tail -6 | grep -qE '^[[:space:]│]*(❯|›)' && pane_redraw "$3"; then
-    hold="it is not idle"; ! wait_for_state "$name" 0 idle "done" || hold=$(seat_hold "$1" 3)
-  fi
+  if [ -n "$hold" ] && [ "$hold" != "it is not idle" ] && ! pane_text "$name" | tail -6 | grep -qE '^[[:space:]│]*(❯|›)' && pane_redraw "$3"; then hold=$(bare_hold "$1" 3); fi
   if [ -n "$hold" ]; then
     say "  $name runs without its squad options; $hold: end its agent in its pane when its work is finished, then run 'squad up' again."; return 2
   fi
