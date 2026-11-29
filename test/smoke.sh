@@ -2446,7 +2446,7 @@ cd "$tmp"; "$squad" new rl >/dev/null 2>&1; cd rl
 sed -i.bak 's/^rounds .*/round_limit 3/' .team/team.conf; rm -f .team/team.conf.bak; "$squad" update-conf >/dev/null 2>&1 || true
 check "trial 29: update-conf adds no 'rounds' line to a team.conf that has round_limit" sh -c "grep -qx 'round_limit 3' .team/team.conf && ! grep -qE '^rounds( |\$)' .team/team.conf"
 printf 'x\n' >.team/reports/T-983-review-1.md; printf 'x\n' >.team/reports/T-983-review-2.md; printf 'x\n' >.team/reports/T-983-review-3.md
-printf '2026-11-21 09:00:00 dev-a T-983 DONE\n' >>.team/events.log   # a task under way: the plan gate does not hold it
+for r in 1 2 3; do printf '2026-11-21 09:00:00 lead T-983 CHANGES x\n2026-11-21 09:00:00 dev-a T-983 DONE\n' >>.team/events.log; done   # a task under way: the plan gate does not hold it
 check "trial 29: and the limit of 3 still holds a dispatch of round 4" sh -c "'$squad' dispatch dev-a T-983 2>&1 | grep -q 'the round limit is 3'"
 # 30: a queued task of a seat that fails does not close the token window of the task the seat works on
 cd "$tmp/proj27"; export CLAUDE_CONFIG_DIR="$tmp/home/.claude"
@@ -3086,9 +3086,22 @@ sed -i.bak2 '/ tester /d' .team/team.conf; echo 3 >>"$DA38/a.txt"; git -C "$DA38
 check "038: a team with neither keeps the rule of before" grep -q " lead T-381 APPROVE .*head=$(git rev-parse task/T-381)" .team/events.log
 mv .team/team.conf.bak .team/team.conf; rm -f .team/team.conf.bak2
 printf '# T-382\n## Acceptance\n| # | Check |\n|---|---|\n| 1 | x |\n' >.team/tasks/T-382.md; printf '## Acceptance\n| # | Result |\n|---|---|\n| 1 | pass |\n' >.team/reports/T-382-test.md
-git branch -q task/T-382 team/integration; "$squad" "done" tester T-382 PASS >/dev/null 2>&1 || true
-check "038: the tester's PASS of a task records its commit" grep -q " tester T-382 PASS .*head=$(git rev-parse task/T-382)" .team/events.log
-for r in 1 2 3; do e38 rev T-383 CHANGES x; e38 lead T-383 CHANGES x; e38 dev-a T-383 DONE x; done; printf 'x\n' >.team/reports/T-383-review-1.md; printf 'x\n' >.team/reports/T-383-contract.md
+git branch -q task/T-382 team/integration; old38=$(git rev-parse task/T-382)
+printf 'Task: T-382  Tested: task/T-382 @ %s\n' "$(git rev-parse --short "$old38")" | cat - .team/reports/T-382-test.md >"$tmp/r382"; cp "$tmp/r382" .team/reports/T-382-test.md
+git -C "$DA38" switch -q task/T-382 && echo late >"$DA38/late.txt" && git -C "$DA38" add late.txt && git -C "$DA38" commit -qm late
+"$squad" "done" tester T-382 PASS >/dev/null 2>&1 || true
+check "038 (review): a PASS records the commit its report names, not a later one of the branch" grep -q " tester T-382 PASS .*head=$old38" .team/events.log
+printf 'Task: T-382  Round: 1  Reviewed: task/T-382 @ %s\n' "$(git rev-parse --short "$old38")" >.team/reports/T-382-review-1.md; "$squad" "done" rev T-382 APPROVE >/dev/null 2>&1 || true
+check "038 (review): a review records the commit its report names" grep -q " rev T-382 APPROVE .*head=$old38" .team/events.log
+grep -v 'Tested:' "$tmp/r382" >.team/reports/T-382-test.md; "$squad" "done" tester T-382 PASS >"$tmp/o38" 2>&1 || true
+check "038 (review): a PASS whose report names no commit records none" sh -c "tail -1 .team/events.log | grep ' tester T-382 PASS' | grep -qv 'head='"
+check "038 (review): the refusal says what to do with an old PASS" sh -c "'$squad' done lead T-382 APPROVE 2>&1 | grep -q 'dispatch the tester on it again'"
+e38 rev T-385 CHANGES x; e38 rev T-385 CHANGES x; e38 dev-a T-385 DONE x; printf 'x\n' >.team/reports/T-385-contract.md
+MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=3 "$squad" dispatch dev-a T-385 >/dev/null 2>&1 || true
+check "038 (review): a second verdict of the same seat is a new round" grep -q ' dev-a T-385 DISPATCH round=3' .team/events.log
+e38 lead T-386 SENT_BACK from=CANDIDATE-1; : >.team/reports/T-386-dev.md; h86=$("$squad" "done" dev-a T-386 DONE 2>&1 || true)
+check "038 (review): the hint after a sent-back task's DONE names the tester, then the reviewer" sh -c "printf '%s' \"\$1\" | grep -q 'dispatch tester, then rev'" _ "$h86"
+rm -f "$tmp/state"; for r in 1 2 3; do e38 rev T-383 CHANGES x; e38 lead T-383 CHANGES x; e38 dev-a T-383 DONE x; done; printf 'x\n' >.team/reports/T-383-review-1.md; printf 'x\n' >.team/reports/T-383-contract.md
 MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=3 "$squad" dispatch dev-a T-383 >/dev/null 2>&1 || true
 check "038: the round counts review rounds in the log, not report files" grep -q ' dev-a T-383 DISPATCH round=4' .team/events.log
 printf '# T-384\n## Acceptance\n\nnone yet\n' >.team/tasks/T-384.md; printf 'x\n' >.team/reports/T-384-dev.md

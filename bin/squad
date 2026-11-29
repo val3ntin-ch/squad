@@ -1046,10 +1046,11 @@ default_task_line() { # <role> <task> <round>
 
 review_round() { # <task> -> the round the next review gets: 1 + the review rounds in the log (the verdicts of reviewer and lead up to the dev's next DONE are one round)
   local i n revs=" $LEAD"; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
-  awk -v t="$1" -v revs="$revs " -v devs=" $(dev_seats) " "$LEDGER_AWK"'(K "") != (t "") { next }
-    (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") { if (!in_round) n++; in_round = 1 }
-    E == "DONE" && index(devs, " " S " ") { in_round = 0 }
-    END { print n + 1 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 1
+  # a second verdict of the same seat is a new round too (a review that was sent again)
+  { cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v revs="$revs " -v devs=" $(dev_seats) " "$LEDGER_AWK"'(K "") != (t "") { next }
+    (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") { if (!in_round || (S in seen)) { n++; split("", seen) } seen[S] = 1; in_round = 1 }
+    E == "DONE" && index(devs, " " S " ") { in_round = 0; split("", seen) }
+    END { print n + 1 }'
 }
 
 seat_model_arg() { # <index> -> the --model / -m value in the seat's arguments, or nothing
@@ -1170,7 +1171,7 @@ evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdi
     (E == "PASS" || E == "FAIL") && index(tst, " " S " ") { p = (E == "PASS" && arg("head") == h) }
     (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") && arg("head") == h { r = 1 }
     END { if (tst != " " && !p) print "the tester\047s PASS"; if (revs != " " && !r) print "a reviewer\047s verdict" }' | paste -sd, - | sed 's/,/ and /')
-  [ -z "$miss" ] || die "APPROVE refused: $miss of ${head:0:7}, the commit of task/$1, is not on record."
+  [ -z "$miss" ] || die "APPROVE refused: $miss of ${head:0:7}, the commit of task/$1, is not on record. A PASS or a verdict counts for the commit its report names (\"Tested: task/$1 @ <sha>\", \"Reviewed: …\"); one with no commit (an older squad, or no such line) does not: dispatch the tester on it again, then the reviewer."
 }
 rows_gate() { # a dev's DONE: its brief says what done means
   [ ! -f "$TEAM_DIR/tasks/$1.md" ] || [ -n "$(acceptance_rows "$TEAM_DIR/tasks/$1.md")" ] \
@@ -1645,7 +1646,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
     # approved against the review of the old commit failed the next candidate too). A team with no reviewer seat: the lead's review.
     r=$(sent_back_from "$t")
     if [ -n "$r" ] && has_role reviewer && ! reviewer_approved "$t" "$h" "${r#* }"; then
-      die "$t was sent back from ${r%% *}, and no reviewer has approved its commit ${h:0:12}: dispatch the reviewer first (squad dispatch $(first_role reviewer) $t), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)"
+      die "$t was sent back from ${r%% *}, and no reviewer has approved its commit ${h:0:12}: dispatch the tester, then the reviewer first (squad dispatch $(first_role reviewer) $t), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)"
     fi
     if [ -n "$from" ]; then   # the same approved commits as the earlier candidate: its record names each task's commit
       r=$(awk -v t="$t" 'index($0, "task=" t ":") == 1 { print substr($0, length(t) + 7); exit }' "$rec" 2>/dev/null || true)
@@ -3569,15 +3570,21 @@ cmd_done() {
   [ "$role:$status" != dev:DONE ] || done_checks "$i" "$task"
   local head="" build=""   # a verdict covers one exact commit of the task; a candidate's PASS one build (ticket 018)
   case "$task:$status" in CANDIDATE-*:PASS) build=$(plan_hash "$TEAM_DIR/candidates/$task" 2>/dev/null || true) ;; esac
-  case "$status" in APPROVE|CHANGES|PASS) head=$(git -C "$WT_ROOT/integration" rev-parse -q --verify "task/$task" 2>/dev/null || true) ;; esac
+  case "$role:$status" in lead:APPROVE|lead:CHANGES|reviewer:APPROVE|reviewer:CHANGES) head=$(git -C "$WT_ROOT/integration" rev-parse -q --verify "task/$task" 2>/dev/null || true) ;; esac
+  # the tester and a reviewer: the commit their report says they checked (the branch may have moved meanwhile)
+  case "$role:$status" in tester:PASS|reviewer:APPROVE|reviewer:CHANGES)
+    local named; named=$(sed -nE "s/.*(Tested|Reviewed): *task\/${task//./\\.} @ *\`*([0-9a-f]{7,40}).*/\2/p" "$report" 2>/dev/null | head -1 || true)
+    [ -z "$named" ] || named=$(git -C "$REPO" rev-parse -q --verify "$named^{commit}" 2>/dev/null || true)
+    [ -z "$named" ] || head=$named ;;
+  esac
   [ -z "$report" ] || [ -f "$report" ] || say "squad: note — $report does not exist yet; write the report first."
   log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$(usage_tag)${DONE_UNTESTED:+ untested=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}"
   [ -z "$culprit" ] || log_event "$seat" "$task" CANDIDATE_FAIL "task=$culprit"
   [ "$seat" = "$LEAD" ] && return 0
   # ticket 033: a sent-back task's fix goes to the reviewer before the next candidate (squad candidate refuses it until then)
   if [ "$role:$status" = dev:DONE ] && has_role reviewer; then
-    local sb; sb=$(sent_back_from "$task")
-    [ -z "$sb" ] || hint="$hint This task was sent back from ${sb%% *}: dispatch $(first_role reviewer) on it before the next candidate."
+    local sb tst; sb=$(sent_back_from "$task"); tst=$(first_role tester)
+    [ -z "$sb" ] || hint="$hint This task was sent back from ${sb%% *}: dispatch ${tst:+$tst, then }$(first_role reviewer) on it before the next candidate."
   fi
   # Codex injects a message that arrives mid-turn into the running turn and
   # would drop the unfinished step; told to finish first, it does (tested).
