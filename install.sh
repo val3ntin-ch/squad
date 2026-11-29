@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: FSL-1.1-MIT
 # Install squad for the current user, from a clone of the repository:
-#   ./install.sh [<tag>]   a release (the newest, or the named tag) into its own folder; ~/.local/bin/squad runs it
+#   ./install.sh [<tag>]   a release (the newest, or the named tag) into its own folder: the release of new teams
 #   ./install.sh --link    ~/.local/bin/squad runs this checkout: every change of it at once (for work on squad itself)
-# A team moves to another release with 'squad upgrade [<tag>]'.
+# A running team keeps its release; it moves to another one with 'squad upgrade [<tag>]'.
 set -euo pipefail
 
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -23,7 +23,9 @@ else
   else git clone -q --bare "$url" "$share/repo.git"; fi
   "$here/bin/squad" _install-release "$share" "${1:-}"
   ln -sf "$share/current/bin/squad" "$bindir/squad"
-  echo "Linked $bindir/squad -> $share/current/bin/squad ($("$bindir/squad" version))"
+  echo "Linked $bindir/squad -> $share/current/bin/squad (release for new teams: $(cat "$share/current/.tag"))"
+  echo "A team keeps its release until 'squad upgrade' in its repository. If squad ran from a checkout before: run 'squad permissions'"
+  echo "(and 'squad ui-setup' if you use it), then 'squad down' and 'squad up' in each team: their paths name the checkout."
 fi
 
 case ":$PATH:" in

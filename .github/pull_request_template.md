@@ -21,6 +21,6 @@
 
 ## After merging
 
-<!-- Steps needed on an existing machine (rerun install.sh, restart shell, …), or "Nothing". -->
+<!-- Steps needed on an existing machine (squad upgrade, squad permissions, restart shell, …), or "Nothing". -->
 
 Nothing.

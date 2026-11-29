@@ -32,4 +32,10 @@ upgrades it with one command, and a rollback is one command.
 Smoke tests with a local bare repo and two tags; one real upgrade of the throwaway team.
 
 ## Assumptions & open questions
-- Hive moves to a tag only on the owner's word.
+- The owner's live team moves to a tag only on the owner's word.
+
+## Chosen (technical)
+- The release belongs to the team, not to the machine: a pin per repository in `<share>/teams/`
+  (a seat cannot write there). `~/.local/bin/squad` and every path squad gives to seats is
+  `<share>/current/bin/squad`, which hands the call to the team's release. So Codex rules stay
+  once per machine, and one team's upgrade or rollback changes no other team.

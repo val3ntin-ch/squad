@@ -15,10 +15,23 @@ while [ -L "$self" ]; do
   case "$self" in /*) ;; *) self="$dir/$self" ;; esac
 done
 SQUAD_HOME=$(cd -P "$(dirname "$self")/.." && pwd)
-# a release (ticket 040): the link 'current' is the home, so what a seat keeps (its settings, a running watch) follows an upgrade
-if [ -f "$SQUAD_HOME/.tag" ] && [ "$SQUAD_HOME" -ef "${SQUAD_HOME%/*}/current" ]; then SQUAD_HOME="${SQUAD_HOME%/*}/current"; fi
 TEMPLATES="$SQUAD_HOME/templates"
 PRESETS="${SQUAD_PRESETS:-$SQUAD_HOME/presets}"  # SQUAD_PRESETS: another preset folder (tests)
+# a release (ticket 040): <share>/<tag>/. Every path that squad gives away (seat settings, Codex rules, panes) is
+# <share>/current/bin/squad, which stays; a team's own release is its pin, and any release hands the call to it.
+RELEASE="" SHARE=""
+release_pin() { # <repository> -> the path of its team's pin (outside the repository: a seat cannot write it)
+  printf '%s/teams/%s-%s' "$SHARE" "$(basename "$1")" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
+}
+if [ -f "$SQUAD_HOME/.tag" ]; then
+  RELEASE=$SQUAD_HOME SHARE="${SQUAD_HOME%/*}"
+  pin=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p' || true)
+  if [ -n "$pin" ] && [ "${1:-}" != _load ]; then   # _load: squad upgrade asks a release that is not the pin yet
+    pin=$(release_pin "$pin")
+    if [ -x "$pin/bin/squad" ] && ! [ "$pin" -ef "$RELEASE" ]; then exec "$pin/bin/squad" "$@"; fi
+  fi
+  SQUAD_HOME="$SHARE/current"
+fi
 USER_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/squad/team.conf"
 
 die()  { printf 'squad: %s\n' "$*" >&2; exit 1; }
@@ -3230,6 +3243,7 @@ herdr_team() { # herdr bound to this team's session
 cmd_watch() {
   find_repo; load_conf
   local once=0 observe=0 a self="$SQUAD_HOME/bin/squad" sum csum
+  if [ -n "$RELEASE" ]; then self="$(release_pin "$REPO")/bin/squad"; [ -e "$self" ] || self="$SQUAD_HOME/bin/squad"; fi   # an upgrade moves the pin: the file changes
   for a in "$@"; do case "$a" in --once) once=1 ;; --observe) observe=1 ;; esac; done
   sum=$(cksum <"$self" 2>/dev/null || true); csum=$(cksum <"$TEAM_DIR/team.conf" 2>/dev/null || true)
   [ "$observe" = 1 ] || [ "$once" = 1 ] || ui_reset   # a new strip (squad up, a herdr restart): send herdr everything again; one check (--once) leaves the running strip's folder
@@ -3621,52 +3635,67 @@ update_conf_locked() {
 # ---- releases (ticket 040) -----------------------------------------------------------
 # <share>/repo.git has the tags, <share>/<tag> is one release and never changes, <share>/current links to the one that runs.
 
+release_fetch() { # <share>: only release tags; an installed release never changes, whatever its tag does later
+  git -C "$1/repo.git" fetch -q --no-tags origin '+refs/tags/v*:refs/tags/v*' >&2 || die "could not read the releases (see the message above)."
+}
+
 release_install() { # <share> <tag, or empty for the newest> -> the tag, its folder in place; nothing is switched yet
   local share=$1 tag=$2 new
   if [ -z "$tag" ]; then
-    git -C "$share/repo.git" fetch -q --tags origin >&2 || die "could not read the releases (see the message above)."
+    release_fetch "$share"
     tag=$(git -C "$share/repo.git" tag -l 'v*' --sort=-v:refname | awk '/^v[0-9]+(\.[0-9]+)*$/ && !n++')
     [ -n "$tag" ] || die "this repository has no release tag (v1.2.3) yet. To run the checkout itself: install.sh --link"
   fi
   [[ "$tag" =~ ^v[0-9][0-9A-Za-z.-]*$ ]] || die "'$tag' is not a release tag (v1.2.3)."
   if [ ! -f "$share/$tag/.tag" ]; then
-    git -C "$share/repo.git" rev-parse -q --verify "refs/tags/$tag" >/dev/null || git -C "$share/repo.git" fetch -q --tags origin >&2 || die "could not read the releases (see the message above)."
+    git -C "$share/repo.git" rev-parse -q --verify "refs/tags/$tag" >/dev/null || release_fetch "$share"
     git -C "$share/repo.git" rev-parse -q --verify "refs/tags/$tag" >/dev/null || die "there is no release $tag."
     new=$(mktemp -d "$share/.new.XXXXXX") || die "could not write in $share."
-    if ! git -C "$share/repo.git" archive "refs/tags/$tag" | tar -x -C "$new" || ! bash -n "$new/bin/squad"; then rm -rf "$new"; die "release $tag is not complete: nothing is changed."; fi
-    printf '%s\n' "$tag" >"$new/.tag"; chmod 755 "$new" "$new/bin/squad"
-    mv "$new" "$share/$tag"
+    git -C "$share/repo.git" archive "refs/tags/$tag" | tar -x -C "$new" && bash -n "$new/bin/squad" && chmod 755 "$new" "$new/bin/squad" \
+      && printf '%s\n' "$tag" >"$new/.tag" || { rm -rf "$new"; die "release $tag is not complete: nothing is changed."; }
+    # the rename fails when another install of this tag was first, or when a folder without its .tag is there
+    mv_exact "$new" "$share/$tag" || { rm -rf "$new"; [ -f "$share/$tag/.tag" ] || die "$share/$tag is not a whole release: move it away, then run this again."; }
   fi
   printf '%s\n' "$tag"
 }
 
-release_use() { # <share> <tag>: the link 'current' moves in one step (GNU mv -T, BSD mv -h)
-  ln -s "$2" "$1/.current.$$"
-  mv -fT "$1/.current.$$" "$1/current" 2>/dev/null || mv -fh "$1/.current.$$" "$1/current" || { rm -f "$1/.current.$$"; die "could not switch to $2."; }
+mv_exact() { # <from> <to>: one rename, never into a folder at <to> (GNU mv -T, BSD mv -h; a folder with files in it is not replaced)
+  if [ -d "$2" ] && [ ! -L "$2" ]; then return 1; fi
+  mv -fT "$1" "$2" 2>/dev/null || mv -fh "$1" "$2" 2>/dev/null
 }
 
-cmd_install_release() { # <share> [<tag>]: install.sh
-  local tag; tag=$(release_install "$1" "${2:-}"); release_use "$1" "$tag"
+release_use() { # <share> <tag> <link>: the link moves in one step
+  local n="$1/.link.$$"
+  ln -s "$1/$2" "$n" && mv_exact "$n" "$3" || { rm -f "$n"; die "could not switch to $2."; }
 }
 
-cmd_upgrade() { # squad upgrade [<tag>]: a running 'squad watch' sees the new file and starts again on it
+release_pin_here() { # <tag, or empty: the running release, when the team has no pin yet>: this team runs that release from now on
+  [ -n "$RELEASE" ] || return 0   # a checkout
+  if [ -z "${1:-}" ]; then [ ! -L "$(release_pin "$REPO")" ] || return 0; set -- "$(cat "$RELEASE/.tag")"; fi
+  mkdir -p "$SHARE/teams"; release_use "$SHARE" "$1" "$(release_pin "$REPO")"
+}
+
+cmd_install_release() { # <share> [<tag>]: install.sh: the release of new teams; a team that has a pin keeps its release
+  local tag; tag=$(release_install "$1" "${2:-}"); release_use "$1" "$tag" "$1/current"
+}
+
+cmd_upgrade() { # squad upgrade [<tag>]: this team runs that release; its running 'squad watch' starts again on it
   [ $# -le 1 ] || die "usage: squad upgrade [<tag>]"
   [ -z "${TEAM_ROLE:-}" ] || die "only $OWNER_NAME changes the squad that runs (an agent's pane cannot)."
-  [ -f "$SQUAD_HOME/.tag" ] || die "this squad is a checkout, not a release. Install one first: $SQUAD_HOME/install.sh"
-  local share="${SQUAD_HOME%/*}" from to team=0
-  from=$(cat "$SQUAD_HOME/.tag"); to=$(release_install "$share" "${1:-}")
-  if git rev-parse --git-dir >/dev/null 2>&1; then find_repo; [ ! -f "$TEAM_DIR/team.conf" ] || team=1; fi
-  [ "$team" = 0 ] || "$share/$to/bin/squad" _load || die "release $to cannot read this team's team.conf (see above): nothing is changed."
-  release_use "$share" "$to"
-  [ "$team" = 0 ] || [ "$from" = "$to" ] || log_event squad - UPGRADE "from=$from to=$to"
-  say "squad $to runs now (before: $from). To go back: squad upgrade $from"
-  [ "$team" = 0 ] || exec "$share/current/bin/squad" _render
-  say "In each team's repository, run: squad upgrade $to (it writes the role files again)."
+  [ -n "$RELEASE" ] || die "this squad is a checkout, not a release. Install one first: $SQUAD_HOME/install.sh"
+  find_repo; [ -f "$TEAM_DIR/team.conf" ] || die "no team here. To change the release of new teams: install.sh [<tag>]"
+  local from to; from=$(cat "$RELEASE/.tag"); to=$(release_install "$SHARE" "${1:-}")
+  "$SHARE/$to/bin/squad" _load || die "release $to cannot read this team's team.conf (see above): nothing is changed."
+  release_pin_here "$to"
+  [ "$from" = "$to" ] || log_event squad - UPGRADE "from=$from to=$to"
+  say "This team runs squad $to now (before: $from). To go back: squad upgrade $from"
+  exec "$SHARE/$to/bin/squad" _render
 }
 
 cmd_render() { # the role files of this release, for a running team
   find_repo; load_conf; render_team_files; write_roster
-  say "  updated  .team/PROTOCOL.md, .team/roles/ and .team/tasks/_TEMPLATE.md"
+  local i n; n=$(seat_count); for ((i = 0; i < n; i++)); do [ ! -f "$TEAM_DIR/seats/${S_NAME[$i]}.md" ] || write_seat_file "$i" >/dev/null; done
+  say "  updated  .team/PROTOCOL.md, .team/roles/, .team/tasks/_TEMPLATE.md and the seats' instruction files"
 }
 
 cmd_update_conf() {
@@ -4406,6 +4435,7 @@ cmd_up() {
   if [ -f "$TEAM_DIR/team.conf" ]; then update_conf; else cmd_init; fi
   load_conf
   local s; for s in ${SQUAD_FRESH_SEATS:-}; do seat_index "$s" >/dev/null || die "squad up --fresh: '$s' is not a seat of this team."; done
+  release_pin_here
   if [ "${HERDR_ENV:-}" != 1 ]; then up_from_outside; return; fi
   require_herdr
   check_session
@@ -4663,7 +4693,7 @@ case "$cmd" in
   _install-release) cmd_install_release "$@" ;;   # internal: install.sh
   _load) find_repo; load_conf ;;   # internal: squad upgrade
   _render) cmd_render ;;   # internal: squad upgrade
-  -v|--version|version) if [ -f "$SQUAD_HOME/.tag" ]; then say "squad $(cat "$SQUAD_HOME/.tag")"; else say "squad $VERSION (checkout)"; fi ;;
+  -v|--version|version) if [ -n "$RELEASE" ]; then say "squad $(cat "$RELEASE/.tag")"; else say "squad $VERSION (checkout)"; fi ;;
   -h|--help|help) usage ;;
   *) usage >&2; die "unknown command '$cmd'." ;;
 esac

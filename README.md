@@ -31,12 +31,12 @@ Requirements: `git`, `jq`, [herdr](https://herdr.dev), Claude Code (`claude`) an
 
 ```bash
 git clone https://github.com/val3ntin-ch/squad ~/.squad
-~/.squad/install.sh           # the newest release into ~/.local/share/squad/<tag>; ~/.local/bin/squad runs it
+~/.squad/install.sh           # the newest release into ~/.local/share/squad/<tag>
 squad doctor                  # checks what is installed
 squad permissions             # once per machine: Claude usage status line, Codex rules for squad's commands
 ```
 
-**Releases.** A team runs a release (a tag), and a merge to `main` does not change it. `squad version` prints the release. `squad upgrade` in a team's repository moves to the newest release and `squad upgrade v<x.y.z>` to a named one, which is also the way back. It checks that the release can read the team's `team.conf`, writes the role files again, logs `UPGRADE from=<a> to=<b>`, and the running `squad watch` starts again on it. All teams of the machine share the release: run the same command in each repository. A seat keeps its instructions until its next dispatch or restart. A team that started on a checkout needs one `squad down` and `squad up` after its first `install.sh`: its seats keep the checkout's path until then. `install.sh --link` runs the checkout itself (for work on squad). How a release is made: [docs/RELEASE.md](docs/RELEASE.md).
+**Releases.** A team runs a release (a tag): the one that was installed when its `squad up` first ran. A merge to `main`, another team's upgrade and a new `install.sh` do not change it. `squad version` in the repository prints the release. `squad upgrade` there moves the team to the newest release, and `squad upgrade v<x.y.z>` to a named one, which is also the way back. It checks that the release can read the team's `team.conf`, writes the role files and the seats' instruction files again, logs `UPGRADE from=<a> to=<b>`, and the running `squad watch` starts again on it. A Codex seat reads its new instructions after its next clear; a Claude seat has them after `squad down` and `squad up`. If squad ran from a checkout before the first `install.sh`: run `squad permissions` (and `squad ui-setup` if you use it), then `squad down` and `squad up`, because the seats and the Codex rules name the checkout's path until then. `install.sh --link` runs the checkout itself (for work on squad). A repository that moves to another path gets a new pin at its next `squad up`. How a release is made: [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Make it your default
 
