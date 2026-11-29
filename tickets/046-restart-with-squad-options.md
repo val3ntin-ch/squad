@@ -1,13 +1,14 @@
 # 046 · After a herdr restart every seat has its squad options, and a stopped herdr is named as the cause
 Status: Approved (val3ntin-ch, 29 Nov 2026: "all leads all to be opus 5.5 not fable anywhere,
-1A, 2a also")
-Size: M (≤ 1 day)
+1A, 2a also"; changed the same day: "go with C")
+Size: S (≤ 2 h)
 
 ## Goal
 On 29 Nov 2026 a live team was started again after its herdr session had stopped. Three
-defects showed. After this ticket one `squad up` brings every idle seat back with its role,
-settings and model, a new team starts on the decided models, and squad says "herdr is not
-running" when that is the cause.
+defects showed. After this ticket one `squad up` brings every seat back with its role, settings and
+model when herdr does not restore agents itself, squad names a seat that runs without its
+options, a new team starts on the decided models, and squad says "herdr is not running" when
+that is the cause.
 
 Causes (29 Nov 2026):
 1. **Seats without options.** Measured: herdr restored its saved panes and started 7 Claude
@@ -27,62 +28,42 @@ Causes (29 Nov 2026):
    29 Nov had this same answer (squad did not keep the text).
 
 ## Scope
-- In: `squad up` for a seat that runs without its options; `start_seat`, `seat_restart` when
-  herdr is gone; the three presets, README and the smoke tests that name the models.
-- Out (not in this ticket): the owner's herdr config; a live team's `team.conf`; the watch
-  (with `seat_restart off` it still starts no seat); the seat state table (045); the pane
-  layout that herdr restores (a review seat in the team tab: the saved layout was of 13 Nov).
+- In: what `squad up` says about a seat that runs without its options; `start_seat`,
+  `seat_restart`, `start-seat` when herdr is gone; the presets, README and the smoke tests
+  that name the models; the README line for herdr's setting.
+- Out (not in this ticket): a repair of a bare seat by squad; a live team's `team.conf`; the
+  watch's alerts; the seat state table (045); the pane layout that herdr restores.
 
 ## Done when
-- [x] `squad up` ends a named seat that runs without its squad options and is idle, and starts
-      it in the same pane with its options and its own conversation (`--resume <its id>`).
-      Evidence: smoke "046: up ends an idle seat…", "and starts it in its pane…", "046 (review): the
-      conversation the bare seat runs…", "an adopted agent without options…"; the trial below.
-- [x] `squad up` sends no key to a bare seat that works, shows a dialog or cannot be checked:
-      it prints the seat and what the owner must do.
-      Evidence: smoke "046: a bare seat at work / on a dialog / that shows a menu / cannot be checked",
-      "046 (review): a draft / an empty screen / a run / a dispatch / no conversation", "a lead that
-      cannot be checked is not briefed"; "046 (CodeRabbit)" and "046 (trial)" tests.
-- [x] When herdr answers `server_not_running` during a start, squad logs `HERDR_STOPPED` once,
+- [ ] `squad up` names a running seat without its squad options, says what to do and names
+      herdr's setting; it types nothing into that seat.
+- [ ] When herdr answers `server_not_running` during a start, squad logs `HERDR_STOPPED` once,
       prints "herdr is not running", stops the run with exit 1 and logs no `RESUME_FAILED`.
       A refused resume still logs `RESUME_FAILED`, as in 036.
-      Evidence: smoke "046: herdr stops during a resume…", "the same for a fresh start / when the server
-      is gone before the start", "from outside herdr too", "the watch's restart…"; 036's tests; real
-      herdr 0.9.5, 29 Nov: `squad up` with the server stopped after the first seat gave one
-      `HERDR_STOPPED`, no `RESUME_FAILED`, exit 1.
-- [x] A team made from each preset has `--model claude-opus-5-5` for the lead and the planner and
+- [ ] A team made from each preset has `--model claude-opus-5-5` for the lead and the planner and
       `escalate_model claude-opus-5-5`; `grep -ri fable bin presets templates README.md docs test`
       finds nothing, except the test that refuses the word.
-      Evidence: smoke "046: every preset runs…", "046: no file squad ships names Fable".
-- [x] Real trial on a throwaway herdr session: stop the server, attach again with the restore
-      on, run `squad up` once: every seat's process shows its seat file.
-      Evidence: 29 Nov, throwaway team (3 Claude seats, herdr 0.9.5, Claude Code 2.1.323). main,
-      `squad up` 2 s after the restore: 0 of 3 seats have their options ("already running").
-      Final code, `squad up` 0, 0.5, 1, 2 and 5 s after the server answers: 15 of 15 seats have
-      their seat file and the same conversation, 20 to 33 s each, exit 0, no `RESUME_FAILED`.
-      Found by this trial on earlier commits and fixed: at 0 to 1 s the pane still holds only a
-      shell (0 of 9 repaired); herdr does not list a loading agent for some seconds. Once, at
-      2 s, squad left dev-a as "not at an empty prompt"; its screen was not kept, and it did not
-      happen again in the 15.
-- [ ] `test/smoke.sh` passes in CI, with a test for each item above, except the trial, that
-      fails before the change.
+- [ ] Real trial on a throwaway team with `resume_agents_on_restore = false`: in 20 restarts one
+      `squad up` each brings every seat back with its seat file and the same conversation.
+- [ ] `test/smoke.sh` passes in CI, with a test for items 1 to 3 that fails before the change.
 
 ## Plan
-- `cmd_up`: in the "already running" branch ask `seat_options`. On `no`: wait a short time for
-  idle (2 s after a restore the agents still load), check `seat_dialog`, end the agent as
-  `seat_restart` does, then `start_seat` in its pane. Reuse `seat_restart`'s "end it" part.
-- `start_seat`: look at `START_ERR` for `server_not_running` before the resume branch; the
-  call sites stop the run.
-- Presets, README and the comments that call Fable the lead's model.
+- `cmd_up`: in the "already running" branch ask `seat_options`; on `no` say it.
+- `start_seat`: look at herdr's error for `server_not_running`; the call sites stop.
+- Presets and README.
 
 ## Tests
-Smoke tests with the stand-in herdr: `process-info` without the seat file (idle, working,
-menu, no answer); an `agent start` that answers `server_not_running`; each preset. The trial.
+Smoke tests with the stand-in herdr; the trial.
 
 ## Assumptions & open questions
-- Decided (val3ntin-ch, 29 Nov 2026): 1A, `squad up` repairs the seats (not a herdr config of
-  squad's own, not a change of the owner's herdr config).
-- Decided (val3ntin-ch, 29 Nov 2026): 2a, `escalate_model claude-opus-5-5`; no Fable anywhere in
-  the presets, README, code or tests. `--escalate` then selects the model the devs already run.
+- Decided (val3ntin-ch, 29 Nov 2026): option C. herdr does not restore agents
+  (`resume_agents_on_restore = false`, set by the owner; it applies to all herdr sessions), and
+  `squad up` starts every seat. Option 1A (squad repairs a bare seat) was built first and removed:
+  it had to judge a screen that Claude Code was still drawing. Measured on the throwaway team:
+  59 of 60 seats, 23 to 41 s for each `squad up`, +143 lines in `bin/squad`.
+- Decided (val3ntin-ch, 29 Nov 2026): 2a, `escalate_model claude-opus-5-5`; no Fable anywhere.
   Measured on the live team: 15 of 584 dispatches are round 4 or later; it already runs with
   this value.
+- Found in this ticket, for 045: `wait_for_state` reads a failed `agent list` as `off`; a
+  restart may then start a seat whose agent has not ended. An observer pass takes no delivery
+  lock. herdr lists a restored seat as idle before its agent runs.
