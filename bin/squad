@@ -1131,6 +1131,7 @@ LEDGER_FOLD='
 BEGIN { n = split(ENVIRON["TASK_TABLE"], tl, "\n")
   for (i = 1; i <= n; i++) { if (split(tl[i], c, " ") < 3) continue; ev = c[2]; known[substr(ev, index(ev, ":") + 1)] = 1; rows[ev] = rows[ev] " " c[1] "|" c[3] }
   m = split(roles, rp, " "); for (i = 1; i <= m; i++) { p = index(rp[i], "="); role[substr(rp[i], 1, p - 1)] = substr(rp[i], p + 1) } }
+function move(t, to) { st[t] = to; if (E != "DISPATCH") by[t] = "" }
 function step(t, r,   cur, k, rs, j, x, nf, from, to, q, first) {
   cur = (t in st) ? st[t] : "new"
   if (!(E in known)) return "unknown"
@@ -1139,13 +1140,12 @@ function step(t, r,   cur, k, rs, j, x, nf, from, to, q, first) {
   else if (E == "DISPATCH") { qd[t, S] = 0; if (r == "dev") { was[t] = cur; by[t] = S } }
   else if (E == "DISPATCH_FAILED" && qd[t, S]) qd[t, S] = 0
   else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && by[t] == S) { st[t] = was[t]; by[t] = "" }
-  else if (E ~ /^(DONE|BLOCKED|CHANGES|APPROVE|FAIL|MERGE|SENT_BACK|REASSIGNED|WITHDRAWN)$/) by[t] = ""
   for (q = 1; q <= 2; q++) { k = (q == 1 ? r : "*") ":" E; if (!(k in rows)) continue
     nf = split(rows[k], rs, " ")
     for (j = 1; j <= nf; j++) { x = rs[j]; to = x; sub(/.*\|/, "", to); from = substr(x, 1, length(x) - length(to) - 1)
-      if (from == "*" || index("|" from "|", "|" cur "|")) { if (to != "=") st[t] = to; return "" }
+      if (from == "*" || index("|" from "|", "|" cur "|")) { if (to != "=") move(t, to); return "" }
       if (j == 1) first = to } }
-  if (first != "" && first != "=") st[t] = first   # follow what happened, so one defect is reported once
+  if (first != "" && first != "=") move(t, first)   # follow what happened, so one defect is reported once
   return "illegal" }'
 
 task_diagram() { # the moves of TASK_TABLE as a Mermaid diagram (README)
@@ -1165,7 +1165,8 @@ task_check() { # [log]: replay the log through TASK_TABLE; one line per illegal 
     K !~ /^T-/ { next }
     !(K in seen) { seen[K] = 1; old[K] = (D !~ / /) }   # a task that began before dates were logged: its start is not on record
     { before = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; v = step(K, r)
-      if (v == "") { if ((K in st) && st[K] != before) old[K] = 0 } else { if (old[K] && v == "illegal") v = "history"; print toupper(v), NR, K, before, r ":" E; c[v " " before " " r ":" E]++ } }
+      if (v != "") { if (old[K] && v == "illegal") v = "history"; print toupper(v), NR, K, before, r ":" E; c[v " " before " " r ":" E]++ }
+      if ((K in st) && st[K] != before) old[K] = 0 }   # from here its state is known
     END { for (x in c) print "COUNT", c[x], x }' "${1:-$TEAM_DIR/events.log}"
 }
 
