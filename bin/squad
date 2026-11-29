@@ -391,7 +391,7 @@ log_event() { # <seat> <task> <EVENT> [detail...]
 }
 
 task_warn() { # <task> <the event's line> -> warn mode (039b): the ILLEGAL_TRANSITION line for an event the table does not allow, or nothing
-  local v; v=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; printf '%s\n' "$2"; } | TASK_TABLE=$TASK_TABLE awk -v t="$1" -v roles="$(task_roles 2>/dev/null) squad=squad" "$LEDGER_AWK$LEDGER_FOLD"'
+  local v; v=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; printf '%s\n' "$2"; } | TASK_TABLE=$TASK_TABLE awk -v t="$1" -v roles="squad=squad $(task_roles 2>/dev/null)" "$LEDGER_AWK$LEDGER_FOLD"'
     K == t { before = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; v = step(K, r); last = v ? D " " S " " K " ILLEGAL_TRANSITION " v " from=" before " event=" r ":" E : "" }
     END { print last }' 2>/dev/null) || return 0
   printf '%s' "$v"
@@ -1159,7 +1159,7 @@ task_guards() { # <role> <EVENT> <task>: run the guards the table names for this
 task_roles() { local i n out=""; n=$(seat_count); for ((i = 0; i < n; i++)); do out="$out ${S_NAME[$i]}=${S_ROLE[$i]}"; done; echo "${out# }"; }
 
 task_check() { # [log]: replay the log through TASK_TABLE; one line per illegal or unknown event, then the counts
-  TASK_TABLE=$TASK_TABLE awk -v roles="$(task_roles) squad=squad" "$LEDGER_AWK$LEDGER_FOLD"'
+  TASK_TABLE=$TASK_TABLE awk -v roles="squad=squad $(task_roles)" "$LEDGER_AWK$LEDGER_FOLD"'
     K !~ /^T-/ { next }
     !(K in seen) { seen[K] = 1; old[K] = (D !~ / /) }   # a task that began before dates were logged: its start is not on record
     { before = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; v = step(K, r)
@@ -2346,7 +2346,7 @@ report_text() { # the live view: what each seat does now, what waits for the own
   done
   # 5. the newest events, without the observer's routine passes
   head_ "EVENTS" "$MAU" "newest last"
-  { awk "$LEDGER_AWK"'E != "OBSERVE" && E != "" { x = ""; for (i = A; i <= NF; i++) x = x " " $i; tm = D; sub(/.* /, "", tm); print tm, S, K, E x }' "$TEAM_DIR/events.log" 2>/dev/null || true; } | tail -6 | while read -r tm seat tk ev rest; do   # an older log has no date
+  { awk "$LEDGER_AWK"'E != "OBSERVE" && E != "" { x = $0; for (i = 1; i < A; i++) sub(/^[^ ]* ?/, "", x); tm = D; sub(/.* /, "", tm); print tm, S, K, E, x }' "$TEAM_DIR/events.log" 2>/dev/null || true; } | tail -6 | while read -r tm seat tk ev rest; do   # an older log has no date
     pc=$(phase_c "$(ev_phase "$ev")")
     rc=$TXT; for ((i = 0; i < $(seat_count); i++)); do [ "${S_NAME[$i]}" != "$seat" ] || rc=$(role_c "${S_ROLE[$i]}"); done
     printf '  %s%s%s  %s%-10s%s %-15s %s%s%s %s%s%s\n' "$SUB" "${tm%:*}" "$R" "$rc" "$seat" "$R" "$tk" "$pc$B" "$ev" "$R" "$D" "$([ $((w - 50)) -lt 8 ] || fit $((w - 50)) "$rest")" "$R"
