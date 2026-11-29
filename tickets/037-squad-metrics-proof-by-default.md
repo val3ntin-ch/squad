@@ -47,8 +47,8 @@ Fixture logs with hand-counted results; the hive reproduction (item 2) run once 
 - Tokens: the study read every session file of the dev and tester worktrees, because squad recorded
   a seat's sessions only from 22 Nov on; `squad metrics` reads them the same way since 30 Nov.
   Run on 30 Nov, P2, P4, P5, P6: 102.7, 238.7, 27.9 and 51.6 M per merged task (study: 102.8, 238.8,
-  28.0, 51.7; the difference of 0.1 is not explained further: squad counts the last record of a model
-  call, the study the first); per active hour 124, 104, 90 and 122 M (equal). P7 was still open when the
+  28.0, 51.7; the difference of 0.1 is the rule for a model call with several records: squad counts the
+  last one, the study the first, and with the first the numbers are equal); per active hour 124, 104, 90 and 122 M (equal). P7 was still open when the
   study was made, so its numbers grew with the log.
 - Chosen: `python3 -I`, standard library only, in `bin/squad-metrics.py`; a decision cuts a period
   with a `- Period: <name>` line. `squad defect` logs `<seat> <ID> DEFECT <what>`, the form of every event.

@@ -3179,6 +3179,8 @@ printf 'a|2026-11-03 00:00:00|2026-11-04 00:00:00\nsame|2026-11-03 00:00:00|2026
 cmp37() { "$squad" metrics --periods "$tmp/per37s" --no-tokens --compare "$1" "$2" | grep '^dispatch to merge'; }
 check "037 (verifier): equal values give p=1" sh -c "printf '%s' \"\$1\" | grep -q 'p=1.000'" _ "$(cmp37 a same)"
 check "037 (verifier): one side with fewer than 5 values is too few, on either side" sh -c "printf '%s' \"\$1\" | grep -q 'too few (n=6, n=2)' && printf '%s' \"\$2\" | grep -q 'too few (n=2, n=6)'" _ "$(cmp37 a day1)" "$(cmp37 day1 a)"
+printf 'four|2026-11-03 00:00:00|2026-11-03 04:30:00\na|2026-11-03 00:00:00|2026-11-04 00:00:00\n' >"$tmp/per37s"
+check "037 (verifier): 4 values are too few" sh -c "printf '%s' \"\$1\" | grep -q 'too few (n=4, n=6)'" _ "$(cmp37 four a)"
 # the lead's answer to a review: 10 min and 4 min; a wait that the dev's DONE ended, and a review after the merge, do not count (two lines are not in the order of their time)
 cp .team/events.log "$tmp/k37b"; cat >.team/events.log <<'O37'
 2026-12-05 09:00:00 dev-a T-1 DISPATCH round=1
