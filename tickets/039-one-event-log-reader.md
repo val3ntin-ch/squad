@@ -58,9 +58,9 @@ one smoke test per guard and per refusal; the existing suite after each group.
 - Measured, 29 Nov 2026 (local, a live team's log of 9,320 lines; only counts are kept here): old
   readers against new, 24 readers: 4,774 comparisons, 0 differences (the log, and the log with its
   first 400 lines undated); the queue's `sent`: 960, 0; the token report: 630 lines, same.
-  `squad state --check`: 15 illegal events: 5 after a MERGE, 3 DONE with no dispatch, 2 APPROVE over
-  changes, 2 + 2 MERGE that skips an approval (from built, from changes), 1 tester FAIL on a blocked
-  task; 3 unknown names; 32 history (their start was logged before dates). Warn mode: 49 ms for one
+  `squad state --check`: 17 illegal events: 5 after a MERGE, 3 DONE with no dispatch, 2 APPROVE over
+  changes, 4 + 2 MERGE that skips an approval (from built, from changes), 1 tester FAIL on a blocked
+  task; 3 unknown names; 30 history (their start was logged before dates). Warn mode: 49 ms for one
   event on that log (load average 13).
 - Review, 29 Nov 2026: a reviewer's CHANGES is the state `objected`; the lead may overrule it
   (`roles/lead.md`), so it is not one of the illegal classes any more. An APPROVE over a tester's
