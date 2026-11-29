@@ -39,3 +39,6 @@ Smoke tests with a local bare repo and two tags; one real upgrade of the throwaw
   (a seat cannot write there). `~/.local/bin/squad` and every path squad gives to seats is
   `<share>/current/bin/squad`, which hands the call to the team's release. So Codex rules stay
   once per machine, and one team's upgrade or rollback changes no other team.
+- A repository that moves to another path gets a new pin at its next `squad up`; a release from before
+  040 is not a way back (`install.sh --link` on an older commit is). `install.sh` refuses a releases
+  folder that is a git clone: the owner's Mac has one there.

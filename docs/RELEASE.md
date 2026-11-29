@@ -1,6 +1,6 @@
 # Release squad
 
-A live team runs a release: a tag, installed in `~/.local/share/squad/<tag>`. A merge to `main` changes no team. A release is tagged only after the trial of step 3 passes.
+A live team runs a release: a tag, installed in `~/.local/share/squad/<tag>`. A merge to `main` changes no team that runs a release. A release is tagged only after the trial of step 3 passes.
 
 1. **Choose the commit.** It is on `main`, and CI is green on it (Ubuntu, macOS with bash 5 and bash 3.2). Set `VERSION` in `bin/squad` to the new version in a pull request of its own.
 2. **Write the notes.** List what changes for a team, and each step the owner must take. Name any new `team.conf` keyword: an older release refuses a `team.conf` that has it, so a rollback first removes that line.

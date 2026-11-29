@@ -18,6 +18,7 @@ if [ "${1:-}" = --link ]; then
 else
   url=$(git -C "$here" remote get-url origin 2>/dev/null) || url=$here
   case "$url" in /*|*:*) ;; *) url=$(cd "$here" && cd "$url" && pwd) ;; esac
+  if [ -e "$share/.git" ]; then echo "install.sh: $share is a clone of a repository, not squad's folder of releases. If nothing uses it, move it away; then run this again." >&2; exit 1; fi
   mkdir -p "$share"
   if [ -d "$share/repo.git" ]; then git -C "$share/repo.git" remote set-url origin "$url"
   else git clone -q --bare "$url" "$share/repo.git"; fi

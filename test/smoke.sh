@@ -3025,6 +3025,14 @@ check "040 (CodeRabbit): a watch does not start again with no upgrade" test ! -e
 "$q40" upgrade v1.11.0 >/dev/null 2>&1
 check "040 (CodeRabbit): the watch starts again on a release with the same bin/squad" sh -c "for k in \$(seq 1 20); do [ ! -e '$tmp/home/watch-new' ] || exit 0; sleep 1; done; exit 1"
 kill "$wpid" 2>/dev/null || true
+check "040 (verifier): the watch of a checkout runs" "$squad" watch --once
+pin40=$(ls -d "$sh40"/teams/p40-*); rm -f "$pin40"; v40b=$("$q40" version); SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
+for k in 1 2 3 4 5 6 7 8 9 10; do [ ! -e "$tmp/home/watch-new" ] || break; sleep 1; done; sleep 1; rm -f "$tmp/home/watch-new"
+"$q40" upgrade v1.11.0 >/dev/null 2>&1
+check "040 (verifier): the watch of a team with no pin yet starts again at its first upgrade ($v40b)" sh -c "for k in \$(seq 1 20); do [ ! -e '$tmp/home/watch-new' ] || exit 0; sleep 1; done; exit 1"
+kill "$wpid" 2>/dev/null || true
+mkdir -p "$tmp/xdg40/squad/.git"
+check "040 (verifier): install.sh does not install into a clone of a repository" sh -c "! XDG_DATA_HOME='$tmp/xdg40' SQUAD_BIN_DIR='$tmp/xdg40/bin' '$rel/install.sh' >'$tmp/o40' 2>&1 && grep -q 'move it away' '$tmp/o40' && test ! -e '$tmp/xdg40/squad/current'"
 check "040: a checkout has no release to leave: squad upgrade says what to run" sh -c "'$squad' upgrade v1.0.0 2>&1 | grep -q install.sh"
 unset XDG_DATA_HOME SQUAD_BIN_DIR
 echo
