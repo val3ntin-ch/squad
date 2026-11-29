@@ -1055,7 +1055,7 @@ seat_model_arg() { # <index> -> the --model / -m value in the seat's arguments, 
 # A line is "<date> <time> <seat> <task> <EVENT> [k=v...]", or, before 13 Nov 2026, the same with no date.
 # LEDGER_AWK is the only code that knows that: every reader runs it first and uses S, K, E and arg().
 LEDGER_AWK='
-function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = $4; E = $5; A = 6 } else { D = $1; S = $2; K = $3; E = $4; A = 5 } }
+function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = $4 ""; E = $5; A = 6 } else { D = $1; S = $2; K = $3 ""; E = $4; A = 5 } }
 function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
 { lp() }'
 

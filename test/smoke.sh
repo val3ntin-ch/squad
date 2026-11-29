@@ -3039,6 +3039,8 @@ mkdir -p "$tmp/b39"; mv "$tmp/awk39" "$tmp/b39/awk"; chmod +x "$tmp/b39/awk"
 fl39 'dev-a T-938 DISPATCH round=1'; : >.team/reports/T-939-test.md
 ( export LATE39="$tmp/late39" TEAM_ROLE=tester; PATH="$tmp/b39:$PATH" "$squad" "done" tester T-939 FAIL >/dev/null 2>&1 || true )
 check "039b (verifier): an event that arrives meanwhile does not hide the warning" grep -q ' tester T-939 ILLEGAL_TRANSITION illegal from=new event=tester:FAIL' .team/events.log
+fl39 'dev-a 1 DISPATCH round=1'
+check "039b (CodeRabbit): task 01 is not task 1" test "$(of39 01 open)$(of39 1 open)" = 01
 # 039b (verifier): the synthetic log makes every move of the table; no program behind the ledger reads a field by its number
 tbl39() { sed -n "/^LEDGER_AWK='/,/lp() }'/p; /^TASK_TABLE='/,/^'/p; /^LEDGER_FOLD='/,/return \"illegal\" }'/p" "$here/../bin/squad"; }
 unused39=$( eval "$(tbl39)"; TASK_TABLE=$TASK_TABLE awk -v roles="lead=lead dev-a=dev dev-b=dev rev=reviewer tester=tester" "$LEDGER_AWK$LEDGER_FOLD"'
