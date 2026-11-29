@@ -2673,8 +2673,14 @@ pane_shell() { # <pane> -> "shell" when its foreground is only a bare shell (the
   herdr_team pane process-info --pane "$1" 2>/dev/null | jq -r '.result.process_info.foreground_processes | if length > 0 and all(.cmdline | test("^-?([^ ]*/)?(zsh|bash|sh|fish)$")) then "shell" else empty end' 2>/dev/null || true
 }
 
+end_agent() { # <index>: end the seat's agent at its own prompt; false: it did not exit
+  local quit=/exit; [ "${S_KIND[$1]}" != codex ] || quit=/quit
+  herdr_team agent prompt "${S_NAME[$1]}" "$quit" >/dev/null 2>&1 || true
+  wait_for_state "${S_NAME[$1]}" "${SQUAD_EXIT_WAIT:-20}" off
+}
+
 seat_restart() { # <index> <open task> <why>: start the seat again with its full options (start_seat, as 'squad up' does); true when it runs again
-  local i=$1 task=$2 why=$3 name=${S_NAME[$1]} mk="$TEAM_DIR/observer/.watchdog" f now n ws pane round quit agents st last hold=""
+  local i=$1 task=$2 why=$3 name=${S_NAME[$1]} mk="$TEAM_DIR/observer/.watchdog" f now n ws pane round agents st last hold=""
   f=$(readlink "$TEAM_DIR/up.lock" 2>/dev/null || true)
   [ -z "$f" ] || ! kill -0 "$f" 2>/dev/null || return 1   # 'squad up' runs: it starts the seats itself
   f="$mk/restart-$name"; now=$(date +%s)
@@ -2718,13 +2724,14 @@ seat_restart() { # <index> <open task> <why>: start the seat again with its full
   rm -f "$mk/defer-$name"
   echo "$now" >>"$f"
   if [ "$st" != off ]; then   # the agent runs: end it at its own prompt, then start it again in the same pane
-    quit=/exit; [ "${S_KIND[$i]}" != codex ] || quit=/quit
-    herdr_team agent prompt "$name" "$quit" >/dev/null 2>&1 || true
-    wait_for_state "$name" "${SQUAD_EXIT_WAIT:-20}" off || { log_event "$name" "${task:--}" SEAT_RESTART_FAILED "it did not exit: $why"; return 1; }
+    end_agent "$i" || { log_event "$name" "${task:--}" SEAT_RESTART_FAILED "it did not exit: $why"; return 1; }
   fi
-  if ! ( HERDR_SOCKET_PATH=$(cat "$TEAM_DIR/herdr.sock" 2>/dev/null || true)
+  local rc=0
+  ( HERDR_SOCKET_PATH=$(cat "$TEAM_DIR/herdr.sock" 2>/dev/null || true)
          if [ -n "$HERDR_SOCKET_PATH" ]; then export HERDR_SOCKET_PATH; else unset HERDR_SOCKET_PATH; fi
-         START_FAILED=0; start_seat "$i" "$pane"; [ "$START_FAILED" = 0 ] ) >/dev/null 2>&1; then
+         START_FAILED=0; start_seat "$i" "$pane"; [ "$START_FAILED" = 0 ] || { [ "$START_FAILED" != stopped ] || exit 3; exit 1; } ) >/dev/null 2>&1 || rc=$?
+  [ "$rc" != 3 ] || return 1   # herdr stopped (HERDR_STOPPED is logged): the seat did not fail
+  if [ "$rc" != 0 ]; then
     log_event "$name" "${task:--}" SEAT_RESTART_FAILED "it did not become ready: $why"
     owner_alert "restart-$name" "squad: $name did not start again" "squad started it again ($why) and it did not become ready. Read its pane, then run squad up."
     return 1
@@ -3923,6 +3930,14 @@ start_agent() { # <herdr agent start args...>
   done
 }
 
+# herdr's own answer says its server is gone: nothing is wrong with the seat or its conversation (29 Nov 2026: a false RESUME_FAILED)
+herdr_stopped() { # true: the last start failed because herdr is not running; logged and said once, START_FAILED=stopped
+  case "$START_ERR" in *'"server_not_running"'*) ;; *) return 1 ;; esac
+  START_FAILED=stopped
+  log_event squad - HERDR_STOPPED "herdr is not running: its server stopped while squad started the seats"
+  say "herdr is not running: its server stopped while squad started the seats. The conversations are kept; run 'squad up' again."
+}
+
 # Name the first-run dialog a stuck agent is showing, from its pane's text.
 explain_stuck() { # <name> <pane> [herdr's error]
   local text; text=$(herdr pane read "$2" 2>/dev/null || true)
@@ -4198,7 +4213,9 @@ start_seat() { # <index> <pane>
   name=${S_NAME[$i]}; kind=${S_KIND[$i]}; args=${S_ARGS[$i]}
   herdr pane rename "$pane" "$name" >/dev/null 2>&1 || true
   # The agent inherits its identity from the shell environment of its pane.
-  herdr pane run "$pane" "export TEAM_ROLE='$name' TEAM_DIR='$TEAM_DIR' TEAM_BASE='$TEAM_BASE'; clear" >/dev/null
+  START_ERR=$(herdr pane run "$pane" "export TEAM_ROLE='$name' TEAM_DIR='$TEAM_DIR' TEAM_BASE='$TEAM_BASE'; clear" 2>&1) || {
+    if herdr_stopped; then return 0; fi
+    printf '%s\n' "$START_ERR" >&2; return 1; }
   # Agent arguments: the seat's own (split on spaces by design), then write
   # access to $TEAM_DIR — it lives outside the seat's worktree, and without it
   # every report, spec or task edit stops on a permission prompt.
@@ -4258,6 +4275,7 @@ start_seat() { # <index> <pane>
   fi
   [ "${#agent_args[@]}" -gt 0 ] && start_args+=(-- "${agent_args[@]}")
   if [ -n "$resume_id" ] && ! start_agent "${start_args[@]}"; then
+    if herdr_stopped; then return 0; fi
     # never start fresh in its place: a fresh seat has lost its context and acts on a blank page. herdr gives the
     # same error for a refused conversation, a dialog and a slow load, so the pane says which one it is.
     log_event "$name" - RESUME_FAILED "the resume of $resume_id did not start; the seat stays stopped"
@@ -4276,6 +4294,7 @@ start_seat() { # <index> <pane>
     else say "  started $name ($kind${args:+ $args})"; fi
     STARTED+=("$name")
   else
+    if herdr_stopped; then return 0; fi
     say "  $name did not become ready."
     STUCK_ON_TRUST=0
     explain_stuck "$name" "$pane" "$START_ERR"
@@ -4342,6 +4361,24 @@ up_lock() { # .team/up.lock -> <pid>: a link, created atomically; a dead owner's
     rm -f "$TEAM_DIR/.up.clean"
   done
   trap '[ "$(readlink "$TEAM_DIR/up.lock" 2>/dev/null)" = "$$" ] && rm -f "$TEAM_DIR/up.lock"' EXIT
+}
+
+# herdr restores its saved panes and starts their agents bare ('claude --resume <id>': no role file, no settings, not
+# the seat's model). 'squad up' ends such an agent when it is idle, so that start_seat brings it back with its options.
+# It loads for a few seconds after a restore: squad waits for idle until <time>, one wait for all seats together.
+end_bare() { # <agents json> <index> <until>: true when the agent was bare and has ended; else it is left as it is, and why is said
+  local name=${S_NAME[$2]} left; loads_role "${S_KIND[$2]}" || return 1
+  case "$(seat_options "$1" "$2")" in
+    yes) return 1 ;;
+    no) ;;
+    *) say "  $name: its squad options could not be checked; see its pane. If it runs without its role: end its agent there, then run 'squad up' again."; return 1 ;;
+  esac
+  left=$(( $3 - $(date +%s) )); [ "$left" -gt 0 ] || left=0
+  if ! wait_for_state "$name" "$left" idle "done" || seat_dialog "$name"; then
+    say "  $name runs without its squad options and is not idle: end its agent in its pane when its work is finished, then run 'squad up' again."; return 1
+  fi
+  end_agent "$2" || { say "  $name did not exit: end its agent in its pane, then run 'squad up' again."; return 1; }
+  say "  $name ran without its squad options: ended, it starts again with them"
 }
 
 cmd_up() {
@@ -4436,10 +4473,11 @@ cmd_up() {
 
   rm -f "$TEAM_DIR"/observer/.watchdog/restart-* "$TEAM_DIR"/observer/.watchdog/defer-* "$TEAM_DIR"/observer/.watchdog/held-restart-*   # the owner ran squad up: the watch may restart a seat again
   say "Starting agents"
-  local name detected
+  local name detected bare_until=$(( $(date +%s) + ${SQUAD_BARE_WAIT:-20} ))
   for ((i = 0; i < n; i++)); do
     name=${S_NAME[$i]}; pane=${PANES[$i]}
     if [ -n "$(jq -r --arg n "$name" '.result.agents[] | select(.name == $n) | .pane_id' <<<"$agents_json")" ]; then
+      if end_bare "$agents_json" "$i" "$bare_until"; then start_seat "$i" "$pane"; [ "$START_FAILED" != stopped ] || exit 1; continue; fi
       if is_briefed "$name"; then say "  $name already running"
       else say "  $name already running, not briefed yet"; STARTED+=("$name"); fi
       # resumed by a run that stopped before the restart note was sent (a briefed observer too)
@@ -4459,6 +4497,7 @@ cmd_up() {
       *" ${S_KIND[$i]} "*) say "  $name waits: answer ${S_KIND[$i]}'s trust dialog once (above), it covers this seat too"; START_FAILED=1; continue ;;
     esac
     start_seat "$i" "$pane"
+    [ "$START_FAILED" != stopped ] || exit 1
   done
 
   if [ "$START_FAILED" = 1 ]; then

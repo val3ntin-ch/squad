@@ -63,7 +63,10 @@ case "$1 $2" in
   "workspace list") if [ -n "${MOCK_WS:-}" ]; then echo "$MOCK_WS"; else echo '{"result":{"workspaces":[]}}'; fi ;;
   "pane list") if [ -n "${MOCK_PANES:-}" ]; then echo "$MOCK_PANES"; else echo '{"result":{"panes":[]}}'; fi ;;
   "pane read") echo "${MOCK_PANE_TEXT:-}" ;;
+  "pane run") if [ "${MOCK_STOPPED_RUN:-}" = 1 ] && case "$*" in *TEAM_ROLE=*) true ;; *) false ;; esac; then echo '{"id":"cli:pane:run","error":{"code":"server_not_running","message":"no herdr server is running"}}' >&2; exit 1; fi; echo '{}' ;;
   "agent start")
+    # MOCK_STOPPED=<seat>: the herdr server stops while this seat starts; every later call finds no server
+    if [ "$3" = "${MOCK_STOPPED:-}" ]; then echo '{"error":{"code":"server_not_running","message":"no herdr server is running"},"id":"cli:agent:start"}' >&2; exit 1; fi
     if [ "$3" = "${MOCK_FAIL:-}" ]; then echo '{"error":"agent_not_ready"}' >&2; exit 1; fi
     if [ "$3" = "${MOCK_TAKEN:-}" ]; then echo "{\"error\":{\"code\":\"agent_name_taken\",\"message\":\"agent name $3 is already used\"}}" >&2; exit 1; fi
     # MOCK_FAIL_RESUME=1: the agent refuses an old conversation (=<seat>: only that seat's)
@@ -325,7 +328,7 @@ check "a new team starts with a draft plan (no task before the owner approves it
 printf '# Plan: tests\n\nStatus: approved by the owner 2026-11-16 10:00\n' >.team/PLAN.md   # the dispatch tests below start tasks
 mkdir -p "$HOME/.config/squad/approvals"; { shasum -a 256 .team/PLAN.md 2>/dev/null || sha256sum .team/PLAN.md; } | cut -d' ' -f1 >"$HOME/.config/squad/approvals/proj4-PLAN.md.sha256"   # the owner's seal
 check "up starts the shipped team" "$squad" up
-check "the lead runs the strongest model and may read the devs' worktrees" grep -qE "^herdr agent start lead --kind claude .* -- --model claude-fable-5-2 --add-dir $tmp/proj4/.team --add-dir [^ ]+ --add-dir $tmp/proj4-team " "$MOCK_LOG"
+check "the lead runs the strongest model and may read the devs' worktrees" grep -qE "^herdr agent start lead --kind claude .* -- --model claude-opus-5-5 --add-dir $tmp/proj4/.team --add-dir [^ ]+ --add-dir $tmp/proj4-team " "$MOCK_LOG"
 check "devs run at medium effort" grep -qE '^herdr agent start dev-a --kind claude .* -- --model claude-opus-5-5 --effort medium ' "$MOCK_LOG"
 check "devs get no access to other worktrees" refuses grep -qE "^herdr agent start dev-a .* --add-dir $tmp/proj4-team " "$MOCK_LOG"
 check "the tester is the cheap seat" grep -qE '^herdr agent start tester --kind claude .* -- --model claude-sonnet-5-5 --effort low ' "$MOCK_LOG"
@@ -451,18 +454,18 @@ reset_log; "$squad" watch --once >/dev/null 2>&1
 check "it tells them once per stall" refuses grep -q 'notification show squad: proj4 stalled' "$MOCK_LOG"
 cp "$tmp/events.keep" .team/events.log
 agents_on='{"result":{"agents":[{"name":"lead","agent_status":"blocked","pane_id":"w2:p1","agent":"claude"}]}}'
-reset_log; MOCK_AGENTS="$agents_on" MOCK_PANE_TEXT="You've hit your Fable limit · resets Nov 20 at 9am" "$squad" watch --once >/dev/null 2>&1
+reset_log; MOCK_AGENTS="$agents_on" MOCK_PANE_TEXT="You've hit your Opus limit · resets Nov 20 at 9am" "$squad" watch --once >/dev/null 2>&1
 check "a seat at its usage limit: the owner gets a notification, events.log a LIMIT line" sh -c "grep -q ' lead - LIMIT resets Nov 20 at 9am' .team/events.log && grep -q 'notification show squad: lead at its usage limit' '$MOCK_LOG'"
 rm -f .team/observer/.watchdog/limit-lead; printf 'limit_fallback claude-opus-5-5\n' >>.team/team.conf
 agents_li='{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w2:p1","agent":"claude"}]}}'
 # 2c: nothing is sent to a seat that shows a dialog (herdr: blocked, or a menu in its pane): only the owner is told
 rm -f .team/observer/.watchdog/held-limit-lead
-reset_log; MOCK_AGENTS="$agents_on" MOCK_PANE_TEXT="You've hit your Fable limit · resets Nov 20 at 9am" "$squad" watch --once >/dev/null 2>&1
+reset_log; MOCK_AGENTS="$agents_on" MOCK_PANE_TEXT="You've hit your Opus limit · resets Nov 20 at 9am" "$squad" watch --once >/dev/null 2>&1
 check "2c: with limit_fallback a seat that herdr shows blocked gets no key and no /model: only the owner is told" sh -c "! grep -qE 'agent (send-keys|prompt) lead' '$MOCK_LOG' && grep -q 'notification show squad: lead at its usage limit' '$MOCK_LOG' && ! grep -q ' lead - FALLBACK' .team/events.log"
 rm -f .team/observer/.watchdog/held-limit-lead
-reset_log; MOCK_AGENTS="$agents_li" MOCK_PANE_TEXT="$(printf "You've hit your Fable limit · resets Nov 20 at 9am\n❯ 1. Stop and wait for the reset\n  2. Upgrade")" "$squad" watch --once >/dev/null 2>&1
+reset_log; MOCK_AGENTS="$agents_li" MOCK_PANE_TEXT="$(printf "You've hit your Opus limit · resets Nov 20 at 9am\n❯ 1. Stop and wait for the reset\n  2. Upgrade")" "$squad" watch --once >/dev/null 2>&1
 check "2c: nor a seat whose pane shows a menu" sh -c "! grep -qE 'agent (send-keys|prompt) lead' '$MOCK_LOG' && grep -q 'notification show squad: lead at its usage limit' '$MOCK_LOG' && ! grep -q ' lead - FALLBACK' .team/events.log"
-reset_log; MOCK_AGENTS="$agents_li" MOCK_PANE_TEXT="You've hit your Fable limit · resets Nov 20 at 9am" "$squad" watch --once >/dev/null 2>&1
+reset_log; MOCK_AGENTS="$agents_li" MOCK_PANE_TEXT="You've hit your Opus limit · resets Nov 20 at 9am" "$squad" watch --once >/dev/null 2>&1
 check "with limit_fallback the seat switches to that model" sh -c "grep -q 'agent prompt lead /model claude-opus-5-5' '$MOCK_LOG' && grep -q ' lead - FALLBACK model=claude-opus-5-5' .team/events.log"
 sed -i.bak '/^limit_fallback /d' .team/team.conf; rm -f .team/team.conf.bak .team/observer/.watchdog/limit-lead .team/observer/.watchdog/held-limit-lead
 agents_w='{"result":{"agents":[{"name":"lead","agent_status":"working","pane_id":"w2:p1","agent":"claude"}]}}'
@@ -492,9 +495,11 @@ printf 'RESULT: FAIL\n' >.team/reports/T-100-test.md; reset_log; rm -f "$tmp/sta
 check "a dev sent back after a tester FAIL gets the correction line" sh -c "MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 '$squad' dispatch dev-a T-100 >/dev/null && grep -q 'agent prompt dev-a T-100 needs changes' '$MOCK_LOG'"
 rm -f .team/reports/T-100-test.md; reset_log; rm -f "$tmp/state"
 check "dispatch refuses a task id with markup" refuses env MOCK_DYNAMIC=1 "$squad" dispatch dev-a '<img>'
-check "dispatch --escalate runs the fix on the stronger model" sh -c "MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 '$squad' dispatch dev-a T-100 --escalate >/dev/null && grep -q 'agent prompt dev-a /model claude-fable-5-2' '$MOCK_LOG'"
+cp .team/team.conf "$tmp/esc.conf0"; sed 's/^escalate_model .*/escalate_model claude-test-tier/' "$tmp/esc.conf0" >.team/team.conf   # a model that is not the seat's own, so the test can tell them apart
+check "dispatch --escalate runs the fix on the stronger model" sh -c "MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 '$squad' dispatch dev-a T-100 --escalate >/dev/null && grep -q 'agent prompt dev-a /model claude-test-tier' '$MOCK_LOG'"
 reset_log; rm -f "$tmp/state"
 check "the next dispatch puts the seat back on its own model" sh -c "MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 '$squad' dispatch dev-a T-100 >/dev/null && grep -q 'agent prompt dev-a /model claude-opus-5-5' '$MOCK_LOG'"
+cp "$tmp/esc.conf0" .team/team.conf
 
 # 027 · the round limit is in code: round 5 goes out, round 6 is refused and the owner is told once
 reset_log; rm -f "$tmp/state"; printf 'x\n' >.team/reports/T-R27-contract.md
@@ -636,7 +641,7 @@ check "the observer tab runs the watcher that starts its passes" grep -qF "$squa
 check "the report gets its own tab, live" sh -c "grep -q 'tab create --workspace w2 --label report' '$MOCK_LOG' && grep -qF '$squad_abs report --live' '$MOCK_LOG'"
 check "the tabs come in order: review, changes, plan, observer, report" sh -c "grep -o 'label [a-z]*' '$MOCK_LOG' | tr '\n' ' ' | grep -q 'label review label changes label plan label observer label report'"
 check "the planner has its own tab, plan" grep -q 'tab create --workspace .* --label plan' "$MOCK_LOG"
-check "the plan tab has two agents: Claude plans, GPT Sol critiques with -a never" sh -c "grep -qE '^herdr agent start planner --kind claude .* --model claude-fable-5-2' '$MOCK_LOG' && grep -qE '^herdr agent start plan-gpt --kind codex .* -m gpt-6.1-sol .*-a never' '$MOCK_LOG'"
+check "the plan tab has two agents: Claude plans, GPT Sol critiques with -a never" sh -c "grep -qE '^herdr agent start planner --kind claude .* --model claude-opus-5-5' '$MOCK_LOG' && grep -qE '^herdr agent start plan-gpt --kind codex .* -m gpt-6.1-sol .*-a never' '$MOCK_LOG'"
 # ---- 012: the plan -----------------------------------------------------------------
 cp .team/PLAN.md "$tmp/plan.keep"; rm -f .team/PLAN.md
 sha() { { shasum -a 256 "$1" 2>/dev/null || sha256sum "$1"; } | cut -d' ' -f1; }
@@ -868,6 +873,41 @@ reset_log; evn=$(wc -l <.team/events.log)
 MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_AGENTS='{"result":{"agents":[{"name":null,"agent_status":"idle","pane_id":"w5:p3","workspace_id":"w5","agent":"claude"}]}}' MOCK_WIDTH=160 "$squad" up >/dev/null 2>&1 || true
 check "036 (CodeRabbit): the adopted agent is counted as resumed" sh -c "tail -n +$((evn + 1)) .team/events.log | grep -qE ' squad - RESTART resumed: .*dev-b'"
 rm -f .team/seats/dev-b.resumed
+# 046: 'squad up' repairs a seat that runs without its squad options (hive, 29 Nov 2026: herdr restored it as a bare claude --resume)
+up46() { reset_log; rm -f "$tmp/exited"; MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_WIDTH=160 SQUAD_BARE_WAIT=0 SQUAD_EXIT_WAIT=1 "$squad" up >"$tmp/up46" 2>&1; }
+b46() { printf '{"result":{"agents":[{"name":"dev-b","agent_status":"%s","pane_id":"w5:p3","workspace_id":"w5","agent":"claude"}]}}' "$1"; }
+none46='{"result":{"agents":[]}}'; bare46='claude --resume 11111111-2222-3333-4444-555555555555'; opt46="claude --append-system-prompt-file $PWD/.team/seats/dev-b.md"
+echo 0 >.team/seats/dev-b.floor; echo 11111111-2222-3333-4444-555555555555 >.team/seats/dev-b.session
+MOCK_AGENTS=$(b46 idle) MOCK_AGENTS_GONE=$none46 MOCK_CMDLINE=$bare46 up46 || true
+check "046: up ends an idle seat that runs without its squad options" log_has "agent prompt dev-b /exit"
+check "046: and starts it in its pane with its options and its own conversation" grep -qE "^herdr agent start dev-b --kind claude --pane w5:p3 .* -- --resume 11111111-2222-3333-4444-555555555555 --model claude-opus-5-5 .*--append-system-prompt-file $PWD/.team/seats/dev-b.md" "$MOCK_LOG"
+left46() { ! grep -qE 'agent (prompt|start|send-keys) dev-b|pane run w5:p3 ' "$MOCK_LOG"; }
+MOCK_AGENTS=$(b46 working) MOCK_CMDLINE=$bare46 up46 || true
+check "046: a bare seat at work gets no key, and up says what to do" sh -c "! grep -qE 'agent (prompt|start|send-keys) dev-b|pane run w5:p3 ' '$MOCK_LOG' && grep -q 'dev-b runs without its squad options and is not idle: .*squad up' '$tmp/up46'"
+MOCK_AGENTS=$(b46 blocked) MOCK_CMDLINE=$bare46 up46 || true
+check "046: a bare seat on a dialog gets no key" left46
+MOCK_AGENTS=$(b46 idle) MOCK_PANE_TEXT="$(printf 'Resume this session?\n❯ 1. Resume from summary\n  2. Resume full session\n')" MOCK_CMDLINE=$bare46 up46 || true
+check "046: a bare seat that shows a menu gets no key" left46
+MOCK_AGENTS=$(b46 idle) up46 || true
+check "046: a seat whose options cannot be checked gets no key, and up says so" sh -c "! grep -qE 'agent (prompt|start|send-keys) dev-b|pane run w5:p3 ' '$MOCK_LOG' && grep -q 'dev-b: .*options could not be checked' '$tmp/up46'"
+MOCK_AGENTS=$(b46 idle) MOCK_CMDLINE=$opt46 up46 || true
+check "046: a seat with its squad options stays as it is" sh -c "! grep -qE 'agent (prompt|start|send-keys) dev-b|pane run w5:p3 ' '$MOCK_LOG' && grep -q 'dev-b already running' '$tmp/up46' && ! grep -q 'dev-b.*options' '$tmp/up46'"
+MOCK_AGENTS=$(b46 idle) MOCK_CMDLINE=$bare46 up46 || true
+check "046: a bare seat that does not exit is not started a second time" sh -c "grep -q 'agent prompt dev-b /exit' '$MOCK_LOG' && ! grep -q 'agent start dev-b' '$MOCK_LOG' && grep -q 'dev-b did not exit' '$tmp/up46'"
+# 046: a herdr server that stops during a start is named as the cause (hive, 29 Nov 2026: a false RESUME_FAILED)
+reset_log; rm -f .team/.briefed/*; evn=$(wc -l <.team/events.log)
+rc=0; HERDR_ENV=1 MOCK_STOPPED=dev-b MOCK_WIDTH=160 "$squad" up >"$tmp/up46" 2>&1 || rc=$?
+check "046: herdr stops during a resume: HERDR_STOPPED once, no RESUME_FAILED" sh -c "tail -n +$((evn + 1)) .team/events.log >'$tmp/ev46'; test \$(grep -c ' squad - HERDR_STOPPED ' '$tmp/ev46') = 1 && ! grep -q RESUME_FAILED '$tmp/ev46'"
+check "046: up says herdr is not running, ends with 1 and starts no other seat" sh -c "test $rc = 1 && grep -q 'herdr is not running' '$tmp/up46' && ! grep -qE 'agent start (dev-c|tester|rev-gpt) ' '$MOCK_LOG'"
+reset_log; rm -f .team/.briefed/*; evn=$(wc -l <.team/events.log); rc=0
+HERDR_ENV=1 SQUAD_FRESH=1 MOCK_STOPPED=dev-b MOCK_WIDTH=160 "$squad" up >"$tmp/up46" 2>&1 || rc=$?
+check "046: the same for a fresh start" sh -c "test $rc = 1 && grep -q 'herdr is not running' '$tmp/up46' && test \$(tail -n +$((evn + 1)) .team/events.log | grep -c ' squad - HERDR_STOPPED ') = 1"
+reset_log; rm -f .team/.briefed/*; evn=$(wc -l <.team/events.log); rc=0
+HERDR_ENV=1 MOCK_STOPPED_RUN=1 MOCK_WIDTH=160 "$squad" up >"$tmp/up46" 2>&1 || rc=$?
+check "046: the same when the server is gone before the start" sh -c "test $rc = 1 && grep -q 'herdr is not running' '$tmp/up46' && ! grep -q 'agent start' '$MOCK_LOG' && test \$(tail -n +$((evn + 1)) .team/events.log | grep -c ' squad - HERDR_STOPPED ') = 1"
+# 046: the shipped presets: Opus 5.5 leads and plans, and no model of the old tier is left
+check "046: every preset runs its lead, its planner and its escalation on Opus 5.5" sh -c "for f in default large small; do f=$(dirname "$squad")/../presets/\$f.conf; grep -qE '^seat +lead +claude .*--model claude-opus-5-5' \$f && grep -qE '^seat +planner +claude .*--model claude-opus-5-5' \$f && grep -qx 'escalate_model claude-opus-5-5' \$f || exit 1; done"
+check "046: no file squad ships names Fable" refuses grep -rqi fable "$here/../bin" "$here/../presets" "$here/../templates" "$here/../docs" "$here/../README.md" "$here/../install.sh"
 # 036 (CodeRabbit): a watch pass does not put a session from before the floor back into .session
 printf 'aaaa-old\ncccc-new\n' >.team/seats/dev-z.sessions; echo 1 >.team/seats/dev-z.floor; echo cccc-new >.team/seats/dev-z.session
 printf 'seat dev-z claude dev -\n' >>.team/team.conf
@@ -993,7 +1033,7 @@ check "{shard} without --sample is refused" refuses "$squad" heavy dev-c T-809 -
 cd "$tmp"; mkdir -p old && ( cd old && git init -q && git commit -q --allow-empty -m i )
 mkdir -p old/.team
 cat >old/.team/team.conf <<'OLDCONF'
-seat lead    claude  lead    -  --model claude-fable-5-2
+seat lead    claude  lead    -  --model claude-opus-5-5
 seat dev-a   claude  dev     -  --model claude-opus-5-5 --effort medium
 seat dev-b   claude  dev     -  --model claude-opus-5-5 --effort medium
 seat tester  claude  tester  -  --model claude-sonnet-5-5 --effort low
@@ -1008,7 +1048,7 @@ check "it adds the new settings" sh -c "for k in heavy_timeout heavy_timeout_dev
 check "it adds the GPT reviewer for the team's own devs, and the observer" sh -c "grep -qE '^seat rev-gpt codex reviewer dev-a,dev-b -m gpt-6.1-sol' .team/team.conf && grep -qE '^seat +observer +claude +observer' .team/team.conf"
 check "it keeps what was there" sh -c "grep -qx 'rounds 4' .team/team.conf && grep -qx 'setup npm ci' .team/team.conf && test \$(grep -c '^rounds' .team/team.conf) = 1"
 check "the updated file is valid" "$squad" status
-check "update-conf adds the planner seat (Fable 5.2), once" sh -c "test \$(grep -cE '^seat +planner +claude +planner ' .team/team.conf) = 1 && grep -qE -- '--model claude-fable-5-2' .team/team.conf"
+check "update-conf adds the planner seat (Opus 5.5), once" sh -c "test \$(grep -cE '^seat +planner +claude +planner .*--model claude-opus-5-5' .team/team.conf) = 1"
 check "a second run adds nothing" sh -c "'$squad' update-conf | grep -q 'nothing to add'"
 printf 'name lead Atlas mauve\nnotify on\nstep 2\n' >>.team/team.conf
 check "a team.conf with the Squad Deck lines (name, notify, step) still loads" "$squad" status
@@ -1631,6 +1671,9 @@ ev dev-a T-500 DONE; rm -f "$SW"/restart-* "$SW"/held-*
 a_nolead='{"result":{"agents":[{"name":"dev-b","agent_status":"working","pane_id":"w2:p3"}]}}'
 ln -s $$ .team/up.lock; reset_log; MOCK_AGENTS=$a_nolead watch1; rm -f .team/up.lock
 check "023: while squad up runs, the watch starts no seat" refuses log_has "agent start lead"
+reset_log; evn=$(wc -l <.team/events.log); MOCK_STOPPED=lead MOCK_AGENTS=$a_nolead watch1
+check "046: the watch's restart of a seat while herdr stops is HERDR_STOPPED, not a failed seat" sh -c "tail -n +$((evn + 1)) .team/events.log >'$tmp/ev46'; grep -q ' squad - HERDR_STOPPED ' '$tmp/ev46' && ! grep -q SEAT_RESTART_FAILED '$tmp/ev46'"
+rm -f "$SW"/restart-* "$SW"/held-*
 reset_log; MOCK_AGENTS=$a_nolead watch1
 check "023: a lead that is gone is started again and told to go on from the files" sh -c "grep -q '^herdr agent start lead --kind claude --pane w2:p1 ' '$MOCK_LOG' && grep -q 'agent prompt lead squad restarted the team at' '$MOCK_LOG' && grep -q ' lead - SEAT_RESTART its agent was gone' .team/events.log"
 rm -f "$SW"/restart-*; reset_log; MOCK_AGENTS=$a_nolead MOCK_PANES='{"result":{"panes":[]}}' watch1

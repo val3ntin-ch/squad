@@ -15,8 +15,8 @@ squad up                      # from any terminal: opens this repository's herdr
 
 | Seat | Model | Job |
 |---|---|---|
-| `lead` | Claude Fable 5.2 | Writes the spec and the task briefs, decides, adjudicates every review, merges. Never implements. |
-| `dev-a`, `dev-b`, `dev-c` | Claude Opus 5.5, medium effort | Implement one task each, in parallel, each in its own worktree. From review round 4 a fix runs on Fable. |
+| `lead` | Claude Opus 5.5 | Writes the spec and the task briefs, decides, adjudicates every review, merges. Never implements. |
+| `dev-a`, `dev-b`, `dev-c` | Claude Opus 5.5, medium effort | Implement one task each, in parallel, each in its own worktree. From review round 4 a fix runs on the `escalate_model`. |
 | `tester` | Claude Sonnet 5.5, low effort | QA. Agrees each task's acceptance contract before code is written, then runs the checks, measures, saves screenshots. Evidence only. |
 | `rev-gpt` | GPT Sol 6.1, medium effort (Codex) | Reviews every diff after the tester's PASS, with a fresh context and another vendor's eyes. |
 | `observer` | Claude Sonnet 5.5, low effort | Watches the team, measures what goes wrong, and writes ranked suggestions. A pass that finds a loss over 30 minutes is redone on Opus. |
@@ -50,7 +50,7 @@ Each repository's team runs in its own herdr session, named after the repository
 
 - `squad up` from a terminal outside herdr starts or attaches that session and starts the team in it. Its start log is `.team/up.log`.
 - `squad up` inside herdr works in that repository's session and refuses another repository's session, with the command to switch.
-- **Resume.** After a restart (herdr, the Mac), `squad up` brings every seat back with its own conversation: Claude seats with `--resume <their session>`, Codex seats with `codex resume <their session>`. A Claude seat records its current session at every start, `/clear` and compaction (a SessionStart hook passed with `--settings`; the same file has the Stop hook that records the seat's background work). The lead and the observer then get one line: check the heavy lock, the queue and uncommitted work. squad resumes the recorded session, or else the seat's session used last that has a user turn, so an exit with "Move to background" (which records a new, empty session) does not lose the conversation; a session from before the seat's last `/clear` or fresh start is never resumed. When a resume is refused, the seat stays stopped: squad logs `RESUME_FAILED` and tells you, and never starts it fresh in its place. `squad up --fresh` starts new conversations instead; `squad up --fresh <seat>...` only for the seats named.
+- **Resume.** After a restart (herdr, the Mac), `squad up` brings every seat back with its own conversation: Claude seats with `--resume <their session>`, Codex seats with `codex resume <their session>`. A Claude seat records its current session at every start, `/clear` and compaction (a SessionStart hook passed with `--settings`; the same file has the Stop hook that records the seat's background work). The lead and the observer then get one line: check the heavy lock, the queue and uncommitted work. squad resumes the recorded session, or else the seat's session used last that has a user turn, so an exit with "Move to background" (which records a new, empty session) does not lose the conversation; a session from before the seat's last `/clear` or fresh start is never resumed. When a resume is refused, the seat stays stopped: squad logs `RESUME_FAILED` and tells you, and never starts it fresh in its place. When herdr's own server stops during the start, squad logs `HERDR_STOPPED`, says "herdr is not running" and ends: nothing is wrong with the seats. A seat that herdr brought back without its squad options (herdr restores its saved panes and starts a bare `claude --resume`) is ended when it is idle and started again with its options; one that works or shows a dialog is left alone, and squad says what to do. `squad up --fresh` starts new conversations instead; `squad up --fresh <seat>...` only for the seats named.
 
 ## Commands
 
@@ -89,7 +89,7 @@ seat <name> <agent> <role> <reviews> [agent arguments...]
 ```
 
 ```
-seat lead      claude  lead      -                  --model claude-fable-5-2
+seat lead      claude  lead      -                  --model claude-opus-5-5
 seat dev-a     claude  dev       -                  --model claude-opus-5-5 --effort medium
 seat dev-b     claude  dev       -                  --model claude-opus-5-5 --effort medium
 seat dev-c     claude  dev       -                  --model claude-opus-5-5 --effort medium
@@ -99,7 +99,7 @@ seat observer  claude  observer  -                  --model claude-sonnet-5-5 --
 
 base team/integration
 rounds 5
-escalate_model claude-fable-5-2
+escalate_model claude-opus-5-5
 observer_deep_model claude-opus-5-5
 consult codex --search exec -m gpt-6.1-sol -c model_reasoning_effort=medium
 heavy_timeout 20
