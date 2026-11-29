@@ -3016,7 +3016,8 @@ check "040: a tag moved later does not change an installed release" sh -c "bash 
 check "040: and the next upgrade still reads the releases" sh -c "'$q40' upgrade && test \"\$('$q40' version)\" = 'squad v1.10.0'"
 git -C "$rel" tag v1.11.0 v1.10.0 2>/dev/null; git -C "$rel" push -q origin v1.11.0; mkdir "$sh40/v1.11.0"
 check "040: a folder that is not a whole release is named, not used" sh -c "! '$q40' upgrade v1.11.0 && '$q40' upgrade v1.11.0 2>&1 | grep -q 'not a whole release' && test -z \"\$(ls '$sh40/v1.11.0')\" && test \"\$('$q40' version)\" = 'squad v1.10.0'"
-rmdir "$sh40/v1.11.0"; for k in 1 2 3; do ( "$q40" upgrade v1.11.0 >/dev/null 2>&1 ) & done; wait
+rmdir "$sh40/v1.11.0"; mkdir -p "$tmp/b40"; printf '#!/bin/sh\ncase "$*" in *.new.*) sleep 2 ;; esac\nexec /bin/mv "$@"\n' >"$tmp/b40/mv"; chmod +x "$tmp/b40/mv"   # every install looks before the first one has moved its folder
+for k in 1 2 3; do ( export PATH="$tmp/b40:$PATH"; "$q40" upgrade v1.11.0 >/dev/null 2>&1 ) & done; wait
 check "040: three installs of one release at once: one whole folder, no copy in it" sh -c "test \"\$(v=\$('$q40' version); echo \$v)\" = 'squad v1.11.0' && ! ls -A '$sh40/v1.11.0' '$sh40' | grep -q '^.new'"
 check "040: a checkout has no release to leave: squad upgrade says what to run" sh -c "'$squad' upgrade v1.0.0 2>&1 | grep -q install.sh"
 unset XDG_DATA_HOME SQUAD_BIN_DIR
