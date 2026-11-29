@@ -2135,7 +2135,7 @@ rm -f "$W" "$SW"/held-*
 # 3: a dispatch types nothing into a seat that shows a dialog: it waits in the queue and goes out when the dialog is gone
 printf 'x\n' >.team/reports/T-962-contract.md; printf 'x\n' >.team/reports/T-963-contract.md
 typed() { grep -qE "agent (prompt|send-keys) $1" "$MOCK_LOG"; }   # <seat>: squad typed into its pane
-sent_soon() { local k=0; until grep -q " dev-a $1 DISPATCH round=1" .team/events.log && log_has "agent prompt dev-a Task $1 is yours"; do k=$((k + 1)); [ "$k" -lt 30 ] || return 1; sleep 1; done; }   # <task>
+sent_soon() { local k=0; until grep -q " dev-a $1 DISPATCH round=1" .team/events.log && log_has "agent prompt dev-a Task $1 is yours" && [ ! -L .team/seats/dev-a.dispatching ]; do k=$((k + 1)); [ "$k" -lt 30 ] || return 1; sleep 1; done; }   # <task>: sent, and its delivery ended (the mock writes the seat's state after it logs the prompt)
 cp "$longq" "$tmp/pane"; echo idle >"$tmp/state"; reset_log
 MOCK_DYNAMIC=1 MOCK_PANE_FILE="$tmp/pane" SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch dev-a T-962 >/dev/null 2>&1 || true
 sleep 3
@@ -3039,6 +3039,23 @@ mkdir -p "$tmp/b39"; mv "$tmp/awk39" "$tmp/b39/awk"; chmod +x "$tmp/b39/awk"
 fl39 'dev-a T-938 DISPATCH round=1'; : >.team/reports/T-939-test.md
 ( export LATE39="$tmp/late39" TEAM_ROLE=tester; PATH="$tmp/b39:$PATH" "$squad" "done" tester T-939 FAIL >/dev/null 2>&1 || true )
 check "039b (verifier): an event that arrives meanwhile does not hide the warning" grep -q ' tester T-939 ILLEGAL_TRANSITION illegal from=new event=tester:FAIL' .team/events.log
+# the other order: an event that lands after the check and before the write; the warning and the log must agree
+: >"$tmp/late39"; cat >"$tmp/b39/awk" <<'AWK'
+#!/bin/sh
+case "$*" in *t=T-937*roles=*) ;; *) exec /usr/bin/awk "$@" ;; esac
+/usr/bin/awk "$@"; rc=$?
+if [ -e "$LATE39" ]; then rm -f "$LATE39"; printf '2026-11-29 11:00:00 dev-a T-937 DISPATCH round=2\n' >>.team/events.log; fi
+exit $rc
+AWK
+fl39 'dev-a T-937 DISPATCH round=1' 'dev-a T-937 DONE x'; : >.team/reports/T-937-test.md
+( export LATE39="$tmp/late39" TEAM_ROLE=tester; PATH="$tmp/b39:$PATH" "$squad" "done" tester T-937 FAIL >/dev/null 2>&1 || true )
+check "039b (CodeRabbit): the race happened: a dispatch came while the event was checked" test ! -e "$tmp/late39" -a "$(grep -c ' T-937 ' .team/events.log)" = 4
+check "039b (CodeRabbit): an event is judged at its own place in the log: the warnings and state --check agree" test -z "$(bad39)"
+mv .team/events.log "$tmp/ev39n"
+check "039b (CodeRabbit): without a log a task is new" test "$(of39 T-1 state)" = new
+mkdir .team/events.log
+check "039b (CodeRabbit): a log that cannot be read is an error, not an empty answer" refuses "$squad" state T-1
+rmdir .team/events.log; mv "$tmp/ev39n" .team/events.log
 fl39 'dev-a 1 DISPATCH round=1'
 check "039b (CodeRabbit): task 01 is not task 1" test "$(of39 01 open)$(of39 1 open)" = 01
 cp .team/team.conf "$tmp/conf39s"; printf 'seat squad claude dev -\n' >>.team/team.conf; fl39 'squad T-1 DISPATCH round=1'
