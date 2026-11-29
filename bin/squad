@@ -383,18 +383,16 @@ log_event() { # <seat> <task> <EVENT> [detail...]
   local seat=$1 task=$2 ev=$3; shift 3
   mkdir -p "$TEAM_DIR"
   local d="$*"; d=${d//$'\n'/ }; d=${d//$'\r'/ }   # one event is one line: a text cannot add a forged event
-  printf '%s %s %s %s%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$seat" "${task:--}" "$ev" "${d:+ $d}" >>"$TEAM_DIR/events.log"
-  case "$task:$ev" in T-*:ILLEGAL_TRANSITION) ;; T-*:*) task_warn "$seat" "$task" "$ev" ;; esac
+  local line v=""; line="$(date '+%Y-%m-%d %H:%M:%S') $seat ${task:--} $ev${d:+ $d}"
+  case "$task:$ev" in T-*:ILLEGAL_TRANSITION) ;; T-*:*) v=$(task_warn "$task" "$line") ;; esac
+  printf '%s\n' "$line" ${v:+"$v"} >>"$TEAM_DIR/events.log"
 }
 
-task_warn() { # <seat> <task> <EVENT>: warn mode (039b): an event the table does not allow for the task gets a line after it
-  local v; v=$(TASK_TABLE=$TASK_TABLE awk -v t="$2" -v roles="$(task_roles 2>/dev/null) squad=squad" "$LEDGER_AWK$LEDGER_FOLD"'
-    K == t { before = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; v = step(K, r); last = v ? v " from=" before " event=" r ":" E : "" }
-    END { print last }' "$TEAM_DIR/events.log" 2>/dev/null) || return 0
-  case "$v" in illegal*|unknown*)
-    printf '%s %s %s ILLEGAL_TRANSITION %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" "$2" "$v" >>"$TEAM_DIR/events.log" ;;
-  esac
-  return 0
+task_warn() { # <task> <the event's line> -> warn mode (039b): the ILLEGAL_TRANSITION line for an event the table does not allow, or nothing
+  local v; v=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; printf '%s\n' "$2"; } | TASK_TABLE=$TASK_TABLE awk -v t="$1" -v roles="$(task_roles 2>/dev/null) squad=squad" "$LEDGER_AWK$LEDGER_FOLD"'
+    K == t { before = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; v = step(K, r); last = v ? D " " S " " K " ILLEGAL_TRANSITION " v " from=" before " event=" r ":" E : "" }
+    END { print last }' 2>/dev/null) || return 0
+  printf '%s' "$v"
 }
 
 usage_tag() { # "u=<Claude 5h %>/<7d %> c=<Codex 5h %>/<7d %>" for cost lines (each only when known)
@@ -2336,7 +2334,7 @@ report_text() { # the live view: what each seat does now, what waits for the own
   done
   # 5. the newest events, without the observer's routine passes
   head_ "EVENTS" "$MAU" "newest last"
-  { awk "$LEDGER_AWK"'E != "OBSERVE" && E != "" { print (D ~ / / ? "" : "- ") $0 }' "$TEAM_DIR/events.log" 2>/dev/null || true; } | tail -6 | while read -r _ tm seat tk ev rest; do   # an older log has no date
+  { awk "$LEDGER_AWK"'E != "OBSERVE" && E != "" { x = ""; for (i = A; i <= NF; i++) x = x " " $i; tm = D; sub(/.* /, "", tm); print tm, S, K, E x }' "$TEAM_DIR/events.log" 2>/dev/null || true; } | tail -6 | while read -r tm seat tk ev rest; do   # an older log has no date
     pc=$(phase_c "$(ev_phase "$ev")")
     rc=$TXT; for ((i = 0; i < $(seat_count); i++)); do [ "${S_NAME[$i]}" != "$seat" ] || rc=$(role_c "${S_ROLE[$i]}"); done
     printf '  %s%s%s  %s%-10s%s %-15s %s%s%s %s%s%s\n' "$SUB" "${tm%:*}" "$R" "$rc" "$seat" "$R" "$tk" "$pc$B" "$ev" "$R" "$D" "$([ $((w - 50)) -lt 8 ] || fit $((w - 50)) "$rest")" "$R"
