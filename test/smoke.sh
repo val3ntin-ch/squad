@@ -42,7 +42,9 @@ case "$1 $2" in
                   echo '{}' ;;
   # MOCK_PANE_FILE: every pane shows this file while it exists (a dialog that goes away during a test)
   # MOCK_PANE_ONLY: only this seat's pane shows MOCK_PANE_TEXT; every other pane shows an empty prompt
-  "agent read") if [ -n "${MOCK_PANE_ONLY:-}" ] && [ "$3" != "$MOCK_PANE_ONLY" ]; then printf 'Claude Code\n❯ \n'
+  # MOCK_READ_MAX=N: the pane can be read N times, then no more
+  "agent read") if [ -n "${MOCK_READ_MAX:-}" ]; then rf="$(dirname "$MOCK_LOG")/reads-$3"; r=$(cat "$rf" 2>/dev/null || echo 0); echo $((r + 1)) >"$rf"; [ "$r" -lt "$MOCK_READ_MAX" ] || exit 1; fi
+                if [ -n "${MOCK_PANE_ONLY:-}" ] && [ "$3" != "$MOCK_PANE_ONLY" ]; then printf 'Claude Code\n❯ \n'
                 elif [ -s "${MOCK_PANE_FILE:-}" ]; then cat "$MOCK_PANE_FILE"
                 elif [ -n "${MOCK_PANE_TEXT:-}" ]; then echo "$MOCK_PANE_TEXT"
                 elif [ "${MOCK_DYNAMIC:-}" = 1 ]; then st=$(cat "$(dirname "$MOCK_LOG")/state" 2>/dev/null || echo idle)
@@ -911,6 +913,15 @@ check "046 (review): a bare seat with a run gets no key" left46
 rm -f .team/seats/dev-b.heartbeat; ln -s $$ .team/seats/dev-b.dispatching; MOCK_AGENTS=$(b46 idle) MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT=$rdy46 up46 || true
 check "046 (review): a bare seat that gets a dispatch gets no key" left46
 rm -f .team/seats/dev-b.dispatching
+# 046 (CodeRabbit): a screen that cannot be read at the last check is no empty prompt
+for r46 in 1 2; do rm -f "$tmp"/reads-*; MOCK_READ_MAX=$r46 MOCK_AGENTS=$(b46 idle) MOCK_AGENTS_GONE=$none46 MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT=$rdy46 up46 || true
+check "046 (CodeRabbit): a bare seat whose screen can be read only $r46 time(s) gets no key" left46; done
+rm -f "$tmp"/reads-*
+# 046 (CodeRabbit): no queued dispatch is delivered between the check and /exit: squad holds the delivery lock
+rm -f "$tmp/lk46"; MOCK_ON_PROMPT="[ \"\$4\" != /exit ] || readlink '$PWD/.team/seats/dev-b.dispatching' >'$tmp/lk46'" MOCK_AGENTS=$(b46 idle) MOCK_AGENTS_GONE=$none46 MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT=$rdy46 up46 || true
+check "046 (CodeRabbit): the delivery lock is held while /exit is sent, and is free after" sh -c "test -s '$tmp/lk46' && ! test -L .team/seats/dev-b.dispatching && grep -q 'agent start dev-b' '$MOCK_LOG'"
+MOCK_AGENTS=$(b46 idle) MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT="$(printf 'Claude Code\n❯ draft')" up46 || true
+check "046 (CodeRabbit): the delivery lock is free after a seat is left alone" sh -c "! test -L .team/seats/dev-b.dispatching"
 # 046 (review): a seat left as it is is not briefed and gets no restart note
 l46='{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w5:p1","workspace_id":"w5","agent":"claude"}]}}'
 rm -f .team/.briefed/lead; : >.team/seats/lead.resumed; MOCK_AGENTS=$l46 MOCK_PANE_TEXT=$rdy46 up46 || true
@@ -941,8 +952,8 @@ reset_log; rm -f .team/.briefed/*; evn=$(wc -l <.team/events.log); rc=0
 HERDR_ENV=1 MOCK_STOPPED_RUN=1 MOCK_WIDTH=160 "$squad" up >"$tmp/up46" 2>&1 || rc=$?
 check "046: the same when the server is gone before the start" sh -c "test $rc = 1 && grep -q 'herdr is not running' '$tmp/up46' && ! grep -q 'agent start' '$MOCK_LOG' && test \$(tail -n +$((evn + 1)) .team/events.log | grep -c ' squad - HERDR_STOPPED ') = 1"
 reset_log; rm -f .team/.briefed/* "$tmp/stopped"; rc=0
-MOCK_STOPPED=dev-b MOCK_WIDTH=160 "$squad" up >"$tmp/up46" 2>&1 || rc=$?
-check "046 (review): from outside herdr too: exit 1, and the session is not opened again" sh -c "test $rc = 1 && grep -q 'herdr is not running' '$tmp/up46' && ! grep -q 'session attach' '$MOCK_LOG'"
+env -u HERDR_ENV MOCK_STOPPED=dev-b MOCK_WIDTH=160 "$squad" up >"$tmp/up46" 2>&1 || rc=$?
+check "046 (review): from outside herdr too: exit 1, and the session is not opened again" sh -c "test $rc = 1 && grep -q 'is running: bringing the team up in it' '$tmp/up46' && grep -q 'herdr is not running' '$tmp/up46' && ! grep -q 'session attach' '$MOCK_LOG'"
 rm -f "$tmp/stopped"
 reset_log; rc=0; HERDR_ENV=1 MOCK_STOPPED_RUN=1 MOCK_WS="$ws4" MOCK_PANES="$panes4" "$squad" start-seat planner >"$tmp/up46" 2>&1 || rc=$?
 check "046 (verifier): start-seat says only that herdr is not running" sh -c "test $rc = 1 && grep -q 'herdr is not running' '$tmp/up46' && ! grep -q 'did not start' '$tmp/up46'"

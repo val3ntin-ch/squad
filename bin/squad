@@ -2676,11 +2676,12 @@ pane_shell() { # <pane> -> "shell" when its foreground is only a bare shell (the
 }
 
 seat_hold() { # <index> <seconds>: why squad may not type /exit into this idle seat now; nothing: it is free at an empty prompt
-  local name=${S_NAME[$1]}
+  local name=${S_NAME[$1]} t
   if seat_busy "$name"; then echo "it has a run, a place in the heavy queue or background work"
-  elif queue_lock_held "$name"; then echo "a dispatch is being delivered to it"
+  elif queue_lock_held "$name" && [ "$(readlink "$TEAM_DIR/seats/$name.dispatching" 2>/dev/null)" != "$$" ]; then echo "a dispatch is being delivered to it"
   # the input line must be empty: wait_ready takes a line with text (a hint), and "/exit" would go in after a draft
-  elif seat_dialog "$name" || ! wait_ready "$name" "${S_KIND[$1]}" "$2" || input_line "$(pane_text "$name")" | grep -q '[^[:space:]│❯›]'; then echo "it is not at an empty prompt (a dialog, a menu or text in its input line)"; fi
+  # the last read decides alone: a screen that cannot be read then is not an empty prompt
+  elif seat_dialog "$name" || ! wait_ready "$name" "${S_KIND[$1]}" "$2" || { t=$(pane_text "$name"); ! pane_ready "${S_KIND[$1]}" "$t"; } || input_line "$t" | grep -q '[^[:space:]│❯›]'; then echo "it is not at an empty prompt (a dialog, a menu or text in its input line)"; fi
 }
 
 end_agent() { # <index>: end the seat's agent at its own prompt; false: it did not exit
@@ -4378,7 +4379,7 @@ up_lock() { # .team/up.lock -> <pid>: a link, created atomically; a dead owner's
 # the seat's model). 'squad up' ends such an agent when it is free, so that start_seat brings it back with its options.
 # It loads for a few seconds after a restore: squad waits until <time>, one wait for all seats together.
 end_bare() { # <agents json> <index> <until>: 0 the agent was bare and has ended; 1 nothing to repair; 2 left as it is (why is said): type nothing into it
-  local name=${S_NAME[$2]} left hold fresh=${SQUAD_FRESH:-0}; loads_role "${S_KIND[$2]}" || return 1
+  local name=${S_NAME[$2]} left hold rc=0 lock="$TEAM_DIR/seats/${S_NAME[$2]}.dispatching"; loads_role "${S_KIND[$2]}" || return 1
   case "$(seat_options "$1" "$2")" in
     yes) return 1 ;;
     no) ;;
@@ -4388,17 +4389,24 @@ end_bare() { # <agents json> <index> <until>: 0 the agent was bare and has ended
   if ! wait_for_state "$name" "$left" idle "done"; then hold="it is not idle"
   else
     left=$(( $3 - $(date +%s) )); [ "$left" -gt 0 ] || left=0
-    hold=$(seat_hold "$2" "$left")
+    # the delivery lock: no queued dispatch types between this check and /exit (a dead owner's lock is cleared by queue_lock_held)
+    if queue_lock_held "$name" || ! ln -s "$$" "$lock" 2>/dev/null; then hold="a dispatch is being delivered to it"
+    else end_bare_locked "$2" "$left" || rc=$?; rm -f "$lock"; return "$rc"; fi
   fi
+  say "  $name runs without its squad options; $hold: end its agent in its pane when its work is finished, then run 'squad up' again."; return 2
+}
+end_bare_locked() { # <index> <seconds>: end_bare's last check and the end itself, while squad holds the seat's delivery lock
+  local name=${S_NAME[$1]} hold fresh=${SQUAD_FRESH:-0}
+  hold="it is not idle"; ! wait_for_state "$name" 0 idle "done" || hold=$(seat_hold "$1" "$2")   # again: a dispatch may have ended just before the lock
   if [ -n "$hold" ]; then
     say "  $name runs without its squad options; $hold: end its agent in its pane when its work is finished, then run 'squad up' again."; return 2
   fi
   record_sessions "$(herdr agent list 2>/dev/null || echo '{"result":{"agents":[]}}')"   # the conversation it runs now is the one it comes back in
   case "${SQUAD_FRESH_SEATS:-}" in *" $name "*) fresh=1 ;; esac
-  if [ "$fresh" != 1 ] && [ -z "$(seat_resume_id "$2")" ]; then
+  if [ "$fresh" != 1 ] && [ -z "$(seat_resume_id "$1")" ]; then
     say "  $name runs without its squad options, and squad knows no conversation to bring it back in: end its agent in its pane, then run 'squad up' again."; return 2
   fi
-  end_agent "$2" || { say "  $name did not exit: end its agent in its pane, then run 'squad up' again."; return 2; }
+  end_agent "$1" || { say "  $name did not exit: end its agent in its pane, then run 'squad up' again."; return 2; }
   say "  $name ran without its squad options: ended, it starts again with them"
 }
 
