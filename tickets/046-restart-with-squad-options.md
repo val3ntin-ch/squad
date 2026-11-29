@@ -42,7 +42,7 @@ Causes (29 Nov 2026):
       it prints the seat and what the owner must do.
       Evidence: smoke "046: a bare seat at work / on a dialog / that shows a menu / cannot be checked",
       "046 (review): a draft / an empty screen / a run / a dispatch / no conversation", "a lead that
-      cannot be checked is not briefed".
+      cannot be checked is not briefed"; "046 (CodeRabbit)" and "046 (trial)" tests.
 - [x] When herdr answers `server_not_running` during a start, squad logs `HERDR_STOPPED` once,
       prints "herdr is not running", stops the run with exit 1 and logs no `RESUME_FAILED`.
       A refused resume still logs `RESUME_FAILED`, as in 036.
@@ -56,9 +56,14 @@ Causes (29 Nov 2026):
       Evidence: smoke "046: every preset runs…", "046: no file squad ships names Fable".
 - [x] Real trial on a throwaway herdr session: stop the server, attach again with the restore
       on, run `squad up` once: every seat's process shows its seat file.
-      Evidence: 29 Nov, throwaway team (3 Claude seats, herdr 0.9.5, Claude Code 2.1.323), `squad up`
-      2 s after the restore. main: 3 of 3 seats stay bare ("already running"). This branch: 3 of 3
-      ended and started with their seat file, same conversation ids, 22 s, exit 0.
+      Evidence: 29 Nov, throwaway team (3 Claude seats, herdr 0.9.5, Claude Code 2.1.323). main,
+      `squad up` 2 s after the restore: 0 of 3 seats have their options ("already running").
+      Final code, `squad up` 0, 0.5, 1, 2 and 5 s after the server answers: 15 of 15 seats have
+      their seat file and the same conversation, 20 to 33 s each, exit 0, no `RESUME_FAILED`.
+      Found by this trial on earlier commits and fixed: at 0 to 1 s the pane still holds only a
+      shell (0 of 9 repaired); herdr does not list a loading agent for some seconds. Once, at
+      2 s, squad left dev-a as "not at an empty prompt"; its screen was not kept, and it did not
+      happen again in the 15.
 - [ ] `test/smoke.sh` passes in CI, with a test for each item above, except the trial, that
       fails before the change.
 

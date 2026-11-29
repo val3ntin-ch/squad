@@ -24,7 +24,9 @@ case "$1 $2" in
   # JSON shaped like herdr 0.9.3; set MOCK_AGENTS / MOCK_WS / MOCK_PANES to override
   # MOCK_DYNAMIC=1: dev-a answers prompts like a real seat (a clear or /model leaves it
   # idle, a task makes it work; MOCK_NEVER_WORK=1: it never starts)
-  "agent list") if [ "${MOCK_DYNAMIC:-}" = 1 ]; then st=$(cat "$(dirname "$MOCK_LOG")/state" 2>/dev/null || echo idle)
+  # MOCK_ON_LIST: a command that runs when the agents are listed (it may set MOCK_AGENTS)
+  "agent list") [ -z "${MOCK_ON_LIST:-}" ] || eval "$MOCK_ON_LIST"
+                if [ "${MOCK_DYNAMIC:-}" = 1 ]; then st=$(cat "$(dirname "$MOCK_LOG")/state" 2>/dev/null || echo idle)
                   echo "{\"result\":{\"agents\":[{\"name\":\"dev-a\",\"agent_status\":\"$st\"},{\"name\":\"observer\",\"agent_status\":\"idle\"},{\"name\":\"lead\",\"agent_status\":\"working\"},{\"name\":\"tester\",\"agent_status\":\"${MOCK_TESTER:-idle}\"}]}}"
                 # MOCK_AGENTS_GONE: the list once a seat was told to exit (/exit or /quit)
                 elif [ -n "${MOCK_AGENTS_GONE:-}" ] && [ -e "$(dirname "$MOCK_LOG")/exited" ]; then echo "$MOCK_AGENTS_GONE"
@@ -54,7 +56,10 @@ case "$1 $2" in
   # MOCK_BUSY_PANES: panes whose program runs; any other pane has only its shell
   # MOCK_CMDLINE: the command line of the program in every pane (MOCK_CMDLINE_PANE: only in this one)
   "pane process-info") [ -z "${MOCK_AGENTS_LATER:-}" ] || : >"$(dirname "$MOCK_LOG")/pinfo"
-                       if [ -n "${MOCK_CMDLINE:-}" ] && [ "${MOCK_CMDLINE_PANE:-$4}" = "$4" ]; then echo "{\"result\":{\"process_info\":{\"foreground_processes\":[{\"cmdline\":\"$MOCK_CMDLINE\"}]}}}"; exit 0; fi
+                       # MOCK_CMDLINE_AFTER=N: a pane's program shows only after N reads (an agent that herdr has not started yet); -N: only in the first N
+                       pr=1; if [ -n "${MOCK_CMDLINE_AFTER:-}" ]; then pf="$(dirname "$MOCK_LOG")/preads-$4"; r=$(cat "$pf" 2>/dev/null || echo 0); echo $((r + 1)) >"$pf"
+                         case "$MOCK_CMDLINE_AFTER" in -*) [ "$r" -lt "${MOCK_CMDLINE_AFTER#-}" ] || exit 1 ;; *) [ "$r" -ge "$MOCK_CMDLINE_AFTER" ] || pr=0 ;; esac; fi
+                       if [ "$pr" = 1 ] && [ -n "${MOCK_CMDLINE:-}" ] && [ "${MOCK_CMDLINE_PANE:-$4}" = "$4" ]; then echo "{\"result\":{\"process_info\":{\"foreground_processes\":[{\"cmdline\":\"$MOCK_CMDLINE\"}]}}}"; exit 0; fi
                        case " ${MOCK_BUSY_PANES:-} " in *" $4 "*) echo "{\"result\":{\"process_info\":{\"foreground_processes\":[{\"cmdline\":\"-zsh -c /x/check.sh\"}]}}}" ;;
                          *) echo '{"result":{"process_info":{"foreground_processes":[{"cmdline":"-zsh"}]}}}' ;; esac ;;
   "config check") if [ "${MOCK_BAD_CONFIG:-}" = 1 ]; then echo '{"error":"bad config"}'; exit 1; fi; echo '{}' ;;
@@ -879,7 +884,7 @@ check "036 (CodeRabbit): the adopted agent is counted as resumed" sh -c "tail -n
 rm -f .team/seats/dev-b.resumed
 # 046: 'squad up' repairs a seat that runs without its squad options (hive, 29 Nov 2026: herdr restored it as a bare claude --resume)
 rdy46="$(printf 'Claude Code\n❯ ')"
-up46() { reset_log; rm -f "$tmp/exited"; MOCK_CMDLINE_PANE=${MOCK_CMDLINE_PANE:-w5:p3} MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_WIDTH=160 SQUAD_BARE_WAIT=${1:-0} SQUAD_EXIT_WAIT=1 "$squad" up >"$tmp/up46" 2>&1; }
+up46() { reset_log; rm -f "$tmp/exited" "$tmp"/preads-*; MOCK_CMDLINE_PANE=${MOCK_CMDLINE_PANE:-w5:p3} MOCK_WS="$ws4" MOCK_PANES="$panes4" MOCK_WIDTH=160 SQUAD_BARE_WAIT=${1:-0} SQUAD_EXIT_WAIT=1 "$squad" up >"$tmp/up46" 2>&1; }
 b46() { printf '{"result":{"agents":[{"name":"dev-b","agent_status":"%s","pane_id":"w5:p3","workspace_id":"w5","agent":"claude"}]}}' "$1"; }
 none46='{"result":{"agents":[]}}'; bare46='claude --resume 11111111-2222-3333-4444-555555555555'; opt46="claude --append-system-prompt-file $PWD/.team/seats/dev-b.md"
 echo 0 >.team/seats/dev-b.floor; echo 11111111-2222-3333-4444-555555555555 >.team/seats/dev-b.session
@@ -927,6 +932,15 @@ rm -f "$tmp/pinfo"; MOCK_AGENTS=$none46 MOCK_AGENTS_LATER=$(b46 idle) MOCK_AGENT
 check "046 (trial): a restored agent herdr lists late is ended and started, never started over" sh -c "grep -q 'agent prompt dev-b /exit' '$MOCK_LOG' && test \$(grep -c 'agent start dev-b' '$MOCK_LOG') = 1"
 rm -f "$tmp/pinfo"; MOCK_AGENTS=$none46 MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT=$rdy46 up46 || true
 check "046 (trial): one that herdr never lists gets no key, and up says so" sh -c "! grep -qE 'agent (prompt|start|send-keys) dev-b|pane run w5:p3 ' '$MOCK_LOG' && grep -q 'dev-b: a claude runs in its pane that herdr does not list' '$tmp/up46'"
+# 046 (trial): just after a restore herdr lists the seat, and its pane still holds only a shell
+MOCK_CMDLINE_AFTER=2 MOCK_AGENTS=$(b46 idle) MOCK_AGENTS_GONE=$none46 MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT=$rdy46 up46 8 || true
+check "046 (trial): up waits for the agent's process, then ends it and starts the seat" sh -c "grep -q 'agent prompt dev-b /exit' '$MOCK_LOG' && grep -q 'agent start dev-b' '$MOCK_LOG'"
+# 046 (review): a pane that gives no answer any more is not a free pane
+MOCK_CMDLINE_AFTER=-1 MOCK_AGENTS=$none46 MOCK_CMDLINE=$bare46 up46 8 || true
+check "046 (review): an unlisted agent whose pane stops answering is never started over" left46
+# 046 (review): it is idle at the first check and works once squad has the lock
+MOCK_ON_LIST="[ ! -L '$PWD/.team/seats/dev-b.dispatching' ] || MOCK_AGENTS='$(b46 working)'" MOCK_AGENTS=$(b46 idle) MOCK_CMDLINE=$bare46 MOCK_PANE_TEXT=$rdy46 up46 || true
+check "046 (review): a seat that got work just before the lock gets no key" left46
 # 046 (review): a seat left as it is is not briefed and gets no restart note
 l46='{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w5:p1","workspace_id":"w5","agent":"claude"}]}}'
 rm -f .team/.briefed/lead; : >.team/seats/lead.resumed; MOCK_AGENTS=$l46 MOCK_PANE_TEXT=$rdy46 up46 || true
@@ -962,6 +976,8 @@ check "046 (review): from outside herdr too: exit 1, and the session is not open
 rm -f "$tmp/stopped"
 reset_log; rc=0; HERDR_ENV=1 MOCK_STOPPED_RUN=1 MOCK_WS="$ws4" MOCK_PANES="$panes4" "$squad" start-seat planner >"$tmp/up46" 2>&1 || rc=$?
 check "046 (verifier): start-seat says only that herdr is not running" sh -c "test $rc = 1 && grep -q 'herdr is not running' '$tmp/up46' && ! grep -q 'did not start' '$tmp/up46'"
+reset_log; rm -f "$tmp/stopped"; rc=0; HERDR_ENV=1 MOCK_STOPPED=plan-gpt MOCK_WS="$ws4" MOCK_PANES="$panes4" "$squad" start-seat planner >"$tmp/up46" 2>&1 || rc=$?
+check "046 (review): the same when herdr stops during the critic's start" sh -c "test $rc = 1 && grep -q 'agent start plan-gpt' '$MOCK_LOG' && grep -q 'herdr is not running' '$tmp/up46' && ! grep -q 'did not start' '$tmp/up46'"
 # 046: the shipped presets: Opus 5.5 leads and plans, and no model of the old tier is left
 check "046: every preset runs its lead, its planner and its escalation on Opus 5.5" sh -c "for f in default large small; do f=$(dirname "$squad")/../presets/\$f.conf; grep -qE '^seat +lead +claude .*--model claude-opus-5-5' \$f && grep -qE '^seat +planner +claude .*--model claude-opus-5-5' \$f && grep -qx 'escalate_model claude-opus-5-5' \$f || exit 1; done"
 check "046: no file squad ships names Fable" refuses grep -rqi fable "$here/../bin" "$here/../presets" "$here/../templates" "$here/../docs" "$here/../README.md" "$here/../install.sh"

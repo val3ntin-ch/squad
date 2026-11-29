@@ -4384,8 +4384,10 @@ up_lock() { # .team/up.lock -> <pid>: a link, created atomically; a dead owner's
 # the seat's model). 'squad up' ends such an agent when it is free, so that start_seat brings it back with its options.
 # It loads for a few seconds after a restore: squad waits until <time>, one wait for all seats together.
 end_bare() { # <agents json> <index> <until>: 0 the agent was bare and has ended; 1 nothing to repair; 2 left as it is (why is said): type nothing into it
-  local name=${S_NAME[$2]} left hold rc=0 lock="$TEAM_DIR/seats/${S_NAME[$2]}.dispatching"; loads_role "${S_KIND[$2]}" || return 1
-  case "$(seat_options "$1" "$2")" in
+  local name=${S_NAME[$2]} left hold opt rc=0 lock="$TEAM_DIR/seats/${S_NAME[$2]}.dispatching"; loads_role "${S_KIND[$2]}" || return 1
+  # herdr lists a restored seat some seconds before it starts its agent: until then the pane holds only a shell
+  while opt=$(seat_options "$1" "$2"); [ -z "$opt" ] && [ "$(date +%s)" -lt "$3" ]; do sleep 1; done
+  case "$opt" in
     yes) return 1 ;;
     no) ;;
     *) say "  $name: its squad options could not be checked; see its pane. If it runs without its role: end its agent there, then run 'squad up' again."; return 2 ;;
@@ -4507,12 +4509,15 @@ cmd_up() {
 
   rm -f "$TEAM_DIR"/observer/.watchdog/restart-* "$TEAM_DIR"/observer/.watchdog/defer-* "$TEAM_DIR"/observer/.watchdog/held-restart-*   # the owner ran squad up: the watch may restart a seat again
   say "Starting agents"
-  local name detected rc bare_until=$(( $(date +%s) + ${SQUAD_BARE_WAIT:-20} ))
+  local name detected rc runs fresh bare_until=$(( $(date +%s) + ${SQUAD_BARE_WAIT:-20} ))
   for ((i = 0; i < n; i++)); do
     name=${S_NAME[$i]}; pane=${PANES[$i]}
     # right after a restore herdr does not list an agent that already runs in its pane: wait for it, never start over it
-    while ! seat_listed "$agents_json" "$name" "$pane" && pane_runs "$pane" "${S_KIND[$i]}"; do
-      agents_json=$(herdr agent list 2>/dev/null || echo '{"result":{"agents":[]}}')
+    runs=0
+    while ! seat_listed "$agents_json" "$name" "$pane"; do
+      if pane_runs "$pane" "${S_KIND[$i]}"; then runs=1
+      elif [ "$runs" = 0 ] || [ "$(pane_shell "$pane")" = shell ]; then break; fi   # no answer after it ran is not a free pane
+      fresh=$(herdr agent list 2>/dev/null) && agents_json=$fresh || true
       ! seat_listed "$agents_json" "$name" "$pane" || break
       if [ "$(date +%s)" -ge "$bare_until" ]; then
         say "  $name: a ${S_KIND[$i]} runs in its pane that herdr does not list: see its pane, then run 'squad up' again."; START_FAILED=1; continue 2
