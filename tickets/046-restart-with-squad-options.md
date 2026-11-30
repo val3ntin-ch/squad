@@ -1,5 +1,5 @@
 # 046 · After a herdr restart every seat has its squad options, and a stopped herdr is named as the cause
-Status: Approved (val3ntin-ch, 29 Nov 2026: "all leads all to be opus 5.5 not fable anywhere,
+Status: Done — awaiting PR review. Approved (val3ntin-ch, 29 Nov 2026: "all leads all to be opus 5.5 not fable anywhere,
 1A, 2a also"; changed the same day: "go with C")
 Size: S (≤ 2 h)
 
@@ -35,12 +35,12 @@ Causes (29 Nov 2026):
   watch's alerts; the seat state table (045); the pane layout that herdr restores.
 
 ## Done when
-- [ ] `squad up` names a running seat without its squad options, says what to do and names
+- [x] `squad up` names a running seat without its squad options, says what to do and names
       herdr's setting; it types nothing into that seat.
-- [ ] When herdr answers `server_not_running` during a start, squad logs `HERDR_STOPPED` once,
+- [x] When herdr answers `server_not_running` during a start, squad logs `HERDR_STOPPED` once,
       prints "herdr is not running", stops the run with exit 1 and logs no `RESUME_FAILED`.
       A refused resume still logs `RESUME_FAILED`, as in 036.
-- [ ] A team made from each preset has `--model claude-opus-5-5` for the lead and the planner and
+- [x] A team made from each preset has `--model claude-opus-5-5` for the lead and the planner and
       `escalate_model claude-opus-5-5`; `grep -ri fable bin presets templates README.md docs test`
       finds nothing, except the test that refuses the word.
 - [x] Real trial on a throwaway team with `resume_agents_on_restore = false`: in 20 restarts one
@@ -48,7 +48,10 @@ Causes (29 Nov 2026):
       Evidence (30 Nov 2026, 5f41d55, herdr 0.9.5, three Claude Haiku seats): 20 restarts, the server stopped and `squad up`
       0 to 8 s after the new socket: 20 of 20 exit 0 in 12 to 13 s, 60 of 60 seats with their seat file, one conversation per
       seat in all 20, 0 `RESUME_FAILED`, 0 fresh starts, 0 bare seats.
-- [ ] `test/smoke.sh` passes in CI, with a test for items 1 to 3 that fails before the change.
+      Not shown: a Codex seat, an observer, 7 to 9 seats, a seat in the middle of a turn, a crash of herdr, `up` from outside herdr.
+      Side effect, not new: the watch starts before the seats and logged `SEAT_GONE` for the two seats with an open task
+      at nearly every restart (40 in all); nothing is lost, the owner can get a false alert. The watch's alerts are out of scope.
+- [x] `test/smoke.sh` passes in CI, with a test for items 1 to 3 that fails before the change.
 
 ## Plan
 - `cmd_up`: in the "already running" branch ask `seat_options`; on `no` say it.
@@ -70,3 +73,20 @@ Smoke tests with the stand-in herdr; the trial.
 - Found in this ticket, for 045: `wait_for_state` reads a failed `agent list` as `off`; a
   restart may then start a seat whose agent has not ended. An observer pass takes no delivery
   lock. herdr lists a restored seat as idle before its agent runs.
+
+## Verification
+Independent verifier on 66ade55 (30 Nov 2026): READY when CI passes on the merged code; no defect found.
+
+| Item | Result |
+|---|---|
+| In: what `up` says of a bare seat; `start_seat`, `seat_restart`, `start-seat`; presets, README, tests | PASS |
+| Out: no repair code, no change to `team.conf`, the watch's alerts, the state table, the layout | PASS |
+| 1: a bare seat is named, nothing typed | PASS |
+| 2: `HERDR_STOPPED` once, exit 1, no `RESUME_FAILED`; a refused resume keeps it | PASS |
+| 3: models; no Fable | PASS |
+| 4: the 20-restart trial (raw output, outputs of each `up`, log and transcripts read) | PASS |
+| 5: tests | PASS on a2954af; the merged code in CI |
+| The merge with 045 (`seat_restart`): both sides kept, no raw sender | PASS |
+| Decisions recorded; no secrets, no personal data, no live team's name | PASS |
+
+Not verified: the stopped-herdr and the bare-seat paths on a real herdr. Detection needs herdr's exact `server_not_running`.
