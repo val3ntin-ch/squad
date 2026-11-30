@@ -1029,11 +1029,19 @@ wait_started() { # <seat> <task text> <seconds>
   done
 }
 
-review_file() { # <task> <round> -> the report of the next review: no review is written over (two reviewers of one round, a seat that has another name now)
-  local f=$2; while [ -e "$TEAM_DIR/reports/$1-review-$f.md" ]; do f=$((f + 1)); done
-  printf '%s\n' "$TEAM_DIR/reports/$1-review-$f.md"
+review_file() { # <task> <round> <seat> -> the report of the seat's next review: no review is written over, and no file that another seat was given (two reviewers of one round)
+  local f=$2 p o
+  while :; do
+    p="$TEAM_DIR/reports/$1-review-$f.md"
+    if [ ! -e "$p" ]; then
+      for o in "$TEAM_DIR"/seats/*.review; do [ "$o" != "$TEAM_DIR/seats/$3.review" ] && grep -qxF -- "$1 $p" "$o" 2>/dev/null && p=""; done
+      [ -z "$p" ] || break
+    fi
+    f=$((f + 1))
+  done
+  printf '%s\n' "$p"
 }
-default_task_line() { # <role> <task> <round>
+default_task_line() { # <role> <task> <round> [<seat>]
   case "$1" in
     dev) local sb; sb=$(awk -v t="$2" "$LEDGER_AWK"'D ~ / / && K == t && E ~ /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/ { l = $0 } END { print l }' "$TEAM_DIR/events.log" 2>/dev/null || true)
          # sent back from a candidate: the newest review is the APPROVE, so the line names the candidate and its step log
@@ -1044,7 +1052,7 @@ default_task_line() { # <role> <task> <round>
          elif [ "$3" -gt 1 ] || [ -f "$TEAM_DIR/reports/$2-test.md" ]; then echo "$2 needs changes. Read the newest review in $TEAM_DIR/reports/$2-review-*.md (and $TEAM_DIR/reports/$2-test.md if it failed), fix every finding, update your report."
          else echo "Task $2 is yours. Read $TEAM_DIR/tasks/$2.md and follow your role file."; fi ;;
     tester) echo "Test task $2. Read $TEAM_DIR/tasks/$2.md and follow your role file." ;;
-    reviewer) echo "Review task $2, round $3. Read $TEAM_DIR/tasks/$2.md, follow your role file, and write your review to $(review_file "$2" "$3")." ;;
+    reviewer) echo "Review task $2, round $3. Read $TEAM_DIR/tasks/$2.md, follow your role file, and write your review to $(review_file "$2" "$3" "${4:-}")." ;;
     *) echo "Task $2: read $TEAM_DIR/tasks/$2.md." ;;
   esac
 }
@@ -1266,7 +1274,7 @@ reassign_commit() { # <seat> <task>: log the move that --reassign asked for, onc
 }
 cmd_dispatch() {
   find_repo; load_conf
-  local seat=${1:-} task=${2:-} escalate=0 reassign=0 holder started=0 i role kind clear text round deferred=0 a
+  local rfile="" seat=${1:-} task=${2:-} escalate=0 reassign=0 holder started=0 i role kind clear text round deferred=0 a
   # a queued delivery runs without --reassign: the move is logged once, when this call is accepted (REASSIGN_FROM)
   local -a orig=(); for a in "$@"; do [ "$a" = --reassign ] || orig+=("$a"); done
   REASSIGN_FROM=""
@@ -1318,8 +1326,9 @@ cmd_dispatch() {
     [ "$role" = tester ] || die "--contract goes to the tester."
     shift; text="Contract for task $task: read $TEAM_DIR/tasks/$task.md and follow 'The contract' in your role file."; CONTRACT_TEXT=1
   else
-    text=${*:-$(default_task_line "$role" "$task" "$round")}
-    [ $# = 0 ] || [ "$role" != reviewer ] || text="$text (Follow your role file, and write your review to $(review_file "$task" "$round").)"
+    text=${*:-$(default_task_line "$role" "$task" "$round" "$seat")}
+    [ "$role" != reviewer ] || rfile=$(review_file "$task" "$round" "$seat")
+    [ $# = 0 ] || [ "$role" != reviewer ] || text="$text (Follow your role file, and write your review to $rfile.)"
   fi
   [ "$deferred" = 0 ] || text="$text The contract is not written yet: the tester is in a run. Start on the brief; the tester's contract notes come to you as a RULE line."
   # a busy seat: the task waits for it and is sent when it is free (observer S-39); the call returns at once
@@ -1367,7 +1376,7 @@ cmd_dispatch() {
   [ "$started" = 1 ] || task_guards "$role" DISPATCH "$task"   # again: the plan may have changed during the waits above
   if held; then return 0; fi
   reassign_commit "$seat" "$task"
-  [ "$role" != reviewer ] || put "$TEAM_DIR/seats/$seat.review" "$task $(review_file "$task" "$round")"   # its verdict reads this report
+  [ "$role" != reviewer ] || put "$TEAM_DIR/seats/$seat.review" "$task $rfile"   # its verdict reads this report
   log_event "$seat" "$task" DISPATCH "$([ "${CONTRACT_TEXT:-0}" = 1 ] && printf 'contract=1 ')round=$round${model:+ model=$model} $(usage_tag)"
   herdr_team agent prompt "$seat" "$text" >/dev/null || { log_event "$seat" "$task" DISPATCH_FAILED "could not send"; die "could not send the task to $seat."; }
   # started = the pane shows a running turn, or the task left the input line (Gas Town: submit_verify.go)
@@ -2958,7 +2967,7 @@ seat_restart() { # <index> <open task> <why>: start the seat again with its full
   if [ -n "$task" ]; then
     round=$(awk -v s="$name" -v t="$task" "$LEDGER_AWK"'D ~ / / && S == s && K == t && E == "DISPATCH" { r = 1; for (k = A; k <= NF; k++) if ($k ~ /^round=[0-9]+$/) r = substr($k, 7) } END { print r + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 1)
     [ "$round" -ge 1 ] 2>/dev/null || round=1
-    herdr_team agent prompt "$name" "[squad] squad started you again at $(date +%H:%M) ($why). Your open task: $(default_task_line "${S_ROLE[$i]}" "$task" "$round")" >/dev/null 2>&1 || true
+    herdr_team agent prompt "$name" "[squad] squad started you again at $(date +%H:%M) ($why). Your open task: $(default_task_line "${S_ROLE[$i]}" "$task" "$round" "$name")" >/dev/null 2>&1 || true
   elif [ "${S_ROLE[$i]}" = lead ]; then
     herdr_team agent prompt "$name" "$(restart_note)" >/dev/null 2>&1 || true
   fi
@@ -3607,7 +3616,7 @@ cmd_done() {
     named=""; [ -z "$raw" ] || named=$(git -C "$REPO" rev-parse -q --verify "$raw^{commit}" 2>/dev/null || true)
     local tip=$TASK_HEAD
     if [ -n "$tip" ] && [ "$named" != "$tip" ]; then
-      say "squad: note — your report names $(if [ -n "$named" ]; then echo "commit ${named:0:7}"; else echo "no commit of $task"; fi), and ${tip:0:7} is the newest commit of task/$task. Write '$(if [ "$role" = tester ]; then echo Tested; else echo Reviewed; fi): task/$task @ <short sha>' with the commit you checked. When that is the newest one, run squad done again."
+      say "squad: note — your report (${report##*/}) names $(if [ -n "$named" ]; then echo "commit ${named:0:7}"; else echo "no commit of $task"; fi), and ${tip:0:7} is the newest commit of task/$task. Write '$(if [ "$role" = tester ]; then echo Tested; else echo Reviewed; fi): task/$task @ <short sha>' with the commit you checked. When that is the newest one, run squad done again."
     fi
     head=$named ;;   # a report that names no commit is evidence for none
   esac

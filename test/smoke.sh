@@ -3304,7 +3304,7 @@ check "038 (verifier): a PASS with no commit in its report says so to the tester
 form38() { printf '%s\n' "$1" | cat - "$tmp/r382b" >.team/reports/T-382-test.md; "$squad" "done" tester T-382 PASS >"$tmp/o38" 2>&1 || true; tail -1 .team/events.log | grep -q " tester T-382 PASS .*head=$2"; }   # <the Tested line> <commit>
 grep -v 'Tested:' "$tmp/r382" >"$tmp/r382b"; s38=$(git rev-parse --short "$old38"); new38=$(git rev-parse task/T-382)
 for k in "**Tested:** task/T-382 @ $s38" "Tested: \`task/T-382\` @ \`$s38\`" "Tested: task/T-382 at $s38 (clean)" "Tested: task/T-382@$s38" "Tested: T-382 @ $s38"; do check "038 (verifier): the commit is read from: $k" form38 "$k" "$old38"; done
-check "038 (verifier): an old commit is named back to the tester" grep -q "names commit ${old38:0:7}, and ${new38:0:7} is the newest" "$tmp/o38"
+check "038 (verifier): an old commit is named back to the tester" grep -q "(T-382-test.md) names commit ${old38:0:7}, and ${new38:0:7} is the newest" "$tmp/o38"
 printf 'Tested: task/T-382 @ %s\n' "$(git rev-parse --short "$new38")" >>"$tmp/r382b"
 check "038 (verifier): a retest written below is the one that counts" form38 "Tested: task/T-382 @ $s38" "$new38"
 check "038 (verifier): and gets no note" refuses grep -q 'names commit' "$tmp/o38"
@@ -3329,6 +3329,12 @@ printf 'Reviewed: task/T-382 @ %s\n' "$(git rev-parse --short "$old38")" >.team/
 "$squad" "done" rev T-382 CHANGES >/dev/null 2>&1 || true; "$squad" "done" rev2 T-382 CHANGES >/dev/null 2>&1 || true
 check "038 (CodeRabbit): a reviewer's verdict reads its own report" sh -c "grep -q ' rev T-382 CHANGES report=T-382-review-5.md .*head=$old38' .team/events.log && grep -q ' rev2 T-382 CHANGES report=T-382-review-6.md .*head=$new38' .team/events.log"
 cp "$tmp/conf38" .team/team.conf; rm -f .team/seats/rev.review .team/seats/rev2.review .team/reports/T-382-review-[56].md
+# two real dispatches before either review is written
+cp .team/team.conf "$tmp/conf38"; printf 'seat rev2 claude reviewer dev-a\n' >>.team/team.conf; e38 dev-a T-391 DONE x
+d38() { rm -f "$tmp/state"; MOCK_AGENTS="{\"result\":{\"agents\":[{\"name\":\"$1\",\"agent_status\":\"idle\",\"pane_id\":\"w2:p3\"},{\"name\":\"lead\",\"agent_status\":\"idle\",\"pane_id\":\"w2:p1\"}]}}" MOCK_PANE_TEXT=$'Claude Code\n❯ ' SQUAD_DISPATCH_WAIT=2 "$squad" dispatch "$1" T-391 >/dev/null 2>&1 || true; }
+reset_log; d38 rev; d38 rev2; d38 rev
+check "038 (verifier): two reviewers dispatched at once get two files, and a repeated dispatch keeps its file" sh -c "grep -q '^T-391 .*/T-391-review-1\.md$' .team/seats/rev.review && grep -q '^T-391 .*/T-391-review-2\.md$' .team/seats/rev2.review && [ \$(grep -c 'prompt rev Review task T-391.*T-391-review-1' '$MOCK_LOG') = 2 ] && grep -q 'prompt rev2 Review task T-391.*T-391-review-2' '$MOCK_LOG'"
+cp "$tmp/conf38" .team/team.conf; rm -f .team/seats/rev.review .team/seats/rev2.review
 # a commit that lands while the guards run is not approved
 git branch -q task/T-390 team/integration; h90=$(git rev-parse task/T-390); e38 tester T-390 PASS "head=$h90"; e38 rev T-390 APPROVE "head=$h90"; printf 'x\n' >.team/reports/T-390-review-1.md
 c90=$(git commit-tree "$(git rev-parse "$h90^{tree}")" -p "$h90" -m late); mkdir -p "$tmp/b38"

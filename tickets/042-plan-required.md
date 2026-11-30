@@ -42,3 +42,5 @@ pull request before the merge.
 | 2: `squad new` writes `plan required` (each preset, a user default, `upgrade off`, an unknown preset); `update-conf` writes `plan optional` and says so | PASS |
 | 3: a test for each item that fails without it (10 mutations, all found) | PASS |
 | No secrets, no personal data, no data of a live team | PASS |
+
+The CodeRabbit fixes after that commit are verified on the combined pull request #38, which holds this branch.

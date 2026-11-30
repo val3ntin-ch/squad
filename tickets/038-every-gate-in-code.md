@@ -71,3 +71,5 @@ checked on the pull request before the merge.
 | 4, 5 and a reviewer that is down | open decisions for val3ntin-ch |
 | 6: proof on the trial team | waits for 037 |
 | No secrets, no personal data, no data of a live team | PASS |
+
+The CodeRabbit fixes after that commit are verified on the combined pull request #38, which holds this branch.
