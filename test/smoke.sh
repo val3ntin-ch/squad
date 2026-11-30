@@ -3419,7 +3419,7 @@ looks45() {
   t45 "limit: its hook reported one, whatever its screen shows" is45 idle "$free45" limit
   t45 "limit: also a screen that cannot be read" is45 idle '' limit
   t45 "limit: a dialog comes first" is45 idle "$menu45" dialog
-  t45 "(limit) the report of 10 s ago stays while herdr still shows the seat at work" is45 working "$free45" busy
+  t45 "(limit) the report of 10 s ago stays while herdr still shows the seat at work, and holds" is45 working "$free45" limit
   t45 "(limit) (it stays)" test -e "$L45"
   set45 30 -; is45 working "$free45" busy
   t45 "(limit) later, a seat at work is not at its limit: the report ends" test ! -e "$L45"

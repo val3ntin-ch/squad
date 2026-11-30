@@ -1030,7 +1030,9 @@ seat_now() { # <seat> [<agents json> [<its screen text>]] -> its state, one word
   case "$st" in off) echo stopped; return 0 ;; esac
   if owner_wait_open "$1" "$agents" "$text" "$look"; then echo dialog; return 0; fi
   if [ -e "$TEAM_DIR/seats/$1.limit" ]; then
-    if [ "$st" = working ]; then [ $(($(date +%s) - $(num_in "$TEAM_DIR/seats/$1.limit"))) -lt 10 ] || rm -f "$TEAM_DIR/seats/$1.limit"   # a seat at work is not at its limit; herdr can still show the turn that just ended
+    if [ "$st" = working ]; then   # herdr can still show the turn that just ended: the hold stands for 10 s; a seat at work after that is not at its limit
+      [ $(($(date +%s) - $(num_in "$TEAM_DIR/seats/$1.limit"))) -ge 10 ] || ! limit_now "$1" || { echo limit; return 0; }
+      rm -f "$TEAM_DIR/seats/$1.limit"
     elif limit_now "$1"; then echo limit; return 0; fi
   fi
   case "$st" in working) echo busy; return 0 ;; esac
