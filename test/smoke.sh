@@ -3119,7 +3119,7 @@ cd "$tmp"; "$q40" new r40 >/dev/null 2>&1; for k in p40 q40; do "$q40" new $k >/
 v40() { ( cd "$tmp/$1" && "$q40" version 2>&1 ); }   # <team>: the release it runs
 echo 'echo merged; exit 9' >bin/squad; git commit -qam bad; git push -q origin main
 check "040: a merge to main does not change what the team runs" test "$("$q40" version 2>&1)" = "squad v1.0.0"
-git checkout -q v1.0.0 -- bin; awk '{ print } /^cmd_watch\(\) \{/ { print "  : >\"$HOME/watch-new\"" }' bin/squad >sq.new; cat sq.new >bin/squad; rm sq.new
+git checkout -q v1.0.0 -- bin; awk '{ print } /^cmd_watch\(\) \{/ { print "  echo x >>\"$HOME/watch-new\"" }' bin/squad >sq.new; cat sq.new >bin/squad; rm sq.new
 echo 'A rule of v1.10.0.' >>templates/roles/dev.md; git add -A; git commit -qm two; git tag v1.10.0; git push -q origin main v1.10.0
 echo 'if then' >>bin/squad; git commit -qam three; git tag v1.9.0; git push -q origin main v1.9.0; git checkout -q v1.10.0
 check "040: the newest tag is the highest version, not the last text (v1.10.0 after v1.9.0)" sh -c "'$rel/install.sh' && test \"\$(cat '$sh40/current/.tag')\" = v1.10.0"
@@ -3188,7 +3188,7 @@ check "040 (CodeRabbit): releases of another repository are not mixed in" sh -c 
 p40=$(ls -d "$sh40"/teams/p40-*); ln -s "$sh40/v1.11.0" "$tmp/newpin40"
 awk -v l="$p40" -v n="$tmp/newpin40" -v h="$tmp/home/moved40" '{ print } /^cmd_watch\(\) \{/ { print "  [ -e " h " ] || { : >" h "; rm -f " l "; cp -P " n " " l "; }" }' "$sh40/v1.10.0/bin/squad" >"$tmp/w40"; cat "$tmp/w40" >"$sh40/v1.10.0/bin/squad"
 SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
-check "040 (CodeRabbit): an upgrade before the watch has its baseline starts it again" sh -c "for k in \$(seq 1 30); do [ ! -e '$tmp/home/moved40' ] || [ ! -e '$tmp/home/watch-new' ] || break; sleep 1; done; rm -f '$tmp/home/watch-new'; for k in \$(seq 1 20); do [ ! -e '$tmp/home/watch-new' ] || exit 0; sleep 1; done; exit 1"
+check "040 (CodeRabbit): an upgrade before the watch has its baseline starts it again" sh -c "for k in \$(seq 1 50); do [ \"\$(cat '$tmp/home/watch-new' 2>/dev/null | wc -l | tr -d ' ')\" -lt 2 ] || exit 0; sleep 1; done; exit 1"   # two starts
 kill "$wpid" 2>/dev/null || true; wait "$wpid" 2>/dev/null || true
 mkdir -p "$tmp/xdg40/squad/.git"
 check "040 (verifier): install.sh does not install into a clone of a repository" sh -c "! XDG_DATA_HOME='$tmp/xdg40' SQUAD_BIN_DIR='$tmp/xdg40/bin' '$rel/install.sh' >'$tmp/o40' 2>&1 && grep -q 'move it away' '$tmp/o40' && test ! -e '$tmp/xdg40/squad/current'"
