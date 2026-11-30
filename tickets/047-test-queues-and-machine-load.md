@@ -1,5 +1,5 @@
 # 047 · The test queues keep their rules, and squad sees the load of the machine
-Status: 047a Approved (val3ntin-ch, 30 Nov 2026), in work; 047b Draft — it waits
+Status: 047a Done (pull request 42); 047b Draft — it waits
 Size: L — split: 047a the two queues (M); 047b the dev limit and the machine (M)
 
 ## Goal
@@ -39,20 +39,20 @@ the load are not the team's alone.
   flake rule (026).
 
 ## Done when
-- [ ] 047a: with a dev run in progress and a dev and the tester waiting, the tester's run starts
+- [x] 047a: with a dev run in progress and a dev and the tester waiting, the tester's run starts
       next whatever the arrival order; the running command is not stopped.
-- [ ] 047a: a waiter whose pending file is gone, or renamed so that it no longer names the waiter,
+- [x] 047a: a waiter whose pending file is gone, or renamed so that it no longer names the waiter,
       ends, logs `DISPATCH_LOST` and tells the lead; the waiters behind it are delivered. A rename
       that keeps the waiter's number only changes its place.
-- [ ] 047a: in the tester's dispatch queue a candidate goes before task tests; a contract request
+- [x] 047a: in the tester's dispatch queue a candidate goes before task tests; a contract request
       whose dev has reported DONE ends as `DISPATCH_DROPPED`. `squad queue <seat>` lists the
       waiting dispatches and `squad queue <seat> first <ID>` moves one to the front.
-- [ ] 047a (S-77): a refused PASS of the tester logs `PASS_REFUSED` with the reason, and the tester and the
+- [x] 047a (S-77): a refused PASS of the tester logs `PASS_REFUSED` with the reason, and the tester and the
       lead are told.
-- [ ] 047a (S-71): a task that moves to another dev (`REASSIGNED`) drops its copy in the first dev's queue.
-- [ ] 047a (S-70): background work of a task that the lead withdrew does not keep the seat busy; a dispatch that
+- [x] 047a (S-71): a task that moves to another dev (`REASSIGNED`) drops its copy in the first dev's queue.
+- [x] 047a (S-70): background work of a task that the lead withdrew does not keep the seat busy; a dispatch that
       gives up logs what kept the seat busy.
-- [ ] 047a (Q18): while `squad up` starts the seats, the watch logs no seat as gone or dead; after it, it does.
+- [x] 047a (Q18): while `squad up` starts the seats, the watch logs no seat as gone or dead; after it, it does.
 - [ ] 047b: a run stopped at its limit has `stopped=limit` in `HEAVY_END`, and its message names
       `--sample` and a test filter.
 - [ ] 047b: `HEAVY_START` has free memory, swap in use and load; over a limit set in `team.conf`
@@ -123,3 +123,9 @@ was the moved one, the candidate, then the one whose file was renamed by hand; t
 Not shown: a Codex lead that runs `squad queue`; a waiter of an older squad that really runs; background work of a
 withdrawn task (smoke test only); the first task of the queue trial ended after 4 s (Claude Code blocked its `sleep 75`),
 so the seat was busy with short turns only; the waiting times on a live team.
+
+## Verification (047a, fresh verifier, commit 8dc7135, 1 Dec 2026)
+READY apart from CI. Each 047a item PASS; no part of 047b in the change. The block: 50 of 50 on bash 5.3 and 3.2; with the old
+program 36 of the 50 fail; with each piece of the change taken out, its checks fail. CI on that commit: 1479 of 1479 on Ubuntu and on
+macOS with bash 5; the bash 3.2 run was stopped by the 45 min limit of the job, so macOS now runs both shells at the same time.
+Not shown: a candidate's refused PASS (the same code path as a task's), `SEAT_DEAD` after `squad up`, the numbers on a live team.

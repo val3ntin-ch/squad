@@ -10,13 +10,17 @@ permissions:
 
 jobs:
   test:
-    name: test (${{ matrix.os }})
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - { name: test (ubuntu-latest), os: ubuntu-latest, bash: "" }
+          # macOS runs the whole suite once for each bash, at the same time: one after the other took over 45 min
+          - { name: macos (bash 5), os: macos-latest, bash: "" }
+          - { name: macos (bash 3.2), os: macos-latest, bash: /bin/bash }   # macOS ships bash 3.2: squad must work with it
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45   # macOS runs the whole suite twice (bash 5 and bash 3.2): about 25 min
+    timeout-minutes: 45   # one run takes about 25 min on macOS
     steps:
       - uses: actions/checkout@v4
       - name: Tools
@@ -26,10 +30,20 @@ jobs:
       - name: shellcheck
         run: shellcheck -S warning bin/squad install.sh test/smoke.sh
       - name: smoke test
-        run: bash test/smoke.sh
-      # macOS ships bash 3.2 as /bin/bash: squad must work with it
-      - name: smoke test (bash 3.2)
-        if: runner.os == 'macOS'
+        env:
+          TEST_BASH: ${{ matrix.bash }}
         run: |
-          mkdir -p "$RUNNER_TEMP/bash32" && ln -sf /bin/bash "$RUNNER_TEMP/bash32/bash"
-          PATH="$RUNNER_TEMP/bash32:$PATH" bash -c 'bash --version | head -1 && bash test/smoke.sh'
+          if [ -n "$TEST_BASH" ]; then mkdir -p "$RUNNER_TEMP/b" && ln -sf "$TEST_BASH" "$RUNNER_TEMP/b/bash"; export PATH="$RUNNER_TEMP/b:$PATH"; fi
+          bash -c 'bash --version | head -1 && bash test/smoke.sh'
+
+  # the branch protection asks for this name: it is green only when both macOS runs are
+  macos:
+    name: test (macos-latest)
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: both macOS runs passed
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: test "$RESULT" = success
