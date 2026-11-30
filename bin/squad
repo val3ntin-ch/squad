@@ -68,6 +68,8 @@ Usage:
   squad timed <seconds> -- <cmd>    run a command and stop it after the seconds (a viewer or screenshot script)
   squad plan --check|--critique|--approve [F-n]   check it, let GPT critique it, approve it (the owner only)
   squad decisions [--check]         list the decisions; --check: every field filled
+  squad state <task>                where a task is, read from the event log; --check [log]: the events the table
+                                    does not allow; --diagram: the table as a Mermaid diagram
   squad feedback "<text>"           your feedback after testing what can be seen: saved, logged, sent to the lead
   squad wait-owner "<what>"|--done  the team waits for you: you are told now and reminded; --done ends the wait (the lead)
   squad seen <task>                 a task's pending notices need no action: they are not sent again (the lead)
@@ -381,7 +383,17 @@ log_event() { # <seat> <task> <EVENT> [detail...]
   local seat=$1 task=$2 ev=$3; shift 3
   mkdir -p "$TEAM_DIR"
   local d="$*"; d=${d//$'\n'/ }; d=${d//$'\r'/ }   # one event is one line: a text cannot add a forged event
-  printf '%s %s %s %s%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$seat" "${task:--}" "$ev" "${d:+ $d}" >>"$TEAM_DIR/events.log"
+  local line v; line="$(date '+%Y-%m-%d %H:%M:%S') $seat ${task:--} $ev${d:+ $d}"
+  printf '%s\n' "$line" >>"$TEAM_DIR/events.log"
+  # after the append: the event is judged at its own place in the log, whatever another seat writes at the same moment
+  case "$task:$ev" in T-*:ILLEGAL_TRANSITION) ;; T-*:*) v=$(task_warn "$task" "$line"); [ -z "$v" ] || printf '%s\n' "$v" >>"$TEAM_DIR/events.log" ;; esac
+}
+
+task_warn() { # <task> <the event's line> -> warn mode (039b): the ILLEGAL_TRANSITION line for an event the table does not allow, or nothing
+  local v; v=$(TASK_TABLE=$TASK_TABLE LINE=$2 awk -v t="$1" -v roles="squad=squad $(task_roles 2>/dev/null)" "$LEDGER_AWK$LEDGER_FOLD"'
+    K == t { before = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; v = step(K, r); if ($0 == ENVIRON["LINE"]) last = v ? D " " S " " K " ILLEGAL_TRANSITION " v " from=" before " event=" r ":" E : "" }
+    END { print last }' "$TEAM_DIR/events.log" 2>/dev/null) || return 0
+  printf '%s' "$v"
 }
 
 usage_tag() { # "u=<Claude 5h %>/<7d %> c=<Codex 5h %>/<7d %>" for cost lines (each only when known)
@@ -934,7 +946,7 @@ owner_wait_open() { # <seat> [<agents json> [<its screen text>]]: its hook recor
   { read -r _ bat <"$TEAM_DIR/seats/$1.background"; } 2>/dev/null || true
   if [[ "${bat:-}" =~ ^[0-9]+$ ]] && [ "$bat" -gt "$at" ]; then return 1; fi
   [[ "${nr:-}" =~ ^[0-9]+$ ]] || return 0
-  ! awk -v n="$nr" -v s="$1" 'NR > n && $3 == s && $5 ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|BLOCKED|CONTRACT|SEEN|WAIT_OWNER|MERGE|CANDIDATE|RULE|CONSULT)$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null
+  ! awk -v n="$nr" -v s="$1" "$LEDGER_AWK"'NR > n && D ~ / / && S == s && E ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|BLOCKED|CONTRACT|SEEN|WAIT_OWNER|MERGE|CANDIDATE|RULE|CONSULT)$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null
 }
 seat_dialog() { # <seat> [<agents json> [<its screen text>]]: herdr shows it blocked, or its hook recorded a dialog that is still open, or its screen shows a menu
   local agents=${2:-}
@@ -1015,7 +1027,7 @@ wait_started() { # <seat> <task text> <seconds>
 
 default_task_line() { # <role> <task> <round>
   case "$1" in
-    dev) local sb; sb=$(awk -v t="$2" '$1 ~ /^[0-9][0-9][0-9][0-9]-/ && $4 == t && $5 ~ /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/ { l = $0 } END { print l }' "$TEAM_DIR/events.log" 2>/dev/null || true)
+    dev) local sb; sb=$(awk -v t="$2" "$LEDGER_AWK"'D ~ / / && K == t && E ~ /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/ { l = $0 } END { print l }' "$TEAM_DIR/events.log" 2>/dev/null || true)
          # sent back from a candidate: the newest review is the APPROVE, so the line names the candidate and its step log
          if [[ "$sb" == *" $2 SENT_BACK from="* ]]; then sb=${sb#* SENT_BACK from=}
            if [[ "$sb" == *" log="*,/* ]]; then sb="${sb%% *} ${sb#* log=}"; echo "$2 was sent back: its candidate ${sb%% *} failed. Read the logs of the steps that failed, ${sb//,\//, /}, fix what they show, update your report."
@@ -1040,13 +1052,165 @@ seat_model_arg() { # <index> -> the --model / -m value in the seat's arguments, 
                                      if ($i ~ /^--model=/) { print substr($i, 9); exit } } }' <<<"${S_ARGS[$1]}"
 }
 
+# ---- the task ledger: the one reader of events.log (ticket 039) ---------------------------------
+# A line is "<date> <time> <seat> <task> <EVENT> [k=v...]", or, before 13 Nov 2026, the same with no date.
+# LEDGER_AWK is the only code that knows that: every reader runs it first and uses S, K, E and arg().
+LEDGER_AWK='
+function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = $4 ""; E = $5; A = 6 } else { D = $1; S = $2; K = $3 ""; E = $4; A = 5 } }
+function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
+{ lp() }'
+
+# The task lifecycle as data (ticket 039b): <from states> <role:EVENT> <to state>. A '*' is any state or any
+# role; '=' keeps the state (a fact the ledger records). An event that is in no row is unknown; one whose row
+# does not list the task's state is illegal. Warn mode: both are reported, nothing is refused yet.
+TASK_TABLE='
+new|open|blocked|changes|objected|built  dev:DISPATCH                    open
+approved                                 dev:DISPATCH                    open
+open|blocked|changes|objected            dev:DONE                        built
+built                                    dev:DONE                        built
+approved                                 dev:DONE                        approved
+new|open|built|changes|objected|blocked  dev:BLOCKED                     blocked
+built|approved|changes|objected          lead:CHANGES                    changes
+open                                     lead:CHANGES                    =
+built|approved|objected                  reviewer:CHANGES                objected
+open|changes                             reviewer:CHANGES                =
+built|approved|changes|objected          tester:FAIL                     changes
+built|approved|objected                  lead:APPROVE                    approved
+approved                                 lead:MERGE                      merged
+approved                                 lead:MERGE_CONFLICT             approved
+*                                        lead:WITHDRAWN                  =
+*                                        lead:REASSIGNED                 =
+built|approved|changes|objected          *:SENT_BACK                     changes
+open|blocked                             *:SENT_BACK                     =
+*                                        tester:DISPATCH                 =
+*                                        reviewer:DISPATCH               =
+*                                        tester:CONTRACT                 =
+*                                        dev:CONTRACT_DEFERRED           =
+*                                        tester:PASS                     =
+*                                        reviewer:APPROVE                =
+*                                        reviewer:BLOCKED                =
+*                                        tester:BLOCKED                  =
+*                                        *:DISPATCH_QUEUED               =
+*                                        *:DISPATCH_FAILED               =
+*                                        *:DISPATCH_DROPPED              =
+*                                        *:DISPATCH_NOT_STARTED          =
+*                                        *:DISPATCH_LOST                 =
+*                                        *:ROUND_LIMIT                   =
+*                                        *:SEEN                          =
+*                                        *:STALLED                       =
+*                                        *:HUNG                          =
+*                                        *:FLAKE                         =
+*                                        *:SEAT_STALLED                  =
+*                                        *:SEAT_BLOCKED                  =
+*                                        *:SEAT_DEAD                     =
+*                                        *:SEAT_LOGIN                    =
+*                                        *:SEAT_GONE                     =
+*                                        *:SEAT_STOPPED                  =
+*                                        *:SEAT_NO_OPTIONS               =
+*                                        *:SEAT_RESTART                  =
+*                                        *:SEAT_RESTART_FAILED           =
+*                                        *:SEAT_RESTART_STOPPED          =
+*                                        *:HEAVY_START                   =
+*                                        *:HEAVY_END                     =
+*                                        *:HEAVY_WAIT                    =
+*                                        *:HEAVY_STALE                   =
+*                                        *:DECISION                      =
+*                                        *:ILLEGAL_TRANSITION            =
+'
+# The fold over TASK_TABLE, for LEDGER_AWK readers: step(task, role) moves st[task] and returns "", "illegal" or
+# "unknown". Roles come from -v roles="<seat>=<role> ...".
+LEDGER_FOLD='
+BEGIN { n = split(ENVIRON["TASK_TABLE"], tl, "\n")
+  for (i = 1; i <= n; i++) { if (split(tl[i], c, " ") != 3) continue; ev = c[2]; known[substr(ev, index(ev, ":") + 1)] = 1; rows[ev] = rows[ev] " " c[1] "|" c[3] }
+  m = split(roles, rp, " "); for (i = 1; i <= m; i++) { p = index(rp[i], "="); role[substr(rp[i], 1, p - 1)] = substr(rp[i], p + 1) } }
+function move(t, to) { st[t] = to; if (E != "DISPATCH") by[t] = "" }
+function step(t, r,   cur, k, rs, j, x, nf, from, to, q, first) {
+  cur = (t in st) ? st[t] : "new"
+  if (!(E in known)) return "unknown"
+  # a dispatch that never ran leaves the task as it was; a failed copy from the queue leaves the dispatch that runs
+  if (E == "DISPATCH_QUEUED") qd[t, S] = 1
+  else if (E == "DISPATCH") { qd[t, S] = 0; if (r == "dev") { was[t] = cur; by[t] = S } }
+  else if (E == "DISPATCH_FAILED" && qd[t, S]) qd[t, S] = 0
+  else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && by[t] == S) { st[t] = was[t]; by[t] = "" }
+  for (q = 1; q <= 2; q++) { k = (q == 1 ? r : "*") ":" E; if (!(k in rows)) continue
+    nf = split(rows[k], rs, " ")
+    for (j = 1; j <= nf; j++) { x = rs[j]; to = x; sub(/.*\|/, "", to); from = substr(x, 1, length(x) - length(to) - 1)
+      if (from == "*" || index("|" from "|", "|" cur "|")) { if (to != "=") move(t, to); return "" }
+      if (j == 1) first = to } }
+  if (first != "" && first != "=") move(t, first)   # follow what happened, so one defect is reported once
+  return "illegal" }'
+
+task_diagram() { # the moves of TASK_TABLE as a Mermaid diagram (README)
+  printf 'stateDiagram-v2\n  [*] --> new\n'
+  awk 'NF == 3 && $3 != "=" { sub(/^\*:/, "any ", $2); sub(/:/, " ", $2); n = split($1, f, "|"); for (i = 1; i <= n; i++) print "  " f[i] " --> " $3 ": " $2 }' <<<"$TASK_TABLE"
+  printf '  merged --> [*]\n'
+}
+
+task_roles() { local i n out=""; n=$(seat_count); for ((i = 0; i < n; i++)); do out="$out ${S_NAME[$i]}=${S_ROLE[$i]}"; done; echo "${out# }"; }
+
+task_check() { # [log]: replay the log through TASK_TABLE; one line per illegal or unknown event, then the counts
+  TASK_TABLE=$TASK_TABLE awk -v roles="squad=squad $(task_roles)" "$LEDGER_AWK$LEDGER_FOLD"'
+    K !~ /^T-/ { next }
+    !(K in seen) { seen[K] = 1; old[K] = (D !~ / /) }   # a task that began before dates were logged: its start is not on record
+    { before = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; v = step(K, r)
+      if (v != "") { if (old[K] && v == "illegal") v = "history"; print toupper(v), NR, K, before, r ":" E; c[v " " before " " r ":" E]++ }
+      if ((K in st) && st[K] != before) old[K] = 0 }   # from here its state is known
+    END { for (x in c) print "COUNT", c[x], x }' "${1:-$TEAM_DIR/events.log}"
+}
+
+task_state() { # <task> -> one "key value" line per field: the task folded from events.log in one pass
+  local log="$TEAM_DIR/events.log"; [ -e "$log" ] || log=/dev/null   # no event yet: the task is new
+  if [ "$log" != /dev/null ] && { [ ! -f "$log" ] || [ ! -r "$log" ]; }; then die "cannot read $log."; fi
+  # holders: dev seats whose dispatch of the task (sent, or queued) has no DONE or BLOCKED after it
+  # lead / reviewer: the newest verdict of the lead / of each reviewer seat, with the commit it covers
+  # sent_back: the newest failed candidate that names the task, while no MERGE came after it, and its line
+  # open: dispatches with no merge or withdrawal after them; last: the newest event of the task
+  local i n revs=""; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
+  TASK_TABLE=$TASK_TABLE awk -v t="$1" -v devs=" $(dev_seats) " -v revs="$revs " -v l="$LEAD" -v roles="$(task_roles)" "$LEDGER_AWK$LEDGER_FOLD"'
+    E == "CANDIDATE_FAIL" && arg("task") == t { sb = K; sbn = NR }
+    E == "CANDIDATE" { x = $0; sub(/.*tasks=/, "", x); if (index(" " x " ", " " t " ")) batch = K }
+    K == t { step(t, (S in role) ? role[S] : "?") }
+    {   a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/) att[S] = "" }
+    K != t { next }
+    E != "ILLEGAL_TRANSITION" { last = E; lastd = D }
+    E == "DISPATCH" && arg("round") != "" { round = arg("round") }
+    E == "REASSIGNED" { split("", w); split("", q); rf = $A; rt = $(A + 2); next }   # <from> -> <to>
+    E == "MERGE" { sb = ""; merged = $A }
+    E == "MERGE" || E == "WITHDRAWN" { split("", w); split("", q); rf = ""; open = 0; next }
+    E == "SENT_BACK" { sb = arg("from"); sbn = NR }
+    E == "DISPATCH" { open++; att[S] = t }
+    (E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && a == t && open > 0 { open-- }
+    (E == "APPROVE" || E == "CHANGES") && D ~ / / {
+      h = arg("head"); if (S == l) lv = E " " h; if (index(revs, " " S " ")) rv[S] = E " head=" h " line=" NR }
+    index(devs, " " S " ") {
+      if (E == "DISPATCH") { w[S] = 1; q[S] = 0 } else if (E == "DISPATCH_QUEUED") q[S] = 1
+      else if (E == "DISPATCH_FAILED") { if (q[S]) q[S] = 0; else w[S] = 0 }
+      else if (E == "DISPATCH_NOT_STARTED") w[S] = 0
+      else if (E == "DONE" || E == "BLOCKED") { w[S] = 0; q[S] = 0 }
+      if (rf != "" && S == rt) { if (E == "DONE" || E == "BLOCKED") rf = ""; else if (!w[S] && !q[S] && E ~ /^DISPATCH_(FAILED|NOT_STARTED)$/) { w[rf] = 1; rf = "" } } }
+    END {
+      hs = ""; for (s in w) if (w[s]) hs = hs " " s; for (s in q) if (q[s] && !w[s]) hs = hs " " s
+      print "task " t; print "state " ((t in st) ? st[t] : "new"); print "last " last; print "last_at " lastd; print "open " (open > 0 ? open : 0)
+      print "holders" hs; print "lead " lv; for (s in rv) print "reviewer " s " " rv[s]
+      print "round " round; print "batch " batch; print "sent_back " (sb != "" ? sb " " sbn : ""); print "merged " merged }' "$log"
+}
+
+cmd_state() { # squad state <task> | --check [log]: the task as the ledger reads it, or every event the table does not allow
+  [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: squad state <task> | squad state --check [log] | squad state --diagram"
+  find_repo; load_conf
+  if [ "$1" = --check ]; then task_check "${2:-}"; return; fi
+  if [ "$1" = --diagram ]; then task_diagram; return; fi
+  [ $# -eq 1 ] || die "usage: squad state <task> | squad state --check [log] | squad state --diagram"
+  valid_task "$1"; task_state "$1"
+}
+
 task_holder() { # <task> <seat> -> another dev seat that holds the task: its dispatch (sent, or waiting in its queue) has no DONE or BLOCKED after it
   # a dispatch that failed frees what waited in the queue, one that did not start frees what was sent; a dropped second
   # copy frees nothing (the dev works on the first). MERGE, WITHDRAWN and REASSIGNED free the task for every seat.
-  awk -v t="$1" -v me="$2" -v devs=" $(dev_seats) " '{ if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { s = $3; id = $4; e = $5 } else { s = $2; id = $3; e = $4 } }
+  awk -v t="$1" -v me="$2" -v devs=" $(dev_seats) " "$LEDGER_AWK"'{ s = S; id = K; e = E }
     (id "") == (t "") {
       # a move (REASSIGNED <from> -> <to>) frees the old holder; when the send to the new dev then fails, the task goes back to the old holder
-      if (e == "REASSIGNED") { split("", w); split("", q); n = split($0, f, " "); rf = f[n - 2]; rt = f[n]; next }
+      if (e == "REASSIGNED") { split("", w); split("", q); rf = $A; rt = $(A + 2); next }   # <from> -> <to>
       if (e == "MERGE" || e == "WITHDRAWN") { split("", w); split("", q); rf = ""; next }
       if (!index(devs, " " s " ")) next
       if (e == "DISPATCH") { w[s] = 1; q[s] = 0 } else if (e == "DISPATCH_QUEUED") q[s] = 1
@@ -1084,8 +1248,7 @@ cmd_dispatch() {
   fi
   # the gate holds a task's first start; a task already under way (its test, review, a fix) goes on
   # (started = real work on it: a run, a report, a verdict; a dispatch that failed does not count)
-  awk -v t="$task" '{ id = ($1 ~ /^[0-9][0-9][0-9][0-9]-/) ? $4 : $3; e = ($1 ~ /^[0-9][0-9][0-9][0-9]-/) ? $5 : $4 }
-    id == t && e ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|HEAVY_START|HEAVY_END|BLOCKED|CONTRACT|DONE-FOR-SWITCH)$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null && started=1
+  awk -v t="$task" "$LEDGER_AWK"'K == t && E ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|HEAVY_START|HEAVY_END|BLOCKED|CONTRACT|DONE-FOR-SWITCH)$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null && started=1
   [ "$started" = 1 ] || plan_gate "$task"
   round=$(review_round "$task")
   # the round limit: a later round is refused; the owner is told once per task and limit (027)
@@ -1101,9 +1264,8 @@ cmd_dispatch() {
   # the contract comes first: a dev starts only on a table the tester agreed
   # (only a task's first hand-out: a task already under way, for example from an older squad, goes on)
   if [ "$role" = dev ] && has_role tester && [ ! -f "$TEAM_DIR/reports/$task-contract.md" ] \
-     && ! awk -v t="$task" -v devs=" $(dev_seats) " '
-          { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { s = $3; id = $4; e = $5 } else { s = $2; id = $3; e = $4 } }
-          (id "") == (t "") && index(devs, " " s " ") && e !~ /^(DISPATCH_FAILED|DISPATCH_QUEUED|DISPATCH_DROPPED|DISPATCH_NOT_STARTED|CONTRACT_DEFERRED)$/ { f = 1 }
+     && ! awk -v t="$task" -v devs=" $(dev_seats) " "$LEDGER_AWK"'
+          (K "") == (t "") && index(devs, " " S " ") && E !~ /^(DISPATCH_FAILED|DISPATCH_QUEUED|DISPATCH_DROPPED|DISPATCH_NOT_STARTED|CONTRACT_DEFERRED)$/ { f = 1 }
           END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null; then
     # the tester busy in a run (a candidate takes 45 min): the dev starts on the brief, the contract follows (observer S-47)
     local tst; tst=$(first_role tester)
@@ -1178,7 +1340,7 @@ cmd_dispatch() {
     log_event "$seat" "$task" CONTRACT_DEFERRED "the tester was in a run"
     local tq; tq=$(first_role tester)
     # a contract request already waiting (or the contract written): no second one
-    if [ -f "$TEAM_DIR/reports/$task-contract.md" ] || awk -v s="$tq" -v t="$task" '$3 == s && $4 == t { if ($5 == "DISPATCH_QUEUED") q = 1; else if ($5 == "DISPATCH" || $5 == "DISPATCH_DROPPED" || $5 == "DISPATCH_FAILED") q = 0 } END { exit !q }' "$TEAM_DIR/events.log" 2>/dev/null; then :
+    if [ -f "$TEAM_DIR/reports/$task-contract.md" ] || awk -v s="$tq" -v t="$task" "$LEDGER_AWK"'D ~ / / && S == s && K == t { if (E == "DISPATCH_QUEUED") q = 1; else if (E == "DISPATCH" || E == "DISPATCH_DROPPED" || E == "DISPATCH_FAILED") q = 0 } END { exit !q }' "$TEAM_DIR/events.log" 2>/dev/null; then :
     elif ! ( SQUAD_DISPATCH_QUEUED=0 SQUAD_CONTRACT_DEFERRED=0 "$SQUAD_HOME/bin/squad" dispatch "$(first_role tester)" "$task" --contract ) >/dev/null 2>&1; then
       say "squad dispatch: the contract for $task could not be sent to $(first_role tester); send it: squad dispatch $(first_role tester) $task --contract"
       lead_line "[squad] the contract for $task was not sent to $(first_role tester): send it again (squad dispatch $(first_role tester) $task --contract)." || true
@@ -1229,9 +1391,9 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...>: wait in the back
     sent() { # this request is done meanwhile: sent for the same purpose (a contract, or the task), or the contract written
       # a DISPATCH that ended in DISPATCH_NOT_STARTED or DISPATCH_FAILED was never sent
       [ "$contract" = 1 ] && [ -f "$TEAM_DIR/reports/$task-contract.md" ] && return 0
-      tail -n +"$((since + 1))" "$TEAM_DIR/events.log" 2>/dev/null | awk -v s="$seat" -v t="$task" -v c="$contract" '
-        $3 == s && $4 == t && $5 == "DISPATCH" { k = (index($0, "contract=1") > 0) ? 1 : 0; if (k == c) ok = 1 }
-        $3 == s && $4 == t && ($5 == "DISPATCH_NOT_STARTED" || $5 == "DISPATCH_FAILED") && k == c { ok = 0 }
+      tail -n +"$((since + 1))" "$TEAM_DIR/events.log" 2>/dev/null | awk -v s="$seat" -v t="$task" -v c="$contract" "$LEDGER_AWK"'
+        D ~ / / && S == s && K == t && E == "DISPATCH" { k = (index($0, "contract=1") > 0) ? 1 : 0; if (k == c) ok = 1 }
+        D ~ / / && S == s && K == t && (E == "DISPATCH_NOT_STARTED" || E == "DISPATCH_FAILED") && k == c { ok = 0 }
         END { exit !ok }' 
     }
     while [ "$(date +%s)" -lt "$end" ]; do
@@ -1251,7 +1413,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...>: wait in the back
             [ "$rc" != 0 ] || exit 0
             if [ "$rc" = 75 ]; then rm -f "$lockd"; sleep "${SQUAD_QUEUE_POLL:-15}"; continue; fi   # the seat showed a dialog: nothing was typed, the task waits on
             # refused before it was sent (a gate, the round limit): the queued copy ends here, so it holds the task no longer (ticket 033)
-            awk -v s="$seat" -v t="$task" -v n="$since" 'NR > n && $3 == s && $4 == t && $5 ~ /^DISPATCH(_FAILED|_NOT_STARTED|_DROPPED)?$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null \
+            awk -v s="$seat" -v t="$task" -v n="$since" "$LEDGER_AWK"'NR > n && D ~ / / && S == s && K == t && E ~ /^DISPATCH(_FAILED|_NOT_STARTED|_DROPPED)?$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null \
               || log_event "$seat" "$task" DISPATCH_FAILED "queued dispatch refused (exit $rc)"
             tell_lead "[squad] the queued dispatch of $task to $seat failed: $log" || keep=1   # not told: the request stays, and the watch tells the lead (report_lost_requests)
             exit 1
@@ -1280,10 +1442,10 @@ report_lost_requests() { # a queued request whose waiter is gone (a restart): th
     args=("${args[@]:1}"); kc=$(request_kind "${args[@]}")
     if [ "$kc" = 1 ] && [ -f "$TEAM_DIR/reports/${args[1]}-contract.md" ]; then rm -f "$c"; continue; fi   # the contract is written meanwhile
     # delivered: its newest send for this seat, task and purpose is a DISPATCH that did not fail afterwards
-    if awk -v s="${args[0]}" -v t="${args[1]}" -v c="$kc" '$1 ~ /^[0-9][0-9][0-9][0-9]-/ && $3 == s && $4 == t {
-         if ($5 == "DISPATCH") { k = (index($0, "contract=1") > 0) ? 1 : 0; if (k == c) ok = 1 }
-         else if ($5 == "DISPATCH_QUEUED") { if (((index($0, "contract=1") > 0) ? 1 : 0) == c) ok = 0 }   # queued again: a new request
-         else if ($5 ~ /^DISPATCH_(NOT_STARTED|FAILED)$/ && k == c) ok = 0 } END { exit !ok }' "$TEAM_DIR/events.log" 2>/dev/null; then
+    if awk -v s="${args[0]}" -v t="${args[1]}" -v c="$kc" "$LEDGER_AWK"'D ~ / / && S == s && K == t {
+         if (E == "DISPATCH") { k = (index($0, "contract=1") > 0) ? 1 : 0; if (k == c) ok = 1 }
+         else if (E == "DISPATCH_QUEUED") { if (((index($0, "contract=1") > 0) ? 1 : 0) == c) ok = 0 }   # queued again: a new request
+         else if (E ~ /^DISPATCH_(NOT_STARTED|FAILED)$/ && k == c) ok = 0 } END { exit !ok }' "$TEAM_DIR/events.log" 2>/dev/null; then
       rm -f "$c"; continue
     fi
     if tell_lead "[squad] ${args[1]} waited for ${args[0]} and was not sent when squad checked (its waiter stopped, for example at a herdr restart). Check the seat first; if it does not have the task, send it again: squad dispatch ${args[*]:0:2}$( [ "$kc" = 1 ] && printf ' --contract' ). (Notification: first finish what you were doing.)"; then
@@ -1313,8 +1475,8 @@ cmd_merge() { # squad merge CANDIDATE-<n>: the tested candidate becomes the inte
   why=$(candidate_check "$cand") || die "merge refused: $why"
   rec="$TEAM_DIR/candidates/$cand"
   local testers=""; for ((t = 0; t < $(seat_count); t++)); do [ "${S_ROLE[$t]}" = tester ] && testers="$testers ${S_NAME[$t]}"; done
-  awk -v c="$cand" -v ts=" $testers " -v b="$(plan_hash "$rec")" '$1 ~ /^[0-9][0-9][0-9][0-9]-/ && $4 == c && index(ts, " " $3 " ") {
-      if ($5 == "PASS") p = (index($0, " build=" b) > 0); else if ($5 == "FAIL") p = 0 } END { exit !p }' "$TEAM_DIR/events.log" 2>/dev/null \
+  awk -v c="$cand" -v ts=" $testers " -v b="$(plan_hash "$rec")" "$LEDGER_AWK"'D ~ / / && K == c && index(ts, " " S " ") {
+      if (E == "PASS") p = (index($0, " build=" b) > 0); else if (E == "FAIL") p = 0 } END { exit !p }' "$TEAM_DIR/events.log" 2>/dev/null \
     || die "merge refused: the tester has not logged PASS for this build of $cand."
   base=$(sed -n 's/^base=//p' "$rec"); sha=$(sed -n 's/^sha=//p' "$rec")
   while IFS= read -r line; do
@@ -1340,8 +1502,8 @@ cmd_merge() { # squad merge CANDIDATE-<n>: the tested candidate becomes the inte
 }
 
 lead_verdict() { # <task> -> "APPROVE <head>" or "CHANGES <head>": the lead's newest verdict and the commit it covers
-  awk -v l="$LEAD" -v t="$1" '$1 ~ /^[0-9][0-9][0-9][0-9]-/ && $3 == l && $4 == t && ($5 == "APPROVE" || $5 == "CHANGES") {
-      e = $5; h = ""; for (i = 6; i <= NF; i++) if ($i ~ /^head=/) h = substr($i, 6) } END { if (e != "") print e " " h }' "$TEAM_DIR/events.log" 2>/dev/null || true
+  awk -v l="$LEAD" -v t="$1" "$LEDGER_AWK"'D ~ / / && S == l && K == t && (E == "APPROVE" || E == "CHANGES") {
+      e = E; h = arg("head") } END { if (e != "") print e " " h }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 
 candidate_check() { # <CANDIDATE-n>: its record, the runner's receipt and today's brief and check list agree; prints why not
@@ -1374,22 +1536,22 @@ failed_logs() { # <candidate> -> the log of each failed step of its run (the rec
 }
 sent_back_from() { # <task> -> "<candidate> <line>": the newest failed candidate that names the task (SENT_BACK, or the tester's
   # CANDIDATE_FAIL task=<task>), while no MERGE of the task came after it; nothing when the task was never sent back
-  awk -v t="$1" '$1 ~ /^[0-9][0-9][0-9][0-9]-/ {
-      if ($4 == t && $5 == "SENT_BACK") { x = $6; sub(/^from=/, "", x); n = NR }
-      else if ($5 == "CANDIDATE_FAIL" && $6 == "task=" t) { x = $4; n = NR }
-      else if ($4 == t && $5 == "MERGE") x = "" }
+  awk -v t="$1" "$LEDGER_AWK"'D ~ / / {
+      if (K == t && E == "SENT_BACK") { x = $A; sub(/^from=/, "", x); n = NR }
+      else if (E == "CANDIDATE_FAIL" && $A == "task=" t) { x = K; n = NR }
+      else if (K == t && E == "MERGE") x = "" }
     END { if (x != "") print x, n }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 reviewer_approved() { # <task> <commit> <line>: the newest reviewer verdict on the task after that line is APPROVE of exactly this commit
   local i n revs=""; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
-  awk -v t="$1" -v h="head=$2" -v after="${3:-0}" -v revs="$revs " 'NR > after && $1 ~ /^[0-9][0-9][0-9][0-9]-/ && $4 == t && ($5 == "APPROVE" || $5 == "CHANGES") && index(revs, " " $3 " ") {
-      f = 0; if ($5 == "APPROVE") for (i = 6; i <= NF; i++) if ($i == h) f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null
+  awk -v t="$1" -v h="head=$2" -v after="${3:-0}" -v revs="$revs " "$LEDGER_AWK"'NR > after && D ~ / / && K == t && (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") {
+      f = 0; if (E == "APPROVE") for (i = A; i <= NF; i++) if ($i == h) f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null
 }
 candidate_sent_back() { # <failed candidate> <tasks, joined by a comma> <why>: each task is open for its dev again, once for one failed candidate
   local t flog what="The log of the step that failed"
   flog=$(failed_logs "$1"); case "$flog" in *,/*) what="The logs of the steps that failed" ;; esac
   for t in ${2//,/ }; do
-    awk -v t="$t" -v f="from=$1" '$4 == t && $5 == "SENT_BACK" && $6 == f { n = 1 } END { exit !n }' "$TEAM_DIR/events.log" 2>/dev/null \
+    awk -v t="$t" -v f="from=$1" "$LEDGER_AWK"'D ~ / / && K == t && E == "SENT_BACK" && $A == f { n = 1 } END { exit !n }' "$TEAM_DIR/events.log" 2>/dev/null \
       || log_event "$LEAD" "$t" SENT_BACK "from=$1${flog:+ log=$flog}"
     if [ -n "$flog" ]; then say "$t is sent back to its dev: $3. $what in $1: ${flog//,\//, /}. Dispatch it at once: squad dispatch <dev> $t \"<what failed, and the log>\""
     else say "$t is sent back to its dev: $3; no failed step is on record for $1 (no step log). Dispatch it at once: squad dispatch <dev> $t \"<what failed>\""; fi
@@ -1414,7 +1576,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
   done
   if [ -n "$from" ] || [ -n "$without" ]; then
     [ -n "$from" ] && [ -n "$without" ] && [ -z "$tasks" ] || die "$usage"
-    tasks=$(awk -v c="$from" '$1 ~ /^[0-9][0-9][0-9][0-9]-/ && $4 == c && $5 == "CANDIDATE" && sub(/.*tasks=/, "") { x = $0 } END { print x }' "$TEAM_DIR/events.log" 2>/dev/null)
+    tasks=$(awk -v c="$from" "$LEDGER_AWK"'D ~ / / && K == c && E == "CANDIDATE" && sub(/.*tasks=/, "") { x = $0 } END { print x }' "$TEAM_DIR/events.log" 2>/dev/null)
     [ -n "$tasks" ] || die "$from was not built with 'squad candidate' (no CANDIDATE event with its tasks)."
     for t in ${without//,/ }; do
       case " $tasks " in *" $t "*) ;; *) die "$t is not a task of $from (its tasks: $tasks)." ;; esac
@@ -1506,9 +1668,9 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
 # ---- squad notify: tell the seats at work that a rule changed ---------------
 # squad notify "<file and section>" "<the new rule in one sentence>"
 open_tasks() { # -> "seat task" for each seat whose last dispatch has no answer yet
-  awk '{ if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { s = $3; t = $4; e = $5 } else { s = $2; t = $3; e = $4 }
-         if (e == "DISPATCH") open[s] = t
-         else if (e ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && open[s] == t) delete open[s] }
+  awk "$LEDGER_AWK"'
+         E == "DISPATCH" { open[S] = K }
+         E ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && open[S] == K { delete open[S] }
        END { for (s in open) print s, open[s] }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 
@@ -1825,13 +1987,14 @@ task_stats() { task_stats_raw | html_escape; }
 task_stats_raw() {
   local roles="" i
   for ((i = 0; i < $(seat_count); i++)); do roles="$roles ${S_NAME[$i]}=${S_ROLE[$i]}"; done
-  awk -v roles="$roles" '
+  awk -v roles="$roles" "$LEDGER_AWK"'
     function dfc(y, m, d,   era, yoe, doy) { y -= (m <= 2); era = int((y >= 0 ? y : y - 399) / 400); yoe = y - era * 400
       doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1; return era * 146097 + yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy }
     BEGIN { n = split(roles, r, " "); for (k = 1; k <= n; k++) { split(r[k], kv, "="); role[kv[1]] = kv[2] } }
     {
-      if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { split($1, d, "-"); split($2, t, ":"); day = dfc(d[1] + 0, d[2] + 0, d[3] + 0); s = $3; id = $4; ev = $5; f0 = 6 }
-      else { split($1, t, ":"); if (t[1] * 3600 + t[2] * 60 + t[3] < prevsec) oldday++; day = oldday; s = $2; id = $3; ev = $4; f0 = 5 }
+      if (split(D, dt, " ") == 2) { split(dt[1], d, "-"); split(dt[2], t, ":"); day = dfc(d[1] + 0, d[2] + 0, d[3] + 0) }
+      else { split(D, t, ":"); if (t[1] * 3600 + t[2] * 60 + t[3] < prevsec) oldday++; day = oldday }
+      s = S; id = K; ev = E; f0 = A
       prevsec = t[1] * 3600 + t[2] * 60 + t[3]
       now = day * 86400 + prevsec
       u = ""; cx = ""
@@ -1920,18 +2083,18 @@ token_stats_raw() {
       printf '%s\n' "$calls" | awk -F'\t' -v s="${S_NAME[$i]}" '{ if (!($1 in l)) o[++n] = $1; l[$1] = $0 } END { for (i = 1; i <= n; i++) print "C\t" s "\t" l[o[i]] }'
     done
     printf 'Z\t%s\n' "$seats"
-  } | awk '
+  } | awk "$LEDGER_AWK"'
     function shut(s, end) { nw++; ws[nw] = s; wt[nw] = ot[s]; wa[nw] = os[s]; wb[nw] = end
       if (!(ot[s] in tseen)) { tseen[ot[s]] = 1; tord[++nt] = ot[s] }
       if (!((ot[s], s) in pseen)) { pseen[ot[s], s] = 1; pn[ot[s]]++; ps[ot[s], pn[ot[s]]] = s }
       delete ot[s] }
     function line(task, seat, k, more) { printf "%s\t%s\t%d\t%d\t%d\t%d\t%d%s\n", task, seat, v[k, 1], v[k, 2], v[k, 3], v[k, 4], v[k, 5], more }
-    $1 == "E" { if ($2 !~ /^[0-9][0-9][0-9][0-9]-/) next
-      s = $4; now = $2 " " $3
-      if ($6 == "DISPATCH") { if (s in ot) shut(s, now); ot[s] = $5; os[s] = now }
+    $1 == "E" { sub(/^E /, ""); lp(); if (D !~ / /) next
+      s = S; now = D
+      if (E == "DISPATCH") { if (s in ot) shut(s, now); ot[s] = K; os[s] = now }
       else if (!(s in ot)) next
-      else if ($5 == ot[s] && ($6 == "DISPATCH_FAILED" || $6 == "DISPATCH_NOT_STARTED")) delete ot[s]   # not another task that failed in the queue
-      else if ($5 == ot[s] && $6 ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT)$/) shut(s, now)
+      else if (K == ot[s] && (E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED")) delete ot[s]   # not another task that failed in the queue
+      else if (K == ot[s] && E ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT)$/) shut(s, now)
       next }
     !opened { opened = 1; for (s in ot) shut(s, "9999") }   # a task still open: until now
     { split($0, a, "\t") }
@@ -2174,7 +2337,7 @@ report_text() { # the live view: what each seat does now, what waits for the own
   done
   # 5. the newest events, without the observer's routine passes
   head_ "EVENTS" "$MAU" "newest last"
-  { awk '$1 !~ /^[0-9][0-9][0-9][0-9]-/ { $0 = "- " $0 } $5 != "OBSERVE" && NF >= 5' "$TEAM_DIR/events.log" 2>/dev/null || true; } | tail -6 | while read -r _ tm seat tk ev rest; do   # an older log has no date
+  { awk "$LEDGER_AWK"'E != "OBSERVE" && E != "" { x = $0; for (i = 1; i < A; i++) sub(/^[ \t]*[^ \t]+[ \t]*/, "", x); tm = D; sub(/.* /, "", tm); print tm, S, K, E, x }' "$TEAM_DIR/events.log" 2>/dev/null || true; } | tail -6 | while read -r tm seat tk ev rest; do   # an older log has no date
     pc=$(phase_c "$(ev_phase "$ev")")
     rc=$TXT; for ((i = 0; i < $(seat_count); i++)); do [ "${S_NAME[$i]}" != "$seat" ] || rc=$(role_c "${S_ROLE[$i]}"); done
     printf '  %s%s%s  %s%-10s%s %-15s %s%s%s %s%s%s\n' "$SUB" "${tm%:*}" "$R" "$rc" "$seat" "$R" "$tk" "$pc$B" "$ev" "$R" "$D" "$([ $((w - 50)) -lt 8 ] || fit $((w - 50)) "$rest")" "$R"
@@ -2420,7 +2583,7 @@ idle_dev_check() { # <index> <state> <open task> <agents json> <the seat's scree
 task_title() { awk -F'|' -v id="$1" '{ t = $2; gsub(/^ +| +$/, "", t) } t == id { x = $3; gsub(/^ +| +$/, "", x); gsub(/`/, "", x); sub(/ \[.*/, "", x); print x; exit }' "$TEAM_DIR/TASKS.md" 2>/dev/null || true; }   # <ID> -> its title in TASKS.md
 
 seat_phase() { # <seat> <role> -> "TASK|PHASE|EPOCH" from its newest event, the phase in plain words
-  awk -v s="$1" -v r="$2" '{ if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { a = $3; k = $4; v = $5; ww = $1 " " $2 } else { a = $2; k = $3; v = $4; ww = "" } }   # an older log has no date
+  awk -v s="$1" -v r="$2" "$LEDGER_AWK"'{ a = S; k = K; v = E; ww = (D ~ / / ? D : "") }   # an older log has no date
     a == s && k != "-" && v ~ /^(DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && k == t && e == "DISPATCH" { e = v; d = $0; w = ww; at = NR; next }   # only the attempt it ends: a queued task that times out leaves the running one
     a == s && k != "-" && v ~ /^(DISPATCH|DONE|PASS|FAIL|APPROVE|CHANGES|BLOCKED|HEAVY_START|HEAVY_END|MERGE|CONTRACT)$/ { t = k; e = v; d = $0; w = ww; at = NR }
     END { if (t == "") { print "|||"; exit }
@@ -2446,14 +2609,15 @@ seat_phase() { # <seat> <role> -> "TASK|PHASE|EPOCH" from its newest event, the 
 
 seat_follow() { # <task> <phase> <role> <line of the seat's step>: a finished seat follows what happened to its task later
   local later; case "$2" in WAITS*|DONE|"TEST PASSED"|"TEST FAILED"|APPROVED|"CHANGES ASKED"|"CHECKS PASSED"|"CHECKS FAILED"|"CONTRACT WRITTEN") ;; *) printf '%s' "$2"; return 0 ;; esac   # an active step (TESTING…) stays
-  later=$(awk -v t="$1" -v at="${4:-0}" 'NR > at { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { k = $4; v = $5 } else { k = $3; v = $4 } } NR > at && k == t && v ~ /^(MERGE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK|DISPATCH)$/ { e = v } END { print e }' "$TEAM_DIR/events.log" 2>/dev/null)
+  later=$(awk -v t="$1" -v at="${4:-0}" "$LEDGER_AWK"'NR > at && K == t && E ~ /^(MERGE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK|DISPATCH)$/ { e = E } END { print e }' "$TEAM_DIR/events.log" 2>/dev/null)
   case "$later" in MERGE) printf MERGED ;; SENT_BACK) printf 'SENT BACK' ;; PASS) [ "$3" = tester ] && printf '%s' "$2" || printf 'TEST PASSED' ;; FAIL) [ "$3" = tester ] && printf '%s' "$2" || printf 'TEST FAILED' ;;
     APPROVE) [ "$3" = reviewer ] && printf '%s' "$2" || printf APPROVED ;; CHANGES) [ "$3" = reviewer ] && printf '%s' "$2" || printf 'CHANGES ASKED' ;; *) printf '%s' "$2" ;; esac
 }
 
 plan_state() { # -> "TASK|PHASE|WHEN|GOAL" of the newest plan (its own steps only), or nothing
-  local pl; pl=$(awk '$1 ~ /^[0-9][0-9][0-9][0-9]-/ && $5 == "PLAN_START" { p = $4; g = $0; sub(/^([^ ]+ ){5}/, "", g); last = $5; w = $1 " " $2; next }
-    $1 ~ /^[0-9][0-9][0-9][0-9]-/ && $5 ~ /^PLAN_/ && p != "" && $4 == p { last = $5; w = $1 " " $2 }
+  local pl; pl=$(awk "$LEDGER_AWK"'D !~ / / { next }
+    E == "PLAN_START" { p = K; g = substr($0, index($0, " PLAN_START ") + 12); last = E; w = D; next }
+    E ~ /^PLAN_/ && p != "" && K == p { last = E; w = D }
     END { print p "|" last "|" w "|" g }' "$TEAM_DIR/events.log" 2>/dev/null || true)
   [ -n "${pl%%|*}" ] || return 0
   local t=${pl%%|*} ph; [ "$t" != - ] || t=PLAN; pl=${pl#*|}
@@ -2486,7 +2650,7 @@ ui_sync() { # tell herdr what each seat does; quiet, best effort, only what chan
     case "$task" in
       CANDIDATE-*) title="tests $(grep -m1 -- '- Branch:' "$TEAM_DIR/tasks/$task.md" 2>/dev/null | grep -oE 'task/T-[0-9A-Za-z._-]*[0-9A-Za-z]' | cut -d/ -f2 | tr '\n' ' ' || true)" ;;
       T-*) title=$(clip 60 "$(task_title "$task")")
-           rnd=$(awk -v t="$task" '$1 ~ /^[0-9][0-9][0-9][0-9]-/ && $4 == t && $5 == "DISPATCH" && $0 ~ /round=/ { n = $0; sub(/.*round=/, "", n); sub(/ .*/, "", n) } END { print n }' "$TEAM_DIR/events.log" 2>/dev/null) ;;
+           rnd=$(awk -v t="$task" "$LEDGER_AWK"'D ~ / / && K == t && E == "DISPATCH" && $0 ~ /round=/ { n = $0; sub(/.*round=/, "", n); sub(/ .*/, "", n) } END { print n }' "$TEAM_DIR/events.log" 2>/dev/null) ;;
       F-*|"") ;;
     esac
     case "$role" in
@@ -2735,7 +2899,7 @@ seat_restart() { # <index> <open task> <why>: start the seat again with its full
   case "${S_ROLE[$i]}" in lead|dev) ;; *) return 0 ;; esac
   ! seat_dialog "$name" || return 0   # it started into a dialog: nothing is typed
   if [ -n "$task" ]; then
-    round=$(awk -v s="$name" -v t="$task" '$3 == s && $4 == t && $5 == "DISPATCH" { r = 1; for (k = 6; k <= NF; k++) if ($k ~ /^round=[0-9]+$/) r = substr($k, 7) } END { print r + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 1)
+    round=$(awk -v s="$name" -v t="$task" "$LEDGER_AWK"'D ~ / / && S == s && K == t && E == "DISPATCH" { r = 1; for (k = A; k <= NF; k++) if ($k ~ /^round=[0-9]+$/) r = substr($k, 7) } END { print r + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 1)
     [ "$round" -ge 1 ] 2>/dev/null || round=1
     herdr_team agent prompt "$name" "[squad] squad started you again at $(date +%H:%M) ($why). Your open task: $(default_task_line "${S_ROLE[$i]}" "$task" "$round")" >/dev/null 2>&1 || true
   elif [ "${S_ROLE[$i]}" = lead ]; then
@@ -2815,7 +2979,7 @@ notice_keep() { # <seat> <task> <status> <the line sent to the lead>
   local d="$TEAM_DIR/observer/.notices"; mkdir -p "$d"
   # the boundary is the report's own line: an event of the lead that came after it (a 'squad seen') counts
   [ -z "${SQUAD_TEST_NOTICE_PAUSE:-}" ] || sleep "$SQUAD_TEST_NOTICE_PAUSE"   # the test adds an event of the lead here
-  put "$d/$2.$1" "$(date +%s) $(awk -v s="$1" -v t="$2" -v e="$3" '$3 == s && $4 == t && $5 == e { n = NR } END { print n + 0 }' "$TEAM_DIR/events.log") $1 $3 $2" "$4"
+  put "$d/$2.$1" "$(date +%s) $(awk -v s="$1" -v t="$2" -v e="$3" "$LEDGER_AWK"'D ~ / / && S == s && K == t && E == e { n = NR } END { print n + 0 }' "$TEAM_DIR/events.log") $1 $3 $2" "$4"
   rm -f "$d/.sent-$2.$1" "$d/.owner-$2.$1" "$d/.unsent-$2.$1"
 }
 
@@ -2842,19 +3006,19 @@ notices_tick_1() {
     # that holds it), a new dispatch of it (not a contract request to another seat: squad sends those itself), or, for
     # a BLOCKED, a wait for the owner. A candidate's notice: the lead's event for it (CANDIDATE_MERGED, a new build of
     # it, 'squad seen'), any newer candidate build, or, after a FAIL, a dispatch of the candidate or of one of its tasks.
-    if awk -v n="$nr" -v l="$LEAD" -v t="$task" -v st="$status" -v s="$seat" '
-         $1 !~ /^[0-9][0-9][0-9][0-9]-/ { next }
-         $4 == t && $5 == "CANDIDATE" { mine = $0; sub(/.*tasks=/, "", mine); mine = " " mine " " }   # a candidate: its tasks
+    if awk -v n="$nr" -v l="$LEAD" -v t="$task" -v st="$status" -v s="$seat" "$LEDGER_AWK"'
+         D !~ / / { next }
+         K == t && E == "CANDIDATE" { mine = $0; sub(/.*tasks=/, "", mine); mine = " " mine " " }   # a candidate: its tasks
          NR <= n { next }
-         { disp = ($5 == "DISPATCH" || $5 == "DISPATCH_QUEUED") }
-         $3 == l && $4 == t { f = 1 }
+         { disp = (E == "DISPATCH" || E == "DISPATCH_QUEUED") }
+         S == l && K == t && E != "ILLEGAL_TRANSITION" { f = 1 }   # a warning is no action
          t ~ /^CANDIDATE-/ {
-           if ($3 == l && $5 == "CANDIDATE") f = 1
-           if (st == "FAIL" && disp && ($4 == t || index(mine, " " $4 " "))) f = 1
+           if (S == l && E == "CANDIDATE") f = 1
+           if (st == "FAIL" && disp && (K == t || index(mine, " " K " "))) f = 1
            next }
-         disp && $4 == t && (index($0, "contract=1") == 0 || $3 == s) { f = 1 }
-         $3 == l && $5 == "CANDIDATE" { x = $0; sub(/tasks=/, " ", x); if (index(x " ", " " t " ")) f = 1 }
-         st == "BLOCKED" && $3 == l && $5 == "WAIT_OWNER" { f = 1 }
+         disp && K == t && (index($0, "contract=1") == 0 || S == s) { f = 1 }
+         S == l && E == "CANDIDATE" { x = $0; sub(/tasks=/, " ", x); if (index(x " ", " " t " ")) f = 1 }
+         st == "BLOCKED" && S == l && E == "WAIT_OWNER" { f = 1 }
          END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null; then
       rm -f "$f" "$d/.sent-$b" "$d/.owner-$b" "$d/.unsent-$b"; continue
     fi
@@ -2916,7 +3080,7 @@ owner_wait_tick() {
   local f="$TEAM_DIR/owner-wait" at nr last what now r; now=$(date +%s)
   [ -f "$f" ] || return 0
   { read -r at nr last && IFS= read -r what; } <"$f" || return 0
-  if [ -n "$(awk -v n="$nr" 'NR > n && $5 == "DISPATCH" { print; exit }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
+  if [ -n "$(awk -v n="$nr" "$LEDGER_AWK"'NR > n && D ~ / / && E == "DISPATCH" { print; exit }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
     rm -f "$f" "$f.reminded"; log_event "$LEAD" - WAIT_OWNER_DONE "a new dispatch"; return 0
   fi
   r=$(num_in "$f.reminded"); [ "$r" -le "$last" ] || last=$r   # the newest reminder of this wait (one of an earlier wait is older than its start)
@@ -2999,7 +3163,7 @@ watchdog_tick() {
   local now last lastev wait key mk="$TEAM_DIR/observer/.watchdog" agents i name st text p7
   mkdir -p "$mk"; now=$(date +%s)
   # 1. a stall: no team event for stall_alert_minutes, and a verdict, a DONE or a test result is the newest event of a task
-  lastev=$(awk '$1 ~ /^[0-9][0-9][0-9][0-9]-/ && $3 != "observer" && $5 != "IDLE" && $5 != "OBSERVE" && $5 != "STALLED" && $5 != "NOTIFY_NOT_SHOWN" && $5 != "NIGHTLY" && $5 !~ /^SEAT_/ { l = $1 " " $2 } END { print l }' "$TEAM_DIR/events.log" 2>/dev/null)
+  lastev=$(awk "$LEDGER_AWK"'D ~ / / && S != "observer" && E != "IDLE" && E != "OBSERVE" && E != "STALLED" && E != "NOTIFY_NOT_SHOWN" && E != "NIGHTLY" && E != "ILLEGAL_TRANSITION" && E !~ /^SEAT_/ { l = D } END { print l }' "$TEAM_DIR/events.log" 2>/dev/null)
   if [ -n "$lastev" ]; then
     last=$(date -j -f '%Y-%m-%d %H:%M:%S' "$lastev" +%s 2>/dev/null || date -d "$lastev" +%s 2>/dev/null || echo "$now")
     agents=$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')
@@ -3007,10 +3171,10 @@ watchdog_tick() {
        && ! jq -e '.result.agents[] | select(.agent_status == "working")' <<<"$agents" >/dev/null 2>&1; then
       # waiting for the lead: a task whose newest event is a verdict, a DONE or a test result, with no
       # queued dispatch after it, and (for an approved task) no candidate run started after it
-      wait=$(awk '$1 ~ /^[0-9][0-9][0-9][0-9]-/ {
-          if ($4 ~ /^CANDIDATE-/ && $5 == "DISPATCH") { open[$4] = NR }
-          if ($4 ~ /^CANDIDATE-/ && ($5 == "PASS" || $5 == "FAIL")) { delete open[$4]; ended = NR }
-          if ($4 ~ /^T-/ && $5 ~ /^(DISPATCH|DISPATCH_QUEUED|DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK|MERGE|BLOCKED)$/) { e[$4] = $5; at[$4] = NR } }
+      wait=$(awk "$LEDGER_AWK"'D ~ / / {
+          if (K ~ /^CANDIDATE-/ && E == "DISPATCH") { open[K] = NR }
+          if (K ~ /^CANDIDATE-/ && (E == "PASS" || E == "FAIL")) { delete open[K]; ended = NR }
+          if (K ~ /^T-/ && E ~ /^(DISPATCH|DISPATCH_QUEUED|DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK|MERGE|BLOCKED)$/) { e[K] = E; at[K] = NR } }
         END { held = 0; for (c in open) if (open[c] > held) held = open[c]
           for (t in e) if (e[t] ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK)$/ && !(e[t] == "APPROVE" && held > at[t])) printf "%s %s ", t, e[t] }' "$TEAM_DIR/events.log" 2>/dev/null)
       key="$mk/stall-$last"
@@ -3160,14 +3324,14 @@ observer_index() { local i n; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "
 team_has_work() { # a task is open (a dispatch with no merge or withdrawal after it), or a candidate run holds the lock
   # a dispatch that failed or did not start (the seat's next event) closes what that attempt opened, not another seat's dispatch
   local lock=0; [ ! -L "$HEAVY_DIR/lock" ] || lock=1
-  awk -v lock="$lock" '$1 ~ /^[0-9][0-9][0-9][0-9]-/ {
-      a = att[$3]; if ($5 !~ /^(SEAT_|STALLED$|IDLE$)/) att[$3] = ""   # a finding of the watch about the seat is not the next event of the seat
-      if ($5 == "HEAVY_START") { run[$3] = ($4 ~ /^CANDIDATE-/); next }
-      if ($5 == "HEAVY_END") { run[$3] = 0; next }
-      if ($4 ~ /^CANDIDATE-/) next
-      if ($5 == "DISPATCH") { open[$4]++; att[$3] = $4 }
-      else if (($5 == "DISPATCH_FAILED" || $5 == "DISPATCH_NOT_STARTED") && a == $4 && ($4 in open)) { if (--open[$4] < 1) delete open[$4] }
-      else if ($5 == "MERGE" || $5 == "WITHDRAWN") delete open[$4] }
+  awk -v lock="$lock" "$LEDGER_AWK"'D ~ / / {
+      a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/) att[S] = ""   # a finding of the watch about the seat is not the next event of the seat
+      if (E == "HEAVY_START") { run[S] = (K ~ /^CANDIDATE-/); next }
+      if (E == "HEAVY_END") { run[S] = 0; next }
+      if (K ~ /^CANDIDATE-/) next
+      if (E == "DISPATCH") { open[K]++; att[S] = K }
+      else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && a == K && (K in open)) { if (--open[K] < 1) delete open[K] }
+      else if (E == "MERGE" || E == "WITHDRAWN") delete open[K] }
     END { for (t in open) exit 0; if (lock) for (s in run) if (run[s]) exit 0; exit 1 }' "$TEAM_DIR/events.log" 2>/dev/null
 }
 
@@ -3186,7 +3350,7 @@ observe_tick() {
   # (the marks too: the merge that closed the last task is no "new event" for the next pass)
   # ticket 033: a timed pass needs a work event since the last pass (hive: 43 passes in 14 h in which nothing happened).
   # The watch's own lines and the observer's are no work; a stall the watch finds is a mark above and brings a pass.
-  local work; work=$(awk '$1 ~ /^[0-9][0-9][0-9][0-9]-/ && $5 !~ /^(OBSERVE|IDLE|STALLED|SEAT_[A-Z_]+)$/ { n++ } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
+  local work; work=$(awk "$LEDGER_AWK"'D ~ / / && E !~ /^(OBSERVE|IDLE|STALLED|ILLEGAL_TRANSITION|SEAT_[A-Z_]+)$/ { n++ } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
   if ! team_has_work; then [ "$last" = 0 ] || { echo "$now" >"$dir/.last-pass"; echo "${marks:-0}" >"$dir/.last-marks"; echo "$work" >"$dir/.last-work"; }; return 0; fi
   prev=$(cat "$dir/.last-marks" 2>/dev/null || echo 0)
   if [ "$last" = 0 ]; then due="first pass"
@@ -3329,14 +3493,14 @@ done_checks() { # <index> <task>: a dev's DONE needs, for each done_check of tea
     [ -n "$c" ] || continue
     # a run is its HEAVY_START and the HEAVY_END that follows it. The start's text after the first " HEAVY_START " (a
     # command can hold those words too): squad's own fields in their fixed order, then the command.
-    DONE_CHECK=$c awk -v s="$seat" -v t="$task" -v sha="sha=$full" '
-      $3 != s || $4 != t { next }
-      $5 == "HEAVY_START" { ok = 0
-        if ($6 == sha) { x = substr($0, index($0, " HEAVY_START ") + 13); c = ENVIRON["DONE_CHECK"]
+    DONE_CHECK=$c awk -v s="$seat" -v t="$task" -v sha="sha=$full" "$LEDGER_AWK"'
+      D !~ / / || S != s || K != t { next }
+      E == "HEAVY_START" { ok = 0
+        if ($A == sha) { x = substr($0, index($0, " HEAVY_START ") + 13); c = ENVIRON["DONE_CHECK"]
           sub(/^sha=[^ ]* limit=[^ ]*/, "", x); sub(/^ waited=[^ ]*/, "", x); part = sub(/^ sample=[^ ]*/, "", x)
           sub(/^ in=[^ ]*/, "", x); st = sub(/^ step=[^ ]*/, "", x); sub(/^ /, "", x)
           ok = !part && (x == c || (st && x == "bash -c " c)) } }
-      $5 == "HEAVY_END" { if (ok && $6 == "rc=0") pass = 1; ok = 0 }
+      E == "HEAVY_END" { if (ok && $A == "rc=0") pass = 1; ok = 0 }
       END { exit !pass }' "$TEAM_DIR/events.log" 2>/dev/null && continue
     missing="$missing"$'\n'"  squad heavy $seat $task -- $c"; n=$((n + 1))
   done <<<"$DONE_CHECKS"
@@ -4602,6 +4766,7 @@ case "$cmd" in
   seat-hook) cmd_seat_hook "$@" ;;
   wait-owner) cmd_wait_owner "$@" ;;
   seen) cmd_seen "$@" ;;
+  state)   cmd_state "$@" ;;
   permissions) cmd_permissions ;;
   -v|--version|version) say "squad $VERSION" ;;
   -h|--help|help) usage ;;

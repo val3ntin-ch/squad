@@ -1859,7 +1859,7 @@ hout=$("$squad" plan --help 2>&1) || true
 check "024: squad plan --help prints the help" grep -q '^Usage:' <<<"$hout"
 check "024: squad plan --help writes no plan and starts no planner" sh -c "test ! -e .team/PLAN.md && test \"\$(grep -c ' PLAN_START ' .team/events.log)\" = '$p0' && ! grep -qv '^herdr agent list' '$MOCK_LOG'"
 hbad=0
-for c in new init up brief status clean down config doctor presets "done" usage watch git heavy update-conf dispatch merge candidate notify consult plan ui-setup timed start-seat decisions feedback report permissions; do
+for c in new init up brief status clean down config doctor presets "done" usage watch git heavy update-conf dispatch merge candidate notify consult plan ui-setup timed start-seat decisions feedback report permissions state; do
   for h in -h --help; do o=$("$squad" "$c" "$h" 2>/dev/null </dev/null) || hbad=$((hbad + 1)); grep -q '^Usage:' <<<"$o" || hbad=$((hbad + 1)); done
 done
 check "024: -h and --help print the help on every command" test "$hbad" = 0
@@ -2135,7 +2135,7 @@ rm -f "$W" "$SW"/held-*
 # 3: a dispatch types nothing into a seat that shows a dialog: it waits in the queue and goes out when the dialog is gone
 printf 'x\n' >.team/reports/T-962-contract.md; printf 'x\n' >.team/reports/T-963-contract.md
 typed() { grep -qE "agent (prompt|send-keys) $1" "$MOCK_LOG"; }   # <seat>: squad typed into its pane
-sent_soon() { local k=0; until grep -q " dev-a $1 DISPATCH round=1" .team/events.log && log_has "agent prompt dev-a Task $1 is yours"; do k=$((k + 1)); [ "$k" -lt 30 ] || return 1; sleep 1; done; }   # <task>
+sent_soon() { local k=0; until grep -q " dev-a $1 DISPATCH round=1" .team/events.log && log_has "agent prompt dev-a Task $1 is yours" && [ ! -L .team/seats/dev-a.dispatching ]; do k=$((k + 1)); [ "$k" -lt 30 ] || return 1; sleep 1; done; }   # <task>: sent, and its delivery ended (the mock writes the seat's state after it logs the prompt)
 cp "$longq" "$tmp/pane"; echo idle >"$tmp/state"; reset_log
 MOCK_DYNAMIC=1 MOCK_PANE_FILE="$tmp/pane" SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch dev-a T-962 >/dev/null 2>&1 || true
 sleep 3
@@ -2955,12 +2955,155 @@ printf '2026-11-21 09:00:00 dev-a T-351 DISPATCH round=1\n' >.team/events.log; r
 check "033: an open task gets the observer's first pass" obs33
 echo $(( $(date +%s) - 7200 )) >$O33/.last-pass
 check "033: no timed pass when no work event came since the last pass" refuses obs33
-printf '2026-11-21 09:30:00 observer - OBSERVE pass=2 20 min\n2026-11-21 09:31:00 dev-a - IDLE no task for 5 min\n2026-11-21 09:32:00 dev-a - SEAT_NO_OPTIONS\n' >>.team/events.log
+printf '2026-11-21 09:30:00 observer - OBSERVE pass=2 20 min\n2026-11-21 09:31:00 dev-a - IDLE no task for 5 min\n2026-11-21 09:32:00 dev-a - SEAT_NO_OPTIONS\n2026-11-21 09:33:00 dev-a T-960 ILLEGAL_TRANSITION unknown from=open event=dev:SEAT_DEAD\n' >>.team/events.log
 check "033: the observer's own line and an idle line are no work events" refuses obs33
 printf '2026-11-21 09:40:00 dev-a T-351 HEAVY_START sha=abc true\n' >>.team/events.log
 check "033: the next work event brings the timed pass back" obs33
 echo $(( $(date +%s) - 7200 )) >$O33/.last-pass; rm -f $O33/.last-work
 check "033: a team from an older squad (no count on record) keeps its timed pass" obs33
+
+# 039a: squad state, the one reader of events.log (dated and undated lines, one fold per task)
+st39() { "$squad" state "$1" 2>&1 | sed -n "s/^$2 //p"; }
+e33 dev-a T-390 DISPATCH round=1
+check "039a: squad state names the dev that holds a dispatched task" test "$(st39 T-390 holders)" = "dev-a"
+e33 dev-a T-390 DONE report=T-390-dev.md
+check "039a: a DONE frees the task" test -z "$(st39 T-390 holders)"
+printf '10:00:00 dev-b T-391 DISPATCH round=1\n' >>.team/events.log
+check "039a: a line from before dates were logged is read in the same place" test "$(st39 T-391 holders)" = "dev-b"
+e33 lead T-392 APPROVE head=abc1234
+check "039a: squad state gives the lead's newest verdict with its commit" test "$(st39 T-392 lead)" = "APPROVE abc1234"
+e33 tester CANDIDATE-7 CANDIDATE_FAIL task=T-393
+check "039a: a failed candidate that names the task marks it sent back" sh -c "'$squad' state T-393 | grep -qE '^sent_back CANDIDATE-7 [0-9]+$'"
+e33 lead T-393 MERGE def5678
+check "039a: a merge clears the send-back and records the commit" sh -c "'$squad' state T-393 | grep -qx 'sent_back ' && '$squad' state T-393 | grep -qx 'merged def5678'"
+check "039a: squad state refuses a task id that is not one" refuses "$squad" state 'T-1;x'
+# 039b: the transition table; a synthetic log (hive's own log stays out of this public repo) with the real flows and one of each defect
+fx39="$here/fixtures/ledger.log"
+check "039b: the replay reports exactly the planted defects, the unknown event and the history" sh -c "test \"\$('$squad' state --check '$fx39' | grep -v '^COUNT' | awk '{print \$1, \$3, \$4, \$5}' | tr '\n' ';')\" = 'HISTORY T-916 new dev:DONE;ILLEGAL T-912 merged dev:DISPATCH;ILLEGAL T-913 new dev:DONE;ILLEGAL T-914 built lead:MERGE;UNKNOWN T-915 open dev:DONE_SWITCH;ILLEGAL T-923 blocked lead:MERGE;ILLEGAL T-924 blocked tester:FAIL;ILLEGAL T-925 changes lead:MERGE;ILLEGAL T-926 merged dev:DONE;ILLEGAL T-927 merged tester:FAIL;'"
+cp .team/events.log "$tmp/ev39"; cp "$fx39" .team/events.log
+check "039b: squad state gives the state from the table" sh -c "test \"\$(st39() { '$squad' state \$1 | sed -n 's/^state //p'; }; echo \$(st39 T-901) \$(st39 T-902) \$(st39 T-903))\" = 'merged merged changes'"
+cp "$tmp/ev39" .team/events.log
+mkdir -p .team/reports; printf 'x\n' >.team/reports/T-931-test.md
+TEAM_ROLE=tester "$squad" "done" tester T-931 FAIL >/dev/null 2>&1 || true
+check "039b: warn mode: a FAIL the table does not allow is written and gets an ILLEGAL_TRANSITION line" sh -c "grep -q ' tester T-931 FAIL' .team/events.log && grep -q ' tester T-931 ILLEGAL_TRANSITION illegal from=new event=tester:FAIL' .team/events.log"
+e33 dev-a T-932 DISPATCH round=1
+check "039b: an allowed event gets no warning" refuses grep -q ' T-932 ILLEGAL_TRANSITION' .team/events.log
+# 039b: a warning is not the seat's next event: the failure that follows it still closes the dispatch
+d39() { printf '2026-11-29 10:00:0%s dev-b T-933 %s\n' "$1" "$2" >>.team/events.log; }
+d39 1 'DISPATCH round=1'; d39 2 'ILLEGAL_TRANSITION illegal from=merged event=dev:DISPATCH'; d39 3 'DISPATCH_FAILED not at its prompt'
+check "039b: a dispatch that failed after a warning is closed" sh -c "'$squad' state T-933 | grep -qx 'open 0'"
+raw39() {   # <file>: the line of each awk program that gets events.log (its last file, its input, or a pipe from it) and does not start with the ledger
+  awk '/events\.log/ && /\|[ ]*(DONE_CHECK=[^ ]* )?awk / && !/LEDGER_AWK/ && !/awk [^|]*events\.log.*\|/ { print NR; next }
+    /awk / { start = NR; led = /LEDGER_AWK/ }
+    /[^ ]'\'' ?(\\$|<?"\$(TEAM_DIR|\{1:-\$TEAM_DIR)\/events\.log)/ && /events\.log/ && !led { print start }' "$1"; }
+# 039b (review): the flows squad and its roles make are in the table; squad state agrees with them
+cp .team/events.log "$tmp/ev39c"
+fl39() { : >.team/events.log; local l n=10; for l in "$@"; do n=$((n + 1)); printf '2026-11-29 10:00:%s %s\n' "$n" "$l" >>.team/events.log; done; }   # <line...>: a log of its own
+bad39() { "$squad" state --check | grep -v '^COUNT' | awk '{ print $1, $4, $5 }' | tr '\n' ';'; }
+of39() { "$squad" state "$1" | sed -n "s/^$2 //p"; }
+miss39=""; for n in $(grep -oE 'log_event "[^"]*" "[^"]*" [A-Z_]+' "$here/../bin/squad" | awk '{ print $NF }' | grep -vE '^(CANDIDATE|PLAN_)' | sort -u) SEAT_DEAD SEAT_LOGIN SEAT_STALLED SEAT_BLOCKED; do grep -qE "^[^ ]+ +[a-z*]+:$n +[^ ]+\$" "$here/../bin/squad" || miss39="$miss39 $n"; done
+check "039b (review): each event squad logs for a task is in the table" test -z "$miss39"
+fl39 'dev-a T-1 DISPATCH round=1' 'dev-a T-1 DONE x' 'rev T-1 CHANGES head=a' 'lead T-1 APPROVE head=a' 'lead T-1 MERGE a'
+check "039b (review): the lead may overrule a reviewer's CHANGES (roles/lead.md)" test -z "$(bad39)"
+fl39 'dev-a T-1 DISPATCH round=1' 'dev-a T-1 DONE x' 'tester T-1 FAIL x' 'lead T-1 APPROVE head=a'
+check "039b (review): an APPROVE over a tester's FAIL is illegal" test "$(bad39)" = 'ILLEGAL changes lead:APPROVE;'
+fl39 'dev-a T-1 DISPATCH_QUEUED waits' 'lead T-1 REASSIGNED dev-a -> dev-b' 'dev-b T-1 DISPATCH round=1'
+check "039b (review): a queued dispatch may be reassigned" test -z "$(bad39)"
+fl39 'dev-a T-1 DISPATCH round=1' 'dev-a T-1 DONE x' 'lead T-1 APPROVE head=a' 'dev-a T-1 DISPATCH round=2' 'dev-a T-1 DISPATCH_NOT_STARTED x' 'lead T-1 MERGE a'
+check "039b (review): a dispatch that never ran leaves the task as it was" test -z "$(bad39)"
+fl39 'dev-a T-1 DISPATCH round=1' 'dev-a T-1 DISPATCH_FAILED x'
+check "039b (review): a first dispatch that failed leaves the task new" test "$(of39 T-1 state)" = new
+fl39 'dev-a T-1 DISPATCH round=1' 'dev-a T-1 DISPATCH_QUEUED waits' 'dev-a T-1 DISPATCH_FAILED still busy'
+check "039b (review): a queued copy that failed leaves the running dispatch" test "$(of39 T-1 state)" = open
+fl39 'dev-a T-1 DISPATCH round=1' 'dev-a T-1 DONE x' 'lead T-1 APPROVE head=a' 'dev-a T-1 DISPATCH round=2' 'lead T-1 SENT_BACK from=CANDIDATE-3' 'tester T-1 BLOCKED x'
+check "039b (review): a send-back after the dispatch, and a tester's BLOCKED, keep the state" sh -c "test -z '$(bad39)' && test '$(of39 T-1 state)' = open"
+fl39 'dev-a T-1 DISPATCH round=2' 'lead CANDIDATE-4 CANDIDATE sha=x tasks=T-9 T-1' 'lead CANDIDATE-5 CANDIDATE sha=x tasks=T-12' 'dev-a T-1 DONE_SWITCH x' 'dev-a T-1 ILLEGAL_TRANSITION unknown'
+check "039b (review): squad state prints the round, the batch and the last real event" test "$(of39 T-1 round) $(of39 T-1 batch) $(of39 T-1 last)" = '2 CANDIDATE-4 DONE_SWITCH'
+fl39 'dev-a T-1 DISPATCH round=1' 'dev-a T-1 DONE x' 'lead T-1 APPROVE head=a' 'lead T-1 MERGE a' 'dev-a T-1 DISPATCH round=2' 'dev-a T-1 DONE_SWITCH x'; sed -i.bak '1,2s/^2026-11-29 //' .team/events.log
+check "039b (review): history ends at the first known move; an unknown event stays unknown" test "$(bad39)" = 'ILLEGAL merged dev:DISPATCH;UNKNOWN open dev:DONE_SWITCH;'
+fl39 'dev-a T-1 DISPATCH round=1' 'tester T-1 BLOCKED x' 'dev-a T-1 DISPATCH_NOT_STARTED x'
+check "039b (review): a fact between a dispatch and its failure does not hide the failure" test "$(of39 T-1 state)" = new
+fl39 'dev-a T-1 DONE x' 'lead T-1 MERGE a'; sed -i.bak '1s/^2026-11-29 //' .team/events.log
+check "039b (review): history covers only the event that had no start on record" test "$(bad39)" = 'HISTORY new dev:DONE;ILLEGAL built lead:MERGE;'
+cp "$tmp/ev39c" .team/events.log; rm -f .team/events.log.bak
+printf '%s\n' "tail -3 \"\$TEAM_DIR/events.log\" | awk '\$3 == s { n++ } END { print n }'" >"$tmp/raw39"
+check "039b (review): the parser check finds a raw reader behind a pipe" test "$(raw39 "$tmp/raw39")" = 1
+# 039b (verifier): the verdict of a warning is about its own event, also when another seat writes at the same moment
+: >"$tmp/late39"; cat >"$tmp/awk39" <<'AWK'
+#!/bin/sh
+case "$*" in *t=T-939*roles=*) ;; *) exec /usr/bin/awk "$@" ;; esac
+if [ -e "$LATE39" ]; then rm -f "$LATE39"; printf '2026-11-29 11:00:00 tester T-939 BLOCKED x\n' >>.team/events.log; fi
+exec /usr/bin/awk "$@"
+AWK
+mkdir -p "$tmp/b39"; mv "$tmp/awk39" "$tmp/b39/awk"; chmod +x "$tmp/b39/awk"
+fl39 'dev-a T-938 DISPATCH round=1'; : >.team/reports/T-939-test.md
+( export LATE39="$tmp/late39" TEAM_ROLE=tester; PATH="$tmp/b39:$PATH" "$squad" "done" tester T-939 FAIL >/dev/null 2>&1 || true )
+check "039b (verifier): an event that arrives meanwhile does not hide the warning" grep -q ' tester T-939 ILLEGAL_TRANSITION illegal from=new event=tester:FAIL' .team/events.log
+# the other order: an event that lands after the check and before the write; the warning and the log must agree
+: >"$tmp/late39"; cat >"$tmp/b39/awk" <<'AWK'
+#!/bin/sh
+case "$*" in *t=T-937*roles=*) ;; *) exec /usr/bin/awk "$@" ;; esac
+/usr/bin/awk "$@"; rc=$?
+if [ -e "$LATE39" ]; then rm -f "$LATE39"; printf '2026-11-29 11:00:00 dev-a T-937 DISPATCH round=2\n' >>.team/events.log; fi
+exit $rc
+AWK
+fl39 'dev-a T-937 DISPATCH round=1' 'dev-a T-937 DONE x'; : >.team/reports/T-937-test.md
+( export LATE39="$tmp/late39" TEAM_ROLE=tester; PATH="$tmp/b39:$PATH" "$squad" "done" tester T-937 FAIL >/dev/null 2>&1 || true )
+check "039b (CodeRabbit): the race happened: a dispatch came while the event was checked" test ! -e "$tmp/late39" -a "$(grep -c ' T-937 ' .team/events.log)" = 4
+check "039b (CodeRabbit): an event is judged at its own place in the log: the warnings and state --check agree" test -z "$(bad39)"
+mv .team/events.log "$tmp/ev39n"
+check "039b (CodeRabbit): without a log a task is new" test "$(of39 T-1 state)" = new
+mkdir .team/events.log
+check "039b (CodeRabbit): a log that cannot be read is an error, not an empty answer" refuses "$squad" state T-1
+rmdir .team/events.log; mv "$tmp/ev39n" .team/events.log
+fl39 'dev-a 1 DISPATCH round=1'
+check "039b (CodeRabbit): task 01 is not task 1" test "$(of39 01 open)$(of39 1 open)" = 01
+cp .team/team.conf "$tmp/conf39s"; printf 'seat squad claude dev -\n' >>.team/team.conf; fl39 'squad T-1 DISPATCH round=1'
+check "039b (CodeRabbit): a dev seat named squad keeps its role" test -z "$(bad39)"
+TEAM_ROLE='' "$squad" "done" squad T-1 DONE >/dev/null 2>&1 || true
+check "039b (CodeRabbit): and gets no warning" refuses grep -q ILLEGAL_TRANSITION .team/events.log
+cp "$tmp/conf39s" .team/team.conf
+# 039b (verifier): the synthetic log makes every move of the table; no program behind the ledger reads a field by its number
+tbl39() { sed -n "/^LEDGER_AWK='/,/lp() }'/p; /^TASK_TABLE='/,/^'/p; /^LEDGER_FOLD='/,/return \"illegal\" }'/p" "$here/../bin/squad"; }
+unused39=$( eval "$(tbl39)"; TASK_TABLE=$TASK_TABLE awk -v roles="lead=lead dev-a=dev dev-b=dev rev=reviewer tester=tester" "$LEDGER_AWK$LEDGER_FOLD"'
+    { b = (K in st) ? st[K] : "new"; r = (S in role) ? role[S] : "?"; if (step(K, r) == "") { done[b " " r ":" E] = 1; done[b " *:" E] = 1; any[r ":" E] = 1; any["*:" E] = 1 } }
+    END { for (k in rows) { n = split(rows[k], q, " ")
+      for (i = 1; i <= n; i++) { m = split(q[i], f, "|"); for (j = 1; j < m; j++) if (f[j] == "*" ? !(k in any) : !((f[j] " " k) in done)) print f[j], k } } }' "$fx39" | sort | tr '\n' ';' )
+check "039b (verifier): the synthetic log uses every row of the table ($unused39)" test -z "$unused39"
+# what it finds: $1 to $9 (also "$(3)", "$ 3") in a program behind the ledger; on a line that names events.log: cut, a pipe to read, a
+# read from it, a raw awk; a "} | awk" that closes a block with events.log. It is a help, not a proof: other shapes (a program in
+# double quotes or a variable, "< file" with a space, a loop closed on its own line, split with a separator) are for the review.
+num39() { awk 'BEGIN { RS = "\001" } { x = $0; while (i = index(x, "\"$LEDGER_AWK")) { x = substr(x, i + 12); j = index(x, "\047"); x = substr(x, j + 1); j = index(x, "\047"); p = substr(x, 1, j - 1); x = substr(x, j + 1)
+    gsub(/\$1 == "E"/, "", p); if (match(p, /\$[ (]*[1-9]|split\(\$0, *[a-z]+\)/)) print substr(p, RSTART, 40) } }' "$1"
+  grep -nE 'events\.log' "$1" | grep -E '(^|[^a-z])cut -|\| *(while [^|]*read|read) |read [^|]*< ?["<]' | grep -v LEDGER_AWK || true
+  awk '/events\.log/ { near = NR } /^ *\} \| awk / && near && NR - near < 15 && !/LEDGER_AWK/ { print NR }' "$1"; }
+check "039b (verifier): no field is read by its number behind the ledger, by cut or by read" test -z "$(num39 "$here/../bin/squad")"
+sed 's/S == l \&\& K == t \&\& (E == "APPROVE"/$3 == l \&\& $4 == t \&\& (E == "APPROVE"/' "$here/../bin/squad" >"$tmp/num39"; printf '%s\n' 'cut -f5 "$TEAM_DIR/events.log"' 'x=$(awk "$LEDGER_AWK"'"'"'{ print $(3) }'"'"' "$TEAM_DIR/events.log")' 'while read -r a b; do :; done <"$TEAM_DIR/events.log"' >>"$tmp/num39"
+sed 's/  } | awk "\$LEDGER_AWK"/  } | awk /' "$here/../bin/squad" >"$tmp/num39b"
+check "039b (verifier): and that check finds each of these" test "$(num39 "$tmp/num39" | wc -l | tr -d ' ')/$(num39 "$tmp/num39b" | wc -l | tr -d ' ')" = 4/1
+# 039b: one parser: no code outside the ledger reads a field of events.log by its position, or tests its date
+check "039b: the date of a log line is tested in one place" test "$(grep -c '\[0-9\]\[0-9\]\[0-9\]\[0-9\]-/' "$here/../bin/squad")" = 1
+check "039b: every awk that reads events.log runs the ledger first" test -z "$(raw39 "$here/../bin/squad")"
+printf '%s\n' "x=\$(awk '\$3 == s { n++ }" "  END { print n }' \"\$TEAM_DIR/events.log\")" >"$tmp/raw39"
+check "039b: and that check finds a raw reader" test "$(raw39 "$tmp/raw39")" = 1
+# 039b: the README diagram is the table
+check "039b: squad state --diagram prints the table's moves" sh -c "'$squad' state --diagram | grep -qx '  built --> approved: lead APPROVE'"
+# 039b (verifier 3): a hand-made line with odd spaces shows its detail once; a move is read by the ledger's own fields
+fl39 'dev-a T-1 DISPATCH round=1'; printf '2026-11-29  10:05:00 dev-a T-4 DONE  hdr double\n' >>.team/events.log
+r39=$(printf q | "$squad" report --live 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep 'hdr double' || true)
+check "039b (verifier 3): the report shows the detail of a line with odd spaces once" test "$(printf '%s' "$r39" | grep -o 'DONE' | wc -l | tr -d ' ')" = 1
+fl39 'dev-a T-1 DISPATCH round=1' 'lead T-1 REASSIGNED dev-a -> dev-b because of the plan' 'dev-b T-1 DISPATCH round=1' 'dev-b T-1 DISPATCH_FAILED x'
+check "039b (verifier 3): a move with a reason after it is read right" test "$(of39 T-1 holders)" = dev-a
+check "039b (verifier 5): also by the dispatch that asks who has the task" sh -c "'$squad' dispatch dev-b T-1 2>&1 | grep -q 'dev-a'"
+# 039b (verifier 4): a warning that lands after a notice is no action of the lead
+fl39 'lead T-1 APPROVE head=a' 'dev-a T-1 DONE x' 'lead T-1 ILLEGAL_TRANSITION illegal from=open event=lead:APPROVE'
+NT39=.team/observer/.notices; mkdir -p $NT39; printf '%s 2 dev-a DONE T-1\n[squad] dev-a finished T-1: DONE\n' "$(date +%s)" >$NT39/T-1.dev-a; : >$NT39/.unsent-T-1.dev-a
+blk39='{"result":{"agents":[{"name":"lead","agent_status":"blocked","pane_id":"w2:p1"},{"name":"dev-a","agent_status":"idle","pane_id":"w2:p2"}]}}'
+MOCK_AGENTS=$blk39 "$squad" watch --once >/dev/null 2>&1 || true
+check "039b (verifier 4): a late warning does not end a notice that the lead did not get" test -f $NT39/T-1.dev-a -a -e $NT39/.unsent-T-1.dev-a
+printf '2026-11-29 10:09:00 lead T-1 SEEN\n' >>.team/events.log; MOCK_AGENTS=$blk39 "$squad" watch --once >/dev/null 2>&1 || true
+check "039b (verifier 4): the lead's own event does" test ! -e $NT39/T-1.dev-a
+check "039b: the README has exactly that diagram" sh -c "'$squad' state --diagram >'$tmp/dia39'; test -s '$tmp/dia39' && awk '/^stateDiagram-v2/ { p = 1 } p && /^\`\`\`/ { exit } p' '$here/../README.md' | cmp - '$tmp/dia39'"
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
