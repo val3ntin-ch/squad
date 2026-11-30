@@ -269,7 +269,7 @@ stateDiagram-v2
 | State | Meaning |
 |---|---|
 | `ready` | herdr shows the seat idle, and its screen shows its prompt. |
-| `busy` | herdr shows the seat at work. |
+| `busy` | herdr shows the seat at work (a sender also looks for a menu on its screen; the watch does not read the screen of a seat at work). |
 | `starting` | The seat runs, and its screen shows no free prompt. A command that stays in its input line counts too. |
 | `dialog` | One of the signs of a dialog says so (see "The board"). |
 | `limit` | The seat does not work, and the last lines of its screen show a usage limit that is not over. |

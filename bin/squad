@@ -410,7 +410,14 @@ usage_tag() { # "u=<Claude 5h %>/<7d %> c=<Codex 5h %>/<7d %>" for cost lines (e
   printf '%s' "$out"
 }
 
+SEAT_JSON="" SEAT_LIST=""   # the agent list that agents_read read, as "<name> <status>" lines: many questions about one list need one jq
+agents_read() { SEAT_LIST=$(jq -r '.result.agents[] | "\(.name) \(.agent_status // "off")"' <<<"$1" 2>/dev/null) && SEAT_JSON=$1 || SEAT_JSON=""; }   # <agents json>
 seat_state() { # <agents json> <name> -> herdr agent_status, or "off"
+  local name st
+  if [ -n "$SEAT_JSON" ] && [ "$1" = "$SEAT_JSON" ]; then
+    while read -r name st; do if [ "$name" = "$2" ]; then echo "$st"; return 0; fi; done <<<"$SEAT_LIST"
+    echo off; return 0
+  fi
   jq -r --arg n "$2" '[.result.agents[] | select(.name == $n) | .agent_status][0] // "off"' <<<"$1"
 }
 
@@ -888,21 +895,59 @@ input_line() { printf '%s\n' "$1" | tail -6 | grep -E '^[[:space:]│]*(❯|›)
 # - or a picker: the last prompt-marked line of the screen is a numbered row ("❯ 1. Default") and a later line starts
 #   with the next number. A long question has that row far above the bottom (22 lines in the trial); on an idle screen
 #   the last prompt-marked line is the input line.
-has_menu() {
-  printf '%s\n' "$1" | awk '
-    { l[NR] = $0 }
-    /^[[:space:]│]*(❯|›)/ { p = NR }
-    { t = $0; gsub(/[[:space:]]/, "", t); if (t ~ /^(─|╌)(─|╌)(─|╌)(─|╌)+$/) r = NR }
-    END {
+has_menu() { case "$(screen_look "$1")" in 1*) return 0 ;; esac; return 1; }
+
+# <screen text> -> "<menu> <words> <prompt> <limit> <the resets text>": one pass for every question about a screen.
+# menu 1: a dialog (above). prompt c or x: the ready prompt of claude or codex, in its input line: empty or with the agent's
+# grey hint text, never a leftover "/clear"; else -. words 1: the last 15 lines show words of a usage limit: enough for the
+# owner's alert. limit 1: what holds a seat: only Claude Code's own line at the start of a line, "You've hit your [3 words
+# at most] limit · resets 3pm", also wrapped by a narrow pane; never a message, a quote or a bullet.
+screen_look() {
+  awk '
+    function menu(   i, k, foot, t, n) {
       k = 0; foot = ""
       for (i = NR; i > r + 0 && k < 3; i--) { t = l[i]; gsub(/│/, " ", t); if (t ~ /[^[:space:]]/) { foot = t " " foot; k++ } }
       gsub(/[[:space:]]+/, " ", foot); foot = tolower(foot)
-      if (foot ~ /esc to cancel|enter to (select|submit|confirm|continue)|\[y\/n\]/) exit 0
-      t = l[p + 0]; if (t !~ /^[[:space:]│]*(❯|›)[[:space:]]*[0-9]+\./) exit 1
+      if (foot ~ /esc to cancel|enter to (select|submit|confirm|continue)|\[y\/n\]/) return 1
+      t = l[p + 0]; if (t !~ /^([[:space:]]|│)*(❯|›)[[:space:]]*[0-9]+\./) return 0
       sub(/^[^0-9]*/, "", t); n = t + 1
-      for (i = p + 1; i <= NR; i++) { t = l[i]; sub(/^[[:space:]│]*/, "", t); if (index(t, n ".") == 1) exit 0 }
-      exit 1
-    }'
+      for (i = p + 1; i <= NR; i++) { t = l[i]; sub(/^([[:space:]]|│)*/, "", t); if (index(t, n ".") == 1) return 1 }
+      return 0
+    }
+    function limit(   i, k, t, c) {   # sets lim and res
+      for (i = NR; i > NR - 15 && i > 0; i--) {
+        t = low(i); if (t !~ /^[[:space:]]*(⎿[[:space:]]*)?you[^a-z ]+ve hit/) continue
+        for (k = i + 1; k <= NR && k <= i + 4 && t !~ /[^a-z]resets[^a-z].*[0-9]/; k++) {
+          c = low(k); if (c ~ /^[[:space:]]*$/ || c ~ /^[[:space:]]*(⏺|❯|›|✻|⎿|●|•|╭|╰|─|>|- )/) break
+          t = t " " c
+        }
+        gsub(/[[:space:]]+/, " ", t)
+        if (!match(t, /you[^a-z ]+ve hit your ([^ ]+ )?([^ ]+ )?([^ ]+ )?limit/)) continue
+        if (substr(t, RSTART, RLENGTH) ~ / fast /) continue
+        t = substr(t, RSTART + RLENGTH)
+        if (!match(t, /[^a-z]resets([^a-z]|$)/)) { if (t !~ /·/) continue; lim = 1; return }
+        t = substr(t, RSTART); sub(/^[^a-z]*/, "", t)
+        if (c = index(t, "·")) t = substr(t, 1, c - 1)
+        if (c = index(t, ")")) t = substr(t, 1, c)
+        sub(/ $/, "", t); lim = 1; res = t; return
+      }
+    }
+    function low(i,   t) { t = l[i]; gsub(/│/, " ", t); return tolower(t) }
+    { l[NR] = $0 }
+    /^([[:space:]]|│)*(❯|›)/ { p = NR }
+    /[─╌]/ { t = $0; gsub(/[[:space:]]/, "", t); if (t ~ /^(─|╌)(─|╌)(─|╌)(─|╌)+$/) r = NR }
+    /[Hh]it|imit/ { w = NR }
+    END {
+      m = menu(); words = 0; pr = "-"; lim = 0; res = ""
+      if (w > 0 && w > NR - 15) {
+        t = ""; for (i = (NR > 15) ? NR - 14 : 1; i <= NR; i++) t = t l[i] "\n"
+        if (t ~ /hit your limit|hit your .* limit|[Ll]imit reached|reached your usage limit/) words = 1
+      }
+      if (w > 0 && w > NR - 15) limit()
+      if (!m && p > 0 && p > NR - 6) { t = l[p]; c = (t ~ /^([[:space:]]|│)*❯/) ? "c" : "x"
+        if (t !~ /^([[:space:]]|│)*(❯|›)[[:space:]]*\//) pr = c }
+      print m, words, pr, lim, res
+    }' <<<"$1"
 }
 
 # squad never answers a seat's question or permission prompt, so it types nothing into a seat that shows a
@@ -924,7 +969,7 @@ wait_end() { # <record> <its first line>: remove the hook's record, but only the
 }
 # The caller asks only when herdr does not show the seat blocked. The caller's agent list and the seat's screen are used
 # when given (one read of each for a seat in a watch tick).
-owner_wait_open() { # <seat> [<agents json> [<its screen text>]]: its hook recorded a dialog (seats/<seat>.owner-wait) and nothing the seat did later says it is over
+owner_wait_open() { # <seat> [<agents json> [<its screen text> [<its look>]]]: its hook recorded a dialog (seats/<seat>.owner-wait) and nothing the seat did later says it is over
   local w="$TEAM_DIR/seats/$1.owner-wait" at nr bat now i fat="" ft="" agents=${2:-} text wl=""
   [ -f "$w" ] || return 1
   { IFS= read -r wl <"$w"; } 2>/dev/null || true; read -r at _ nr _ <<<"$wl" || true
@@ -937,7 +982,7 @@ owner_wait_open() { # <seat> [<agents json> [<its screen text>]]: its hook recor
      && { [ -n "$agents" ] || agents=$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}'); } \
      && [ "$(seat_state "$agents" "$1")" != working ] \
      && { if [ $# -ge 3 ]; then text=$3; else text=$(pane_text "$1"); fi; } \
-     && case "${S_KIND[$i]}" in claude|codex) pane_ready "${S_KIND[$i]}" "$text" ;; *) false ;; esac; then
+     && case "${S_KIND[$i]}" in claude|codex) look_ready "${S_KIND[$i]}" "${4:-$(screen_look "$text")}" ;; *) false ;; esac; then
     { read -r fat ft <"$w.free"; } 2>/dev/null || true
     if [ "$fat" != "$at" ] || ! [[ "$ft" =~ ^[0-9]+$ ]]; then put "$w.free" "$at $now"
     elif [ $((now - ft)) -ge "$OWNER_WAIT_AGAIN" ]; then
@@ -952,36 +997,6 @@ owner_wait_open() { # <seat> [<agents json> [<its screen text>]]: its hook recor
   if [[ "${bat:-}" =~ ^[0-9]+$ ]] && [ "$bat" -gt "$at" ]; then return 1; fi
   [[ "${nr:-}" =~ ^[0-9]+$ ]] || return 0
   ! awk -v n="$nr" -v s="$1" "$LEDGER_AWK"'NR > n && D ~ / / && S == s && E ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|BLOCKED|CONTRACT|SEEN|WAIT_OWNER|MERGE|CANDIDATE|RULE|CONSULT)$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null
-}
-limit_words() { # <screen text>: the last lines show words of a usage limit: enough for the owner's alert; what holds a seat is limit_resets
-  case "$(printf '%s\n' "$1" | tail -15)" in *"hit your limit"*|*"hit your "*" limit"*|*"limit reached"*|*"Limit reached"*|*"reached your usage limit"*) return 0 ;; esac
-  return 1
-}
-
-limit_resets() { # <screen text> -> the "resets ..." text of a limit (empty when it has none), or fail. Only Claude Code's own line counts,
-  # at the start of a line: "You've hit your [3 words at most] limit · resets 3pm", also wrapped by a narrow pane; never a message, a quote or a bullet
-  printf '%s\n' "$1" | tail -15 | awk '
-    { gsub(/│/, " "); l[NR] = tolower($0) }
-    END {
-      for (i = NR; i >= 1; i--) {
-        if (l[i] !~ /^[[:space:]]*(⎿[[:space:]]*)?you[^a-z ]+ve hit/) continue
-        t = l[i]
-        for (k = i + 1; k <= NR && k <= i + 4 && t !~ /[^a-z]resets[^a-z].*[0-9]/; k++) {
-          if (l[k] ~ /^[[:space:]]*$/ || l[k] ~ /^[[:space:]]*(⏺|❯|›|✻|⎿|●|•|╭|╰|─|>|- )/) break
-          t = t " " l[k]
-        }
-        gsub(/[[:space:]]+/, " ", t)
-        if (!match(t, /you[^a-z ]+ve hit your ([^ ]+ )?([^ ]+ )?([^ ]+ )?limit/)) continue
-        if (substr(t, RSTART, RLENGTH) ~ / fast /) continue
-        t = substr(t, RSTART + RLENGTH)
-        if (!match(t, /[^a-z]resets([^a-z]|$)/)) { if (t !~ /·/) continue; print ""; exit 0 }
-        t = substr(t, RSTART); sub(/^[^a-z]*/, "", t)
-        if (c = index(t, "·")) t = substr(t, 1, c - 1)
-        if (c = index(t, ")")) t = substr(t, 1, c)
-        sub(/ $/, "", t); print t; exit 0
-      }
-      exit 1
-    }'
 }
 day_epoch() { # <YYYY-MM-DD HH:MM:SS> -> that local time as an epoch
   date -j -f '%Y-%m-%d %H:%M:%S' "$1" +%s 2>/dev/null || date -d "$1" +%s 2>/dev/null
@@ -1015,13 +1030,16 @@ limit_end() { # <epoch of the sighting> <the resets text> -> when the limit ends
   fi
   echo $(($1 + 3600))
 }
-limit_now() { # <seat> <screen text>: it is at a limit that is not over. The first sighting is kept (seats/<seat>.limit: "<epoch> <the resets text>")
-  # while the words are there; a screen that cannot be read does not end it
-  local f="$TEAM_DIR/seats/$1.limit" t at="" old="" now; now=$(date +%s)
+limit_now() { # <seat> <its screen's look> <its screen text>: it is at a limit that is not over. The first sighting is kept (seats/<seat>.limit:
+  # "<epoch> <the resets text>") while the words are there; a screen that cannot be read does not end it
+  local f="$TEAM_DIR/seats/$1.limit" w lim t at="" old="" now
+  read -r _ w _ lim t <<<"$2"
+  [ "$lim" = 1 ] || [ -e "$f" ] || return 1   # the common path: no limit, and none on record
   { read -r at old <"$f"; } 2>/dev/null || true
   [[ "$at" =~ ^[0-9]+$ ]] || at=""
-  if [ -n "$2" ]; then
-    t=$(limit_resets "$2") || { [ -z "$at" ] || limit_words "$2" || rm -f "$f"; return 1; }
+  now=$(date +%s)
+  if [ -n "$3" ]; then
+    if [ "$lim" != 1 ]; then [ "$w" = 1 ] || rm -f "$f"; return 1; fi
     if [ -z "$at" ] || [ "$old" != "$t" ]; then
       at=$now; old=$t; mkdir -p "$TEAM_DIR/seats" 2>/dev/null && put "$f" "$at $t" 2>/dev/null || true
     fi
@@ -1034,23 +1052,23 @@ limit_now() { # <seat> <screen text>: it is at a limit that is not over. The fir
 # shows a usage limit that is not over. ready: idle at its prompt. starting: none of these, with no prompt yet (also a command that is
 # stranded in its input line). unknown: herdr did not answer.
 seat_now() { # <seat> [<agents json> [<its screen text>]] -> its state, one word
-  local agents=${2:-} st text i kind=""
+  local agents=${2:-} st text look i kind=""
   [ -n "$agents" ] || agents=$(herdr_team agent list 2>/dev/null) || agents=""
   st=$(seat_state "$agents" "$1" 2>/dev/null) || st=""
   case "$st" in "") echo unknown; return 0 ;; blocked) echo dialog; return 0 ;; esac
   if [ $# -ge 3 ]; then text=$3; else text=$(pane_text "$1"); fi
-  if has_menu "$text"; then echo dialog; return 0; fi   # also when herdr does not list the seat: its pane shows an agent that asks
+  look="0 0 -"; [ -z "$text" ] || look=$(screen_look "$text")
+  case "$look" in 1*) echo dialog; return 0 ;; esac   # also when herdr does not list the seat: its pane shows an agent that asks
   case "$st" in off) echo stopped; return 0 ;; esac
-  if owner_wait_open "$1" "$agents" "$text"; then echo dialog; return 0; fi
-  case "$st" in working) [ ! -e "$TEAM_DIR/seats/$1.limit" ] || limit_now "$1" "$text" || true; echo busy; return 0 ;; esac   # (only its sighting ends)
+  if owner_wait_open "$1" "$agents" "$text" "$look"; then echo dialog; return 0; fi
+  case "$st" in working) echo busy; return 0 ;; esac
   # a seat that limit_fallback switched to another model goes on below the old words (watchdog_tick ends the mark with them)
-  if [ ! -e "$TEAM_DIR/observer/.watchdog/fallback-$1" ] && limit_now "$1" "$text"; then echo limit; return 0; fi
+  if [ ! -e "$TEAM_DIR/observer/.watchdog/fallback-$1" ] && limit_now "$1" "$look" "$text"; then echo limit; return 0; fi
   i=$(seat_index "$1") && kind=${S_KIND[$i]}
   # the prompt line of claude and codex is there at work too: with another herdr state it does not say that they are free
   case "$st:$kind" in idle:*|"done":*) ;; *:claude|*:codex) kind="" ;; esac
-  if [ -n "$kind" ] && pane_ready "$kind" "$text"; then echo ready; else echo starting; fi
+  if [ -n "$kind" ] && look_ready "$kind" "$look"; then echo ready; else echo starting; fi
 }
-seat_dialog() { [ "$(seat_now "$@")" = dialog ]; }   # <seat> [<agents json> [<its screen text>]]: for a trouble or an alarm; a sender asks seat_may_type
 
 # What may be typed into a seat, as data: <states> <purpose>. message: a notice, a rule, a note (herdr refuses a name it
 # does not list, so a message to a stopped seat types nothing and fails). task: a dispatch. command: /clear, /model, /exit.
@@ -1147,14 +1165,10 @@ lead_lines_tick() { # the kept lines, oldest first; the first that is not sent e
   done
 }
 
-pane_ready() { # <kind> <screen text>: it shows the agent's ready prompt and no menu
-  local mark cur
-  case "$1" in claude) mark='❯' ;; codex) mark='›' ;; *) return 0 ;; esac
-  # ready: the input line is empty, or holds only the agent's grey hint text; never a leftover "/clear"
-  cur=$(input_line "$2")
-  ! has_menu "$2" && printf '%s' "$cur" | grep -qE "^[[:space:]│]*$mark" \
-    && ! printf '%s' "$cur" | grep -qE "^[[:space:]│]*${mark}[[:space:]]*/"
+look_ready() { # <kind> <a screen's look>: it shows the agent's ready prompt and no menu (screen_look); a kind squad does not know is always ready
+  case "$1:$2" in claude:"0 "?" c"*|codex:"0 "?" x"*) return 0 ;; claude:*|codex:*) return 1 ;; esac
 }
+pane_ready() { look_ready "$1" "$(screen_look "$2")"; }   # <kind> <screen text>
 wait_ready() { # <seat> <kind> <seconds>: the pane shows the agent's ready prompt and no menu
   local seat=$1 kind=$2 end
   end=$(( $(date +%s) + $3 ))
@@ -1508,7 +1522,7 @@ cmd_dispatch() {
   clear=$(clear_cmd "$kind")
   if [ "$clear" != "-" ]; then
     seat_send command "$seat" "$clear" || { if held; then return 0; fi; die "could not reach $seat ($SEAT_NOW)."; }
-    sleep 2
+    sleep "${SQUAD_MODEL_WAIT:-2}"
     if ! wait_for_state "$seat" "$DISPATCH_WAIT" idle "done"; then
       # a dialog opened after the clear: the task waits for its answer, it has not failed
       if ! seat_may_type command "$seat" && held; then return 0; fi
@@ -1524,7 +1538,7 @@ cmd_dispatch() {
     elif [ -f "$mark" ]; then model=$(seat_model_arg "$i"); rm -f "$mark"; fi
     if [ -n "$model" ]; then
       seat_send command "$seat" "/model $model" || { if held; then return 0; fi; }
-      sleep 2; wait_for_state "$seat" "$DISPATCH_WAIT" idle "done" || true
+      sleep "${SQUAD_MODEL_WAIT:-2}"; wait_for_state "$seat" "$DISPATCH_WAIT" idle "done" || true
     fi
   fi
   # the seat must be at its own prompt, with no menu open (Gas Town: WaitForRuntimeReady)
@@ -1534,16 +1548,16 @@ cmd_dispatch() {
   fi
   # logged before the task is sent: a fast seat's report can never come before its dispatch
   [ "$started" = 1 ] || task_guards "$role" DISPATCH "$task"   # again: the plan may have changed during the waits above
-  local tag rc end; tag=$(usage_tag); end=$(( $(date +%s) + 5 ))
+  local tag rc tries=$((DISPATCH_WAIT < 5 ? DISPATCH_WAIT : 5)); tag=$(usage_tag)
   dispatch_line() {
     reassign_commit "$seat" "$task"; rm -f "$TEAM_DIR/seats/$seat.note"
     [ "$role" != reviewer ] || put "$TEAM_DIR/seats/$seat.review" "$task $rfile"   # its verdict reads this report
     log_event "$seat" "$task" DISPATCH "$([ "${CONTRACT_TEXT:-0}" = 1 ] && printf 'contract=1 ')round=$round${model:+ model=$model} $tag"
   }
-  # one look decides, logs and sends; a screen that is being drawn, or one failed answer of herdr, is asked again for 5 s
+  # one look decides, logs and sends; a screen that is being drawn, or one failed answer of herdr, is asked again, 5 times at most
   while :; do
     rc=0; SEAT_SENDING=dispatch_line seat_send task "$seat" "$text" || rc=$?
-    case "$rc:$SEAT_NOW" in 2:starting|2:unknown) [ "$(date +%s)" -lt "$end" ] || break; sleep 1 ;; *) break ;; esac
+    case "$rc:$SEAT_NOW" in 2:starting|2:unknown) [ "$tries" -gt 0 ] || break; tries=$((tries - 1)); sleep 1 ;; *) break ;; esac
   done
   if [ "$rc" = 2 ]; then
     if held; then return 0; fi
@@ -2734,7 +2748,7 @@ cmd_statusline() {
 # A seat that stops on a sign-in error, a prompt, or simply stops working with a
 # task open sends no message. The watch loop finds it, shows it in red, writes
 # one line to events.log and tells the lead once (hive: 72 min unseen).
-seat_trouble() { # <agents json> <index> <open task or ""> [<the seat's screen text>] -> dead|login|blocked|stalled|""
+seat_trouble() { # <agents json> <index> <open task or ""> [<the seat's screen text> <its state (seat_now)>] -> dead|login|blocked|stalled|""
   local json=$1 i=$2 task=$3 name state text since now f
   name=${S_NAME[$i]}
   state=$(seat_state "$json" "$name")
@@ -2745,7 +2759,7 @@ seat_trouble() { # <agents json> <index> <open task or ""> [<the seat's screen t
   if [ $# -ge 4 ]; then text=$4; else text=$(pane_text "$name"); fi
   case "$(printf '%s\n' "$text" | tail -12)" in *"Please run /login"*|*"API Error: 401"*|*"API Error: 403"*|*"OAuth token has expired"*|*"Invalid API key"*) echo login; return 0 ;; esac
   # a seat that shows a dialog is blocked, never stalled: in a narrow pane herdr shows a seat with a question as idle
-  if [ "$state" = blocked ] || seat_dialog "$name" "$json" "$text"; then rm -f "$f"; echo blocked; return 0; fi   # and its stall clock starts again after the dialog
+  if [ "$state" = blocked ] || [ "${5:-$(seat_now "$name" "$json" "$text")}" = dialog ]; then rm -f "$f"; echo blocked; return 0; fi   # and its stall clock starts again after the dialog
   [ -n "$task" ] || { rm -f "$f"; return 0; }
   # busy, not stalled: the seat's own heavy run is alive, or it waits in the heavy queue or on background work
   if seat_busy "$name"; then rm -f "$f"; return 0; fi
@@ -2784,11 +2798,11 @@ alert_trouble() { # <index> <trouble> <task>: once per seat and kind
   if tell_lead "[squad] $name is $kind${task:+ on $task}: $hint. (Notification: first finish what you were doing.)"; then rm -f "$f.untold"; else : >"$f.untold"; fi
 }
 
-idle_dev_check() { # <index> <state> <open task> <agents json> <the seat's screen text>: a dev with nothing to do (GUPP: work on the hook gets run)
+idle_dev_check() { # <index> <state> <open task> <its state (seat_now)>: a dev with nothing to do (GUPP: work on the hook gets run)
   local name=${S_NAME[$1]} f a now since
   f="$TEAM_DIR/observer/.idle/$name"; a="$TEAM_DIR/observer/.idle/$name.told"
   [ "$IDLE_MINUTES" -gt 0 ] || return 0
-  if [ -n "$3" ] || [ "$2" = working ] || [ "$2" = off ] || seat_busy "$name" || seat_dialog "$name" "$4" "$5"; then rm -f "$f" "$a" "$a.owner"; return 0; fi
+  if [ -n "$3" ] || [ "$2" = working ] || [ "$2" = off ] || seat_busy "$name" || [ "$4" = dialog ]; then rm -f "$f" "$a" "$a.owner"; return 0; fi
   mkdir -p "$(dirname "$f")"; now=$(date +%s)
   [ -f "$f" ] || echo "$now" >"$f"
   since=$(cat "$f")
@@ -3442,7 +3456,7 @@ watchdog_tick() {
     name=${S_NAME[$i]}; st=$(seat_state "$agents" "$name")
     case "$st" in off|working) owner_alert_end "limit-$name"; continue ;; esac   # a seat at work is not stopped (its screen may only show the words)
     text=$(herdr_team agent read "$name" --source visible 2>/dev/null | tail -15) || continue   # no read: decide nothing
-    limit_words "$text" || limit_resets "$text" >/dev/null || { rm -f "$mk/limit-$name" "$mk/fallback-$name"; owner_alert_end "limit-$name"; continue; }
+    case "$(screen_look "$text")" in "0 0 "?" 0"*|"1 0 "?" 0"*) rm -f "$mk/limit-$name" "$mk/fallback-$name"; owner_alert_end "limit-$name"; continue ;; esac   # neither the words nor the line of a limit
     local resets; resets=$(printf '%s' "$text" | grep -oE 'resets [^·)]*' | head -1 || true)
     if [ ! -e "$mk/limit-$name" ]; then
       : >"$mk/limit-$name"; log_event "$name" - LIMIT "${resets:-usage limit}"
@@ -3451,7 +3465,7 @@ watchdog_tick() {
     if [ -n "$LIMIT_FALLBACK" ] && [ "${S_KIND[$i]}" = claude ] && [ ! -e "$mk/fallback-$name" ]; then
       rc=0; seat_press escape "$name" Escape 2>/dev/null || rc=$?
       if [ "$rc" = 0 ]; then
-        sleep 2
+        sleep "${SQUAD_MODEL_WAIT:-2}"
         : >"$mk/fallback-$name"   # first: the words that stay on its screen hold the /model no more
         if seat_send command "$name" "/model $LIMIT_FALLBACK" 2>/dev/null; then
           log_event "$name" - FALLBACK "model=$LIMIT_FALLBACK"
@@ -3503,9 +3517,10 @@ cmd_timed() { # <seconds> -- <command...>: run it, stop it (its whole process gr
 }
 
 watch_once() {
-  local agents_json states="" i n state ev mark color=0 trouble task opens text="" listed=""
+  local agents_json states="" i n state ev mark color=0 trouble task opens text="" listed="" is
   [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && color=1
   agents_json=$(herdr_team agent list 2>/dev/null) || { agents_json='{"result":{"agents":[]}}'; listed=unreadable; }
+  agents_read "$agents_json"
   n=$(seat_count)
   opens=$(open_tasks)
   record_sessions "$agents_json"
@@ -3515,14 +3530,17 @@ watch_once() {
   for ((i = 0; i < n; i++)); do
     state=$(seat_state "$agents_json" "${S_NAME[$i]}")
     trouble=""
-    text=""; [ "$state" = off ] || text=$(pane_text "${S_NAME[$i]}")   # the seat's screen is read once for this tick's checks
+    # the seat's screen is read once for this tick's checks, and one look at it answers them; a seat at work is busy, or
+    # its hook says dialog: its screen is not read
+    text=""; case "$state" in working|off) ;; *) text=$(pane_text "${S_NAME[$i]}") ;; esac
+    is=$(seat_now "${S_NAME[$i]}" "${listed:-$agents_json}" "$text")
     if [ "$up" = 1 ]; then
       task=$(awk -v s="${S_NAME[$i]}" '$1 == s { print $2; exit }' <<<"$opens")
-      trouble=$(seat_trouble "$agents_json" "$i" "$task" "$text")
+      trouble=$(seat_trouble "$agents_json" "$i" "$task" "$text" "$is")
       if [ -n "$trouble" ]; then alert_trouble "$i" "$trouble" "$task"; else rm -f "$TEAM_DIR/observer/.alerted/${S_NAME[$i]}" "$TEAM_DIR/observer/.alerted/${S_NAME[$i]}.untold"; fi
     fi
-    seat_mark "${S_NAME[$i]}" "$(seat_now "${S_NAME[$i]}" "${listed:-$agents_json}" "$text")"
-    [ "$up" = 1 ] && [ "${S_ROLE[$i]}" = dev ] && idle_dev_check "$i" "$state" "$task" "$agents_json" "$text"
+    seat_mark "${S_NAME[$i]}" "$is"
+    [ "$up" = 1 ] && [ "${S_ROLE[$i]}" = dev ] && idle_dev_check "$i" "$state" "$task" "$is"
     case "$state" in working) mark="●" ;; blocked) mark="!" ;; idle|done) mark="○" ;; *) mark="·" ;; esac
     if [ "$color" = 1 ]; then
       case "$state" in working) mark=$'\033[36m●\033[0m' ;; blocked) mark=$'\033[1;31m!\033[0m' ;; esac
