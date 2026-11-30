@@ -1,5 +1,5 @@
 # 045 · The seat state machine: one answer to "may squad type into this seat now?"
-Status: Built. Approved (val3ntin-ch, 27 Nov 2026: "add best solution for our squad based on the
+Status: Done — awaiting PR review. Approved (val3ntin-ch, 27 Nov 2026: "add best solution for our squad based on the
 findings ... begin")
 Size: M (≤ 1 day)
 
@@ -18,11 +18,11 @@ busy, dialog, limit, stopped) and their transitions, and every sender asks it on
 
 ## Done when
 - [x] Every function that sends keys to a seat calls `seat_may_type` (a grep check in CI).
-- [ ] A seat on a dialog, a permission prompt, a limit screen or a menu gets no keys; the
+- [x] A seat on a dialog, a permission prompt, a limit screen or a menu gets no keys; the
       sender queues or logs `DISPATCH_WAIT` with the seat state in the message. For a limit
       this is for Claude seats with squad's hooks (decided below).
 - [x] `squad state --seats` prints each seat's state and how long it has been in it.
-- [ ] `test/smoke.sh` passes in CI, with one test per state that fails before the change.
+- [x] `test/smoke.sh` passes in CI, with one test per state that fails before the change.
 
 ## Plan
 - Starts after 039b, reusing its table reader.
@@ -53,19 +53,24 @@ Smoke tests with the stand-in herdr screens for each state.
   for 60 minutes.
 
 ## Verification
-Independent verifier on 6a1bdf3 (30 Nov 2026), the fourth round: READY for code and CI (1328 of 1328 on Ubuntu,
-macOS with bash 5 and with bash 3.2), and one open decision for val3ntin-ch (above). Claude Code's hooks were
-not run live; a `/model` or `/login` typed by the owner may not end a hold before the next prompt or its end time.
+Independent verifier on 18e75b9 (30 Nov 2026), the fifth round: READY, no defect found. It differs from 3388aaf
+only in this file; CI on 3388aaf: 1329 of 1329 on Ubuntu and on macOS.
 
 | Item | Result |
 |---|---|
 | 1: every sender asks the table; a check in CI finds a raw call (planted ones are found) | PASS |
 | 2: a dialog, a permission prompt, a menu, a limit of a hooked Claude seat gets no key; the sender queues or says the state | PASS |
-| 2: Codex, OpenCode and unhooked Claude seats at a limit | open decision |
+| 2: Codex, OpenCode and unhooked Claude seats at a limit: code, README and the decision agree | PASS |
 | 3: `squad state --seats` | PASS |
-| 4: one test per state that failed before (99 of the block's checks fail on the base) | PASS |
-| A busy service (429, "not your usage limit") and fast mode hold nothing; another seat's limit line holds nothing | PASS |
-| Nothing lost or typed twice: restart notes, notices, queued tasks at a limit | PASS |
-| Cost: a watch tick 303 processes (main 352), a notice 40 (40), a dispatch 156 (160) | measured by the builder, not by the verifier |
-| Mutations (about 30 in four rounds; the survivors got a test) | PASS |
+| 4: CI; one test per state that fails before the change (by reading: `seat_now` is not on the base) | PASS |
+| The last test line (6a1bdf3..3388aaf): run with stubs, it fails without the guard it names | PASS |
+| Scope "Out": no herdr interface, no new rule per agent kind | PASS |
 | No secrets, no personal data, no data of a live team | PASS |
+
+Not verified: Claude Code's hooks and herdr live; the process counts (measured by the builder: a watch tick 303, main 352;
+a notice 40, main 40; a dispatch 156, main 160); "99 of the block's checks fail on the base" and the mutations of earlier rounds
+(not run again). A `/model` or `/login` typed by the owner may not end a hold before the next prompt or its end time.
+Notes, not blocking: the table is state to purpose and event to state, each with its own small reader, not 039's transition form;
+the CI check finds a missing guard, not a guard whose answer is ignored (the behaviour tests do); `templates/roles/lead.md`
+names only a dialog where `squad notify` now also skips a limit and an unknown seat; if the planner goes to a dialog
+between the check and the send, `PLAN_START` is logged and the message names no state (nothing is typed, as before).
