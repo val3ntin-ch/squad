@@ -3640,7 +3640,7 @@ ev31() { local k=0; until grep -q "$1" .team/events.log; do k=$((k + 1)); [ "$k"
 q31() { echo working >"$tmp/state"; MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch dev-a "$1" >/dev/null 2>&1 || true; }
 printf 'x\n' >.team/reports/T-311-contract.md; printf 'x\n' >.team/reports/T-312-contract.md; printf 'x\n' >.team/reports/T-313-contract.md
 q31 T-311; q31 T-312
-echo working >"$tmp/state"; MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch tester CANDIDATE-31 >/dev/null 2>&1 || true
+MOCK_TESTER=working MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch tester CANDIDATE-31 >/dev/null 2>&1 || true
 check "031 (verifier): a candidate waits in the tester's queue" grep -q ' tester CANDIDATE-31 DISPATCH_QUEUED' .team/events.log
 "$squad" "done" lead CANDIDATE-31 WITHDRAWN >/dev/null 2>&1 || true
 check "031 (verifier): the queued dispatch of a withdrawn candidate is removed, and an event says so" ev31 ' tester CANDIDATE-31 DISPATCH_DROPPED withdrawn'
@@ -3674,6 +3674,15 @@ sed "s/^  \${SEAT_SENDING:-:} || return 3/  [ \"\$1\" != task ] || '$(printf '%s
 reset_log; MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 "$tmp/sd31/bin/squad" dispatch dev-a T-317 >"$tmp/o31" 2>&1 || true
 check "031 (CodeRabbit): a withdrawal after the look at the seat stops the send" sh -c "grep -q ' lead T-317 WITHDRAWN' .team/events.log && grep -q 'withdrawn' '$tmp/o31' && ! grep -q ' dev-a T-317 DISPATCH round' .team/events.log && ! grep -q 'Task T-317 is yours' '$MOCK_LOG'"
 check "031 (CodeRabbit): and its lock is free" test ! -e .team/.withdraw.lock
+# withdrawn during the waits, and the last look finds a dialog: nothing is queued again, the task has no holder
+printf 'x\n' >.team/reports/T-318-contract.md
+sed "s/^  seat_may_type \"\$1\" \"\$2\" || return 2/  [ \"\$1\" != task ] || { '$(printf '%s' "$squad" | sed 's/[&|\/]/\\&/g')' done lead T-318 WITHDRAWN >\/dev\/null 2>\&1; SEAT_NOW=dialog; return 2; }\n&/" "$here/../bin/squad" >"$tmp/sd31/bin/squad"
+reset_log; MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 "$tmp/sd31/bin/squad" dispatch dev-a T-318 >"$tmp/o31" 2>&1 || true
+check "031 (review): a withdrawal before a refused last look queues nothing" sh -c "grep -q ' lead T-318 WITHDRAWN' .team/events.log && grep -q 'withdrawn' '$tmp/o31' && ! grep -q ' dev-a T-318 DISPATCH' .team/events.log"
+# the same for a queued delivery: dropped, not failed
+printf 'x\n' >.team/reports/T-319-contract.md; sed 's/ T-318 WITHDRAWN/ T-319 WITHDRAWN/; s/SEAT_NOW=dialog; return 2/SEAT_NOW=starting; return 2/' "$tmp/sd31/bin/squad" >"$tmp/sd31/bin/squad.2"; cat "$tmp/sd31/bin/squad.2" >"$tmp/sd31/bin/squad"
+reset_log; MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 SQUAD_DISPATCH_QUEUED=1 "$tmp/sd31/bin/squad" dispatch dev-a T-319 >"$tmp/o31" 2>&1 || true
+check "031 (review): a queued delivery of it is dropped, not failed" sh -c "grep -q ' dev-a T-319 DISPATCH_DROPPED withdrawn' .team/events.log && ! grep -q ' dev-a T-319 DISPATCH_FAILED' .team/events.log"
 echo idle >"$tmp/state"
 # a request whose waiter is gone (a restart), for a task withdrawn meanwhile: the lead is not asked to send it again
 mkdir -p .team/seats/dev-a.pending; printf 'squad-request\0dev-a\0T-313\0' >".team/seats/dev-a.pending/1795000000000000000-999999-T-313"

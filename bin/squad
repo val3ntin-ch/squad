@@ -1519,7 +1519,13 @@ cmd_dispatch() {
   fi
   # a seat that shows a dialog or its usage limit gets nothing typed, not the clear and not the task (the trial of 21 Nov
   # 2026: a "/clear" answered a seat's question): the task waits in the queue; a queued delivery goes back to its waiter (exit 75)
+  stop_withdrawn() { # withdrawn during the waits of this dispatch: it ends here, and nothing is queued again
+    request_withdrawn "$task" "$since" || return 0
+    [ "${SQUAD_DISPATCH_QUEUED:-0}" = 1 ] || die "$task was withdrawn meanwhile: not sent."
+    log_event "$seat" "$task" DISPATCH_DROPPED "withdrawn"; exit 0
+  }
   held() { # SEAT_TABLE said no (SEAT_NOW): true when the task waits for the seat; false for the caller's own answer
+    stop_withdrawn
     case "$SEAT_NOW:${SQUAD_DISPATCH_QUEUED:-0}" in dialog:1|limit:1|busy:1|unknown:1) exit 75 ;; dialog:*|limit:*|busy:*) ;; *) return 1 ;; esac
     SQUAD_CONTRACT_DEFERRED=$deferred dispatch_queue "$seat" "$task" "${orig[@]}"
   }
@@ -1528,6 +1534,7 @@ cmd_dispatch() {
     seat_send command "$seat" "$clear" || { if held; then return 0; fi; die "could not reach $seat ($SEAT_NOW)."; }
     sleep "${SQUAD_MODEL_WAIT:-2}"
     if ! wait_for_state "$seat" "$DISPATCH_WAIT" idle "done"; then
+      stop_withdrawn
       # a dialog opened after the clear: the task waits for its answer, it has not failed
       if ! seat_may_type command "$seat" && held; then return 0; fi
       die "$seat did not come back to idle after $clear ($SEAT_NOW; see its pane)."
@@ -1548,7 +1555,7 @@ cmd_dispatch() {
   # the seat must be at its own prompt, with no menu open (Gas Town: WaitForRuntimeReady)
   wait_ready "$seat" "$kind" "$DISPATCH_WAIT" || true
   if [ "${SQUAD_DISPATCH_QUEUED:-0}" != 1 ] && [ "$(seat_state "$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')" "$seat")" = working ]; then
-    SEAT_NOW=busy; SQUAD_CONTRACT_DEFERRED=$deferred dispatch_queue "$seat" "$task" "${orig[@]}"; return 0
+    stop_withdrawn; SEAT_NOW=busy; SQUAD_CONTRACT_DEFERRED=$deferred dispatch_queue "$seat" "$task" "${orig[@]}"; return 0
   fi
   # logged before the task is sent: a fast seat's report can never come before its dispatch
   [ "$started" = 1 ] || task_guards "$role" DISPATCH "$task"   # again: the plan may have changed during the waits above
@@ -1564,12 +1571,9 @@ cmd_dispatch() {
   # one look decides, logs and sends; a screen that is being drawn, or one failed answer of herdr, is asked again, 5 times at most
   while :; do
     rc=0; SEAT_SENDING=dispatch_line seat_send task "$seat" "$text" || rc=$?
+    case "$rc" in 2|3) stop_withdrawn ;; esac
     case "$rc:$SEAT_NOW" in 2:starting|2:unknown) [ "$tries" -gt 0 ] || break; tries=$((tries - 1)); sleep 1 ;; *) break ;; esac
   done
-  if [ "$rc" = 3 ]; then
-    [ "${SQUAD_DISPATCH_QUEUED:-0}" = 1 ] || die "$task was withdrawn meanwhile: not sent."
-    log_event "$seat" "$task" DISPATCH_DROPPED "withdrawn"; return 0
-  fi
   if [ "$rc" = 2 ]; then
     if held; then return 0; fi
     log_event "$seat" "$task" DISPATCH_FAILED "not at its prompt ($SEAT_NOW)"; die "$seat is not at its prompt (a menu, a dialog or its start screen). Read its pane: squad herdr agent read $seat --source visible"
@@ -3860,8 +3864,9 @@ cmd_done() {
     head=$named ;;   # a report that names no commit is evidence for none
   esac
   [ -z "$report" ] || [ -f "$report" ] || say "squad: note — $report does not exist yet; write the report first."
+  local tag; tag=$(usage_tag)   # slow: not under the lock, where a send waits for it
   [ "$role:$status" != lead:WITHDRAWN ] || mutex "$TEAM_DIR/.withdraw.lock"   # against the DISPATCH line of a send (cmd_dispatch)
-  log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$(usage_tag)${DONE_UNTESTED:+ untested=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}"
+  log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$tag${DONE_UNTESTED:+ untested=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}"
   [ "$role:$status" != lead:WITHDRAWN ] || rm -f "$TEAM_DIR/.withdraw.lock"
   [ -z "$culprit" ] || log_event "$seat" "$task" CANDIDATE_FAIL "task=$culprit"
   [ "$seat" = "$LEAD" ] && return 0
