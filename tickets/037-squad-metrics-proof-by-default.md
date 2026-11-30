@@ -1,5 +1,5 @@
 # 037 · `squad metrics`: before/after proof for every squad release
-Status: Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
+Status: Done — awaiting PR review. Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
 Size: M (≤ 1 day)
 
 ## Goal
@@ -16,15 +16,15 @@ shows its numbers before and after, with sample sizes and confounders.
   below).
 
 ## Done when
-- [ ] `squad metrics --by release` prints, per period: active hours, tasks merged, merged per
+- [x] `squad metrics --by release` prints, per period: active hours, tasks merged, merged per
       active hour, changed lines merged per active hour, dispatch-to-merge median and p90,
       review rounds per merged task, share sent back, failed batches, batch PASS median,
       tester FAILs per task, alarms per 10 tasks, tokens per merged task; each with n.
-- [ ] On hive's log it reproduces the study's main table of 23 Nov (P2 to P7) within
+- [x] On hive's log it reproduces the study's main table of 23 Nov (P2 to P7) within
       rounding.
-- [ ] A comparison between two periods prints the p-value of each median difference and
+- [x] A comparison between two periods prints the p-value of each median difference and
       says "too few" when n < 5.
-- [ ] A defect found after a merge is countable: `squad defect <task> "<what>"` logs
+- [x] A defect found after a merge is countable: `squad defect <task> "<what>"` logs
       `DEFECT task=<ID>`, and the metrics show defects per merged task per period.
 - [ ] `test/smoke.sh` passes in CI, with tests on a fixture log.
 
@@ -55,3 +55,17 @@ Fixture logs with hand-counted results; the hive reproduction (item 2) run once 
 - Review, 29 Nov 2026: the alarm STALLED is named SEAT_STALLED since 21 Nov; both count as one
   alarm, so the alarm rows differ from the study's after that date.
 
+## Verification
+Independent verifier on 4b059d8 (30 Nov 2026), the second round: READY except CI, which is checked on the
+pull request before the merge. Its notes (a test for n = 4, the token sentence) are in since then.
+
+| Item | Result |
+|---|---|
+| Scope: `--by release`, `--since`, cuts at installs and at `Period:` decisions, CSV, README | PASS |
+| Out: no dashboards; the only new event is DEFECT | PASS |
+| 1: every metric per period, each with n | PASS |
+| 2: the study's main table, P2, P4 to P7 (numbers above); P1 and P3 flow rows too | PASS |
+| 3: p-value per median difference (equal to the study's, one pair differs by 0.036), "too few" under 5 | PASS |
+| 4: `squad defect` and defects per merged task | PASS |
+| Tests fail without each rule (10 mutations) | PASS |
+| No secrets, no personal data; synthetic fixtures | PASS |
