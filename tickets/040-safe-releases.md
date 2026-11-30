@@ -50,7 +50,7 @@ the team; the watch on the release; `squad version` is the same 25 s after a mer
 `UPGRADE` logged, the version, the role file and the dev's seat file are the new ones, the watch is the same process with a new
 command, each seat keeps its conversation; `squad upgrade v9.0.1`: logged, the version and the files are the old ones.
 Not shown: another team that keeps its release (the check ran in a folder that is no repository; the smoke test has it);
-`squad down` alone leaves no process (the herdr server was stopped too before the look; the agents' own processes were not
+`squad down` alone leaves no process (the herdr server was stopped and the `squad up` terminal ended before the look; the agents' own processes were not
 looked at); a Codex seat; a dispatch after the upgrade; the new start of the watch after the rollback (its command is the same pin
 path); a real tag on GitHub; the folder of the owner's Mac. The script printed 17 PASS; these two are not counted.
 
@@ -63,7 +63,7 @@ sentences of the trial that are corrected above.
 | 1: `install.sh`, the version is the tag, a merge changes no team | PASS |
 | 2: `squad upgrade`, files, watch, `UPGRADE`, rollback | PASS |
 | 3: `docs/RELEASE.md`; 4: `AGENTS.md` | PASS |
-| 5: tests | PASS on 52f45e0; the combined branch in CI |
+| 5: tests | PASS in CI: run 46471931299 on 1d746a2, 1429 of 1429 on three shells |
 | Trial against its raw output | PASS after the correction |
 | The merge of the three branches: nothing lost, one conflict (both test blocks kept) | PASS |
 | No secrets, no personal data, no live team's name or data | PASS |

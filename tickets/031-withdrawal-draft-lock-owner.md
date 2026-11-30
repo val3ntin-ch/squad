@@ -61,7 +61,7 @@ review of the last commit: no findings.
 | 1: a withdrawn task or candidate: the waiter, a delivery, a direct dispatch, the QUEUED line, a lost request, the contract of a dispatch | PASS |
 | 2: the owner; a live owner is never removed, also with an unknown boot; no owner: 1 minute | PASS |
 | 3: two waiters at one abandoned lock | PASS |
-| 4: tests, 39 in the block; seven fixes removed one by one, each fails its test | PASS locally (bash 5 and 3.2); CI on the combined branch |
+| 4: tests, 40 in the block; seven fixes removed one by one, each fails its test | PASS locally (bash 5 and 3.2) and in CI: run 46471931299 on 1d746a2, 1429 of 1429 on three shells |
 | The earlier findings (unknown boot, contract of a withdrawn task, lost contract) are closed, each with a test | PASS |
 | The lines "Known limit" agree with the code; no nested lock | PASS |
 | No secrets, no personal data, no live team's name or data | PASS |

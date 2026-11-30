@@ -85,7 +85,7 @@ Independent verifier on 66ade55 (30 Nov 2026): READY when CI passes on the merge
 | 2: `HERDR_STOPPED` once, exit 1, no `RESUME_FAILED`; a refused resume keeps it | PASS |
 | 3: models; no Fable | PASS |
 | 4: the 20-restart trial (raw output, outputs of each `up`, log and transcripts read) | PASS |
-| 5: tests | PASS on a2954af; the merged code in CI |
+| 5: tests | PASS in CI: run 46471931299 on 1d746a2, 1429 of 1429 on three shells |
 | The merge with 045 (`seat_restart`): both sides kept, no raw sender | PASS |
 | Decisions recorded; no secrets, no personal data, no live team's name | PASS |
 

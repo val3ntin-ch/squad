@@ -3857,11 +3857,11 @@ mv "$tmp/rel.gone" "$tmp/rel.git"
 check "040: squad upgrade alone takes the newest release" sh -c "'$q40' upgrade && test \"\$('$q40' version)\" = 'squad v1.10.0'"
 n40=$(grep -c UPGRADE .team/events.log); "$q40" upgrade v1.10.0 >/dev/null 2>&1 || true
 check "040: an upgrade to the tag that runs already writes no event" test "$(grep -c UPGRADE .team/events.log)" = "$n40"
-git -C "$rel" tag -f v1.0.0 HEAD >/dev/null 2>&1; git -C "$rel" push -qf origin v1.0.0
+c40=$(cksum <"$sh40/v1.0.0/templates/roles/dev.md"); git -C "$rel" tag -f v1.0.0 HEAD >/dev/null 2>&1; git -C "$rel" push -qf origin v1.0.0
 "$q40" upgrade v1.0.0 >/dev/null 2>&1 || true
 check "040: a tag moved later does not change an installed release" sh -c "bash -n '$sh40/v1.0.0/bin/squad' && test \"\$('$q40' version)\" = 'squad v1.0.0'"
 check "040: and the next upgrade still reads the releases" sh -c "'$q40' upgrade && test \"\$('$q40' version)\" = 'squad v1.10.0'"
-git -C "$sh40/repo.git" fetch -qf origin '+refs/tags/*:refs/tags/*'; c40=$(cksum <"$sh40/v1.0.0/templates/roles/dev.md"); "$q40" upgrade v1.0.0 >/dev/null 2>&1 || true
+"$q40" upgrade v1.0.0 >/dev/null 2>&1 || true
 check "040 (CodeRabbit): and its files stay, also when the moved tag is in the cache" sh -c "git -C '$sh40/repo.git' show v1.0.0:templates/roles/dev.md | grep -q 'A rule of v1.10.0' && test \"\$(cksum <'$sh40/v1.0.0/templates/roles/dev.md')\" = '$c40' && test \"\$('$q40' version)\" = 'squad v1.0.0' && '$q40' upgrade v1.10.0"
 git -C "$rel" tag v1.11.0 v1.10.0 2>/dev/null; git -C "$rel" push -q origin v1.11.0; mkdir "$sh40/v1.11.0"
 check "040: a folder that is not a whole release is named, not used" sh -c "! '$q40' upgrade v1.11.0 && '$q40' upgrade v1.11.0 2>&1 | grep -q 'not a whole release' && test -z \"\$(ls '$sh40/v1.11.0')\" && test \"\$('$q40' version)\" = 'squad v1.10.0'"
