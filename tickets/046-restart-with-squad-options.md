@@ -43,8 +43,11 @@ Causes (29 Nov 2026):
 - [ ] A team made from each preset has `--model claude-opus-5-5` for the lead and the planner and
       `escalate_model claude-opus-5-5`; `grep -ri fable bin presets templates README.md docs test`
       finds nothing, except the test that refuses the word.
-- [ ] Real trial on a throwaway team with `resume_agents_on_restore = false`: in 20 restarts one
+- [x] Real trial on a throwaway team with `resume_agents_on_restore = false`: in 20 restarts one
       `squad up` each brings every seat back with its seat file and the same conversation.
+      Evidence (30 Nov 2026, 5f41d55, herdr 0.9.5, three Claude Haiku seats): 20 restarts, the server stopped and `squad up`
+      0 to 8 s after the new socket: 20 of 20 exit 0 in 12 to 13 s, 60 of 60 seats with their seat file, one conversation per
+      seat in all 20, 0 `RESUME_FAILED`, 0 fresh starts, 0 bare seats.
 - [ ] `test/smoke.sh` passes in CI, with a test for items 1 to 3 that fails before the change.
 
 ## Plan
