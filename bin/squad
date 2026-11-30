@@ -2103,11 +2103,13 @@ cmd_start_seat() { # <seat>: start one seat in the running team (a seat added to
     *) die "start-seat starts a planner (and its critic), a critic or an observer; for other seats run 'squad up'." ;;
   esac
   START_FAILED=0; start_seat "$i" "$pane"
+  [ "$START_FAILED" != stopped ] || exit 1
   [ "$START_FAILED" = 0 ] || die "$seat did not start: see its pane in the plan tab."
   say "$seat started in its tab."
   local c ci; c=$(first_role critic)
   if [ "${S_ROLE[$i]}" = planner ] && [ -n "$c" ] && [ -z "$(herdr_team agent list 2>/dev/null | jq -r --arg n "$c" '.result.agents[] | select(.name == $n) | .name' | head -1)" ]; then
     ci=$(seat_index "$c"); START_FAILED=0; start_seat "$ci" "$(split "$pane" right "$WT_ROOT/integration" 0.5)"
+    [ "$START_FAILED" != stopped ] || exit 1
     [ "$START_FAILED" = 0 ] || die "$c did not start beside it: close its pane and run squad start-seat $c."
     say "$c started beside it."
   fi
@@ -3177,9 +3179,12 @@ seat_restart() { # <index> <open task> <why>: start the seat again with its full
     seat_send command "$name" "$quit" 2>/dev/null || true
     wait_for_state "$name" "${SQUAD_EXIT_WAIT:-20}" off || { seat_log_event "$name" "${task:--}" SEAT_RESTART_FAILED "it did not exit: $why"; return 1; }
   fi
-  if ! ( HERDR_SOCKET_PATH=$(cat "$TEAM_DIR/herdr.sock" 2>/dev/null || true)
+  local rc=0
+  ( HERDR_SOCKET_PATH=$(cat "$TEAM_DIR/herdr.sock" 2>/dev/null || true)
          if [ -n "$HERDR_SOCKET_PATH" ]; then export HERDR_SOCKET_PATH; else unset HERDR_SOCKET_PATH; fi
-         START_FAILED=0; start_seat "$i" "$pane"; [ "$START_FAILED" = 0 ] ) >/dev/null 2>&1; then
+         START_FAILED=0; start_seat "$i" "$pane"; case "$START_FAILED" in 0) ;; stopped) exit 3 ;; *) exit 1 ;; esac ) >/dev/null 2>&1 || rc=$?
+  [ "$rc" != 3 ] || return 1   # herdr stopped (logged): the seat did not fail
+  if [ "$rc" != 0 ]; then
     seat_log_event "$name" "${task:--}" SEAT_RESTART_FAILED "it did not become ready: $why"
     owner_alert "restart-$name" "squad: $name did not start again" "squad started it again ($why) and it did not become ready. Read its pane, then run squad up."
     return 1
@@ -4422,6 +4427,13 @@ start_agent() { # <herdr agent start args...>
   done
 }
 
+herdr_stopped() { # true: the last start failed because herdr's server is gone, not the seat or its conversation; said and logged once
+  case "$START_ERR" in *'"server_not_running"'*) ;; *) return 1 ;; esac
+  START_FAILED=stopped
+  log_event squad - HERDR_STOPPED "herdr is not running: its server stopped while squad started the seats"
+  say "herdr is not running: its server stopped while squad started the seats. The conversations are kept; run 'squad up' again."
+}
+
 # Name the first-run dialog a stuck agent is showing, from its pane's text.
 explain_stuck() { # <name> <pane> [herdr's error]
   local text; text=$(herdr pane read "$2" 2>/dev/null || true)
@@ -4701,7 +4713,10 @@ start_seat() { # <index> <pane>
   rm -f "$TEAM_DIR/seats/$name.limit"   # a new start: an old report of a usage limit holds nothing
   herdr pane rename "$pane" "$name" >/dev/null 2>&1 || true
   # The agent inherits its identity from the shell environment of its pane.
-  herdr pane run "$pane" "export TEAM_ROLE='$name' TEAM_DIR='$TEAM_DIR' TEAM_BASE='$TEAM_BASE'; clear" >/dev/null
+  START_ERR=$(herdr pane run "$pane" "export TEAM_ROLE='$name' TEAM_DIR='$TEAM_DIR' TEAM_BASE='$TEAM_BASE'; clear" 2>&1) || {
+    if herdr_stopped; then return 0; fi
+    printf '%s\n' "$START_ERR" >&2; START_FAILED=1; return 1
+  }
   # Agent arguments: the seat's own (split on spaces by design), then write
   # access to $TEAM_DIR — it lives outside the seat's worktree, and without it
   # every report, spec or task edit stops on a permission prompt.
@@ -4761,6 +4776,7 @@ start_seat() { # <index> <pane>
   fi
   [ "${#agent_args[@]}" -gt 0 ] && start_args+=(-- "${agent_args[@]}")
   if [ -n "$resume_id" ] && ! start_agent "${start_args[@]}"; then
+    if herdr_stopped; then return 0; fi
     # never start fresh in its place: a fresh seat has lost its context and acts on a blank page. herdr gives the
     # same error for a refused conversation, a dialog and a slow load, so the pane says which one it is.
     log_event "$name" - RESUME_FAILED "the resume of $resume_id did not start; the seat stays stopped"
@@ -4779,6 +4795,7 @@ start_seat() { # <index> <pane>
     else say "  started $name ($kind${args:+ $args})"; fi
     STARTED+=("$name")
   else
+    if herdr_stopped; then return 0; fi
     say "  $name did not become ready."
     STUCK_ON_TRUST=0
     explain_stuck "$name" "$pane" "$START_ERR"
@@ -4810,7 +4827,10 @@ up_from_outside() {
   mkdir -p "$TEAM_DIR"
   if HERDR_SOCKET_PATH=$sock herdr workspace list >/dev/null 2>&1; then
     say "herdr session '$SESSION_NAME' is running: bringing the team up in it."
-    HERDR_SOCKET_PATH=$sock HERDR_ENV=1 SQUAD_HEADLESS=1 "$SQUAD_HOME/bin/squad" up || say "(see the messages above; the session opens anyway)"
+    HERDR_SOCKET_PATH=$sock HERDR_ENV=1 SQUAD_HEADLESS=1 "$SQUAD_HOME/bin/squad" up || {
+      case "$(HERDR_SOCKET_PATH=$sock herdr workspace list 2>&1 || true)" in *'"server_not_running"'*) exit 1 ;; esac   # herdr stopped: said above
+      say "(see the messages above; the session opens anyway)"
+    }
   else
     say "Starting herdr session '$SESSION_NAME'; the team starts in it (log: .team/up.log)."
     ( for _ in $(seq 1 60); do HERDR_SOCKET_PATH=$sock herdr workspace list >/dev/null 2>&1 && break; sleep 1; done
@@ -4845,6 +4865,11 @@ up_lock() { # .team/up.lock -> <pid>: a link, created atomically; a dead owner's
     rm -f "$TEAM_DIR/.up.clean"
   done
   trap '[ "$(readlink "$TEAM_DIR/up.lock" 2>/dev/null)" = "$$" ] && rm -f "$TEAM_DIR/up.lock"' EXIT
+}
+
+bare_seat() { # <agents json> <index>: true when the seat's agent runs without its squad options (said): it gets no brief and no note
+  loads_role "${S_KIND[$2]}" && [ "$(seat_options "$1" "$2")" = no ] || return 1
+  say "  ${S_NAME[$2]} runs without its squad options: herdr restored it. End its agent in its pane when its work is finished, then run 'squad up' again. To stop this for good: resume_agents_on_restore = false in herdr's config.toml ([session])."
 }
 
 cmd_up() {
@@ -4943,6 +4968,7 @@ cmd_up() {
   for ((i = 0; i < n; i++)); do
     name=${S_NAME[$i]}; pane=${PANES[$i]}
     if [ -n "$(jq -r --arg n "$name" '.result.agents[] | select(.name == $n) | .pane_id' <<<"$agents_json")" ]; then
+      ! bare_seat "$agents_json" "$i" || continue
       if is_briefed "$name"; then say "  $name already running"
       else say "  $name already running, not briefed yet"; STARTED+=("$name"); fi
       # resumed by a run that stopped before the restart note was sent (a briefed observer too)
@@ -4954,6 +4980,7 @@ cmd_up() {
     detected=$(jq -r --arg p "$pane" '.result.agents[] | select(.pane_id == $p and .name == null) | .agent' <<<"$agents_json" | head -1)
     if [ -n "$detected" ] && herdr agent rename "$pane" "$name" >/dev/null; then
       say "  adopted the running $detected in $name's pane"
+      ! bare_seat "$(jq --arg p "$pane" --arg n "$name" '(.result.agents[] | select(.pane_id == $p)).name = $n' <<<"$agents_json")" "$i" || continue
       STARTED+=("$name")
       [ ! -f "$TEAM_DIR/seats/$name.resumed" ] || RESUMED+=("$name")   # its start was a resume that timed out
       continue
@@ -4962,6 +4989,7 @@ cmd_up() {
       *" ${S_KIND[$i]} "*) say "  $name waits: answer ${S_KIND[$i]}'s trust dialog once (above), it covers this seat too"; START_FAILED=1; continue ;;
     esac
     start_seat "$i" "$pane"
+    [ "$START_FAILED" != stopped ] || exit 1
   done
 
   if [ "$START_FAILED" = 1 ]; then
