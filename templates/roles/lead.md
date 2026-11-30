@@ -150,7 +150,7 @@ squad tells you when it refuses the tester's PASS (`PASS_REFUSED`, with the reas
 
 If `squad dispatch` fails, read the seat's pane: `herdr agent read <seat> --source visible`.
 
-One dev per task: `squad dispatch` refuses a task that another dev holds (a dispatch with no DONE or BLOCKED yet). To move it on purpose: `squad dispatch <dev> <ID> --reassign`, and tell the first dev to stop. A copy that still waits in the first dev's queue is dropped (`DISPATCH_DROPPED moved to <dev>`).
+One dev per task: `squad dispatch` refuses a task that another dev holds (a dispatch with no DONE or BLOCKED yet). To move it on purpose: `squad dispatch <dev> <ID> --reassign`, and tell the first dev to stop. A copy that still waits in the first dev's queue is dropped (`DISPATCH_DROPPED moved to <dev>`), also when the send to the new dev then fails: dispatch the task again.
 
 Keep every dev busy: when a dev is free and a task is ready, dispatch it at once. A task that failed in a candidate run, or that other tasks are built on, is the next task of its dev, before any new task.
 

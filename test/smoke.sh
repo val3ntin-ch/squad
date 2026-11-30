@@ -3897,6 +3897,37 @@ check "047a (Q18): while squad up runs, a seat that does not run yet is not logg
 check "047a (Q18): and the owner and the lead hear nothing of it" sh -c "! grep -qE 'notification show|agent prompt lead' '$MOCK_LOG'"
 MOCK_AGENTS=$a47 "$squad" watch --once >/dev/null 2>&1 || true
 check "047a (Q18): a seat that does not run after squad up is gone" grep -q ' dev-b T-4761 SEAT_GONE' .team/events.log
+# the review: races, an older squad's waiters, and what the ledger makes of a lost or moved request
+q47 T-4713 --contract; sleep 1
+e47 dev-b T-4714 DISPATCH round=1
+MOCK_ON_PROMPT="case \"\$3:\$4\" in dev-a:/clear) printf '%s dev-b T-4714 DONE x\n' \"\$(date '+%Y-%m-%d %H:%M:%S')\" >>'$tmp/p47/.team/events.log' ;; esac" q47 T-4714 --contract
+"$squad" "done" lead T-4713 WITHDRAWN >/dev/null 2>&1 || true; echo idle >"$tmp/state"
+check "047a (review): a contract whose dev reports DONE during its delivery is dropped" ev47 ' dev-a T-4714 DISPATCH_DROPPED .*DONE'
+sleep 1; check "047a (review): and nothing was sent" sh -c "! grep -q ' dev-a T-4714 DISPATCH contract' .team/events.log"
+free47; mkdir -p "$tmp/b47"; printf '#!/bin/sh\ncase "$*" in *dev-a.dispatching) if mkdir "%s/once" 2>/dev/null; then "%s" queue dev-a first T-4782 >/dev/null 2>&1; fi ;; esac\nexec /bin/ln "$@"\n' "$tmp/b47" "$squad" >"$tmp/b47/ln"; chmod +x "$tmp/b47/ln"
+path47=$PATH; PATH="$tmp/b47:$PATH"; q47 T-4781; PATH=$path47; q47 T-4782; sleep 1; echo idle >"$tmp/state"
+ev47 ' dev-a T-478[12] DISPATCH round' || true
+check "047a (review): a waiter looks at its place again when it has the delivery lock" sh -c "test -d '$tmp/b47/once' && grep -E ' dev-a T-478[12] DISPATCH round' .team/events.log | head -1 | grep -q T-4782"
+"$squad" "done" lead T-4781 WITHDRAWN >/dev/null 2>&1 || true; ev47 ' dev-a T-4781 DISPATCH_DROPPED' || true; free47
+q47 T-4783; q47 T-4784; q47 T-4785; sleep 1
+for t in T-4785 T-4784 T-4783 T-4783; do "$squad" queue dev-a first "$t" >/dev/null 2>&1 || echo "$t" >>"$tmp/bad47"; done
+check "047a (review): the last one moved is the first, also within one second, and a second move of it is no error" sh -c "test ! -e '$tmp/bad47' && test \"\$('$squad' queue dev-a | awk '{ printf \"%s \", \$2 }')\" = 'T-4783 T-4784 T-4785 '"
+sleep 300 & old47=$!; printf 'squad-request 0\0dev-a\0T-4786\0' >".team/seats/dev-a.pending/1795000000000000000-$old47-T-4786"
+check "047a (review): a waiter of an older squad is not moved: it cannot follow, and the message says what to do" sh -c "! '$squad' queue dev-a first T-4786 >'$tmp/o47' 2>&1 && grep -q 'older squad' '$tmp/o47' && test -e .team/seats/dev-a.pending/1795000000000000000-$old47-T-4786"
+kill "$old47"; wait "$old47" 2>/dev/null || true; rm -f ".team/seats/dev-a.pending/1795000000000000000-$old47-T-4786"
+for t in T-4783 T-4784 T-4785; do "$squad" "done" lead $t WITHDRAWN >/dev/null 2>&1 || true; ev47 " dev-a $t DISPATCH_DROPPED" || true; done; free47
+echo working >"$tmp/state"; MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=8 SQUAD_DISPATCH_QUEUE_WAIT=4 "$squad" dispatch dev-a T-4787 >/dev/null 2>&1 || true; sleep 2; "$squad" queue dev-a first T-4787 >/dev/null 2>&1 || true
+ev47 ' dev-a T-4787 DISPATCH_FAILED' || true; sleep 1; MOCK_DYNAMIC=1 "$squad" watch --once >/dev/null 2>&1 || true
+check "047a (review): a waiter that ends after a move takes its file along: no second message says it was lost" sh -c "grep -q ' dev-a T-4787 DISPATCH_FAILED' .team/events.log && ! grep -q ' dev-a T-4787 DISPATCH_LOST' .team/events.log && ! ls .team/seats/dev-a.pending | grep -q T-4787"
+sleep 300 & old47=$!; : >"$SQUAD_HEAVY_DIR/queue/000099999999-$old47-dev-z@other"
+"$squad" heavy dev-b T-4788 -- true >/dev/null 2>&1 & hv47=$!
+check "047a (review): a dev keeps its place before a later run of an older squad's team" ev47 ' dev-b T-4788 HEAVY_START'
+kill "$old47"; wait "$old47" "$hv47" 2>/dev/null || true
+check "047a (review): the lead's role file names the command by its full path" grep -qF "/bin/squad queue <seat>" .team/roles/lead.md
+"$squad" permissions >/dev/null 2>&1 || true
+check "047a (review): a Codex lead may run it" grep -qF '"queue"' "$CODEX_HOME/rules/default.rules"
+MOCK_DYNAMIC=1 "$squad" "done" dev-b T-4789 BLOCKED >/dev/null 2>&1 || true; sleep 1; e47 lead T-4789 QUEUE_FIRST dev-a; MOCK_DYNAMIC=1 "$squad" watch --once >/dev/null 2>&1 || true
+check "047a (review): a move in a queue is no answer to a report" test -e .team/observer/.notices/T-4789.dev-b
 # S-71: a task that moved to another dev is not sent to the first one from its queue
 cd "$tmp"; "$squad" new p47b >/dev/null 2>&1; cd p47b; reset_log
 printf 'seat lead claude lead -\nseat dev-a claude dev -\nseat dev-b claude dev -\nupgrade off\n' >.team/team.conf
@@ -3907,7 +3938,12 @@ echo idle >"$tmp/state"; check "047a (S-71): the next one in its queue goes out"
 check "047a (S-71): the moved task was not sent to it" sh -c "! grep -q ' dev-a T-4771 DISPATCH round' .team/events.log"
 free47; e47 dev-a T-4772 DONE x; q47 T-4773; e47 lead T-4773 REASSIGNED "dev-b -> dev-a"; echo idle >"$tmp/state"
 check "047a (S-71): a move to the seat drops nothing" ev47 ' dev-a T-4773 DISPATCH round'
-free47; rm -f "$tmp/state"; unset SQUAD_HEAVY_DIR; [ -z "$keep47" ] || export SQUAD_HEAVY_DIR="$keep47"
+free47
+e47 dev-a T-4774 DISPATCH_QUEUED waits; e47 lead T-4774 REASSIGNED "dev-a -> dev-b"; e47 dev-a T-4774 DISPATCH_DROPPED moved to dev-b; e47 dev-b T-4774 DISPATCH round=1; e47 dev-b T-4774 DISPATCH_FAILED could not send
+check "047a (review): a moved task whose send failed is free when the first dev had only a queued copy" sh -c "'$squad' state T-4774 | grep -qx 'holders' && ! '$squad' dispatch dev-b T-4774 2>&1 | grep -q 'is with'"
+e47 dev-a T-4775 DISPATCH_QUEUED waits; e47 dev-a T-4775 DISPATCH_LOST x
+check "047a (review): a lost request holds its task no longer" sh -c "'$squad' state T-4775 | grep -qx 'holders' && ! '$squad' dispatch dev-b T-4775 2>&1 | grep -q 'is with'"
+rm -f "$tmp/state"; unset SQUAD_HEAVY_DIR; [ -z "$keep47" ] || export SQUAD_HEAVY_DIR="$keep47"
 # ---- 040: a live team runs a tagged squad; an upgrade and a rollback are one command ----
 cd "$tmp"; git init -q --bare -b main rel.git; git clone -q rel.git rel 2>/dev/null; cd rel; git checkout -q -b main 2>/dev/null || true
 cp -R "$here/../bin" "$here/../templates" "$here/../presets" "$here/../install.sh" .

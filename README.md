@@ -373,7 +373,7 @@ Add a `planner` seat (and a `critic` seat, GPT) to team.conf, then `squad start-
 - The cheap seats collect the evidence and watch; the expensive seat only decides.
 - Failing work never reaches the review.
 - Tasks own named files, so devs never collide; the brief names the consumers, so a change does not break a neighbour unseen.
-- One heavy run at a time, through `squad heavy`: first come, first served, with an owner and a time limit. Parallel full runs on one machine make every run slower and turn slow tests into false failures.
+- One heavy run at a time, through `squad heavy`: the tester's run first, then first come, first served, with an owner and a time limit. Parallel full runs on one machine make every run slower and turn slow tests into false failures.
 - Findings are written per class, and a fix round from round 4 runs on the stronger model.
 - The lead reacts to events instead of polling. squad tells it when a seat finishes or gets into trouble.
 
