@@ -3144,7 +3144,7 @@ cp "$tmp/conf42" .team/team.conf; mv "$tmp/plan42b" .team/PLAN.md 2>/dev/null ||
 check "039b: the README has exactly that diagram" sh -c "'$squad' state --diagram >'$tmp/dia39'; test -s '$tmp/dia39' && awk '/^stateDiagram-v2/ { p = 1 } p && /^\`\`\`/ { exit } p' '$here/../README.md' | cmp - '$tmp/dia39'"
 # ---- 037 · squad metrics: numbers counted by hand on a synthetic log ----------
 cd "$tmp"; "$squad" new m37 >/dev/null 2>&1; cd m37; reset_log
-printf 'seat lead claude lead -\nseat dev-a claude dev -\nseat dev-b claude dev -\nseat tester claude tester -\nseat observer claude observer -\nseat rev codex reviewer dev-a\nupgrade off\n' >.team/team.conf
+printf 'seat lead claude lead -\nseat dev-a claude dev -\nseat dev-b claude dev -\nseat tester claude tester -\nseat observer claude observer -\nseat rev codex reviewer dev-a\nseat integration claude critic -\nupgrade off\n' >.team/team.conf
 cp "$here/fixtures/metrics.log" .team/events.log
 printf 'day1|2026-11-01 00:00:00|2026-11-02 00:00:00\nday2|2026-11-02 00:00:00|2026-11-03 00:00:00\n' >"$tmp/per37"
 "$squad" metrics --periods "$tmp/per37" --no-tokens --csv "$tmp/m37.csv" >"$tmp/m37.out" 2>&1 || true
@@ -3187,7 +3187,8 @@ t37=$(TZ=UTC date -r "$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-01 09:10:00' +%s
 c37() { printf '{"type":"event_msg","timestamp":"%s","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":%s},"last_token_usage":%s}}}\n' "$t37" "$1" "$2"; }
 { c37 5 '{"input_tokens":900000,"cached_input_tokens":800000,"output_tokens":100000}'; c37 5 '{"input_tokens":900000,"cached_input_tokens":800000,"output_tokens":100000}'; c37 6 null; } >"$CODEX_HOME/sessions/2026/12/01/rollout-x-bbb.jsonl"
 # a session of the seat's own worktree that squad did not record, one older than the period, and one of another folder
-wt37=$(printf '%s' "$(git worktree list --porcelain | sed -n '1s/^worktree //p')-team/tester" | tr -c 'A-Za-z0-9\n' '-'); mkdir -p "$CLAUDE_CONFIG_DIR/projects/$wt37/ddd/subagents" "$CLAUDE_CONFIG_DIR/projects/other"
+wt37=$(printf '%s' "$(git worktree list --porcelain | sed -n '1s/^worktree //p')-team/tester" | tr -c 'A-Za-z0-9\n' '-'); int37=${wt37%tester}integration; mkdir -p "$CLAUDE_CONFIG_DIR/projects/$int37"; u37 "$t37" m11 9000000 0 >"$CLAUDE_CONFIG_DIR/projects/$int37/fff.jsonl"   # the shared folder: not a seat of its own
+mkdir -p "$CLAUDE_CONFIG_DIR/projects/$wt37/ddd/subagents" "$CLAUDE_CONFIG_DIR/projects/other"
 u37 "$t37" m7 500000 0 >"$CLAUDE_CONFIG_DIR/projects/$wt37/ccc.jsonl"; u37 "$t37" m8 250000 0 >"$CLAUDE_CONFIG_DIR/projects/$wt37/ddd/subagents/agent.jsonl"; u37 "$t37" m9 9000000 0 >"$CLAUDE_CONFIG_DIR/projects/other/eee.jsonl"
 find "$CLAUDE_CONFIG_DIR" "$CODEX_HOME" -name '*.jsonl' -exec touch -t 202612020000 {} +   # the period of this log is in the future
 u37 "$t37" m10 9000000 0 >"$CLAUDE_CONFIG_DIR/projects/$wt37/old.jsonl"; touch -t 202611010000 "$CLAUDE_CONFIG_DIR/projects/$wt37/old.jsonl"
@@ -3199,11 +3200,13 @@ check "037 (review): changed lines of a task id with letters, and no stash" test
 check "037 (review): a batch starts at the tester's dispatch; a withdrawn one is left out" sh -c "test '$(o37 failed_batches)|$(o37 batch_pass_median_min)' = '0 of 1|10.00'"
 check "037 (review): every alarm kind counts; a withdrawn task is not open; approve to merge" sh -c "test '$(o37 alarms_per_10_merged)|$(o37 dispatch_to_merge_still_open)|$(o37 approve_to_merge_median_min)' = '30.00|0|10.00'"
 check "037 (review): the observer's other lines are no work either" test "$(o37 active_hours)" = 0.53
-check "037 (review): tokens: the last record of a call, each Codex total once, odd records skipped, with the seats measured" sh -c "test '$(o37 tokens_per_merged_million)|$(o37 tokens_seats_measured)' = '4.8|3 of 6'"
+check "037 (review): tokens: the last record of a call, each Codex total once, odd records skipped, with the seats measured" sh -c "test '$(o37 tokens_per_merged_million)|$(o37 tokens_seats_measured)' = '4.8|3 of 7'"
 check "037 (verifier): tokens per active hour" test "$(o37 tokens_per_active_hour_million)" = 9
 rm -rf "$CLAUDE_CONFIG_DIR" "$CODEX_HOME"; "$squad" metrics --periods "$tmp/per37" --csv "$tmp/o37.csv" >/dev/null 2>&1 || true
-check "037 (review): tokens that were not measured are never 0" sh -c "test '$(o37 tokens_per_merged_million)|$(o37 tokens_seats_measured)' = '-|0 of 6'"
+check "037 (review): tokens that were not measured are never 0" sh -c "test '$(o37 tokens_per_merged_million)|$(o37 tokens_seats_measured)' = '-|0 of 7'"
 unset CLAUDE_CONFIG_DIR CODEX_HOME; git stash drop -q
+: >"$tmp/empty37"; check "037 (CodeRabbit): a periods file with no period is a message" sh -c "'$squad' metrics --periods '$tmp/empty37' 2>&1 | grep -q 'squad metrics: no period in'"
+printf 'a|2026-12-01|2026-12-02\na|2026-12-02|2026-12-03\n' >"$tmp/dup37"; check "037 (CodeRabbit): two periods with one name are refused" sh -c "'$squad' metrics --periods '$tmp/dup37' 2>&1 | grep -q \"squad metrics: two periods are named 'a'\""
 check "037 (review): a missing periods file is a message" sh -c "'$squad' metrics --periods '$tmp/none37' 2>&1 | grep -q 'squad metrics: cannot read'"
 # periods by release: a checkout of squad with its own reflog
 mkdir -p "$tmp/sq37/bin"; cp "$here/../bin/squad" "$here/../bin/squad-metrics.py" "$tmp/sq37/bin/"; cp -R "$here/../presets" "$here/../templates" "$tmp/sq37/"; ( cd "$tmp/sq37" && git init -q && git add -A && git commit -qm a && git commit -q --allow-empty -m b && GIT_COMMITTER_DATE='2026-12-01 09:09:00' git reset -q --soft HEAD~1 && GIT_COMMITTER_DATE='2026-12-01 09:10:00' git reset -q --soft HEAD )
@@ -3239,6 +3242,8 @@ printf 'ans|2026-12-05 00:00:00|2026-12-06 00:00:00\n' >"$tmp/per37a"; "$squad" 
 check "037 (verifier): the lead's answer after a reviewer verdict, with n" test "$(grep -E '^lead_answer' "$tmp/a37.csv" | tr '\n' ' ')" = "lead_answer_median_min,7.00 lead_answer_n,2 "
 check "037 (verifier): and it is compared" sh -c "'$squad' metrics --periods '$tmp/per37a' --no-tokens --compare ans ans | grep -q '^lead answer: too few (n=2, n=2)'"
 cp "$tmp/k37b" .team/events.log
+printf '## D-002 · Start\n- Time: 2026-11-04 00:00\n- Period: start\n' >.team/DECISIONS.md
+check "037 (CodeRabbit): a decision's period named start does not take the place of the first one" sh -c "'$squad' metrics --by release --no-tokens | head -1 | grep -qE ' start .* start \\(2\\)'"
 check "037: --since leaves out what came before" sh -c "'$squad' metrics --since 2026-11-04 --no-tokens | grep -E '^tasks_merged ' | grep -qE ' 6\$'"
 printf '## D-001 · Fast gate\n- Time: 2026-11-04 00:00\n- Question: x\n- Period: fast gate\n- Status: final\n' >.team/DECISIONS.md
 check "037: --by release cuts at a decision marked with Period" sh -c "'$squad' metrics --by release --no-tokens | head -1 | grep -q 'fast gate'"
