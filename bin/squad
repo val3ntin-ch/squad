@@ -1092,9 +1092,9 @@ seat_may_type() { # <purpose> <seat> [<agents json> [<its screen text>]]: SEAT_T
   done <<<"$SEAT_TABLE"
   return 1
 }
-seat_send() { # <purpose> <seat> <text> [herdr options...]: the only prompt that squad types. 2: SEAT_TABLE does not allow it now (SEAT_NOW); 1: herdr refused it
+seat_send() { # <purpose> <seat> <text> [herdr options...]: the only prompt that squad types. 3: the caller's line says no; 2: SEAT_TABLE does not allow it now (SEAT_NOW); 1: herdr refused it
   seat_may_type "$1" "$2" || return 2
-  ${SEAT_SENDING:-:}   # the caller's line in the log: after the look, before the prompt
+  ${SEAT_SENDING:-:} || return 3   # the caller's line in the log: after the look, before the prompt
   herdr_team agent prompt "${@:2}" >/dev/null || return 1
 }
 seat_press() { # <purpose> <seat> <key>: the only key that squad presses; returns as seat_send
@@ -1553,20 +1553,23 @@ cmd_dispatch() {
   # logged before the task is sent: a fast seat's report can never come before its dispatch
   [ "$started" = 1 ] || task_guards "$role" DISPATCH "$task"   # again: the plan may have changed during the waits above
   local tag rc tries=$((DISPATCH_WAIT < 5 ? DISPATCH_WAIT : 5)); tag=$(usage_tag)
-  dispatch_line() {
+  dispatch_line() {   # the last look at a withdrawal and the DISPATCH line are one step (cmd_done takes the same lock): a withdrawal is before it, and stops it, or after it
+    mutex "$TEAM_DIR/.withdraw.lock"
+    if request_withdrawn "$task" "$since"; then rm -f "$TEAM_DIR/.withdraw.lock"; return 1; fi
     reassign_commit "$seat" "$task"; rm -f "$TEAM_DIR/seats/$seat.note"
     [ "$role" != reviewer ] || put "$TEAM_DIR/seats/$seat.review" "$task $rfile"   # its verdict reads this report
     log_event "$seat" "$task" DISPATCH "$([ "${CONTRACT_TEXT:-0}" = 1 ] && printf 'contract=1 ')round=$round${model:+ model=$model} $tag"
+    rm -f "$TEAM_DIR/.withdraw.lock"
   }
   # one look decides, logs and sends; a screen that is being drawn, or one failed answer of herdr, is asked again, 5 times at most
   while :; do
-    if request_withdrawn "$task" "$since"; then
-      [ "${SQUAD_DISPATCH_QUEUED:-0}" = 1 ] || die "$task was withdrawn meanwhile: not sent."
-      log_event "$seat" "$task" DISPATCH_DROPPED "withdrawn"; return 0
-    fi
     rc=0; SEAT_SENDING=dispatch_line seat_send task "$seat" "$text" || rc=$?
     case "$rc:$SEAT_NOW" in 2:starting|2:unknown) [ "$tries" -gt 0 ] || break; tries=$((tries - 1)); sleep 1 ;; *) break ;; esac
   done
+  if [ "$rc" = 3 ]; then
+    [ "${SQUAD_DISPATCH_QUEUED:-0}" = 1 ] || die "$task was withdrawn meanwhile: not sent."
+    log_event "$seat" "$task" DISPATCH_DROPPED "withdrawn"; return 0
+  fi
   if [ "$rc" = 2 ]; then
     if held; then return 0; fi
     log_event "$seat" "$task" DISPATCH_FAILED "not at its prompt ($SEAT_NOW)"; die "$seat is not at its prompt (a menu, a dialog or its start screen). Read its pane: squad herdr agent read $seat --source visible"
@@ -3857,7 +3860,9 @@ cmd_done() {
     head=$named ;;   # a report that names no commit is evidence for none
   esac
   [ -z "$report" ] || [ -f "$report" ] || say "squad: note — $report does not exist yet; write the report first."
+  [ "$role:$status" != lead:WITHDRAWN ] || mutex "$TEAM_DIR/.withdraw.lock"   # against the DISPATCH line of a send (cmd_dispatch)
   log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$(usage_tag)${DONE_UNTESTED:+ untested=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}"
+  [ "$role:$status" != lead:WITHDRAWN ] || rm -f "$TEAM_DIR/.withdraw.lock"
   [ -z "$culprit" ] || log_event "$seat" "$task" CANDIDATE_FAIL "task=$culprit"
   [ "$seat" = "$LEAD" ] && return 0
   # ticket 033: a sent-back task's fix goes to the reviewer before the next candidate (squad candidate refuses it until then)

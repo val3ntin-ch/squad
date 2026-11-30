@@ -3668,6 +3668,13 @@ echo idle >"$tmp/state"; reset_log; ( for k in $(seq 1 60); do grep -q 'agent pr
 MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch dev-a T-315 >"$tmp/o31" 2>&1 || true; wait
 check "031 (review): a direct dispatch is stopped too, with the reason" sh -c "grep -q 'withdrawn' '$tmp/o31' && ! grep -q ' dev-a T-315 DISPATCH round' .team/events.log"
 echo idle >"$tmp/state"
+# withdrawn between the look at the seat and the DISPATCH line
+printf 'x\n' >.team/reports/T-317-contract.md; mkdir -p "$tmp/sd31/bin"; cp -R "$here/../templates" "$here/../presets" "$tmp/sd31/"
+sed "s/^  \${SEAT_SENDING:-:} || return 3/  [ \"\$1\" != task ] || '$(printf '%s' "$squad" | sed 's/[&|\/]/\\&/g')' done lead T-317 WITHDRAWN >\/dev\/null 2>\&1\n&/" "$here/../bin/squad" >"$tmp/sd31/bin/squad"; chmod +x "$tmp/sd31/bin/squad"
+reset_log; MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 "$tmp/sd31/bin/squad" dispatch dev-a T-317 >"$tmp/o31" 2>&1 || true
+check "031 (CodeRabbit): a withdrawal after the look at the seat stops the send" sh -c "grep -q ' lead T-317 WITHDRAWN' .team/events.log && grep -q 'withdrawn' '$tmp/o31' && ! grep -q ' dev-a T-317 DISPATCH round' .team/events.log && ! grep -q 'Task T-317 is yours' '$MOCK_LOG'"
+check "031 (CodeRabbit): and its lock is free" test ! -e .team/.withdraw.lock
+echo idle >"$tmp/state"
 # a request whose waiter is gone (a restart), for a task withdrawn meanwhile: the lead is not asked to send it again
 mkdir -p .team/seats/dev-a.pending; printf 'squad-request\0dev-a\0T-313\0' >".team/seats/dev-a.pending/1795000000000000000-999999-T-313"
 printf '%s dev-a T-313 DISPATCH_QUEUED waits for dev-a to be free\n%s lead T-313 WITHDRAWN\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(date '+%Y-%m-%d %H:%M:%S')" >>.team/events.log

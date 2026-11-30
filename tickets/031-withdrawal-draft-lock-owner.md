@@ -44,5 +44,6 @@ One smoke test per "Done when" item, each failing before the change.
 - The owner of a lock is its process, machine and boot. The network name is not used: it changes with the network.
 - Known limits, safe (a lock stays, the message names the file to delete): a process number used again in the same
   boot; a crash between the two lines of a removal (`<lock>.break` stays); a claim that cannot be read.
-- Known limit: a withdrawal written between the last look and the send (no wait between them) is not seen.
+- A withdrawal and the DISPATCH line exclude each other (one short lock): a withdrawal is before the line and stops the send,
+  or after it, and the task was sent. A withdrawal written by hand in the log does not take the lock.
 - A boot that cannot be read (a Codex sandbox on macOS) is unknown, not another boot: the process decides.
