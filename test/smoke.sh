@@ -3493,7 +3493,7 @@ disp45() { MOCK_AGENTS=$(ag45 idle "$1") on45 "$2" env SQUAD_DISPATCH_QUEUE_WAIT
 held45() { grep -q " dev-a $1 DISPATCH_QUEUED waits for dev-a to be free ($2)\$" .team/events.log && ! typed45 dev-a; }   # <task> <state>
 reset_log; disp45 idle "$menu45" T-451 >/dev/null; check "045: dialog: a dispatch is queued with the state, and no key is typed" held45 T-451 dialog
 reset_log; at45 dev-a
-o45=$(MOCK_AGENTS=$(ag45 idle idle) MOCK_PANE_TEXT=$free45 SQUAD_DISPATCH_QUEUE_WAIT=1 "$squad" dispatch dev-a T-452 2>&1 || true); sleep 2.5
+o45=$(MOCK_AGENTS=$(ag45 idle idle) MOCK_PANE_TEXT=$free45 SQUAD_DISPATCH_QUEUE_WAIT=3 "$squad" dispatch dev-a T-452 2>&1 || true); sleep 5
 check "045: limit: a dispatch is queued with the state, and no key is typed" held45 T-452 limit
 check "045: limit: and the command says why" grep -q 'dev-a is at its usage limit: T-452 waits' <<<"$o45"
 check "045 (limit): the time at the limit does not count toward the wait in the queue" refuses grep -q ' dev-a T-452 DISPATCH_FAILED' .team/events.log

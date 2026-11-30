@@ -1601,7 +1601,9 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
         D ~ / / && S == s && K == t && (E == "DISPATCH_NOT_STARTED" || E == "DISPATCH_FAILED") && k == c { ok = 0 }
         END { exit !ok }' 
     }
-    while t0=$(date +%s); [ "$t0" -lt "$end" ]; do
+    st=""; t0=$(date +%s)
+    # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
+    while t1=$(date +%s); [ "$st" != limit ] || end=$((end + t1 - t0)); t0=$t1; [ "$t0" -lt "$end" ]; do
       [ -d "$TEAM_DIR" ] || exit 0   # the team is gone (deleted, or a test's folder): nothing to send to
       if sent; then log_event "$seat" "$task" DISPATCH_DROPPED "already sent or done"; exit 0; fi
       ag=$(herdr_team agent list 2>/dev/null) || ag=unreadable
@@ -1626,7 +1628,6 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
           fi ;;
       esac   # working, a dialog, a usage limit, off: wait
       sleep "${SQUAD_QUEUE_POLL:-15}"
-      [ "$st" != limit ] || end=$(( end + $(date +%s) - t0 ))   # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
     done
     log_event "$seat" "$task" DISPATCH_FAILED "still busy after $((DISPATCH_QUEUE_WAIT / 60)) min in the queue"
     tell_lead "[squad] $task waited $((DISPATCH_QUEUE_WAIT / 60)) min for $seat (${st:-$SEAT_NOW}) and was not sent." || keep=1
