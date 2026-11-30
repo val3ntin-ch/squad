@@ -269,10 +269,10 @@ stateDiagram-v2
 | State | Meaning |
 |---|---|
 | `ready` | herdr shows the seat idle, and its screen shows its prompt. |
-| `busy` | herdr shows the seat at work. |
+| `busy` | herdr shows the seat at work (a sender also looks for a menu on its screen; the watch does not read the screen of a seat at work). |
 | `starting` | The seat runs, and its screen shows no free prompt. A command that stays in its input line counts too. |
 | `dialog` | One of the signs of a dialog says so (see "The board"). |
-| `limit` | The seat does not work, and the last lines of its screen show a usage limit that is not over. |
+| `limit` | The seat's own hook reported a usage limit, and it is not over. |
 | `stopped` | herdr does not list the seat. |
 | `unknown` | herdr did not answer. |
 
@@ -284,9 +284,9 @@ stateDiagram-v2
 | task (a dispatch) | `ready` |
 | command (`/clear`, `/model`, `/exit`) | `ready`, `starting` |
 | enter (submits a prompt that stays in the input line) | `ready`, `busy`, `starting` |
-| escape (`limit_fallback`, after the watch saw the words of a limit) | `limit`, `ready`, `starting` |
+| escape (`limit_fallback`, after the hook reported a limit, or the watch saw the words of one on its screen) | `limit`, `ready`, `starting` |
 
-`seat_send` and `seat_press` are the only functions that type into a seat, and both ask the table first. A dispatch that the table holds back goes into the seat's queue; its `DISPATCH_QUEUED` line ends with the state (`waits for dev-a to be free (limit)`). A usage limit is Claude Code's own line at the start of a line of the screen: "You've hit your … limit" (3 words at most before "limit"), then `·` or "resets"; a narrow pane can wrap it. A message, a quote or a bullet with these words is none, and "fast limit" is none. `squad` keeps the first time it saw the limit, with the resets text, in `.team/seats/<seat>.limit`. The limit is over at the first clock time of that text (`3pm`, `3:30am`, `15:30`; the machine's own time zone) after the first sighting. A text with a date or with no readable time is over after 60 minutes. So is a clock time more than 5 hours ahead (the length of a usage window): it had passed before the first look. A screen that cannot be read does not end a limit. The time at a limit does not count toward the wait of a queued dispatch. Then the seat counts as `ready`, also with the words still on its screen, and the next message or dispatch starts it again. The state also ends when the words are gone, or when `limit_fallback` switched the seat to another model. A new resets text is a new limit. The alert to you about a usage limit still needs only the words. The other commands keep the message for later, or print the state and send nothing.
+`seat_send` and `seat_press` are the only functions that type into a seat, and both ask the table first. A dispatch that the table holds back goes into the seat's queue; its `DISPATCH_QUEUED` line ends with the state (`waits for dev-a to be free (limit)`). The state `limit` comes only from the seat itself: when its turn ends on a usage limit, its hook (`StopFailure`, `rate_limit`, and a text that names the limit and its reset: a busy service has the same error) writes `.team/seats/<seat>.limit` with the time and the resets text of the event. No words on a screen make a limit, so a seat that quotes one is not held. The limit is over at the first clock time of that text (`3pm`, `3:30am`, `15:30`; the machine's own time zone) when that is 5 hours ahead at most, the length of a usage window. A later time, a date or no readable time is over after 60 minutes. It also ends at once when a prompt is submitted, a turn ends, the session starts again, herdr shows the seat at work, squad starts the seat again, or `limit_fallback` switches it. Then the seat counts as `ready`, also with the words still on its screen, and the next message or dispatch starts it again. The time at a limit does not count toward the wait of a queued dispatch. Not covered: a seat with no hooks (Codex, OpenCode, a Claude seat started without its squad settings) is never `limit`; squad types into it as before. The alert to you about a usage limit, and the fallback, take the hook's report or the words on the screen. The other commands keep the message for later, or print the state and send nothing.
 
 `squad watch` keeps each seat's state in `.team/seats/<seat>.state` and writes it only when it changes. `squad state --seats` prints each seat, its state at the last check of the watch, and how long it has been in it.
 
