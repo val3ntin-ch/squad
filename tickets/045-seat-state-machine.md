@@ -1,0 +1,33 @@
+# 045 · The seat state machine: one answer to "may squad type into this seat now?"
+Status: Approved (val3ntin-ch, 27 Nov 2026: "add best solution for our squad based on the
+findings ... begin")
+Size: M (≤ 1 day)
+
+## Goal
+Every place that types into a seat builds its own check (`has_menu`, `input_line`,
+`pane_ready`, limit and dialog checks); "never type into a dialog" was fixed site by site in
+7 commits since 25 Oct. After this ticket one module holds the seat states (starting, ready,
+busy, dialog, limit, stopped) and their transitions, and every sender asks it once.
+
+## Scope
+- In: a seat transition table in the same form as 039's; one `seat_may_type <seat>` answer
+  used by dispatch, notices, clear and restart; `SEAT_*` events written through it;
+  smoke tests.
+- Out (not in this ticket): squad's own herdr interface (architecture candidate 4, later);
+  the screen rules per agent kind (candidate 3).
+
+## Done when
+- [ ] Every function that sends keys to a seat calls `seat_may_type` (a grep check in CI).
+- [ ] A seat on a dialog, a permission prompt, a limit screen or a menu gets no keys; the
+      sender queues or logs `DISPATCH_WAIT` with the seat state in the message.
+- [ ] `squad state --seats` prints each seat's state and how long it has been in it.
+- [ ] `test/smoke.sh` passes in CI, with one test per state that fails before the change.
+
+## Plan
+- Starts after 039b, reusing its table reader.
+
+## Tests
+Smoke tests with the stand-in herdr screens for each state.
+
+## Assumptions & open questions
+- None.

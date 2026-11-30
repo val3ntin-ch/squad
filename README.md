@@ -173,7 +173,7 @@ Switch tabs with herdr's `prefix 1`…`9` (or `prefix n` / `prefix p`); `prefix 
 
 Every seat shows ● working, ○ idle, ! blocked or · off, and its trouble in red (a seat whose own heavy run is alive, or that waits in the heavy queue or, with a task open, for its own background work, is busy: never stalled, never idle): `dead` (its agent is gone), `login` (a sign-in error), `blocked` (a prompt or a question: herdr shows it `blocked`, or the seat shows a dialog by one of the signs below), `stalled` (an open task and no work for `stall_minutes`). A seat that shows a dialog is `blocked`, never `stalled` and never idle: the lead's line says that the seat waits for your answer and that squad queues any dispatch to it, and you get the one "waits for you" notification. Each trouble is written to `events.log` under the watch's own event name (`SEAT_DEAD`, `SEAT_LOGIN`, `SEAT_BLOCKED`, `SEAT_STALLED`; a plain `BLOCKED` is only what a seat reports with `squad done`, so the watch's finding never closes a seat's task) and told to the lead once.
 
-The watch also acts on each seat by itself, also while other seats work. squad never answers a seat's question or permission prompt; it only tells you (a herdr notification, and an operating-system notification with `notify_os on`). It types nothing into a seat that shows a dialog. A seat shows a dialog when any of three signs says so: herdr shows it `blocked`; a Claude seat's hook recorded a permission request or a question that is still open (herdr shows a seat with a question as `idle` in a narrow pane and as `blocked` in a wide one); or its visible screen shows a menu. The screen sign is the shape of a dialog, not its words: a dialog footer ("Esc to cancel", "Enter to select", also wrapped by a narrow pane) in the last lines below the last horizontal rule, or a selected numbered row (`❯ 1. …`) as the last prompt-marked line with the next numbered row below it. The words of a dialog in a seat's last message, or in an echoed prompt, are no sign: an idle seat is not held because of them. For such a seat, `squad dispatch` types no `/clear` and no task: the task waits in the seat's queue (`DISPATCH_QUEUED`), the command says "<seat> shows a dialog or a question: <task> waits and is sent when it is answered", and the task goes out when the dialog is gone. squad's own messages to the lead (a seat in trouble, an idle dev, a team stall, a queued dispatch that was not sent, a `squad done` notice, `squad feedback`, a consult result) wait and go out at a later tick. `squad notify` skips such a seat and prints its name, `squad plan` refuses, and with `limit_fallback` such a seat is not switched to the other model (you are told).
+The watch also acts on each seat by itself, also while other seats work. squad never answers a seat's question or permission prompt; it only tells you (a herdr notification, and an operating-system notification with `notify_os on`). It types nothing into a seat that shows a dialog or its usage limit (see "The states of a seat"). A seat shows a dialog when any of three signs says so: herdr shows it `blocked`; a Claude seat's hook recorded a permission request or a question that is still open (herdr shows a seat with a question as `idle` in a narrow pane and as `blocked` in a wide one); or its visible screen shows a menu. The screen sign is the shape of a dialog, not its words: a dialog footer ("Esc to cancel", "Enter to select", also wrapped by a narrow pane) in the last lines below the last horizontal rule, or a selected numbered row (`❯ 1. …`) as the last prompt-marked line with the next numbered row below it. The words of a dialog in a seat's last message, or in an echoed prompt, are no sign: an idle seat is not held because of them. For such a seat, `squad dispatch` types no `/clear` and no task: the task waits in the seat's queue (`DISPATCH_QUEUED`), the command says "<seat> shows a dialog or a question: <task> waits and is sent when it is answered", and the task goes out when the dialog is gone. squad's own messages to the lead (a seat in trouble, an idle dev, a team stall, a queued dispatch that was not sent, a `squad done` notice, `squad feedback`, a consult result) wait and go out at a later tick. `squad notify` skips such a seat and prints its name and state, `squad plan` refuses, and with `limit_fallback` such a seat is not switched to the other model (you are told).
 
 - **A seat waits for you.** A Claude seat's hooks report a permission request or a question at once; any seat that herdr shows `blocked` for 5 minutes is reported from its screen. The notification names the seat, its task and the first line of the question. The hook's record ends when the dialog is over: the tool call it asked for ended (it ran or it failed; another call of the same tool, in parallel or in a subagent, does not end it), the seat's turn ended, a prompt was submitted or the session started again. A record older than 2 minutes also ends when the seat ended a turn or reported after it. Escape closes a dialog and no hook runs, so the seat's screen can also end a record: when the record is older than 20 seconds, herdr does not show the seat `blocked`, and the screen shows the seat's prompt line and no menu on two checks at least 10 seconds apart, the record ends, your alert for that wait ends, and a queued dispatch goes out. A screen that cannot be read, or shows anything else, keeps the record. A seat with no record that herdr shows idle while its screen shows a menu is reported after 5 minutes, like a `blocked` seat. A turn that ends on a usage limit or a sign-in error is reported at once. The hooks start the notification in the background and return, so the seat's dialog does not wait for it.
 - **A seat is stuck.** A `stalled` seat or a seat with a sign-in error is told to you, not only to the lead.
@@ -257,6 +257,34 @@ stateDiagram-v2
   objected --> changes: any SENT_BACK
   merged --> [*]
 ```
+
+### The states of a seat
+
+`squad` asks one function, `seat_now`, for the state of a seat. Nothing else decides whether squad may type into it.
+
+| State | Meaning |
+|---|---|
+| `ready` | herdr shows the seat idle, and its screen shows its prompt. |
+| `busy` | herdr shows the seat at work. |
+| `starting` | The seat runs, and its screen shows no free prompt. A command that stays in its input line counts too. |
+| `dialog` | One of the signs of a dialog says so (see "The board"). |
+| `limit` | The seat does not work, and the last lines of its screen show a usage limit. |
+| `stopped` | herdr does not list the seat. |
+| `unknown` | herdr did not answer. |
+
+`SEAT_TABLE` in `bin/squad` says as data what may be typed in which state:
+
+| Purpose | States |
+|---|---|
+| message (a notice, a rule, a note) | `ready`, `busy`, `starting`, `stopped` (herdr refuses a seat that it does not list, so nothing is typed) |
+| task (a dispatch) | `ready` |
+| command (`/clear`, `/model`, `/exit`) | `ready`, `starting` |
+| enter (submits a prompt that stays in the input line) | `ready`, `busy`, `starting` |
+| escape (`limit_fallback`) | `limit` |
+
+`seat_send` and `seat_press` are the only functions that type into a seat, and both ask the table first. A dispatch that the table holds back goes into the seat's queue; its `DISPATCH_QUEUED` line ends with the state (`waits for dev-a to be free (limit)`). A seat leaves `limit` when the words are gone from the last 15 lines of its screen, or when `limit_fallback` switched it to another model. The other commands keep the message for later, or print the state and send nothing.
+
+`squad watch` keeps each seat's state in `.team/seats/<seat>.state` and writes it only when it changes. `squad state --seats` prints each seat, its state at the last check of the watch, and how long it has been in it.
 
 ### The fast gate and the nightly full run
 
