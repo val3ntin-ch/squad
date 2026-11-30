@@ -15,26 +15,30 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: test (ubuntu-latest), os: ubuntu-latest, bash: "" }
+          - { name: test (ubuntu-latest), os: ubuntu-latest, bash: /usr/bin/bash, version: 5 }
           # macOS runs the whole suite once for each bash, at the same time: one after the other took over 45 min
-          - { name: macos (bash 5), os: macos-latest, bash: "" }
-          - { name: macos (bash 3.2), os: macos-latest, bash: /bin/bash }   # macOS ships bash 3.2: squad must work with it
+          - { name: macos (bash 5), os: macos-latest, bash: /opt/homebrew/bin/bash, version: 5 }
+          - { name: macos (bash 3.2), os: macos-latest, bash: /bin/bash, version: 3 }   # macOS ships bash 3.2: squad must work with it
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45   # one run takes about 25 min on macOS
     steps:
       - uses: actions/checkout@v4
       - name: Tools
         run: |
-          if [ "$RUNNER_OS" = macOS ]; then brew install shellcheck jq
+          if [ "$RUNNER_OS" = macOS ]; then brew install shellcheck jq bash
           else sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck jq; fi
       - name: shellcheck
         run: shellcheck -S warning bin/squad install.sh test/smoke.sh
       - name: smoke test
         env:
           TEST_BASH: ${{ matrix.bash }}
+          TEST_VERSION: ${{ matrix.version }}
         run: |
-          if [ -n "$TEST_BASH" ]; then mkdir -p "$RUNNER_TEMP/b" && ln -sf "$TEST_BASH" "$RUNNER_TEMP/b/bash"; export PATH="$RUNNER_TEMP/b:$PATH"; fi
-          bash -c 'bash --version | head -1 && bash test/smoke.sh'
+          mkdir -p "$RUNNER_TEMP/b" && ln -sf "$TEST_BASH" "$RUNNER_TEMP/b/bash"; export PATH="$RUNNER_TEMP/b:$PATH"
+          bash --version | head -1
+          # the run is the proof for this version: until 1 Dec 2026 the macOS run "with bash 5" ran on 3.2
+          test "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" = "$TEST_VERSION"
+          bash test/smoke.sh
 
   # the branch protection asks for this name: it is green only when both macOS runs are
   macos:

@@ -127,5 +127,5 @@ so the seat was busy with short turns only; the waiting times on a live team.
 ## Verification (047a, fresh verifier, commit 8dc7135, 1 Dec 2026)
 READY apart from CI. Each 047a item PASS; no part of 047b in the change. The block: 50 of 50 on bash 5.3 and 3.2; with the old
 program 36 of the 50 fail; with each piece of the change taken out, its checks fail. CI on that commit: 1479 of 1479 on Ubuntu and on
-macOS with bash 5; the bash 3.2 run was stopped by the 45 min limit of the job, so macOS now runs both shells at the same time.
+macOS (that run, named "bash 5", ran on bash 3.2: the next commit found it); the second macOS run was stopped by the 45 min limit of the job, so macOS now runs both shells at the same time.
 Not shown: a candidate's refused PASS (the same code path as a task's), `SEAT_DEAD` after `squad up`, the numbers on a live team.
