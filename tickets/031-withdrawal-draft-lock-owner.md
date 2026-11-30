@@ -42,4 +42,7 @@ One smoke test per "Done when" item, each failing before the change.
 
 ## Assumptions & open questions
 - The owner of a lock is its process, machine and boot. The network name is not used: it changes with the network.
-- No open decision.
+- Known limits, safe (a lock stays, the message names the file to delete): a process number used again in the same
+  boot; a crash between the two lines of a removal (`<lock>.break` stays); a claim that cannot be read.
+- Known limit: a withdrawal written between the last look and the send (no wait between them) is not seen.
+- A boot that cannot be read (a Codex sandbox on macOS) is unknown, not another boot: the process decides.

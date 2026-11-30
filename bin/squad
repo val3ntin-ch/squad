@@ -482,7 +482,8 @@ mutex_dead() { # <path> -> the claim, when it is left over: its process is gone 
   if [[ "${pid:-}" =~ ^[0-9]+$ ]] && [ -n "${boot:-}" ]; then
     me=$(machine_id); [ "$machine" = "${me% *}" ] || return 1
     # only "no such process" says gone: a sandbox refuses the look at a process that lives
-    [ "$boot" != "${me#* }" ] || { ! me=$(LC_ALL=C kill -0 "$pid" 2>&1) && case "$me" in *"No such process"*) true ;; *) false ;; esac; } || return 1
+    # another boot says gone only when both are known: a Codex sandbox on macOS cannot read it ("-")
+    case "$boot:${me#* }" in -:*|*:-) false ;; *) [ "$boot" != "${me#* }" ] ;; esac || { ! me=$(LC_ALL=C kill -0 "$pid" 2>&1) && case "$me" in *"No such process"*) true ;; *) false ;; esac; } || return 1
   else [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1; fi
   printf '%s.' "$c"
 }

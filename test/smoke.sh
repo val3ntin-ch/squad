@@ -3640,6 +3640,10 @@ ev31() { local k=0; until grep -q "$1" .team/events.log; do k=$((k + 1)); [ "$k"
 q31() { echo working >"$tmp/state"; MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch dev-a "$1" >/dev/null 2>&1 || true; }
 printf 'x\n' >.team/reports/T-311-contract.md; printf 'x\n' >.team/reports/T-312-contract.md; printf 'x\n' >.team/reports/T-313-contract.md
 q31 T-311; q31 T-312
+echo working >"$tmp/state"; MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch tester CANDIDATE-31 >/dev/null 2>&1 || true
+check "031 (verifier): a candidate waits in the tester's queue" grep -q ' tester CANDIDATE-31 DISPATCH_QUEUED' .team/events.log
+"$squad" "done" lead CANDIDATE-31 WITHDRAWN >/dev/null 2>&1 || true
+check "031 (verifier): the queued dispatch of a withdrawn candidate is removed, and an event says so" ev31 ' tester CANDIDATE-31 DISPATCH_DROPPED withdrawn'
 check "031: the first event of a team can be a queued dispatch" grep -q ' dev-a T-311 DISPATCH_QUEUED' .team/events.log
 "$squad" "done" dev-a T-312 WITHDRAWN >/dev/null 2>&1 || true
 "$squad" "done" lead T-311 WITHDRAWN >/dev/null 2>&1 || true
@@ -3648,6 +3652,7 @@ check "031: no request of it stays" sh -c "! ls .team/seats/dev-a.pending 2>/dev
 reset_log; echo idle >"$tmp/state"
 check "031: only the lead withdraws: the other queued task goes out" ev31 ' dev-a T-312 DISPATCH round=1'
 check "031: the withdrawn task is not sent to the seat" sh -c "! grep -q ' dev-a T-311 DISPATCH round' .team/events.log && ! grep -q 'Task T-311 is yours' '$MOCK_LOG'"
+check "031 (verifier): the withdrawn candidate is not sent" sh -c "! grep -q ' tester CANDIDATE-31 DISPATCH round' .team/events.log"
 for k in 1 2 3 4 5 6 7 8 9 10; do [ ! -L .team/seats/dev-a.dispatching ] && break; sleep 1; done
 "$squad" "done" dev-a T-312 DONE >/dev/null 2>&1 || true
 q31 T-311; echo idle >"$tmp/state"
@@ -3693,6 +3698,13 @@ check "031 (review): the machine's identity is not its network name" sh -c "mkdi
 sed 's/^mutex_dead() {/kill() { case "$*" in "-0 $SBX31") echo "kill: ($2) - Operation not permitted" >\&2; return 1 ;; *) builtin kill "$@" ;; esac; }\nps() { return 126; }\n&/' "$here/../bin/squad" >"$tmp/sq31"; mkdir -p "$tmp/sb31/bin"; cp "$tmp/sq31" "$tmp/sb31/bin/squad"; chmod +x "$tmp/sb31/bin/squad"; cp -R "$here/../templates" "$here/../presets" "$tmp/sb31/"
 sleep 300 & alive31=$!; printf '%s %s %s 1\n' "$alive31" "$host31" "$boot31" >"$L31"
 check "031 (review): a process that cannot be looked at is alive" sh -c "! SBX31=$alive31 SQUAD_MUTEX_TRIES=3 '$tmp/sb31/bin/squad' feedback z >/dev/null 2>&1 && grep -q '^$alive31 ' $L31"
+# a sandbox that cannot read the boot writes "-": unknown is not "another boot"
+printf '%s %s - 1\n' "$alive31" "$host31" >"$L31"
+check "031 (verifier): a live owner whose boot is unknown keeps its lock" sh -c "! SQUAD_MUTEX_TRIES=3 '$squad' feedback z >/dev/null 2>&1 && grep -q '^$alive31 ' $L31"
+mkdir -p "$tmp/sc31/bin"; sed 's/^    MACHINE_ID="${m:-$(uname -n)} ${b:--}"/    b=""\n&/' "$here/../bin/squad" >"$tmp/sc31/bin/squad"; chmod +x "$tmp/sc31/bin/squad"; cp -R "$here/../templates" "$here/../presets" "$tmp/sc31/"
+check "031 (verifier): the stand-in cannot read its boot" test "$("$tmp/sc31/bin/squad" _machine)" = "$host31 -"
+printf '%s %s %s 1\n' "$alive31" "$host31" "$boot31" >"$L31"
+check "031 (verifier): a waiter that cannot read its boot leaves a live owner's lock" sh -c "! SQUAD_MUTEX_TRIES=3 '$tmp/sc31/bin/squad' feedback z >/dev/null 2>&1 && grep -q '^$alive31 ' $L31"
 kill "$alive31"; wait "$alive31" 2>/dev/null || true; rm -f "$L31"
 : >"$L31"
 check "031: a lock with no owner (an older squad) younger than a minute is held" refuses env SQUAD_MUTEX_TRIES=3 "$squad" feedback "z"
