@@ -3506,8 +3506,10 @@ check "045: unknown: nor into a seat that herdr does not answer for" sh -c "prin
 cp .team/team.conf "$tmp/conf45p"; printf 'seat planner claude planner -\nseat critic claude critic -\n' >>.team/team.conf   # (a team with a planner has the plan gate: only here)
 reset_log; o45=$(MOCK_AGENTS=$(ag45 idle idle) MOCK_PANE_ONLY=planner MOCK_PANE_TEXT=$lim45 "$squad" plan "A goal" 2>&1 || true)
 check "045: limit: squad plan types nothing into a planner at its limit, and says so" sh -c "printf '%s' \"\$1\" | grep -q 'planner) is at its usage limit: nothing was sent' && ! grep -q 'agent prompt planner' '$MOCK_LOG'" _ "$o45"
+[ -f .team/PLAN.md ] || { : >.team/PLAN.md; np45=1; }   # the critique wants a plan, whatever preset made this team
 reset_log; o45=$(MOCK_AGENTS=$(ag45 idle idle) MOCK_PANE_ONLY=critic MOCK_PANE_TEXT=$lim45 "$squad" plan --critique 2>&1 || true)
 check "045: limit: nor squad plan --critique into the critic" sh -c "printf '%s' \"\$1\" | grep -q 'critic) is at its usage limit: nothing was sent' && ! grep -q 'agent prompt critic' '$MOCK_LOG'" _ "$o45"
+[ -z "${np45:-}" ] || rm -f .team/PLAN.md
 cp "$tmp/conf45p" .team/team.conf; rm -rf .team/plan
 reset_log; MOCK_AGENTS=$(ag45 idle idle) MOCK_PANE_ONLY=observer MOCK_PANE_TEXT=$lim45 "$squad" watch --once --observe >/dev/null 2>&1 || true
 check "045: limit: no observer pass" refuses typed45 observer
