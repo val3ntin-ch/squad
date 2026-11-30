@@ -3679,6 +3679,12 @@ printf 'x\n' >.team/reports/T-318-contract.md
 sed "s/^  seat_may_type \"\$1\" \"\$2\" || return 2/  [ \"\$1\" != task ] || { '$(printf '%s' "$squad" | sed 's/[&|\/]/\\&/g')' done lead T-318 WITHDRAWN >\/dev\/null 2>\&1; SEAT_NOW=dialog; return 2; }\n&/" "$here/../bin/squad" >"$tmp/sd31/bin/squad"
 reset_log; MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 "$tmp/sd31/bin/squad" dispatch dev-a T-318 >"$tmp/o31" 2>&1 || true
 check "031 (review): a withdrawal before a refused last look queues nothing" sh -c "grep -q ' lead T-318 WITHDRAWN' .team/events.log && grep -q 'withdrawn' '$tmp/o31' && ! grep -q ' dev-a T-318 DISPATCH' .team/events.log"
+# withdrawn between the look at a busy seat and the QUEUED line
+printf 'x\n' >.team/reports/T-320-contract.md
+sed "s/^  contract=\$(request_kind \"\$@\")/  '$(printf '%s' "$squad" | sed 's/[&|\/]/\\&/g')' done lead T-320 WITHDRAWN >\/dev\/null 2>\&1\n&/" "$here/../bin/squad" >"$tmp/sd31/bin/squad.2"; cp "$tmp/sd31/bin/squad" "$tmp/sd31/bin/squad.3"; cat "$tmp/sd31/bin/squad.2" >"$tmp/sd31/bin/squad"
+echo working >"$tmp/state"; MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=1 "$tmp/sd31/bin/squad" dispatch dev-a T-320 >"$tmp/o31" 2>&1 || true; echo idle >"$tmp/state"
+check "031 (CodeRabbit): a withdrawal before the QUEUED line queues nothing, and the lock is free" sh -c "grep -q ' lead T-320 WITHDRAWN' .team/events.log && grep -q 'withdrawn' '$tmp/o31' && ! grep -q ' dev-a T-320 DISPATCH_QUEUED' .team/events.log && test ! -e .team/.withdraw.lock"
+cat "$tmp/sd31/bin/squad.3" >"$tmp/sd31/bin/squad"
 # the same for a queued delivery: dropped, not failed
 printf 'x\n' >.team/reports/T-319-contract.md; sed 's/ T-318 WITHDRAWN/ T-319 WITHDRAWN/; s/SEAT_NOW=dialog; return 2/SEAT_NOW=starting; return 2/' "$tmp/sd31/bin/squad" >"$tmp/sd31/bin/squad.2"; cat "$tmp/sd31/bin/squad.2" >"$tmp/sd31/bin/squad"
 reset_log; MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 SQUAD_DISPATCH_QUEUED=1 "$tmp/sd31/bin/squad" dispatch dev-a T-319 >"$tmp/o31" 2>&1 || true

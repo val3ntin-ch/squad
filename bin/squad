@@ -1630,10 +1630,14 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
   local seat=$1 task=$2; shift 2
   local log="$TEAM_DIR/seats/$seat.queue.log" since contract=0 a asked=${since:-}   # since of cmd_dispatch: a withdrawal during its waits counts
   contract=$(request_kind "$@")
-  reassign_commit "$seat" "$task"
   mkdir -p "$TEAM_DIR/seats/$seat.pending"
+  # one step against a withdrawal (cmd_done): a QUEUED line after it would give the task a holder again
+  mutex "$TEAM_DIR/.withdraw.lock"
+  if request_withdrawn "$task" "${asked:-$(events_count)}"; then rm -f "$TEAM_DIR/.withdraw.lock"; die "$task was withdrawn meanwhile: not sent."; fi
+  reassign_commit "$seat" "$task"
   since=$(events_count)   # before the QUEUED line: a DISPATCH right after it still counts
   log_event "$seat" "$task" DISPATCH_QUEUED "$([ "$contract" = 1 ] && printf 'contract=1 ')waits for $seat to be free ($SEAT_NOW)"
+  rm -f "$TEAM_DIR/.withdraw.lock"
   (
     set +e
     me=$(exec sh -c 'echo "$PPID"'); mine="$TEAM_DIR/seats/$seat.pending/$(date +%s%N 2>/dev/null | tr -dc 0-9 | cut -c1-19)-$me-$task"
