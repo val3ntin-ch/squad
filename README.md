@@ -15,8 +15,8 @@ squad up                      # from any terminal: opens this repository's herdr
 
 | Seat | Model | Job |
 |---|---|---|
-| `lead` | Claude Fable 5.2 | Writes the spec and the task briefs, decides, adjudicates every review, merges. Never implements. |
-| `dev-a`, `dev-b`, `dev-c` | Claude Opus 5.5, medium effort | Implement one task each, in parallel, each in its own worktree. From review round 4 a fix runs on Fable. |
+| `lead` | Claude Opus 5.5 | Writes the spec and the task briefs, decides, adjudicates every review, merges. Never implements. |
+| `dev-a`, `dev-b`, `dev-c` | Claude Opus 5.5, medium effort | Implement one task each, in parallel, each in its own worktree. From review round 4 a fix runs on the `escalate_model`. |
 | `tester` | Claude Sonnet 5.5, low effort | QA. Agrees each task's acceptance contract before code is written, then runs the checks, measures, saves screenshots. Evidence only. |
 | `rev-gpt` | GPT Sol 6.1, medium effort (Codex) | Reviews every diff after the tester's PASS, with a fresh context and another vendor's eyes. |
 | `observer` | Claude Sonnet 5.5, low effort | Watches the team, measures what goes wrong, and writes ranked suggestions. A pass that finds a loss over 30 minutes is redone on Opus. |
@@ -31,10 +31,13 @@ Requirements: `git`, `jq`, [herdr](https://herdr.dev), Claude Code (`claude`) an
 
 ```bash
 git clone https://github.com/val3ntin-ch/squad ~/.squad
-~/.squad/install.sh           # links ~/.local/bin/squad
+~/.squad/install.sh           # the newest release into ~/.local/share/squad/<tag>
+                              # (while no release exists: install.sh --link, which runs the checkout)
 squad doctor                  # checks what is installed
 squad permissions             # once per machine: Claude usage status line, Codex rules for squad's commands
 ```
+
+**Releases.** A team runs a release (a tag): the one that created it (`squad new`, `squad init`), or for a team from before releases the one that its first `squad up` ran (its pin). A merge to `main`, another team's upgrade and a new `install.sh` do not change a team that has its pin. `squad version` in the repository prints the release. `squad upgrade` there moves the team to the newest release, and `squad upgrade v<x.y.z>` to a named one, which is also the way back. It checks that the release can read the team's `team.conf`, writes the role files and the seats' instruction files again, logs `UPGRADE from=<a> to=<b>` when the release changes, and the running `squad watch` starts again on it. A Codex seat reads its new instructions after its next clear; a Claude seat has them after `squad down` and `squad up`. If squad ran from a checkout before the first `install.sh`: run `squad permissions` (and `squad ui-setup` if you use it), then `squad down` and `squad up`, because the seats and the Codex rules name the checkout's path until then. `install.sh --link` runs the checkout itself (for work on squad). A repository that moves to another path gets a new pin at its next `squad up`. How a release is made: [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Make it your default
 
@@ -50,7 +53,7 @@ Each repository's team runs in its own herdr session, named after the repository
 
 - `squad up` from a terminal outside herdr starts or attaches that session and starts the team in it. Its start log is `.team/up.log`.
 - `squad up` inside herdr works in that repository's session and refuses another repository's session, with the command to switch.
-- **Resume.** After a restart (herdr, the Mac), `squad up` brings every seat back with its own conversation: Claude seats with `--resume <their session>`, Codex seats with `codex resume <their session>`. A Claude seat records its current session at every start, `/clear` and compaction (a SessionStart hook passed with `--settings`; the same file has the Stop hook that records the seat's background work). The lead and the observer then get one line: check the heavy lock, the queue and uncommitted work. squad resumes the recorded session, or else the seat's session used last that has a user turn, so an exit with "Move to background" (which records a new, empty session) does not lose the conversation; a session from before the seat's last `/clear` or fresh start is never resumed. When a resume is refused, the seat stays stopped: squad logs `RESUME_FAILED` and tells you, and never starts it fresh in its place. `squad up --fresh` starts new conversations instead; `squad up --fresh <seat>...` only for the seats named.
+- **Resume.** After a restart (herdr, the Mac), `squad up` brings every seat back with its own conversation: Claude seats with `--resume <their session>`, Codex seats with `codex resume <their session>`. A Claude seat records its current session at every start, `/clear` and compaction (a SessionStart hook passed with `--settings`; the same file has the Stop hook that records the seat's background work). The lead and the observer then get one line: check the heavy lock, the queue and uncommitted work. squad resumes the recorded session, or else the seat's session used last that has a user turn, so an exit with "Move to background" (which records a new, empty session) does not lose the conversation; a session from before the seat's last `/clear` or fresh start is never resumed. When a resume is refused, the seat stays stopped: squad logs `RESUME_FAILED` and tells you, and never starts it fresh in its place. When herdr's own server stops during the start, squad logs `HERDR_STOPPED`, says "herdr is not running" and ends: nothing is wrong with the seats. Set `resume_agents_on_restore = false` under `[session]` in herdr's `config.toml`: else a herdr restart starts each seat itself as a bare `claude --resume`, without its role, settings and model, and `squad up` can only tell you. With it off, herdr brings back the panes and `squad up` starts every seat with its options. The setting applies to all your herdr sessions. `squad up --fresh` starts new conversations instead; `squad up --fresh <seat>...` only for the seats named.
 
 ## Commands
 
@@ -64,7 +67,7 @@ Each repository's team runs in its own herdr session, named after the repository
 | `squad watch` | The live board in the team tab: usage, tasks, seats and their trouble. `--once` prints it once. |
 | `squad usage` | One line of plan usage: the 5-hour and 7-day windows, and when a nearly used-up window comes back. |
 | `squad tokens` | Per seat and per task: the model calls and the input, cache-read, cache-write and output tokens, read from the agents' own session files (numbers only). A task's part of a seat is what the seat used from its dispatch to its report. A seat or a part with no session file shows `not measured`, never 0. The report's Cost tab shows the same numbers per task. |
-| `squad metrics` | Numbers per period from the event log (needs `python3`): active hours, merges, dispatch to merge, review rounds, failed batches, alarms, defects, tokens (`-` when not measured), each with its n. `--by release` cuts at each squad install and at each decision with a `- Period: <name>` line; `--since <date>`; `--periods <file>` (`name\|from\|to` lines); `--compare <a> <b>` gives the p-value of each median difference, or "too few" under 5 values; `--csv <file>`; `--no-tokens` is faster. |
+| `squad metrics` | Numbers per period from the event log (needs `python3`): active hours, merges, dispatch to merge, review rounds, failed batches, alarms, defects, tokens (`-` when not measured), each with its n. `--by release` cuts at each squad install (a checkout's pulls, a release's `UPGRADE` events) and at each decision with a `- Period: <name>` line; `--since <date>`; `--periods <file>` (`name\|from\|to` lines); `--compare <a> <b>` gives the p-value of each median difference, or "too few" under 5 values; `--csv <file>`; `--no-tokens` is faster. |
 | `squad defect <task> "<what>"` | Records a defect that was found after the task was merged; `squad metrics` counts it. |
 | `squad status` | Shows the seats, the spec status, the task table and the agent states. |
 | `squad down` | Stops the team: closes its herdr workspace and every agent in it. Worktrees, branches and `.team/` stay. |
@@ -91,7 +94,7 @@ seat <name> <agent> <role> <reviews> [agent arguments...]
 ```
 
 ```
-seat lead      claude  lead      -                  --model claude-fable-5-2
+seat lead      claude  lead      -                  --model claude-opus-5-5
 seat dev-a     claude  dev       -                  --model claude-opus-5-5 --effort medium
 seat dev-b     claude  dev       -                  --model claude-opus-5-5 --effort medium
 seat dev-c     claude  dev       -                  --model claude-opus-5-5 --effort medium
@@ -101,7 +104,7 @@ seat observer  claude  observer  -                  --model claude-sonnet-5-5 --
 
 base team/integration
 rounds 5
-escalate_model claude-fable-5-2
+escalate_model claude-opus-5-5
 observer_deep_model claude-opus-5-5
 consult codex --search exec -m gpt-6.1-sol -c model_reasoning_effort=medium
 heavy_timeout 20

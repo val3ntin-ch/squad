@@ -17,6 +17,21 @@ done
 SQUAD_HOME=$(cd -P "$(dirname "$self")/.." && pwd)
 TEMPLATES="$SQUAD_HOME/templates"
 PRESETS="${SQUAD_PRESETS:-$SQUAD_HOME/presets}"  # SQUAD_PRESETS: another preset folder (tests)
+# a release (ticket 040): <share>/<tag>/. Every path that squad gives away (seat settings, Codex rules, panes) is
+# <share>/current/bin/squad, which stays; a team's own release is its pin, and any release hands the call to it.
+RELEASE="" SHARE=""
+release_pin() { # <repository> -> the path of its team's pin (outside the repository: a seat cannot write it)
+  printf '%s/teams/%s-%s' "$SHARE" "$(basename "$1")" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
+}
+if [ -f "$SQUAD_HOME/.tag" ]; then
+  RELEASE=$SQUAD_HOME SHARE="${SQUAD_HOME%/*}"
+  pin=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p' || true)
+  if [ -n "$pin" ] && [ "${1:-}" != _load ]; then   # _load: squad upgrade asks a release that is not the pin yet
+    pin=$(release_pin "$pin")
+    if [ -x "$pin/bin/squad" ] && ! [ "$pin" -ef "$RELEASE" ]; then exec "$pin/bin/squad" "$@"; fi
+  fi
+  SQUAD_HOME="$SHARE/current"
+fi
 USER_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/squad/team.conf"
 
 die()  { printf 'squad: %s\n' "$*" >&2; exit 1; }
@@ -40,6 +55,9 @@ Usage:
   squad config [--preset NAME]      create or show your personal default team
   squad update-conf                 add the settings and seats a new squad version needs to
                                     .team/team.conf (squad up and init do it; 'upgrade off' stops it)
+  squad upgrade [<tag>]             run another release (the newest, or the named one: also the way back);
+                                    in a repository with a team, its role files are written again
+  squad version                     the release that runs
   squad doctor                      check that everything needed is installed
   squad presets                     list the built-in team presets
   squad permissions                 once per machine: Claude's usage status line
@@ -464,16 +482,47 @@ run_in_group() {
 
 # The lock is a symbolic link whose target is "<seat>:<pid>:<epoch>": ln -s
 # creates it and names its owner in one atomic step, and fails if it exists.
-mutex() { # <path>: a short critical section, ended with rm -f <path>; a mutex older than a minute is left over from a crash
-  # bounded (about 2 min, past the 1-min stale rule): a folder that cannot be written fails, never hangs
+MACHINE_ID=""
+machine_id() { # "<machine> <boot>": not the network name, which changes with the network (macOS)
+  if [ -z "$MACHINE_ID" ]; then
+    local m b
+    m=$(cat /etc/machine-id 2>/dev/null || ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null | awk -F'"' '/IOPlatformUUID/ { print $4 }') || true
+    b=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || sysctl -n kern.bootsessionuuid 2>/dev/null) || true
+    MACHINE_ID="${m:-$(uname -n)} ${b:--}"
+  fi
+  printf '%s\n' "$MACHINE_ID"
+}
+
+mutex_dead() { # <path> -> the claim, when it is left over: its process is gone or from before a restart (this machine), or it has no owner (an older squad) and is older than a minute
+  local c="" pid machine boot me
+  if [ ! -d "$1" ]; then c=$(cat "$1" 2>/dev/null) || return 1; fi
+  read -r pid machine boot _ <<<"$c" || true
+  if [[ "${pid:-}" =~ ^[0-9]+$ ]] && [ -n "${boot:-}" ]; then
+    me=$(machine_id); [ "$machine" = "${me% *}" ] || return 1
+    # only "no such process" says gone: a sandbox refuses the look at a process that lives
+    # another boot says gone only when both are known: a Codex sandbox on macOS cannot read it ("-")
+    case "$boot:${me#* }" in -:*|*:-) false ;; *) [ "$boot" != "${me#* }" ] ;; esac || { ! me=$(LC_ALL=C kill -0 "$pid" 2>&1) && case "$me" in *"No such process"*) true ;; *) false ;; esac; } || return 1
+  else [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1; fi
+  printf '%s.' "$c"
+}
+
+mutex() { # <path>: a short critical section, ended with rm -f <path>
+  # bounded (about 2 min): a folder that cannot be written, or an owner that stays, fails, never hangs
   # The claim is a file that bash itself makes in one step (set -C: a new file, or a failure), not mkdir: the mkdir of
   # uutils 0.2.2 to 0.10.0 answers "made" for a folder that another caller made in between, so two callers held the
   # mutex. A folder at the path (the mutex of an older squad on this machine) is a held mutex here too.
-  local m=$1 tries=0 max=${SQUAD_MUTEX_TRIES:-600}
-  until ( set -C; : >"$m" ) 2>/dev/null; do
-    [ -z "$(find "$m" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rmdir "$m" 2>/dev/null || rm -f "$m" 2>/dev/null || true
+  # It names its owner (ticket 031): "<process> <machine> <boot> <a number of its own>". A left-over claim is removed under <path>.break,
+  # and only when it is still the claim that was read: a waiter that was slow never removes the next owner's claim.
+  local m=$1 tries=0 max=${SQUAD_MUTEX_TRIES:-600} me dead
+  me=$(exec sh -c 'echo "$PPID"')   # not $$: in a background subshell that is the shell that started it
+  machine_id >/dev/null   # keeps it for the loop
+  until ( set -C; printf '%s %s %s\n' "$me" "$MACHINE_ID" "$RANDOM$RANDOM" >"$m" ) 2>/dev/null; do
+    if dead=$(mutex_dead "$m") && ( set -C; : >"$m.break" ) 2>/dev/null; then
+      [ "$(mutex_dead "$m")" != "$dead" ] || rmdir "$m" 2>/dev/null || rm -f "$m" 2>/dev/null || true
+      rm -f "$m.break"
+    fi
     tries=$((tries + 1))
-    [ "$tries" -lt "$max" ] || die "cannot create the lock $m (is its folder writable?)."
+    [ "$tries" -lt "$max" ] || die "cannot create the lock $m ($(if [ -e "$m.break" ]; then echo "a removal of it stopped halfway: delete $m.break"; else read -r me dead _ <"$m" && echo "held by process $me; if that process is gone, delete $m"; fi 2>/dev/null || echo "is its folder writable?"))."
     sleep 0.2
   done
 }
@@ -1061,9 +1110,9 @@ seat_may_type() { # <purpose> <seat> [<agents json> [<its screen text>]]: SEAT_T
   done <<<"$SEAT_TABLE"
   return 1
 }
-seat_send() { # <purpose> <seat> <text> [herdr options...]: the only prompt that squad types. 2: SEAT_TABLE does not allow it now (SEAT_NOW); 1: herdr refused it
+seat_send() { # <purpose> <seat> <text> [herdr options...]: the only prompt that squad types. 3: the caller's line says no; 2: SEAT_TABLE does not allow it now (SEAT_NOW); 1: herdr refused it
   seat_may_type "$1" "$2" || return 2
-  ${SEAT_SENDING:-:}   # the caller's line in the log: after the look, before the prompt
+  ${SEAT_SENDING:-:} || return 3   # the caller's line in the log: after the look, before the prompt
   herdr_team agent prompt "${@:2}" >/dev/null || return 1
 }
 seat_press() { # <purpose> <seat> <key>: the only key that squad presses; returns as seat_send
@@ -1427,6 +1476,7 @@ cmd_dispatch() {
   # a queued delivery runs without --reassign: the move is logged once, when this call is accepted (REASSIGN_FROM)
   local -a orig=(); for a in "$@"; do [ "$a" = --reassign ] || orig+=("$a"); done
   REASSIGN_FROM=""
+  local since; since=${SQUAD_DISPATCH_SINCE:-$(events_count)}   # a withdrawal after this line of events.log stops the dispatch, also during its waits
   [ -n "$seat" ] && [ -n "$task" ] || die "usage: squad dispatch <seat> <task> [--escalate] [--reassign] [text...]"
   valid_task "$task"
   shift 2
@@ -1487,7 +1537,13 @@ cmd_dispatch() {
   fi
   # a seat that shows a dialog or its usage limit gets nothing typed, not the clear and not the task (the trial of 21 Nov
   # 2026: a "/clear" answered a seat's question): the task waits in the queue; a queued delivery goes back to its waiter (exit 75)
+  stop_withdrawn() { # withdrawn during the waits of this dispatch: it ends here, and nothing is queued again
+    request_withdrawn "$task" "$since" || return 0
+    [ "${SQUAD_DISPATCH_QUEUED:-0}" = 1 ] || die "$task was withdrawn meanwhile: not sent."
+    log_event "$seat" "$task" DISPATCH_DROPPED "withdrawn"; exit 0
+  }
   held() { # SEAT_TABLE said no (SEAT_NOW): true when the task waits for the seat; false for the caller's own answer
+    stop_withdrawn
     case "$SEAT_NOW:${SQUAD_DISPATCH_QUEUED:-0}" in dialog:1|limit:1|busy:1|unknown:1) exit 75 ;; dialog:*|limit:*|busy:*) ;; *) return 1 ;; esac
     SQUAD_CONTRACT_DEFERRED=$deferred dispatch_queue "$seat" "$task" "${orig[@]}"
   }
@@ -1496,6 +1552,7 @@ cmd_dispatch() {
     seat_send command "$seat" "$clear" || { if held; then return 0; fi; die "could not reach $seat ($SEAT_NOW)."; }
     sleep "${SQUAD_MODEL_WAIT:-2}"
     if ! wait_for_state "$seat" "$DISPATCH_WAIT" idle "done"; then
+      stop_withdrawn
       # a dialog opened after the clear: the task waits for its answer, it has not failed
       if ! seat_may_type command "$seat" && held; then return 0; fi
       die "$seat did not come back to idle after $clear ($SEAT_NOW; see its pane)."
@@ -1516,19 +1573,23 @@ cmd_dispatch() {
   # the seat must be at its own prompt, with no menu open (Gas Town: WaitForRuntimeReady)
   wait_ready "$seat" "$kind" "$DISPATCH_WAIT" || true
   if [ "${SQUAD_DISPATCH_QUEUED:-0}" != 1 ] && [ "$(seat_state "$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')" "$seat")" = working ]; then
-    SEAT_NOW=busy; SQUAD_CONTRACT_DEFERRED=$deferred dispatch_queue "$seat" "$task" "${orig[@]}"; return 0
+    stop_withdrawn; SEAT_NOW=busy; SQUAD_CONTRACT_DEFERRED=$deferred dispatch_queue "$seat" "$task" "${orig[@]}"; return 0
   fi
   # logged before the task is sent: a fast seat's report can never come before its dispatch
   [ "$started" = 1 ] || task_guards "$role" DISPATCH "$task"   # again: the plan may have changed during the waits above
   local tag rc tries=$((DISPATCH_WAIT < 5 ? DISPATCH_WAIT : 5)); tag=$(usage_tag)
-  dispatch_line() {
+  dispatch_line() {   # the last look at a withdrawal and the DISPATCH line are one step (cmd_done takes the same lock): a withdrawal is before it, and stops it, or after it
+    mutex "$TEAM_DIR/.withdraw.lock"
+    if request_withdrawn "$task" "$since"; then rm -f "$TEAM_DIR/.withdraw.lock"; return 1; fi
     reassign_commit "$seat" "$task"; rm -f "$TEAM_DIR/seats/$seat.note"
     [ "$role" != reviewer ] || put "$TEAM_DIR/seats/$seat.review" "$task $rfile"   # its verdict reads this report
     log_event "$seat" "$task" DISPATCH "$([ "${CONTRACT_TEXT:-0}" = 1 ] && printf 'contract=1 ')round=$round${model:+ model=$model} $tag"
+    rm -f "$TEAM_DIR/.withdraw.lock"
   }
   # one look decides, logs and sends; a screen that is being drawn, or one failed answer of herdr, is asked again, 5 times at most
   while :; do
     rc=0; SEAT_SENDING=dispatch_line seat_send task "$seat" "$text" || rc=$?
+    case "$rc" in 2|3) stop_withdrawn ;; esac
     case "$rc:$SEAT_NOW" in 2:starting|2:unknown) [ "$tries" -gt 0 ] || break; tries=$((tries - 1)); sleep 1 ;; *) break ;; esac
   done
   if [ "$rc" = 2 ]; then
@@ -1547,8 +1608,8 @@ cmd_dispatch() {
     log_event "$seat" "$task" CONTRACT_DEFERRED "the tester was in a run"
     local tq; tq=$(first_role tester)
     # a contract request already waiting (or the contract written): no second one
-    if [ -f "$TEAM_DIR/reports/$task-contract.md" ] || awk -v s="$tq" -v t="$task" "$LEDGER_AWK"'D ~ / / && S == s && K == t { if (E == "DISPATCH_QUEUED") q = 1; else if (E == "DISPATCH" || E == "DISPATCH_DROPPED" || E == "DISPATCH_FAILED") q = 0 } END { exit !q }' "$TEAM_DIR/events.log" 2>/dev/null; then :
-    elif ! ( SQUAD_DISPATCH_QUEUED=0 SQUAD_CONTRACT_DEFERRED=0 "$SQUAD_HOME/bin/squad" dispatch "$(first_role tester)" "$task" --contract ) >/dev/null 2>&1; then
+    if [ -f "$TEAM_DIR/reports/$task-contract.md" ] || awk -v s="$tq" -v t="$task" -v l="$LEAD" "$LEDGER_AWK"'D ~ / / && S == l && K == t && E == "WITHDRAWN" { q = 0 } D ~ / / && S == s && K == t { if (E == "DISPATCH_QUEUED") q = 1; else if (E == "DISPATCH" || E == "DISPATCH_DROPPED" || E == "DISPATCH_FAILED") q = 0 } END { exit !q }' "$TEAM_DIR/events.log" 2>/dev/null; then :
+    elif ! ( SQUAD_DISPATCH_SINCE=$since SQUAD_DISPATCH_QUEUED=0 SQUAD_CONTRACT_DEFERRED=0 "$SQUAD_HOME/bin/squad" dispatch "$(first_role tester)" "$task" --contract ) >/dev/null 2>&1 && ! request_withdrawn "$task" "$since"; then
       say "squad dispatch: the contract for $task could not be sent to $(first_role tester); send it: squad dispatch $(first_role tester) $task --contract"
       lead_line "[squad] the contract for $task was not sent to $(first_role tester): send it again (squad dispatch $(first_role tester) $task --contract)." || true
     fi
@@ -1579,18 +1640,26 @@ request_kind() { # <dispatch arguments...> -> 1 for a contract request (the opti
   shift 2; [ "${1:-}" != --escalate ] || shift
   if [ "${1:-}" = --contract ]; then echo 1; else echo 0; fi
 }
+events_count() { if [ -f "$TEAM_DIR/events.log" ]; then wc -l <"$TEAM_DIR/events.log" | tr -d ' '; else echo 0; fi; }
+request_withdrawn() { # <task> <line of events.log>: the lead withdrew it after that line
+  awk -v t="$1" -v n="$2" -v l="$LEAD" "$LEDGER_AWK"'NR > n && D ~ / / && S == l && K == t { if (E == "WITHDRAWN") w = 1 } END { exit !w }' "$TEAM_DIR/events.log" 2>/dev/null
+}
 dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the state that holds it): wait in the background until the seat is free, then dispatch
   local seat=$1 task=$2; shift 2
-  local log="$TEAM_DIR/seats/$seat.queue.log" since contract=0 a
+  local log="$TEAM_DIR/seats/$seat.queue.log" since contract=0 a asked=${since:-}   # since of cmd_dispatch: a withdrawal during its waits counts
   contract=$(request_kind "$@")
-  reassign_commit "$seat" "$task"
   mkdir -p "$TEAM_DIR/seats/$seat.pending"
-  since=$(wc -l <"$TEAM_DIR/events.log" | tr -d ' ')   # before the QUEUED line: a DISPATCH right after it still counts
+  # one step against a withdrawal (cmd_done): a QUEUED line after it would give the task a holder again
+  mutex "$TEAM_DIR/.withdraw.lock"
+  if request_withdrawn "$task" "${asked:-$(events_count)}"; then rm -f "$TEAM_DIR/.withdraw.lock"; die "$task was withdrawn meanwhile: not sent."; fi
+  reassign_commit "$seat" "$task"
+  since=$(events_count)   # before the QUEUED line: a DISPATCH right after it still counts
   log_event "$seat" "$task" DISPATCH_QUEUED "$([ "$contract" = 1 ] && printf 'contract=1 ')waits for $seat to be free ($SEAT_NOW)"
+  rm -f "$TEAM_DIR/.withdraw.lock"
   (
     set +e
     me=$(exec sh -c 'echo "$PPID"'); mine="$TEAM_DIR/seats/$seat.pending/$(date +%s%N 2>/dev/null | tr -dc 0-9 | cut -c1-19)-$me-$task"
-    printf '%s\0' squad-request "$@" >"$mine"; lockd="$TEAM_DIR/seats/$seat.dispatching"   # the request, NUL-separated: after a restart the lead is told (report_lost_requests)
+    printf '%s\0' "squad-request ${asked:-$since}" "$@" >"$mine"; lockd="$TEAM_DIR/seats/$seat.dispatching"   # the request, NUL-separated: after a restart the lead is told (report_lost_requests)
     # a waiter stopped by a signal (a restart) keeps its file, so report_lost_requests can tell the lead
     keep=0; trap 'keep=1; exit 129' HUP; trap 'keep=1; exit 143' TERM; trap 'keep=1; exit 130' INT
     trap '[ "$keep" = 1 ] || rm -f "$mine"; [ "$(readlink "$lockd" 2>/dev/null)" = "$me" ] && rm -f "$lockd"' EXIT
@@ -1603,10 +1672,12 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
         D ~ / / && S == s && K == t && (E == "DISPATCH_NOT_STARTED" || E == "DISPATCH_FAILED") && k == c { ok = 0 }
         END { exit !ok }' 
     }
+    withdrawn() { request_withdrawn "$task" "${asked:-$since}"; }
     st=""; t0=$(date +%s)
     # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
     while t1=$(date +%s); [ "$st" != limit ] || end=$((end + t1 - t0)); t0=$t1; [ "$t0" -lt "$end" ]; do
       [ -d "$TEAM_DIR" ] || exit 0   # the team is gone (deleted, or a test's folder): nothing to send to
+      if withdrawn; then log_event "$seat" "$task" DISPATCH_DROPPED "withdrawn"; exit 0; fi
       if sent; then log_event "$seat" "$task" DISPATCH_DROPPED "already sent or done"; exit 0; fi
       ag=$(herdr_team agent list 2>/dev/null) || ag=unreadable
       st=$(seat_state "$ag" "$seat" 2>/dev/null) || st=off
@@ -1617,9 +1688,10 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
           if ! queue_pending "$seat" "$mine" && ! queue_lock_held "$seat" && ln -s "$me" "$lockd" 2>/dev/null; then
             st=$(seat_state "$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')" "$seat" 2>/dev/null) || st=off
             ! seat_busy "$seat" || st=working
+            if withdrawn; then log_event "$seat" "$task" DISPATCH_DROPPED "withdrawn"; exit 0; fi
             if sent; then log_event "$seat" "$task" DISPATCH_DROPPED "already sent or done"; exit 0; fi
             case "$st" in idle|done) ;; *) rm -f "$lockd"; sleep "${SQUAD_QUEUE_POLL:-15}"; continue ;; esac
-            rc=0; SQUAD_DISPATCH_QUEUED=1 "$SQUAD_HOME/bin/squad" dispatch "$@" || rc=$?
+            rc=0; SQUAD_DISPATCH_QUEUED=1 SQUAD_DISPATCH_SINCE=${asked:-$since} "$SQUAD_HOME/bin/squad" dispatch "$@" || rc=$?
             [ "$rc" != 0 ] || exit 0
             if [ "$rc" = 75 ]; then rm -f "$lockd"; sleep "${SQUAD_QUEUE_POLL:-15}"; continue; fi   # the seat cannot take it now (a dialog, its limit): the task waits on
             # refused before it was sent (a gate, the round limit): the queued copy ends here, so it holds the task no longer (ticket 033)
@@ -1643,7 +1715,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
 }
 
 report_lost_requests() { # a queued request whose waiter is gone (a restart): the lead is told, squad sends nothing itself (the owner, 18 Nov 2026)
-  local f c p a args kc
+  local f c p a args kc since at
   mkdir -p "$TEAM_DIR/seats/claims"
   for f in "$TEAM_DIR"/seats/*.pending/*; do
     [ -f "$f" ] || continue
@@ -1651,9 +1723,17 @@ report_lost_requests() { # a queued request whose waiter is gone (a restart): th
     kill -0 "$p" 2>/dev/null && continue
     c="$TEAM_DIR/seats/claims/$(basename "$f")"; mv "$f" "$c" 2>/dev/null || continue   # one strip tells
     args=(); while IFS= read -r -d '' a; do args+=("$a"); done <"$c"
-    [ "${args[0]:-}" = squad-request ] && [ "${#args[@]}" -ge 3 ] || { rm -f "$c"; continue; }   # an older file without its request
+    case "${args[0]:-}" in squad-request|squad-request\ *) true ;; *) false ;; esac && [ "${#args[@]}" -ge 3 ] || { rm -f "$c"; continue; }   # an older file without its request
+    since=${args[0]#squad-request}; since=${since# }
     args=("${args[@]:1}"); kc=$(request_kind "${args[@]}")
     if [ "$kc" = 1 ] && [ -f "$TEAM_DIR/reports/${args[1]}-contract.md" ]; then rm -f "$c"; continue; fi   # the contract is written meanwhile
+    # withdrawn after it was queued: nothing to send (ticket 031)
+    # a file of an older squad has no place in the log: it is the newest QUEUED line that is not after the file's own time (its name)
+    [ -n "$since" ] || { at=${f##*/}; at=${at%%-*}; at=${at:0:10}; at=$(date -r "$at" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date -d "@$at" '+%Y-%m-%d %H:%M:%S' 2>/dev/null) || at=9
+      since=$(awk -v s="${args[0]}" -v t="${args[1]}" -v at="$at" "$LEDGER_AWK"'D ~ / / && S == s && K == t && E == "DISPATCH_QUEUED" && (D "") <= at { n = NR } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null); }
+    if request_withdrawn "${args[1]}" "$since"; then
+      log_event "${args[0]}" "${args[1]}" DISPATCH_DROPPED "withdrawn"; rm -f "$c"; continue
+    fi
     # delivered: its newest send for this seat, task and purpose is a DISPATCH that did not fail afterwards
     if awk -v s="${args[0]}" -v t="${args[1]}" -v c="$kc" "$LEDGER_AWK"'D ~ / / && S == s && K == t {
          if (E == "DISPATCH") { k = (index($0, "contract=1") > 0) ? 1 : 0; if (k == c) ok = 1 }
@@ -2041,11 +2121,13 @@ cmd_start_seat() { # <seat>: start one seat in the running team (a seat added to
     *) die "start-seat starts a planner (and its critic), a critic or an observer; for other seats run 'squad up'." ;;
   esac
   START_FAILED=0; start_seat "$i" "$pane"
+  [ "$START_FAILED" != stopped ] || exit 1
   [ "$START_FAILED" = 0 ] || die "$seat did not start: see its pane in the plan tab."
   say "$seat started in its tab."
   local c ci; c=$(first_role critic)
   if [ "${S_ROLE[$i]}" = planner ] && [ -n "$c" ] && [ -z "$(herdr_team agent list 2>/dev/null | jq -r --arg n "$c" '.result.agents[] | select(.name == $n) | .name' | head -1)" ]; then
     ci=$(seat_index "$c"); START_FAILED=0; start_seat "$ci" "$(split "$pane" right "$WT_ROOT/integration" 0.5)"
+    [ "$START_FAILED" != stopped ] || exit 1
     [ "$START_FAILED" = 0 ] || die "$c did not start beside it: close its pane and run squad start-seat $c."
     say "$c started beside it."
   fi
@@ -2331,7 +2413,7 @@ cmd_metrics() { # squad metrics [--by release | --since <date> | --periods <file
   find_repo; load_conf
   command -v python3 >/dev/null 2>&1 || die "squad metrics needs python3."
   local i n seats=""; n=$(seat_count); for ((i = 0; i < n; i++)); do seats="$seats ${S_NAME[$i]}=${S_ROLE[$i]}=${S_KIND[$i]}"; done
-  env TEAM_DIR="$TEAM_DIR" REPO="$REPO" SQUAD_HOME="$SQUAD_HOME" SQUAD_SEATS="$seats" python3 -I "$SQUAD_HOME/bin/squad-metrics.py" "$@"
+  env TEAM_DIR="$TEAM_DIR" REPO="$REPO" SQUAD_HOME="${RELEASE:-$SQUAD_HOME}" SQUAD_SEATS="$seats" python3 -I "${RELEASE:-$SQUAD_HOME}/bin/squad-metrics.py" "$@"
 }
 
 cmd_defect() { # squad defect <task> "<what>": a defect found after the task was merged
@@ -3115,9 +3197,12 @@ seat_restart() { # <index> <open task> <why>: start the seat again with its full
     seat_send command "$name" "$quit" 2>/dev/null || true
     wait_for_state "$name" "${SQUAD_EXIT_WAIT:-20}" off || { seat_log_event "$name" "${task:--}" SEAT_RESTART_FAILED "it did not exit: $why"; return 1; }
   fi
-  if ! ( HERDR_SOCKET_PATH=$(cat "$TEAM_DIR/herdr.sock" 2>/dev/null || true)
+  local rc=0
+  ( HERDR_SOCKET_PATH=$(cat "$TEAM_DIR/herdr.sock" 2>/dev/null || true)
          if [ -n "$HERDR_SOCKET_PATH" ]; then export HERDR_SOCKET_PATH; else unset HERDR_SOCKET_PATH; fi
-         START_FAILED=0; start_seat "$i" "$pane"; [ "$START_FAILED" = 0 ] ) >/dev/null 2>&1; then
+         START_FAILED=0; start_seat "$i" "$pane"; case "$START_FAILED" in 0) ;; stopped) exit 3 ;; *) exit 1 ;; esac ) >/dev/null 2>&1 || rc=$?
+  [ "$rc" != 3 ] || return 1   # herdr stopped (logged): the seat did not fail
+  if [ "$rc" != 0 ]; then
     seat_log_event "$name" "${task:--}" SEAT_RESTART_FAILED "it did not become ready: $why"
     owner_alert "restart-$name" "squad: $name did not start again" "squad started it again ($why) and it did not become ready. Read its pane, then run squad up."
     return 1
@@ -3641,9 +3726,12 @@ herdr_team() { # herdr bound to this team's session
 
 cmd_watch() {
   find_repo; load_conf
-  local once=0 observe=0 a self="$SQUAD_HOME/bin/squad" sum csum
+  local once=0 observe=0 a self sum csum
   for a in "$@"; do case "$a" in --once) once=1 ;; --observe) observe=1 ;; esac; done
-  sum=$(cksum <"$self" 2>/dev/null || true); csum=$(cksum <"$TEAM_DIR/team.conf" 2>/dev/null || true)
+  watch_self() { self="$SQUAD_HOME/bin/squad"; [ -z "$RELEASE" ] || [ ! -e "$(release_pin "$REPO")/bin/squad" ] || self="$(release_pin "$REPO")/bin/squad"; }   # an upgrade moves (or makes) the pin
+  watch_sum() { { cat "$self"; cat "${self%/bin/squad}/.tag"; } 2>/dev/null | cksum || true; }   # the program and its release: two releases can have the same program; a checkout has no .tag
+  # the baseline is the release that runs, not the pin: an upgrade between the start and this line restarts it too
+  if [ -n "$RELEASE" ]; then self="$RELEASE/bin/squad"; else watch_self; fi; sum=$(watch_sum); csum=$(cksum <"$TEAM_DIR/team.conf" 2>/dev/null || true)
   [ "$observe" = 1 ] || [ "$once" = 1 ] || ui_reset   # a new strip (squad up, a herdr restart): send herdr everything again; one check (--once) leaves the running strip's folder
   while :; do
     watch_once
@@ -3652,7 +3740,8 @@ cmd_watch() {
     [ "$once" = 1 ] && return 0
     sleep "${SQUAD_WATCH_POLL:-20}"
     # a new bin/squad on disk (an update): run it, so a long watch never keeps old code; a file that does not parse is not run
-    if [ -n "$sum" ] && [ "$(cksum <"$self" 2>/dev/null || true)" != "$sum" ] && bash -n "$self" 2>/dev/null; then exec "$self" watch "$@"; fi
+    watch_self
+    if [ "$(watch_sum)" != "$sum" ] && bash -n "$self" 2>/dev/null; then exec "$self" watch "$@"; fi
     # a changed team.conf (seat_restart on, a new limit): the same new start, so every setting is read again; a file that does not load is not used
     if [ "$(cksum <"$TEAM_DIR/team.conf" 2>/dev/null || true)" != "$csum" ] && ( load_conf ) >/dev/null 2>&1 && bash -n "$self" 2>/dev/null; then exec "$self" watch "$@"; fi
   done
@@ -3808,7 +3897,10 @@ cmd_done() {
     head=$named ;;   # a report that names no commit is evidence for none
   esac
   [ -z "$report" ] || [ -f "$report" ] || say "squad: note — $report does not exist yet; write the report first."
-  log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$(usage_tag)${DONE_UNTESTED:+ untested=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}"
+  local tag; tag=$(usage_tag)   # slow: not under the lock, where a send waits for it
+  [ "$role:$status" != lead:WITHDRAWN ] || mutex "$TEAM_DIR/.withdraw.lock"   # against the DISPATCH line of a send (cmd_dispatch)
+  log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$tag${DONE_UNTESTED:+ untested=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}"
+  [ "$role:$status" != lead:WITHDRAWN ] || rm -f "$TEAM_DIR/.withdraw.lock"
   [ -z "$culprit" ] || log_event "$seat" "$task" CANDIDATE_FAIL "task=$culprit"
   [ "$seat" = "$LEAD" ] && return 0
   # ticket 033: a sent-back task's fix goes to the reviewer before the next candidate (squad candidate refuses it until then)
@@ -3949,6 +4041,7 @@ cmd_init() {
   [ "$new_conf" = 0 ] || grep -qE '^[[:space:]]*plan([[:space:]]|$)' "$TEAM_DIR/team.conf" || { [ -z "$(tail -c 1 "$TEAM_DIR/team.conf")" ] || echo; echo 'plan required'; } >>"$TEAM_DIR/team.conf"
   update_conf
   load_conf
+  [ "$new_conf" = 0 ] || release_pin_here
   # a new team starts with a draft plan: no task starts before the planner proves it and the owner approves it
   [ "$new_conf" = 1 ] && grep -qE '^[[:space:]]*seat[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+planner([[:space:]]|$)' "$TEAM_DIR/team.conf" 2>/dev/null && [ ! -f "$TEAM_DIR/PLAN.md" ] \
     && SUBST_N=1 SUBST_F1="{{GOAL}}" SUBST_T1="(the goal: squad plan \"<goal>\")" subst "$TEMPLATES/PLAN.md" >"$TEAM_DIR/PLAN.md"
@@ -4045,6 +4138,69 @@ update_conf_locked() {
   n=$(printf '%s' "$adds" | grep -c .)
   say "  updated  .team/team.conf: $n line(s) added from preset '$preset' (put 'upgrade off' in it to stop this):"
   printf '%s' "$adds" | sed 's/^/             /'
+}
+
+# ---- releases (ticket 040) -----------------------------------------------------------
+# <share>/repo.git has the tags, <share>/<tag> is one release and never changes, <share>/current links to the one that runs.
+
+release_fetch() { # <share>: only release tags; an installed release never changes, whatever its tag does later
+  git -C "$1/repo.git" fetch -q --prune --no-tags origin '+refs/tags/v*:refs/tags/v*' >&2 || die "could not read the releases (see the message above)."
+}
+
+release_install() { # <share> <tag, or empty for the newest> -> the tag, its folder in place; nothing is switched yet
+  local share=$1 tag=$2 new
+  if [ -z "$tag" ]; then
+    release_fetch "$share"
+    tag=$(git -C "$share/repo.git" tag -l 'v*' --sort=-v:refname | awk '/^v[0-9]+(\.[0-9]+)*$/ && !n++')
+    [ -n "$tag" ] || die "this repository has no release tag (v1.2.3) yet. To run the checkout itself: install.sh --link"
+  fi
+  [[ "$tag" =~ ^v[0-9][0-9A-Za-z.-]*$ ]] || die "'$tag' is not a release tag (v1.2.3)."
+  if [ ! -f "$share/$tag/.tag" ]; then
+    git -C "$share/repo.git" rev-parse -q --verify "refs/tags/$tag" >/dev/null || release_fetch "$share"
+    git -C "$share/repo.git" rev-parse -q --verify "refs/tags/$tag" >/dev/null || die "there is no release $tag."
+    new=$(mktemp -d "$share/.new.XXXXXX") || die "could not write in $share."
+    git -C "$share/repo.git" archive "refs/tags/$tag" | tar -x -C "$new" && bash -n "$new/bin/squad" && chmod 755 "$new" "$new/bin/squad" \
+      && printf '%s\n' "$tag" >"$new/.tag" || { rm -rf "$new"; die "release $tag is not complete: nothing is changed."; }
+    mutex "$share/.install.lock"   # BSD mv moves a folder into an existing one: the look and the rename are one step
+    if [ -e "$share/$tag" ]; then rm -rf "$new"; else mv "$new" "$share/$tag" || rm -rf "$new"; fi   # there already: another install of this tag was first
+    rm -f "$share/.install.lock"
+    [ -f "$share/$tag/.tag" ] || die "$share/$tag is not a whole release: move it away, then run this again."
+  fi
+  printf '%s\n' "$tag"
+}
+
+release_use() { # <share> <tag> <link>: the link moves in one step (GNU mv -T, BSD mv -h)
+  local n="$1/.link.$$"
+  ln -s "$1/$2" "$n" && { mv -fT "$n" "$3" 2>/dev/null || mv -fh "$n" "$3" 2>/dev/null; } || { rm -f "$n"; die "could not switch to $2."; }
+}
+
+release_pin_here() { # <tag, or empty: the running release, when the team has no pin yet>: this team runs that release from now on
+  [ -n "$RELEASE" ] || return 0   # a checkout
+  if [ -z "${1:-}" ]; then [ ! -L "$(release_pin "$REPO")" ] || return 0; set -- "$(cat "$RELEASE/.tag")"; fi
+  mkdir -p "$SHARE/teams"; release_use "$SHARE" "$1" "$(release_pin "$REPO")"
+}
+
+cmd_install_release() { # <share> [<tag>]: install.sh: the release of new teams; a team that has a pin keeps its release
+  local tag; tag=$(release_install "$1" "${2:-}"); release_use "$1" "$tag" "$1/current"
+}
+
+cmd_upgrade() { # squad upgrade [<tag>]: this team runs that release; its running 'squad watch' starts again on it
+  [ $# -le 1 ] || die "usage: squad upgrade [<tag>]"
+  [ -z "${TEAM_ROLE:-}" ] || die "only $OWNER_NAME changes the squad that runs (an agent's pane cannot)."
+  [ -n "$RELEASE" ] || die "this squad is a checkout, not a release. Install one first: $SQUAD_HOME/install.sh"
+  find_repo; [ -f "$TEAM_DIR/team.conf" ] || die "no team here. To change the release of new teams: install.sh [<tag>]"
+  local from to; from=$(cat "$RELEASE/.tag"); to=$(release_install "$SHARE" "${1:-}")
+  "$SHARE/$to/bin/squad" _load || die "release $to cannot read this team's team.conf (see above): nothing is changed."
+  release_pin_here "$to"
+  [ "$from" = "$to" ] || log_event squad - UPGRADE "from=$from to=$to"
+  say "This team runs squad $to now (before: $from). To go back: squad upgrade $from"
+  exec "$SHARE/$to/bin/squad" _render
+}
+
+cmd_render() { # the role files of this release, for a running team
+  find_repo; load_conf; render_team_files; write_roster
+  local i n; n=$(seat_count); for ((i = 0; i < n; i++)); do [ ! -f "$TEAM_DIR/seats/${S_NAME[$i]}.md" ] || write_seat_file "$i" >/dev/null; done
+  say "  updated  .team/PROTOCOL.md, .team/roles/, .team/tasks/_TEMPLATE.md and the seats' instruction files"
 }
 
 cmd_update_conf() {
@@ -4357,6 +4513,13 @@ start_agent() { # <herdr agent start args...>
   done
 }
 
+herdr_stopped() { # true: the last start failed because herdr's server is gone, not the seat or its conversation; said and logged once
+  case "$START_ERR" in *'"server_not_running"'*) ;; *) return 1 ;; esac
+  START_FAILED=stopped
+  log_event squad - HERDR_STOPPED "herdr is not running: its server stopped while squad started the seats"
+  say "herdr is not running: its server stopped while squad started the seats. The conversations are kept; run 'squad up' again."
+}
+
 # Name the first-run dialog a stuck agent is showing, from its pane's text.
 explain_stuck() { # <name> <pane> [herdr's error]
   local text; text=$(herdr pane read "$2" 2>/dev/null || true)
@@ -4636,7 +4799,10 @@ start_seat() { # <index> <pane>
   rm -f "$TEAM_DIR/seats/$name.limit"   # a new start: an old report of a usage limit holds nothing
   herdr pane rename "$pane" "$name" >/dev/null 2>&1 || true
   # The agent inherits its identity from the shell environment of its pane.
-  herdr pane run "$pane" "export TEAM_ROLE='$name' TEAM_DIR='$TEAM_DIR' TEAM_BASE='$TEAM_BASE'; clear" >/dev/null
+  START_ERR=$(herdr pane run "$pane" "export TEAM_ROLE='$name' TEAM_DIR='$TEAM_DIR' TEAM_BASE='$TEAM_BASE'; clear" 2>&1) || {
+    if herdr_stopped; then return 0; fi
+    printf '%s\n' "$START_ERR" >&2; START_FAILED=1; return 1
+  }
   # Agent arguments: the seat's own (split on spaces by design), then write
   # access to $TEAM_DIR — it lives outside the seat's worktree, and without it
   # every report, spec or task edit stops on a permission prompt.
@@ -4696,6 +4862,7 @@ start_seat() { # <index> <pane>
   fi
   [ "${#agent_args[@]}" -gt 0 ] && start_args+=(-- "${agent_args[@]}")
   if [ -n "$resume_id" ] && ! start_agent "${start_args[@]}"; then
+    if herdr_stopped; then return 0; fi
     # never start fresh in its place: a fresh seat has lost its context and acts on a blank page. herdr gives the
     # same error for a refused conversation, a dialog and a slow load, so the pane says which one it is.
     log_event "$name" - RESUME_FAILED "the resume of $resume_id did not start; the seat stays stopped"
@@ -4714,6 +4881,7 @@ start_seat() { # <index> <pane>
     else say "  started $name ($kind${args:+ $args})"; fi
     STARTED+=("$name")
   else
+    if herdr_stopped; then return 0; fi
     say "  $name did not become ready."
     STUCK_ON_TRUST=0
     explain_stuck "$name" "$pane" "$START_ERR"
@@ -4745,7 +4913,10 @@ up_from_outside() {
   mkdir -p "$TEAM_DIR"
   if HERDR_SOCKET_PATH=$sock herdr workspace list >/dev/null 2>&1; then
     say "herdr session '$SESSION_NAME' is running: bringing the team up in it."
-    HERDR_SOCKET_PATH=$sock HERDR_ENV=1 SQUAD_HEADLESS=1 "$SQUAD_HOME/bin/squad" up || say "(see the messages above; the session opens anyway)"
+    HERDR_SOCKET_PATH=$sock HERDR_ENV=1 SQUAD_HEADLESS=1 "$SQUAD_HOME/bin/squad" up || {
+      case "$(HERDR_SOCKET_PATH=$sock herdr workspace list 2>&1 || true)" in *'"server_not_running"'*) exit 1 ;; esac   # herdr stopped: said above
+      say "(see the messages above; the session opens anyway)"
+    }
   else
     say "Starting herdr session '$SESSION_NAME'; the team starts in it (log: .team/up.log)."
     ( for _ in $(seq 1 60); do HERDR_SOCKET_PATH=$sock herdr workspace list >/dev/null 2>&1 && break; sleep 1; done
@@ -4782,12 +4953,18 @@ up_lock() { # .team/up.lock -> <pid>: a link, created atomically; a dead owner's
   trap '[ "$(readlink "$TEAM_DIR/up.lock" 2>/dev/null)" = "$$" ] && rm -f "$TEAM_DIR/up.lock"' EXIT
 }
 
+bare_seat() { # <agents json> <index>: true when the seat's agent runs without its squad options (said): it gets no brief and no note
+  loads_role "${S_KIND[$2]}" && [ "$(seat_options "$1" "$2")" = no ] || return 1
+  say "  ${S_NAME[$2]} runs without its squad options: herdr restored it. End its agent in its pane when its work is finished, then run 'squad up' again. To stop this for good: resume_agents_on_restore = false in herdr's config.toml ([session])."
+}
+
 cmd_up() {
   find_repo
   if [ "${HERDR_ENV:-}" = 1 ]; then up_lock; fi
   if [ -f "$TEAM_DIR/team.conf" ]; then update_conf; else cmd_init; fi
   load_conf
   local s; for s in ${SQUAD_FRESH_SEATS:-}; do seat_index "$s" >/dev/null || die "squad up --fresh: '$s' is not a seat of this team."; done
+  release_pin_here
   if [ "${HERDR_ENV:-}" != 1 ]; then up_from_outside; return; fi
   require_herdr
   check_session
@@ -4878,6 +5055,7 @@ cmd_up() {
   for ((i = 0; i < n; i++)); do
     name=${S_NAME[$i]}; pane=${PANES[$i]}
     if [ -n "$(jq -r --arg n "$name" '.result.agents[] | select(.name == $n) | .pane_id' <<<"$agents_json")" ]; then
+      ! bare_seat "$agents_json" "$i" || continue
       if is_briefed "$name"; then say "  $name already running"
       else say "  $name already running, not briefed yet"; STARTED+=("$name"); fi
       # resumed by a run that stopped before the restart note was sent (a briefed observer too)
@@ -4889,6 +5067,7 @@ cmd_up() {
     detected=$(jq -r --arg p "$pane" '.result.agents[] | select(.pane_id == $p and .name == null) | .agent' <<<"$agents_json" | head -1)
     if [ -n "$detected" ] && herdr agent rename "$pane" "$name" >/dev/null; then
       say "  adopted the running $detected in $name's pane"
+      ! bare_seat "$(jq --arg p "$pane" --arg n "$name" '(.result.agents[] | select(.pane_id == $p)).name = $n' <<<"$agents_json")" "$i" || continue
       STARTED+=("$name")
       [ ! -f "$TEAM_DIR/seats/$name.resumed" ] || RESUMED+=("$name")   # its start was a resume that timed out
       continue
@@ -4897,6 +5076,7 @@ cmd_up() {
       *" ${S_KIND[$i]} "*) say "  $name waits: answer ${S_KIND[$i]}'s trust dialog once (above), it covers this seat too"; START_FAILED=1; continue ;;
     esac
     start_seat "$i" "$pane"
+    [ "$START_FAILED" != stopped ] || exit 1
   done
 
   if [ "$START_FAILED" = 1 ]; then
@@ -5029,6 +5209,7 @@ case "$cmd" in
   plan)    cmd_plan "$@" ;;
   ui-setup) find_repo; load_conf; cmd_ui_setup ;;
   herdr-line) cmd_herdr_line ;;
+  _machine) machine_id ;;   # internal: tests
   timed)   cmd_timed "$@" ;;
   start-seat) cmd_start_seat "$@" ;;
   decisions) cmd_decisions "$@" ;;
@@ -5044,7 +5225,11 @@ case "$cmd" in
   metrics) cmd_metrics "$@" ;;
   defect)  cmd_defect "$@" ;;
   permissions) cmd_permissions ;;
-  -v|--version|version) say "squad $VERSION" ;;
+  upgrade) cmd_upgrade "$@" ;;
+  _install-release) cmd_install_release "$@" ;;   # internal: install.sh
+  _load) find_repo; load_conf ;;   # internal: squad upgrade
+  _render) cmd_render ;;   # internal: squad upgrade
+  -v|--version|version) if [ -n "$RELEASE" ]; then say "squad $(cat "$RELEASE/.tag")"; else say "squad $VERSION (checkout)"; fi ;;
   -h|--help|help) usage ;;
   *) usage >&2; die "unknown command '$cmd'." ;;
 esac
