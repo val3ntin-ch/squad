@@ -1439,7 +1439,7 @@ task_state() { # <task> -> one "key value" line per field: the task folded from 
       else if (E == "DISPATCH_FAILED") { if (q[S]) q[S] = 0; else w[S] = 0 }
       else if (E == "DISPATCH_NOT_STARTED") w[S] = 0
       else if (E == "DISPATCH_LOST") q[S] = 0
-      else if (E == "DONE" || E == "BLOCKED") { w[S] = 0; q[S] = 0 }
+      else if (E == "DONE" || E == "BLOCKED") { w[S] = 0; q[S] = 0; if (S == rf) rf = "" }
       if (rf != "" && S == rt) { if (E == "DONE" || E == "BLOCKED") rf = ""; else if (!w[S] && !q[S] && E ~ /^DISPATCH_(FAILED|NOT_STARTED|LOST)$/) { w[rf] = 1; rf = "" } } }
     END {
       hs = ""; for (s in w) if (w[s]) hs = hs " " s; for (s in q) if (q[s] && !w[s]) hs = hs " " s
@@ -1472,7 +1472,7 @@ task_holder() { # <task> <seat> -> another dev seat that holds the task: its dis
       else if (e == "DISPATCH_FAILED") { if (q[s]) q[s] = 0; else w[s] = 0 }   # a queued copy failed, or the direct send did
       else if (e == "DISPATCH_NOT_STARTED") w[s] = 0
       else if (e == "DISPATCH_LOST") q[s] = 0
-      else if (e == "DONE" || e == "BLOCKED") { w[s] = 0; q[s] = 0 }
+      else if (e == "DONE" || e == "BLOCKED") { w[s] = 0; q[s] = 0; if (s == rf) rf = "" }
       if (rf != "" && s == rt) { if (e == "DONE" || e == "BLOCKED") rf = ""; else if (!w[s] && !q[s] && e ~ /^DISPATCH_(FAILED|NOT_STARTED|LOST)$/) { w[rf] = 1; rf = "" } } }
     END { for (s in w) if (w[s] && s != me) { print s; exit } for (s in q) if (q[s] && s != me) { print s; exit } }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
@@ -1522,7 +1522,7 @@ cmd_dispatch() {
   # (only a task's first hand-out: a task already under way, for example from an older squad, goes on)
   if [ "$role" = dev ] && has_role tester && [ ! -f "$TEAM_DIR/reports/$task-contract.md" ] \
      && ! awk -v t="$task" -v devs=" $(dev_seats) " "$LEDGER_AWK"'
-          (K "") == (t "") && index(devs, " " S " ") && E !~ /^(DISPATCH_FAILED|DISPATCH_QUEUED|DISPATCH_DROPPED|DISPATCH_NOT_STARTED|CONTRACT_DEFERRED)$/ { f = 1 }
+          (K "") == (t "") && index(devs, " " S " ") && E !~ /^(DISPATCH_FAILED|DISPATCH_QUEUED|DISPATCH_DROPPED|DISPATCH_LOST|DISPATCH_NOT_STARTED|CONTRACT_DEFERRED)$/ { f = 1 }
           END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null; then
     # the tester busy in a run (a candidate takes 45 min): the dev starts on the brief, the contract follows (observer S-47)
     local tst; tst=$(first_role tester)

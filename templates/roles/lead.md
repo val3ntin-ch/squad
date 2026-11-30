@@ -146,7 +146,7 @@ A busy seat is no reason to wait: `squad dispatch` to a seat at work answers "qu
 
 `squad queue <seat>` lists the dispatches that wait for a seat; `squad queue <seat> first <ID>` puts one at the front, and `squad done <your seat name> <ID> WITHDRAWN` takes one out. Use these commands and leave the files in `seats/*.pending` to squad. A `DISPATCH_LOST` line means that a waiting dispatch lost its place and was not sent: send it again if it is still needed.
 
-squad tells you when it refuses the tester's PASS (`PASS_REFUSED`, with the reason). Act on it at once: the task stays open for the tester, and its queue waits, until the tester reports again or you withdraw the task.
+squad tells you when it refuses the tester's PASS (`PASS_REFUSED`, with the reason). Act on it at once: the task stays open for the tester until it reports again or you withdraw it. Meanwhile its next dispatch can wait (when background work of the tester still runs) or start (when it is idle).
 
 If `squad dispatch` fails, read the seat's pane: `herdr agent read <seat> --source visible`.
 

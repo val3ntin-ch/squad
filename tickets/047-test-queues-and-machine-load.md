@@ -114,3 +114,12 @@ the load are not the team's alone.
 - **Open decision for val3ntin-ch 7 (order):** (a, recommended) after 039b, which moves the
   readers in the same dispatch code; (b) before it.
 - Assumed: the study's numbers marked * are right.
+
+## Trial with real agents (30 Nov 2026, 23:13, throwaway team: lead, dev, tester on Claude Haiku)
+Shown: no `SEAT_GONE` or `SEAT_DEAD` while `squad up` started three seats with open tasks; a tester's heavy run started
+before a dev's that waited longer, and the running command ended with rc=0; with five dispatches for one tester, the order
+was the moved one, the candidate, then the one whose file was renamed by hand; the one whose file was removed logged
+`DISPATCH_LOST`, and the lead's pane showed it; a refused PASS logged `PASS_REFUSED` and the lead's pane showed it.
+Not shown: a Codex lead that runs `squad queue`; a waiter of an older squad that really runs; background work of a
+withdrawn task (smoke test only); the first task of the queue trial ended after 4 s (Claude Code blocked its `sleep 75`),
+so the seat was busy with short turns only; the waiting times on a live team.

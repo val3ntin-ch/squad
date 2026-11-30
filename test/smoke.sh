@@ -7,7 +7,7 @@ set -euo pipefail
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 squad="$here/../bin/squad"
 # resolved path: on macOS mktemp gives /var/..., which git reports as /private/var/...
-tmp=$(cd -P "$(mktemp -d)" && pwd); trap 'rm -rf "$tmp"' EXIT
+tmp=$(cd -P "$(mktemp -d)" && pwd); trap 'rm -rf "$tmp"; [ -n "${finished:-}" ] || { echo "the smoke test stopped before its end" >&2; exit 1; }' EXIT   # on macOS a crash (an unset variable) ended with the 0 of the rm: CI was green
 mkdir -p "$tmp/bin" "$tmp/home"
 
 cat >"$tmp/bin/herdr" <<'EOF'
@@ -3924,8 +3924,8 @@ sleep 300 & old47=$!; : >"$SQUAD_HEAVY_DIR/queue/000099999999-$old47-dev-z@other
 check "047a (review): a dev keeps its place before a later run of an older squad's team" ev47 ' dev-b T-4788 HEAVY_START'
 kill "$old47"; wait "$old47" "$hv47" 2>/dev/null || true
 check "047a (review): the lead's role file names the command by its full path" grep -qF "/bin/squad queue <seat>" .team/roles/lead.md
-"$squad" permissions >/dev/null 2>&1 || true
-check "047a (review): a Codex lead may run it" grep -qF '"queue"' "$CODEX_HOME/rules/default.rules"
+CODEX_HOME="$tmp/cx47" CLAUDE_CONFIG_DIR="$tmp/cl47" "$squad" permissions >/dev/null 2>&1 || true
+check "047a (review): a Codex lead may run it" grep -qF '"queue"' "$tmp/cx47/rules/default.rules"
 MOCK_DYNAMIC=1 "$squad" "done" dev-b T-4789 BLOCKED >/dev/null 2>&1 || true; sleep 1; e47 lead T-4789 QUEUE_FIRST dev-a; MOCK_DYNAMIC=1 "$squad" watch --once >/dev/null 2>&1 || true
 check "047a (review): a move in a queue is no answer to a report" test -e .team/observer/.notices/T-4789.dev-b
 # S-71: a task that moved to another dev is not sent to the first one from its queue
@@ -3942,7 +3942,11 @@ free47
 e47 dev-a T-4774 DISPATCH_QUEUED waits; e47 lead T-4774 REASSIGNED "dev-a -> dev-b"; e47 dev-a T-4774 DISPATCH_DROPPED moved to dev-b; e47 dev-b T-4774 DISPATCH round=1; e47 dev-b T-4774 DISPATCH_FAILED could not send
 check "047a (review): a moved task whose send failed is free when the first dev had only a queued copy" sh -c "'$squad' state T-4774 | grep -qx 'holders' && ! '$squad' dispatch dev-b T-4774 2>&1 | grep -q 'is with'"
 e47 dev-a T-4775 DISPATCH_QUEUED waits; e47 dev-a T-4775 DISPATCH_LOST x
+e47 dev-a T-4776 DISPATCH round=1; e47 lead T-4776 REASSIGNED "dev-a -> dev-b"; e47 dev-b T-4776 DISPATCH_QUEUED waits; e47 dev-a T-4776 DONE x; e47 dev-b T-4776 DISPATCH_LOST x
+check "047a (CodeRabbit): a first dev that reported DONE does not get the task back when the request of the second is lost" sh -c "'$squad' state T-4776 | grep -qx 'holders' && ! '$squad' dispatch dev-b T-4776 2>&1 | grep -q 'is with'"
 check "047a (review): a lost request holds its task no longer" sh -c "'$squad' state T-4775 | grep -qx 'holders' && ! '$squad' dispatch dev-b T-4775 2>&1 | grep -q 'is with'"
+printf 'seat tester claude tester -\n' >>.team/team.conf; e47 dev-b T-4777 DISPATCH_QUEUED waits; e47 dev-b T-4777 DISPATCH_LOST x
+check "047a (CodeRabbit): a lost request is no start of the work: the contract still comes first" sh -c "MOCK_DYNAMIC=1 '$squad' dispatch dev-b T-4777 2>&1 | grep -q 'no contract for T-4777 yet'"
 rm -f "$tmp/state"; unset SQUAD_HEAVY_DIR; [ -z "$keep47" ] || export SQUAD_HEAVY_DIR="$keep47"
 # ---- 040: a live team runs a tagged squad; an upgrade and a rollback are one command ----
 cd "$tmp"; git init -q --bare -b main rel.git; git clone -q rel.git rel 2>/dev/null; cd rel; git checkout -q -b main 2>/dev/null || true
@@ -4045,6 +4049,7 @@ mkdir -p "$tmp/xdg40/squad/.git"
 check "040 (verifier): install.sh does not install into a clone of a repository" sh -c "! XDG_DATA_HOME='$tmp/xdg40' SQUAD_BIN_DIR='$tmp/xdg40/bin' '$rel/install.sh' >'$tmp/o40' 2>&1 && grep -q 'move it away' '$tmp/o40' && test ! -e '$tmp/xdg40/squad/current'"
 check "040: a checkout has no release to leave: squad upgrade says what to run" sh -c "'$squad' upgrade v1.0.0 2>&1 | grep -q install.sh"
 unset XDG_DATA_HOME SQUAD_BIN_DIR
+finished=1
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
