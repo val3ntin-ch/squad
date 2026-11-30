@@ -64,6 +64,8 @@ Each repository's team runs in its own herdr session, named after the repository
 | `squad watch` | The live board in the team tab: usage, tasks, seats and their trouble. `--once` prints it once. |
 | `squad usage` | One line of plan usage: the 5-hour and 7-day windows, and when a nearly used-up window comes back. |
 | `squad tokens` | Per seat and per task: the model calls and the input, cache-read, cache-write and output tokens, read from the agents' own session files (numbers only). A task's part of a seat is what the seat used from its dispatch to its report. A seat or a part with no session file shows `not measured`, never 0. The report's Cost tab shows the same numbers per task. |
+| `squad metrics` | Numbers per period from the event log (needs `python3`): active hours, merges, dispatch to merge, review rounds, failed batches, alarms, defects, tokens (`-` when not measured), each with its n. `--by release` cuts at each squad install and at each decision with a `- Period: <name>` line; `--since <date>`; `--periods <file>` (`name\|from\|to` lines); `--compare <a> <b>` gives the p-value of each median difference, or "too few" under 5 values; `--csv <file>`; `--no-tokens` is faster. |
+| `squad defect <task> "<what>"` | Records a defect that was found after the task was merged; `squad metrics` counts it. |
 | `squad status` | Shows the seats, the spec status, the task table and the agent states. |
 | `squad down` | Stops the team: closes its herdr workspace and every agent in it. Worktrees, branches and `.team/` stay. |
 | `squad clean` | Removes the team's worktrees. Worktrees with uncommitted work are kept, and branches are never deleted. |
@@ -108,6 +110,7 @@ sample_percent 10
 stall_minutes 15
 observe_minutes 20
 verify_hook off
+plan required
 setup pnpm install --frozen-lockfile
 ```
 
@@ -133,6 +136,7 @@ setup pnpm install --frozen-lockfile
 - **done_check** (none): each `done_check <command>` line names a cheap check that a dev runs before DONE, for example `done_check yarn knip`. `squad done <dev> <task> DONE` is refused unless, for each line, that dev has a `squad heavy <dev> <task> -- <command>` run of exactly that command, on the commit the dev's worktree is at, with exit 0. The text is the whole command: a run with one more argument (one test file) or a command that only contains the text does not count, and a `--sample` run does not count. A step of a `--batch` file that is exactly the command counts. The refusal lists each missing check as the command to run, and the commit. The command has no quote, `&&`, `;` or `|` (`team.conf` refuses it: a run is logged without its quotes and could never match): put such a command in a script or a package script and name that. Runs of spaces count as one. A `#` ends the line, as in every `team.conf` line. Only a dev's DONE is checked (not BLOCKED, not the tester's PASS). No `done_check` line: nothing changes.
 - **seat_mcp** (inherit): `seat_mcp none` starts every Claude seat with no MCP server (`claude --strict-mcp-config --mcp-config .team/seats/no-mcp.json`, a file with an empty server list: fewer processes on the machine, and no MCP tools in the seat); `seat_mcp none tester observer` does that only for the seats it names; `seat_mcp inherit` starts each seat with the MCP servers of your Claude Code configuration, as before. It takes effect when a seat starts (`squad up`). Codex seats are not affected: they keep the MCP servers of your Codex configuration.
 - **nightly_workflow** (empty: off): the file name of the GitHub Actions workflow that runs the full suite once a night on the integration branch, for example `nightly_workflow nightly.yml`. With it, `squad nightly` reads the newest scheduled run through `gh`, and `squad watch` asks GitHub every 10 minutes: each new run is one `NIGHTLY PASS` or `NIGHTLY FAIL` event; a failed run is one line to the lead and one notification to you, with the number of failed jobs and the first 5 (name and URL); for more, the line gives the run's URL.
+- **plan required** refuses a task's first dispatch until you approved a plan (`squad plan "<goal>"`, then `squad plan --approve`), also when there is no `PLAN.md`. New teams have it. `plan optional`: a team with no `PLAN.md` works without one; `squad update-conf` writes it into an existing team, so nothing stops there.
 - **verify_hook off** writes `.agents-verify-off` into every team worktree, so a global Stop hook that runs the whole repository's verify at every turn end skips them. The tester's runs are the gate.
 - **session** is the herdr session name (default: the repository's name).
 - **setup** runs once in every new worktree, so each agent can build and test.
@@ -173,7 +177,7 @@ Switch tabs with herdr's `prefix 1`…`9` (or `prefix n` / `prefix p`); `prefix 
 
 Every seat shows ● working, ○ idle, ! blocked or · off, and its trouble in red (a seat whose own heavy run is alive, or that waits in the heavy queue or, with a task open, for its own background work, is busy: never stalled, never idle): `dead` (its agent is gone), `login` (a sign-in error), `blocked` (a prompt or a question: herdr shows it `blocked`, or the seat shows a dialog by one of the signs below), `stalled` (an open task and no work for `stall_minutes`). A seat that shows a dialog is `blocked`, never `stalled` and never idle: the lead's line says that the seat waits for your answer and that squad queues any dispatch to it, and you get the one "waits for you" notification. Each trouble is written to `events.log` under the watch's own event name (`SEAT_DEAD`, `SEAT_LOGIN`, `SEAT_BLOCKED`, `SEAT_STALLED`; a plain `BLOCKED` is only what a seat reports with `squad done`, so the watch's finding never closes a seat's task) and told to the lead once.
 
-The watch also acts on each seat by itself, also while other seats work. squad never answers a seat's question or permission prompt; it only tells you (a herdr notification, and an operating-system notification with `notify_os on`). It types nothing into a seat that shows a dialog. A seat shows a dialog when any of three signs says so: herdr shows it `blocked`; a Claude seat's hook recorded a permission request or a question that is still open (herdr shows a seat with a question as `idle` in a narrow pane and as `blocked` in a wide one); or its visible screen shows a menu. The screen sign is the shape of a dialog, not its words: a dialog footer ("Esc to cancel", "Enter to select", also wrapped by a narrow pane) in the last lines below the last horizontal rule, or a selected numbered row (`❯ 1. …`) as the last prompt-marked line with the next numbered row below it. The words of a dialog in a seat's last message, or in an echoed prompt, are no sign: an idle seat is not held because of them. For such a seat, `squad dispatch` types no `/clear` and no task: the task waits in the seat's queue (`DISPATCH_QUEUED`), the command says "<seat> shows a dialog or a question: <task> waits and is sent when it is answered", and the task goes out when the dialog is gone. squad's own messages to the lead (a seat in trouble, an idle dev, a team stall, a queued dispatch that was not sent, a `squad done` notice, `squad feedback`, a consult result) wait and go out at a later tick. `squad notify` skips such a seat and prints its name, `squad plan` refuses, and with `limit_fallback` such a seat is not switched to the other model (you are told).
+The watch also acts on each seat by itself, also while other seats work. squad never answers a seat's question or permission prompt; it only tells you (a herdr notification, and an operating-system notification with `notify_os on`). It types nothing into a seat that shows a dialog or its usage limit (see "The states of a seat"). A seat shows a dialog when any of three signs says so: herdr shows it `blocked`; a Claude seat's hook recorded a permission request or a question that is still open (herdr shows a seat with a question as `idle` in a narrow pane and as `blocked` in a wide one); or its visible screen shows a menu. The screen sign is the shape of a dialog, not its words: a dialog footer ("Esc to cancel", "Enter to select", also wrapped by a narrow pane) in the last lines below the last horizontal rule, or a selected numbered row (`❯ 1. …`) as the last prompt-marked line with the next numbered row below it. The words of a dialog in a seat's last message, or in an echoed prompt, are no sign: an idle seat is not held because of them. For such a seat, `squad dispatch` types no `/clear` and no task: the task waits in the seat's queue (`DISPATCH_QUEUED`), the command says "<seat> shows a dialog or a question: <task> waits and is sent when it is answered", and the task goes out when the dialog is gone. squad's own messages to the lead (a seat in trouble, an idle dev, a team stall, a queued dispatch that was not sent, a `squad done` notice, `squad feedback`, a consult result) wait and go out at a later tick. `squad notify` skips such a seat and prints its name and state, `squad plan` refuses, and with `limit_fallback` such a seat is not switched to the other model (you are told).
 
 - **A seat waits for you.** A Claude seat's hooks report a permission request or a question at once; any seat that herdr shows `blocked` for 5 minutes is reported from its screen. The notification names the seat, its task and the first line of the question. The hook's record ends when the dialog is over: the tool call it asked for ended (it ran or it failed; another call of the same tool, in parallel or in a subagent, does not end it), the seat's turn ended, a prompt was submitted or the session started again. A record older than 2 minutes also ends when the seat ended a turn or reported after it. Escape closes a dialog and no hook runs, so the seat's screen can also end a record: when the record is older than 20 seconds, herdr does not show the seat `blocked`, and the screen shows the seat's prompt line and no menu on two checks at least 10 seconds apart, the record ends, your alert for that wait ends, and a queued dispatch goes out. A screen that cannot be read, or shows anything else, keeps the record. A seat with no record that herdr shows idle while its screen shows a menu is reported after 5 minutes, like a `blocked` seat. A turn that ends on a usage limit or a sign-in error is reported at once. The hooks start the notification in the background and return, so the seat's dialog does not wait for it.
 - **A seat is stuck.** A `stalled` seat or a seat with a sign-in error is told to you, not only to the lead.
@@ -192,7 +196,7 @@ you    ── GOAL.md ──▶ lead
 lead   writes SPEC.md, tasks/T-001.md …, TASKS.md
 lead   squad dispatch tester T-001 --contract  ▶ tester agrees the acceptance table: reports/T-001-contract.md
 lead   squad dispatch dev-a T-001              ▶ dev-a builds, runs its checks and the consumers, writes its report
-dev-a  squad done dev-a T-001 DONE             (refused while a row is missing or failed, or the dev check fails)
+dev-a  squad done dev-a T-001 DONE             (refused while a row is missing or failed, the brief has no rows, or the dev check fails)
 lead   squad dispatch tester T-001             ▶ tester runs the checks through squad heavy, saves screenshots
 lead   squad dispatch rev-gpt T-001            ▶ GPT reviews the diff with a fresh context
 lead   adjudicates each finding, checks the screens: squad done lead T-001 APPROVE (it records the exact commit) — or sends it back
@@ -200,7 +204,7 @@ lead   writes tasks/CANDIDATE-1.md (its rows) and tasks/CANDIDATE-1.checks (its 
 lead   squad dispatch tester CANDIDATE-1       ▶ tester runs squad heavy tester CANDIDATE-1 --batch …checks on that commit; a task's own PASS does not count
 lead   after the tester's PASS on CANDIDATE-1: squad merge CANDIDATE-1  (the integration branch becomes exactly that commit)
 tester a failed candidate: squad done tester CANDIDATE-1 FAIL --task T-002   (the task it holds responsible; the receipt names the failed step and its log)
-lead   squad candidate CANDIDATE-2 --from CANDIDATE-1 --without T-002  ▶ the other tasks go on with no new review; T-002 goes back to its dev (squad dispatch <dev> T-002 with no text names the failed candidate and the step log); its fix needs the reviewer's APPROVE of the new commit before a candidate takes it again (also when the tester's FAIL names the task and the lead builds a plain new candidate)
+lead   squad candidate CANDIDATE-2 --from CANDIDATE-1 --without T-002  ▶ the other tasks go on with no new review; T-002 goes back to its dev (squad dispatch <dev> T-002 with no text names the failed candidate and the step log); its fix needs the tester's PASS and the reviewer's APPROVE of the new commit before a candidate takes it again (also when the tester's FAIL names the task and the lead builds a plain new candidate)
 lead   squad dispatch dev-b T-003  ▶ refused while dev-a holds T-003 (a dispatch with no DONE or BLOCKED yet): one dev per task; squad dispatch dev-b T-003 --reassign moves it
 lead   a real issue: squad consult "<question>" ▶ GPT brainstorms from official sources; both views go into DECISIONS.md
 observer  measures every pass, writes observer/NOW.md and SUGGESTIONS.md; the lead adopts or rejects each one
@@ -216,19 +220,19 @@ A team needs a tester seat to merge: `squad merge` takes only a candidate that t
 ```mermaid
 stateDiagram-v2
   [*] --> new
-  new --> open: dev DISPATCH
-  open --> open: dev DISPATCH
-  blocked --> open: dev DISPATCH
-  changes --> open: dev DISPATCH
-  objected --> open: dev DISPATCH
-  built --> open: dev DISPATCH
-  approved --> open: dev DISPATCH
-  open --> built: dev DONE
-  blocked --> built: dev DONE
-  changes --> built: dev DONE
-  objected --> built: dev DONE
-  built --> built: dev DONE
-  approved --> approved: dev DONE
+  new --> open: dev DISPATCH [plan_gate]
+  open --> open: dev DISPATCH [plan_gate]
+  blocked --> open: dev DISPATCH [plan_gate]
+  changes --> open: dev DISPATCH [plan_gate]
+  objected --> open: dev DISPATCH [plan_gate]
+  built --> open: dev DISPATCH [plan_gate]
+  approved --> open: dev DISPATCH [plan_gate]
+  open --> built: dev DONE [rows_gate]
+  blocked --> built: dev DONE [rows_gate]
+  changes --> built: dev DONE [rows_gate]
+  objected --> built: dev DONE [rows_gate]
+  built --> built: dev DONE [rows_gate]
+  approved --> approved: dev DONE [rows_gate]
   new --> blocked: dev BLOCKED
   open --> blocked: dev BLOCKED
   built --> blocked: dev BLOCKED
@@ -246,9 +250,9 @@ stateDiagram-v2
   approved --> changes: tester FAIL
   changes --> changes: tester FAIL
   objected --> changes: tester FAIL
-  built --> approved: lead APPROVE
-  approved --> approved: lead APPROVE
-  objected --> approved: lead APPROVE
+  built --> approved: lead APPROVE [evidence_gate]
+  approved --> approved: lead APPROVE [evidence_gate]
+  objected --> approved: lead APPROVE [evidence_gate]
   approved --> merged: lead MERGE
   approved --> approved: lead MERGE_CONFLICT
   built --> changes: any SENT_BACK
@@ -257,6 +261,34 @@ stateDiagram-v2
   objected --> changes: any SENT_BACK
   merged --> [*]
 ```
+
+### The states of a seat
+
+`squad` asks one function, `seat_now`, for the state of a seat. Nothing else decides whether squad may type into it.
+
+| State | Meaning |
+|---|---|
+| `ready` | herdr shows the seat idle, and its screen shows its prompt. |
+| `busy` | herdr shows the seat at work. |
+| `starting` | The seat runs, and its screen shows no free prompt. A command that stays in its input line counts too. |
+| `dialog` | One of the signs of a dialog says so (see "The board"). |
+| `limit` | The seat does not work, and the last lines of its screen show a usage limit that is not over. |
+| `stopped` | herdr does not list the seat. |
+| `unknown` | herdr did not answer. |
+
+`SEAT_TABLE` in `bin/squad` says as data what may be typed in which state:
+
+| Purpose | States |
+|---|---|
+| message (a notice, a rule, a note) | `ready`, `busy`, `starting`, `stopped` (herdr refuses a seat that it does not list, so nothing is typed) |
+| task (a dispatch) | `ready` |
+| command (`/clear`, `/model`, `/exit`) | `ready`, `starting` |
+| enter (submits a prompt that stays in the input line) | `ready`, `busy`, `starting` |
+| escape (`limit_fallback`, after the watch saw the words of a limit) | `limit`, `ready`, `starting` |
+
+`seat_send` and `seat_press` are the only functions that type into a seat, and both ask the table first. A dispatch that the table holds back goes into the seat's queue; its `DISPATCH_QUEUED` line ends with the state (`waits for dev-a to be free (limit)`). A usage limit is Claude Code's own line at the start of a line of the screen: "You've hit your … limit" (3 words at most before "limit"), then `·` or "resets"; a narrow pane can wrap it. A message, a quote or a bullet with these words is none, and "fast limit" is none. `squad` keeps the first time it saw the limit, with the resets text, in `.team/seats/<seat>.limit`. The limit is over at the first clock time of that text (`3pm`, `3:30am`, `15:30`; the machine's own time zone) after the first sighting. A text with a date or with no readable time is over after 60 minutes. So is a clock time more than 5 hours ahead (the length of a usage window): it had passed before the first look. A screen that cannot be read does not end a limit. The time at a limit does not count toward the wait of a queued dispatch. Then the seat counts as `ready`, also with the words still on its screen, and the next message or dispatch starts it again. The state also ends when the words are gone, or when `limit_fallback` switched the seat to another model. A new resets text is a new limit. The alert to you about a usage limit still needs only the words. The other commands keep the message for later, or print the state and send nothing.
+
+`squad watch` keeps each seat's state in `.team/seats/<seat>.state` and writes it only when it changes. `squad state --seats` prints each seat, its state at the last check of the watch, and how long it has been in it.
 
 ### The fast gate and the nightly full run
 
