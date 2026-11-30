@@ -3724,7 +3724,7 @@ cmd_init() {
   grep -qxF '.team/' "$exclude" 2>/dev/null || printf '.team/\n' >>"$exclude"
 
   # a new team has 'plan required', also from a default of yours that update_conf leaves alone ('upgrade off', an own preset)
-  [ "$new_conf" = 0 ] || grep -qE '^[[:space:]]*plan([[:space:]]|$)' "$TEAM_DIR/team.conf" || printf 'plan required\n' >>"$TEAM_DIR/team.conf"
+  [ "$new_conf" = 0 ] || grep -qE '^[[:space:]]*plan([[:space:]]|$)' "$TEAM_DIR/team.conf" || { [ -z "$(tail -c 1 "$TEAM_DIR/team.conf")" ] || echo; echo 'plan required'; } >>"$TEAM_DIR/team.conf"
   update_conf
   load_conf
   # a new team starts with a draft plan: no task starts before the planner proves it and the owner approves it

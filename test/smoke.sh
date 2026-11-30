@@ -3127,6 +3127,7 @@ mkdir -p "$XDG_CONFIG_HOME/squad"; mv "$XDG_CONFIG_HOME/squad/team.conf" "$tmp/u
 n42() { printf '%s\nseat lead claude lead -\nseat dev-a claude dev -\n' "$1" >"$XDG_CONFIG_HOME/squad/team.conf"; rm -rf "$tmp/nn42"; "$squad" new "$tmp/nn42" >/dev/null 2>&1; grep -E '^plan' "$tmp/nn42/.team/team.conf"; }   # <line of the user's default>
 check "042: a new team from a default of the user with no plan line has plan required" test "$(n42 '# preset: default')" = "plan required"
 check "042: also with upgrade off" test "$(n42 'upgrade off')" = "plan required"
+check "042 (CodeRabbit): also when the last line of the default has no newline" test "$(printf 'seat lead claude lead -\nseat dev-a claude dev -\nupgrade off\nsetup' >"$XDG_CONFIG_HOME/squad/team.conf"; rm -rf "$tmp/nn42"; "$squad" new "$tmp/nn42" >/dev/null 2>&1; grep -cxE 'plan required|setup' "$tmp/nn42/.team/team.conf")" = 2
 check "042: also with a preset squad does not have" test "$(n42 '# preset: mine')" = "plan required"
 check "042: a plan line of the user's default stays" test "$(n42 'plan optional')" = "plan optional"
 n42 'upgrade off' >/dev/null; ( cd "$tmp/nn42" && git commit -q --allow-empty -m i 2>/dev/null; mkdir -p .team/reports; printf 'x\n' >.team/reports/T-1-contract.md; "$squad" dispatch dev-a T-1 >"$tmp/o42n" 2>&1 || true )
