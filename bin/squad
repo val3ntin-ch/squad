@@ -68,6 +68,8 @@ Usage:
   squad timed <seconds> -- <cmd>    run a command and stop it after the seconds (a viewer or screenshot script)
   squad plan --check|--critique|--approve [F-n]   check it, let GPT critique it, approve it (the owner only)
   squad decisions [--check]         list the decisions; --check: every field filled
+  squad metrics [--by release]      numbers per period from the event log (--since, --periods, --compare, --csv)
+  squad defect <task> "<what>"      a defect found after the task was merged
   squad state <task>                where a task is, read from the event log; --check [log]: the events the table
                                     does not allow; --diagram: the table as a Mermaid diagram
   squad feedback "<text>"           your feedback after testing what can be seen: saved, logged, sent to the lead
@@ -1127,6 +1129,7 @@ open|blocked                             *:SENT_BACK                     =
 *                                        *:HEAVY_WAIT                    =
 *                                        *:HEAVY_STALE                   =
 *                                        *:DECISION                      =
+*                                        *:DEFECT                        =
 *                                        *:ILLEGAL_TRANSITION            =
 '
 # The fold over TASK_TABLE, for LEDGER_AWK readers: step(task, role) moves st[task] and returns "", "illegal" or
@@ -2145,6 +2148,21 @@ token_stats_raw() {
           if ((s in meas) && v[p, 1] > 0) { some = 1; line(id, s, p, ""); for (j = 1; j <= 5; j++) v["*", j] += v[p, j] }
           else { miss = 1; printf "%s\t%s\t?\t?\t?\t?\t?\n", id, s } }
         if (some) line(id, "*", "*", (miss ? "\t?" : "")); else printf "%s\t*\t?\t?\t?\t?\t?\n", id } }'
+}
+
+cmd_metrics() { # squad metrics [--by release | --since <date> | --periods <file>] [--compare <a> <b>] [--csv <file>] [--no-tokens]
+  find_repo; load_conf
+  command -v python3 >/dev/null 2>&1 || die "squad metrics needs python3."
+  local i n seats=""; n=$(seat_count); for ((i = 0; i < n; i++)); do seats="$seats ${S_NAME[$i]}=${S_ROLE[$i]}=${S_KIND[$i]}"; done
+  env TEAM_DIR="$TEAM_DIR" REPO="$REPO" SQUAD_HOME="$SQUAD_HOME" SQUAD_SEATS="$seats" python3 -I "$SQUAD_HOME/bin/squad-metrics.py" "$@"
+}
+
+cmd_defect() { # squad defect <task> "<what>": a defect found after the task was merged
+  [ $# -ge 2 ] && [ -n "${2// /}" ] || die 'usage: squad defect <task> "<what>"'
+  local task=$1; shift; valid_task "$task"; find_repo; load_conf
+  case "$task" in T-*) ;; *) die "squad defect takes a task (T-…): squad metrics counts only those." ;; esac
+  awk -v t="$task" -v l="$LEAD" "$LEDGER_AWK"'K == t && S == l && E == "MERGE" { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null || die "$task is not merged: report it to the lead instead (squad done … CHANGES)."
+  log_event "${TEAM_ROLE:-owner}" "$task" DEFECT "$*"
 }
 
 cmd_tokens() {
@@ -4815,6 +4833,8 @@ case "$cmd" in
   wait-owner) cmd_wait_owner "$@" ;;
   seen) cmd_seen "$@" ;;
   state)   cmd_state "$@" ;;
+  metrics) cmd_metrics "$@" ;;
+  defect)  cmd_defect "$@" ;;
   permissions) cmd_permissions ;;
   -v|--version|version) say "squad $VERSION" ;;
   -h|--help|help) usage ;;
