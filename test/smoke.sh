@@ -3185,11 +3185,11 @@ is45 working "$free45" busy || true
 check "045 (limit): the sighting goes when the words are gone, also while the seat works" test ! -e "$L45"
 sed -n '/^day_epoch() {/,/^}/p; /^limit_end() {/,/^}/p' "$here/../bin/squad" >"$tmp/end45"
 ends45() { local at=1700000000 x; x=$( set -euo pipefail; . "$tmp/end45"; export TZ=${3:-UTC}; limit_end "${4:-$at}" "$1" ) || return 1; test "$x" = "$2"; }   # <resets text> <its end> [<zone> [<sighting>]]: the sighting is 14 Nov 2023, 22:13:20 UTC
-for c45 in 'resets 3pm=1700060400' 'resets 3 pm (Europe/Bucharest)=1700060400' 'resets 10:30pm=1700001000' 'resets 22:30=1700001000' 'resets 3:30am=1700019000' 'resets 12am=1700006400' 'resets 12:15pm=1700050500' 'resets 08:09=1700035740' \
+for c45 in 'resets 3am=1700017200' 'resets 3 am (Europe/Bucharest)=1700017200' 'resets 10:30pm=1700001000' 'resets 22:30=1700001000' 'resets 3:10am=1700017800' 'resets 3:30am=1700003600' 'resets 3pm=1700003600' 'resets 12am=1700006400' 'resets 12:15am=1700007300' 'resets 02:09=1700014140' 'resets 22:13=1700003600' \
   'resets nov 20 at 9am=1700003600' 'resets monday 9am=1700003600' 'resets tomorrow at 9am=1700003600' 'resets in 2:30=1700003600' 'resets soon=1700003600' 'resets 25:99=1700003600' 'resets 13pm=1700003600' 'resets=1700003600'; do
   check "045 (limit): the end of '${c45%=*}'" ends45 "${c45%=*}" "${c45#*=}"
 done
-check "045 (limit): the next day's time on the night the clock changes" ends45 'resets 3pm' 1698584400 Europe/Bucharest 1698512400
+check "045 (limit): a time on the night the clock changes" ends45 'resets 5am' 1698548400 Europe/Bucharest 1698530400
 # a dispatch: a seat that may not be typed into gets no key; the task is queued, with the state in its line
 printf 'x\n' >.team/reports/T-451-contract.md
 disp45() { MOCK_AGENTS=$(ag45 idle "$1") on45 "$2" env SQUAD_DISPATCH_QUEUE_WAIT=1 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_WAIT=2 "$squad" dispatch dev-a "$3" 2>&1 || true; end45 "$3" || true; }

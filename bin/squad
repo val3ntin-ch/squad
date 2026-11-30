@@ -975,7 +975,7 @@ limit_resets() { # <screen text> -> the "resets ..." text of a real limit: its s
 day_epoch() { # <YYYY-MM-DD HH:MM:SS> -> that local time as an epoch
   date -j -f '%Y-%m-%d %H:%M:%S' "$1" +%s 2>/dev/null || date -d "$1" +%s 2>/dev/null
 }
-limit_end() { # <epoch of the sighting> <the resets text> -> when the limit ends: the first such clock time after the sighting; a date, or no readable time: 60 min after it
+limit_end() { # <epoch of the sighting> <the resets text> -> when the limit ends: the first such clock time after the sighting; a date, no readable time, or more than 5 h ahead: 60 min after it
   local re h="" m=0 day x t=${2%%(*}   # a time zone in brackets is the machine's own: ignored
   re='(^|[^a-z])((jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun|tomorrow)|in [0-9])|[0-9][-/][0-9]'
   if ! [[ "$t" =~ $re ]]; then
@@ -999,7 +999,8 @@ limit_end() { # <epoch of the sighting> <the resets text> -> when the limit ends
       day=$(date -r $((x + 86400)) +%Y-%m-%d 2>/dev/null || date -d "@$((x + 86400))" +%Y-%m-%d 2>/dev/null) || day=""
       x=$(day_epoch "$day $h") || x=""
     fi
-    if [ -n "$x" ] && [ "$x" -gt "$1" ]; then echo "$x"; return 0; fi
+    # more than 5 hours ahead (the length of a usage window) is a time that had passed before the first look
+    if [ -n "$x" ] && [ "$x" -gt "$1" ] && [ $((x - $1)) -le 18000 ]; then echo "$x"; return 0; fi
   fi
   echo $(($1 + 3600))
 }
