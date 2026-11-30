@@ -1,5 +1,5 @@
 # 040 · Safe releases: live teams run a tagged squad, an upgrade is a step, a release is tried first
-Status: Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
+Status: Done — awaiting PR review. Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
 Size: M (≤ 1 day)
 
 ## Goal
@@ -16,14 +16,14 @@ upgrades it with one command, and a rollback is one command.
 - Out (not in this ticket): publishing squad as a package.
 
 ## Done when
-- [ ] After `install.sh`, `squad version` prints the tag; a merge to `main` does not change
+- [x] After `install.sh`, `squad version` prints the tag; a merge to `main` does not change
       what a live team runs.
-- [ ] `squad upgrade v<x>` switches the team to that tag, re-renders role files, restarts
+- [x] `squad upgrade v<x>` switches the team to that tag, re-renders role files, restarts
       the watch, and logs `UPGRADE from=<a> to=<b>`; `squad upgrade <a>` rolls back.
-- [ ] `docs/RELEASE.md` lists the release steps, and a release is tagged only after the trial
+- [x] `docs/RELEASE.md` lists the release steps, and a release is tagged only after the trial
       passes (the trial's log is attached to the release).
-- [ ] The repo has an `AGENTS.md` (written with the `writing-for-agents` skill).
-- [ ] `test/smoke.sh` passes in CI, with tests for install, upgrade and rollback.
+- [x] The repo has an `AGENTS.md` (written with the `writing-for-agents` skill).
+- [x] `test/smoke.sh` passes in CI, with tests for install, upgrade and rollback.
 
 ## Plan
 - Versioned folders under `~/.local/share/squad/<tag>`, `~/.local/bin/squad` points to one.
@@ -45,10 +45,25 @@ Smoke tests with a local bare repo and two tags; one real upgrade of the throwaw
 
 ## Trial (30 Nov 2026, real agents)
 cc0a3f5, a local bare repository with the tags v9.0.1 and v9.0.2, the throwaway team (three Claude Haiku seats), its own data
-and bin folders, herdr 0.9.5. Every one of the 17 checks passed: `install.sh v9.0.1` and `squad version`; `squad up` with every seat
-on its options and a pin of the team; the watch on the release; a merge to the branch changes nothing; `squad upgrade v9.0.2` (1 s):
-`UPGRADE` logged, the version, the role file and the dev's seat file are the new ones, the watch started again in its pane, no seat
-stopped or started, another repository keeps v9.0.1; `squad upgrade v9.0.1`: logged, the version and the files are the old ones;
-`squad down` leaves no process.
-Not shown: a Codex seat, a dispatch after the upgrade, the new start of the watch after the rollback (its command is the same
-pin path), a real tag on GitHub, the folder of the owner's Mac.
+and bin folders, herdr 0.9.5. Shown: `install.sh v9.0.1` and `squad version`; `squad up` with every seat on its options and a pin of
+the team; the watch on the release; `squad version` is the same 25 s after a merge to the branch; `squad upgrade v9.0.2` (1 s):
+`UPGRADE` logged, the version, the role file and the dev's seat file are the new ones, the watch is the same process with a new
+command, each seat keeps its conversation; `squad upgrade v9.0.1`: logged, the version and the files are the old ones.
+Not shown: another team that keeps its release (the check ran in a folder that is no repository; the smoke test has it);
+`squad down` alone leaves no process (the herdr server was stopped too before the look; the agents' own processes were not
+looked at); a Codex seat; a dispatch after the upgrade; the new start of the watch after the rollback (its command is the same pin
+path); a real tag on GitHub; the folder of the owner's Mac. The script printed 17 PASS; these two are not counted.
+
+## Verification
+Independent verifier on 8969bc9 (30 Nov 2026), the combined branch with 031 and 046: code READY when CI passes; it found the two
+sentences of the trial that are corrected above.
+
+| Item | Result |
+|---|---|
+| 1: `install.sh`, the version is the tag, a merge changes no team | PASS |
+| 2: `squad upgrade`, files, watch, `UPGRADE`, rollback | PASS |
+| 3: `docs/RELEASE.md`; 4: `AGENTS.md` | PASS |
+| 5: tests | PASS on 52f45e0; the combined branch in CI |
+| Trial against its raw output | PASS after the correction |
+| The merge of the three branches: nothing lost, one conflict (both test blocks kept) | PASS |
+| No secrets, no personal data, no live team's name or data | PASS |

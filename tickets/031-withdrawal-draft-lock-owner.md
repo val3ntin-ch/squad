@@ -1,5 +1,5 @@
 # 031 · A withdrawn task is not dispatched; a short lock has an owner
-Status: Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
+Status: Done — awaiting PR review. Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
 Size: M (≤ 1 day)
 
 ## Goal
@@ -20,14 +20,14 @@ of them"):
   repository; a trial script with real agents per release; ticket 021.
 
 ## Done when
-- [ ] After a task or a candidate is withdrawn, its queued dispatch is removed: no later tick
+- [x] After a task or a candidate is withdrawn, its queued dispatch is removed: no later tick
       sends it, and an event line says so.
-- [ ] A short lock records its owner (the process, the machine and its boot). A waiter removes the lock
+- [x] A short lock records its owner (the process, the machine and its boot). A waiter removes the lock
       only when that owner is no longer alive; a lock whose owner is alive is never removed,
       also after more than 1 minute. A lock folder of an older squad (no owner) keeps the
       1-minute rule.
-- [ ] Two waiters that find the same abandoned lock at the same moment: exactly one takes it.
-- [ ] `test/smoke.sh` passes in CI (Ubuntu, macOS with bash 5 and bash 3.2), with a test for
+- [x] Two waiters that find the same abandoned lock at the same moment: exactly one takes it.
+- [x] `test/smoke.sh` passes in CI (Ubuntu, macOS with bash 5 and bash 3.2), with a test for
       each item above that fails before the change.
 
 ## Plan
@@ -48,3 +48,20 @@ One smoke test per "Done when" item, each failing before the change.
 - A withdrawal and the DISPATCH or DISPATCH_QUEUED line exclude each other (one short lock): a withdrawal is before the line and stops the send,
   or after it, and the task was sent. A withdrawal written by hand in the log does not take the lock.
 - A boot that cannot be read (a Codex sandbox on macOS) is unknown, not another boot: the process decides. A machine id that cannot be read is the network name.
+- Known limit: a squad from before this ticket that runs again drops a kept request of this one without telling the lead.
+- Known limit: a gate that refuses a queued delivery before the look at the withdrawal logs `DISPATCH_FAILED`, not `DROPPED`.
+- Known limit: a process that holds the withdrawal lock and hangs makes a send wait up to 2 minutes after its look at the seat.
+
+## Verification
+Independent verifier on 8969bc9 (30 Nov 2026), the combined branch with 040 and 046, the third round: READY when CI passes. GPT
+review of the last commit: no findings.
+
+| Item | Result |
+|---|---|
+| 1: a withdrawn task or candidate: the waiter, a delivery, a direct dispatch, the QUEUED line, a lost request, the contract of a dispatch | PASS |
+| 2: the owner; a live owner is never removed, also with an unknown boot; no owner: 1 minute | PASS |
+| 3: two waiters at one abandoned lock | PASS |
+| 4: tests, 39 in the block; seven fixes removed one by one, each fails its test | PASS locally (bash 5 and 3.2); CI on the combined branch |
+| The earlier findings (unknown boot, contract of a withdrawn task, lost contract) are closed, each with a test | PASS |
+| The lines "Known limit" agree with the code; no nested lock | PASS |
+| No secrets, no personal data, no live team's name or data | PASS |
