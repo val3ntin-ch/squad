@@ -69,3 +69,5 @@ pull request before the merge. Its notes (a test for n = 4, the token sentence) 
 | 4: `squad defect` and defects per merged task | PASS |
 | Tests fail without each rule (10 mutations) | PASS |
 | No secrets, no personal data; synthetic fixtures | PASS |
+
+The CodeRabbit fixes after that commit are verified on the combined pull request #38, which holds this branch.

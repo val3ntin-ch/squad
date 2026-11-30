@@ -179,11 +179,11 @@ def task_lines(repo):
 
 def token_calls(team, seats, repo, start):
     """[(time, tokens, seat)] of every model call in the seats' session files: the ones that squad recorded (seats/<seat>.sessions)
-    and, for a Claude seat with a worktree of its own, every session of that folder. A file last written before start is not read."""
+    and, for a Claude dev or tester, every session of that folder. A file last written before start is not read."""
     out, home = [], os.path.expanduser('~')
     local = lambda s: datetime.fromisoformat(s.replace('Z', '+00:00')).astimezone().replace(tzinfo=None)
     cl, cx = os.environ.get('CLAUDE_CONFIG_DIR', home + '/.claude'), os.environ.get('CODEX_HOME', home + '/.codex')
-    for seat, kind in seats:
+    for seat, role, kind in seats:
         try:
             ids = [i for i in open(f'{team}/seats/{seat}.sessions').read().split() if re.match(r'[A-Za-z0-9-]+$', i)]
         except OSError:
@@ -192,7 +192,7 @@ def token_calls(team, seats, repo, start):
         for i in ids:
             files.update(glob.glob(f'{cl}/projects/*/{i}.jsonl') + glob.glob(f'{cl}/projects/*/{i}/subagents/*.jsonl') if kind == 'claude'
                          else glob.glob(f'{cx}/sessions/*/*/*/rollout-*{i}*.jsonl'))
-        if kind == 'claude':
+        if kind == 'claude' and role in ('dev', 'tester'):   # the roles with a worktree of their own
             own = glob.escape(cl + '/projects/' + re.sub(r'[^A-Za-z0-9]', '-', f'{repo}-team/{seat}'))   # Claude Code's folder of that worktree
             files.update(glob.glob(own + '/*.jsonl') + glob.glob(own + '/*/subagents/*.jsonl'))
         for f in sorted(files, key=os.path.getmtime):
@@ -241,7 +241,7 @@ def releases(squad_home, decisions):
         t, label = re.search(r'(?m)^- Time: *(\d{4}-\d\d-\d\d)(?:[T, ]+(\d\d:\d\d(?::\d\d)?))?', block), re.search(r'(?m)^- Period: *(\S.*)', block)
         if t and label:
             out.append((when(' '.join(filter(None, t.groups()))), label.group(1).strip()))
-    seen = collections.Counter()
+    seen = collections.Counter(['start'])   # the name of the first period
     named = []
     for t, label in sorted(out):
         seen[label] += 1
@@ -270,12 +270,17 @@ def main():
         except OSError as x:
             sys.exit(f'squad metrics: cannot read {a.periods} ({x.strerror}).')
         per = [(n, when(x), when(y)) for n, x, y in (l.split('|')[:3] for l in rows if l.count('|') >= 2)]
+        if not per:
+            sys.exit(f'squad metrics: no period in {a.periods}.')
+        twice = [n for n, k in collections.Counter(n for n, _, _ in per).items() if k > 1]
+        if twice:
+            sys.exit(f"squad metrics: two periods are named '{twice[0]}' in {a.periods}.")
     else:
         cuts = [c for c in releases(squad_home, team + '/DECISIONS.md') if c[0] > start and c[0] <= ev[-1][0]] if a.by else []
         marks = [(start, 'start')] + cuts
         per = [(label, t, marks[i + 1][0] if i + 1 < len(marks) else end) for i, (t, label) in enumerate(marks)]
     log = Log(ev, {s[0]: s[1] for s in seats})
-    lines, tokens = task_lines(repo), None if a.no_tokens else token_calls(team, [(s[0], s[2]) for s in seats], repo, min(x for _, x, _ in per))
+    lines, tokens = task_lines(repo), None if a.no_tokens else token_calls(team, seats, repo, min(x for _, x, _ in per))
     got = [(n, *measure(log, x, y, lines, tokens, len(seats))) for n, x, y in per if any(x <= t < y for t in log.work)]
     if not got:
         sys.exit('squad metrics: no work event in the period(s).')
