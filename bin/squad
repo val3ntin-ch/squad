@@ -3537,6 +3537,7 @@ cmd_init() {
 
   update_conf
   load_conf
+  [ "$new_conf" = 0 ] || release_pin_here
   # a new team starts with a draft plan: no task starts before the planner proves it and the owner approves it
   [ "$new_conf" = 1 ] && grep -qE '^[[:space:]]*seat[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+planner([[:space:]]|$)' "$TEAM_DIR/team.conf" 2>/dev/null && [ ! -f "$TEAM_DIR/PLAN.md" ] \
     && SUBST_N=1 SUBST_F1="{{GOAL}}" SUBST_T1="(the goal: squad plan \"<goal>\")" subst "$TEMPLATES/PLAN.md" >"$TEAM_DIR/PLAN.md"

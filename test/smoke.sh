@@ -2972,7 +2972,7 @@ check "040: install.sh --link runs the checkout, as before" sh -c "./install.sh 
 git tag v1.0.0; git push -q origin v1.0.0
 check "040: install.sh installs the newest release tag" ./install.sh
 check "040: squad version prints the tag" test "$("$q40" version 2>&1)" = "squad v1.0.0"
-cd "$tmp"; for k in p40 q40; do "$q40" new $k >/dev/null 2>&1; printf 'seat lead claude lead -\nseat dev-a claude dev -\nupgrade off\n' >$k/.team/team.conf; ( cd $k; HERDR_ENV=1 "$q40" up >/dev/null 2>&1 || true ); done; cd "$rel"
+cd "$tmp"; "$q40" new r40 >/dev/null 2>&1; for k in p40 q40; do "$q40" new $k >/dev/null 2>&1; printf 'seat lead claude lead -\nseat dev-a claude dev -\nupgrade off\n' >$k/.team/team.conf; ( cd $k; HERDR_ENV=1 "$q40" up >/dev/null 2>&1 || true ); done; cd "$rel"
 v40() { ( cd "$tmp/$1" && "$q40" version 2>&1 ); }   # <team>: the release it runs
 echo 'echo merged; exit 9' >bin/squad; git commit -qam bad; git push -q origin main
 check "040: a merge to main does not change what the team runs" test "$("$q40" version 2>&1)" = "squad v1.0.0"
@@ -2981,6 +2981,7 @@ echo 'A rule of v1.10.0.' >>templates/roles/dev.md; git add -A; git commit -qm t
 echo 'if then' >>bin/squad; git commit -qam three; git tag v1.9.0; git push -q origin main v1.9.0; git checkout -q v1.10.0
 check "040: the newest tag is the highest version, not the last text (v1.10.0 after v1.9.0)" sh -c "'$rel/install.sh' && test \"\$(cat '$sh40/current/.tag')\" = v1.10.0"
 check "040: a new install.sh does not change a team that runs" test "$(v40 p40)$(v40 q40)" = "squad v1.0.0squad v1.0.0"
+check "040 (CodeRabbit): a team that was only created keeps the release that created it" test "$(v40 r40)" = "squad v1.0.0"
 cd "$tmp/p40"; rm -f "$tmp/home/watch-new"
 check "040: what a seat keeps for its whole life (its settings) names the current squad, not a version" sh -c "grep -rqF '$sh40/current/bin/squad' .team/seats && ! grep -rqF '$sh40/v1.0.0' .team/seats"
 SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
@@ -3020,14 +3021,18 @@ rmdir "$sh40/v1.11.0"; mkdir -p "$tmp/b40"; printf '#!/bin/sh\ncase "$*" in *.ne
 for k in 1 2 3; do ( export PATH="$tmp/b40:$PATH"; "$q40" upgrade v1.11.0 >/dev/null 2>&1 ) & done; wait
 check "040: three installs of one release at once: one whole folder, no copy in it" sh -c "test \"\$(v=\$('$q40' version); echo \$v)\" = 'squad v1.11.0' && ! ls -A '$sh40/v1.11.0' '$sh40' | grep -q '^.new'"
 "$q40" upgrade v1.10.0 >/dev/null 2>&1; rm -f "$tmp/home/watch-new"; SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
-for k in 1 2 3 4 5 6 7 8 9 10; do [ ! -e "$tmp/home/watch-new" ] || break; sleep 1; done; rm -f "$tmp/home/watch-new"; sleep 2
+for k in $(seq 1 30); do [ ! -e "$tmp/home/watch-new" ] || break; sleep 1; done
+check "040 (CodeRabbit): the watch started" test -e "$tmp/home/watch-new"
+rm -f "$tmp/home/watch-new"; sleep 2
 check "040 (CodeRabbit): a watch does not start again with no upgrade" test ! -e "$tmp/home/watch-new"
 "$q40" upgrade v1.11.0 >/dev/null 2>&1
 check "040 (CodeRabbit): the watch starts again on a release with the same bin/squad" sh -c "for k in \$(seq 1 20); do [ ! -e '$tmp/home/watch-new' ] || exit 0; sleep 1; done; exit 1"
 kill "$wpid" 2>/dev/null || true
 check "040 (verifier): the watch of a checkout runs" "$squad" watch --once
 pin40=$(ls -d "$sh40"/teams/p40-*); rm -f "$pin40"; v40b=$("$q40" version); SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
-for k in 1 2 3 4 5 6 7 8 9 10; do [ ! -e "$tmp/home/watch-new" ] || break; sleep 1; done; sleep 1; rm -f "$tmp/home/watch-new"
+for k in $(seq 1 30); do [ ! -e "$tmp/home/watch-new" ] || break; sleep 1; done; sleep 1
+check "040 (verifier): the watch of a team with no pin started" test -e "$tmp/home/watch-new"
+rm -f "$tmp/home/watch-new"
 "$q40" upgrade v1.11.0 >/dev/null 2>&1
 check "040 (verifier): the watch of a team with no pin yet starts again at its first upgrade ($v40b)" sh -c "for k in \$(seq 1 20); do [ ! -e '$tmp/home/watch-new' ] || exit 0; sleep 1; done; exit 1"
 kill "$wpid" 2>/dev/null || true
