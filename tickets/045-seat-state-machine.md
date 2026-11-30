@@ -30,9 +30,11 @@ busy, dialog, limit, stopped) and their transitions, and every sender asks it on
 Smoke tests with the stand-in herdr screens for each state.
 
 ## Chosen (technical)
-- `limit` holds a seat only for the sentence of a real limit with "resets" near it (same line or
-  the next 2), and it ends by itself: at the clock time of the resets text, or 60 minutes after
-  the first sighting when the text has a date or no readable time. Without that end, a seat whose
+- `limit` holds a seat only for Claude Code's own line at the start of a line of the screen
+  ("You've hit your … limit", then `·` or "resets"; "fast limit" is none), and it ends by itself:
+  at the clock time of the resets text when that is 5 hours ahead at most (the length of a usage
+  window; a later one had passed before the first look), else 60 minutes after the first sighting
+  (also for a date or no readable time). Without that end, a seat whose
   screen keeps the old words would get no message and no dispatch after its reset.
 - The owner's alert (watchdog) keeps its looser words: a Codex limit has no "resets" text, and an
   alert too many costs less than one that does not come.
