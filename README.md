@@ -32,6 +32,7 @@ Requirements: `git`, `jq`, [herdr](https://herdr.dev), Claude Code (`claude`) an
 ```bash
 git clone https://github.com/val3ntin-ch/squad ~/.squad
 ~/.squad/install.sh           # the newest release into ~/.local/share/squad/<tag>
+                              # (while no release exists: install.sh --link, which runs the checkout)
 squad doctor                  # checks what is installed
 squad permissions             # once per machine: Claude usage status line, Codex rules for squad's commands
 ```

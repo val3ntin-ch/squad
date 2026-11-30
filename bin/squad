@@ -3246,7 +3246,8 @@ cmd_watch() {
   for a in "$@"; do case "$a" in --once) once=1 ;; --observe) observe=1 ;; esac; done
   watch_self() { self="$SQUAD_HOME/bin/squad"; [ -z "$RELEASE" ] || [ ! -e "$(release_pin "$REPO")/bin/squad" ] || self="$(release_pin "$REPO")/bin/squad"; }   # an upgrade moves (or makes) the pin
   watch_sum() { { cat "$self"; cat "${self%/bin/squad}/.tag"; } 2>/dev/null | cksum || true; }   # the program and its release: two releases can have the same program; a checkout has no .tag
-  watch_self; sum=$(watch_sum); csum=$(cksum <"$TEAM_DIR/team.conf" 2>/dev/null || true)
+  # the baseline is the release that runs, not the pin: an upgrade between the start and this line restarts it too
+  if [ -n "$RELEASE" ]; then self="$RELEASE/bin/squad"; else watch_self; fi; sum=$(watch_sum); csum=$(cksum <"$TEAM_DIR/team.conf" 2>/dev/null || true)
   [ "$observe" = 1 ] || [ "$once" = 1 ] || ui_reset   # a new strip (squad up, a herdr restart): send herdr everything again; one check (--once) leaves the running strip's folder
   while :; do
     watch_once
@@ -3639,7 +3640,7 @@ update_conf_locked() {
 # <share>/repo.git has the tags, <share>/<tag> is one release and never changes, <share>/current links to the one that runs.
 
 release_fetch() { # <share>: only release tags; an installed release never changes, whatever its tag does later
-  git -C "$1/repo.git" fetch -q --no-tags origin '+refs/tags/v*:refs/tags/v*' >&2 || die "could not read the releases (see the message above)."
+  git -C "$1/repo.git" fetch -q --prune --no-tags origin '+refs/tags/v*:refs/tags/v*' >&2 || die "could not read the releases (see the message above)."
 }
 
 release_install() { # <share> <tag, or empty for the newest> -> the tag, its folder in place; nothing is switched yet

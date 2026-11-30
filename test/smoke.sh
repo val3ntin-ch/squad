@@ -3029,6 +3029,7 @@ check "040 (CodeRabbit): a watch does not start again with no upgrade" test ! -e
 check "040 (CodeRabbit): the watch starts again on a release with the same bin/squad" sh -c "for k in \$(seq 1 20); do [ ! -e '$tmp/home/watch-new' ] || exit 0; sleep 1; done; exit 1"
 kill "$wpid" 2>/dev/null || true
 check "040 (verifier): the watch of a checkout runs" "$squad" watch --once
+wait "$wpid" 2>/dev/null || true; rm -f "$tmp/home/watch-new"
 pin40=$(ls -d "$sh40"/teams/p40-*); rm -f "$pin40"; v40b=$("$q40" version); SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
 for k in $(seq 1 30); do [ ! -e "$tmp/home/watch-new" ] || break; sleep 1; done; sleep 1
 check "040 (verifier): the watch of a team with no pin started" test -e "$tmp/home/watch-new"
@@ -3036,6 +3037,16 @@ rm -f "$tmp/home/watch-new"
 "$q40" upgrade v1.11.0 >/dev/null 2>&1
 check "040 (verifier): the watch of a team with no pin yet starts again at its first upgrade ($v40b)" sh -c "for k in \$(seq 1 20); do [ ! -e '$tmp/home/watch-new' ] || exit 0; sleep 1; done; exit 1"
 kill "$wpid" 2>/dev/null || true
+wait "$wpid" 2>/dev/null || true
+git init -q --bare -b main "$tmp/other.git"; git clone -q "$tmp/other.git" "$tmp/other" 2>/dev/null; cp "$rel/install.sh" "$tmp/other/"; mkdir -p "$tmp/other/bin"; cp "$rel/bin/squad" "$tmp/other/bin/"
+check "040 (CodeRabbit): releases of another repository are not mixed in" sh -c "! '$tmp/other/install.sh' v1.0.0 >'$tmp/o40' 2>&1 && grep -q 'come from .*rel.git' '$tmp/o40' && test \"\$(cat '$sh40/current/.tag')\" = v1.10.0"
+# an upgrade right after the hand-over to the release, before the watch took its baseline: this copy of v1.10.0 moves the pin itself, once, as its watch starts
+"$q40" upgrade v1.10.0 >/dev/null 2>&1; rm -f "$tmp/home/watch-new"
+p40=$(ls -d "$sh40"/teams/p40-*); ln -s "$sh40/v1.11.0" "$tmp/newpin40"
+awk -v l="$p40" -v n="$tmp/newpin40" -v h="$tmp/home/moved40" '{ print } /^cmd_watch\(\) \{/ { print "  [ -e " h " ] || { : >" h "; rm -f " l "; cp -P " n " " l "; }" }' "$sh40/v1.10.0/bin/squad" >"$tmp/w40"; cat "$tmp/w40" >"$sh40/v1.10.0/bin/squad"
+SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
+check "040 (CodeRabbit): an upgrade before the watch has its baseline starts it again" sh -c "for k in \$(seq 1 30); do [ ! -e '$tmp/home/moved40' ] || [ ! -e '$tmp/home/watch-new' ] || break; sleep 1; done; rm -f '$tmp/home/watch-new'; for k in \$(seq 1 20); do [ ! -e '$tmp/home/watch-new' ] || exit 0; sleep 1; done; exit 1"
+kill "$wpid" 2>/dev/null || true; wait "$wpid" 2>/dev/null || true
 mkdir -p "$tmp/xdg40/squad/.git"
 check "040 (verifier): install.sh does not install into a clone of a repository" sh -c "! XDG_DATA_HOME='$tmp/xdg40' SQUAD_BIN_DIR='$tmp/xdg40/bin' '$rel/install.sh' >'$tmp/o40' 2>&1 && grep -q 'move it away' '$tmp/o40' && test ! -e '$tmp/xdg40/squad/current'"
 check "040: a checkout has no release to leave: squad upgrade says what to run" sh -c "'$squad' upgrade v1.0.0 2>&1 | grep -q install.sh"
