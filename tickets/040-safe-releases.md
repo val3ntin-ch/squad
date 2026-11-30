@@ -42,3 +42,13 @@ Smoke tests with a local bare repo and two tags; one real upgrade of the throwaw
 - A repository that moves to another path gets a new pin at its next `squad up`; a release from before
   040 is not a way back (`install.sh --link` on an older commit is). `install.sh` refuses a releases
   folder that is a git clone: the owner's Mac has one there.
+
+## Trial (30 Nov 2026, real agents)
+cc0a3f5, a local bare repository with the tags v9.0.1 and v9.0.2, the throwaway team (three Claude Haiku seats), its own data
+and bin folders, herdr 0.9.5. Every one of the 17 checks passed: `install.sh v9.0.1` and `squad version`; `squad up` with every seat
+on its options and a pin of the team; the watch on the release; a merge to the branch changes nothing; `squad upgrade v9.0.2` (1 s):
+`UPGRADE` logged, the version, the role file and the dev's seat file are the new ones, the watch started again in its pane, no seat
+stopped or started, another repository keeps v9.0.1; `squad upgrade v9.0.1`: logged, the version and the files are the old ones;
+`squad down` leaves no process.
+Not shown: a Codex seat, a dispatch after the upgrade, the new start of the watch after the rollback (its command is the same
+pin path), a real tag on GitHub, the folder of the owner's Mac.
