@@ -3807,6 +3807,107 @@ chmod +x "$tmp/b31/rm" "$tmp/b31/sort"; printf '%s %s %s 1\n' "$alive31" "$host3
 for k in 1 2 3 4 5 6; do ( export B31="$tmp/b31"; PATH="$tmp/b31:$PATH" "$squad" feedback "w31-$k" >"$tmp/f31.$k" 2>&1 ) & done; wait
 check "031: waiters that find the same abandoned lock at the same moment take it one at a time: no number is used twice" sh -c "grep -oE ' owner - FEEDBACK F-[0-9]+' .team/events.log | sort | uniq -d | wc -l | grep -q '^ *0$' && [ \$(grep -c ' FEEDBACK .* w31-' .team/events.log) = 6 ]"
 check "031: and the lock is free after them" test ! -e "$L31" -a ! -e "$L31.break"
+# ---- 047a: the test queues keep their rules ----
+# the stand-in's one seat whose state a test can change is dev-a: here it is the tester
+cd "$tmp"; "$squad" new p47 >/dev/null 2>&1; cd p47; reset_log; echo idle >"$tmp/state"
+printf 'seat lead claude lead -\nseat dev-a claude tester -\nseat dev-b claude dev -\nseat dev-c claude dev -\nupgrade off\n' >.team/team.conf
+"$squad" up >/dev/null 2>&1 || true
+keep47=${SQUAD_HEAVY_DIR:-}; export SQUAD_HEAVY_POLL=1 SQUAD_HEAVY_DIR="$tmp/heavy47"
+e47() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>.team/events.log; }
+ev47() { local k=0; until grep -qE "$1" .team/events.log; do k=$((k + 1)); [ "$k" -lt 60 ] || return 1; sleep 0.5; done; }   # <pattern>: within 30 s
+sent47() { awk '$3 == "dev-a" && $5 == "DISPATCH" { printf "%s ", $4 }' .team/events.log; }
+free47() { local k=0; while [ -L .team/seats/dev-a.dispatching ] && [ "$k" -lt 40 ]; do k=$((k + 1)); sleep 0.5; done; }
+d47() { MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch "$@" >/dev/null 2>&1 || true; }
+# the heavy lock: the tester's run starts before a waiting dev's, whichever came first; the running command is not stopped
+heavy47() { # <task prefix> <first waiter> <second waiter>: dev-b holds the lock, the two others wait
+  "$squad" heavy dev-b "$1-hold" -- sleep 5 >/dev/null 2>&1 & ev47 " dev-b $1-hold HEAVY_START" || return 1
+  "$squad" heavy "$2" "$1-wait" -- true >/dev/null 2>&1 & ev47 " $2 $1-wait HEAVY_WAIT" || return 1
+  "$squad" heavy "$3" "$1-wait" -- true >/dev/null 2>&1 & ev47 " $3 $1-wait HEAVY_WAIT" || return 1
+  wait
+}
+heavy47 T-4701 dev-c dev-a || true; heavy47 T-4702 dev-a dev-c || true
+order47() { awk -v p="$1" 'index($4, p) == 1 && $5 == "HEAVY_START" { printf "%s ", $3 }' .team/events.log; }
+check "047a: the tester's run goes before a dev that waited longer" test "$(order47 T-4701)" = "dev-b dev-a dev-c "
+check "047a: and before a dev that came later" test "$(order47 T-4702)" = "dev-b dev-a dev-c "
+check "047a: the run that held the lock was not stopped" test "$(grep -cE ' dev-b T-470[12]-hold HEAVY_END rc=0 ' .team/events.log)" = 2
+# the dispatch queue of the tester: a candidate goes before task tests; the lead can move one to the front
+q47() { echo working >"$tmp/state"; d47 dev-a "$@"; }
+q47 T-4711; q47 T-4712; q47 T-4713 --contract; q47 CANDIDATE-47
+sleep 2; "$squad" queue dev-a >"$tmp/o47" 2>&1 || true
+check "047a: squad queue lists the waiting dispatches in their order, the candidate first" test "$(awk '{ printf "%s ", $2 }' "$tmp/o47")" = "CANDIDATE-47 T-4711 T-4712 T-4713 "
+check "047a: and it names a contract request" grep -q 'T-4713 contract' "$tmp/o47"
+check "047a: only the lead reorders a queue" sh -c "! TEAM_ROLE=dev-b '$squad' queue dev-a first T-4712 2>/dev/null"
+check "047a: a task that does not wait cannot be moved" sh -c "! '$squad' queue dev-a first T-9999 2>/dev/null"
+check "047a: a dispatch that is being delivered blocks the move, and says so" sh -c "ln -s $$ .team/seats/dev-a.dispatching; ! '$squad' queue dev-a first T-4712 >'$tmp/o47b' 2>&1; rc=\$?; rm -f .team/seats/dev-a.dispatching; [ \$rc = 0 ] && grep -q 'being sent' '$tmp/o47b'"
+check "047a: the lead moves a dispatch to the front" "$squad" queue dev-a first T-4712
+check "047a: the move is an event that the ledger knows" sh -c "grep -q ' lead T-4712 QUEUE_FIRST dev-a' .team/events.log && ! '$squad' state --check | grep -q QUEUE_FIRST"
+"$squad" queue dev-a >"$tmp/o47" 2>&1 || true
+check "047a: the new order" test "$(awk '{ printf "%s ", $2 }' "$tmp/o47")" = "T-4712 CANDIDATE-47 T-4711 T-4713 "
+echo idle >"$tmp/state"; ev47 ' dev-a T-4712 DISPATCH round' || true
+free47; "$squad" "done" dev-a T-4712 FAIL >/dev/null 2>&1 || true; echo idle >"$tmp/state"; ev47 ' dev-a CANDIDATE-47 DISPATCH round' || true
+check "047a: the dispatches go out in that order" test "$(sent47)" = "T-4712 CANDIDATE-47 "
+# a contract whose dev has reported DONE is not asked for any more
+e47 dev-b T-4713 DONE report=T-4713-dev.md
+check "047a: a waiting contract whose dev reported DONE is dropped" ev47 ' dev-a T-4713 DISPATCH_DROPPED .*DONE'
+q47 T-4713 --contract
+sleep 3; check "047a: a contract asked for after that DONE waits on" sh -c "'$squad' queue dev-a | grep -q 'T-4713 contract'"
+"$squad" "done" lead T-4713 WITHDRAWN >/dev/null 2>&1 || true; "$squad" "done" lead T-4711 WITHDRAWN >/dev/null 2>&1 || true
+ev47 ' dev-a T-4711 DISPATCH_DROPPED withdrawn' || true; free47
+# a waiter whose file is gone, or no longer names it, ends; the one behind it is delivered
+q47 T-4721; q47 T-4722; q47 T-4723; sleep 2; reset_log
+rm -f .team/seats/dev-a.pending/*-T-4721
+for f in .team/seats/dev-a.pending/*-T-4722; do mv "$f" "${f%-*-T-4722}-999999-T-4722"; done
+check "047a: a waiter whose file is removed logs DISPATCH_LOST" ev47 ' dev-a T-4721 DISPATCH_LOST'
+check "047a: so does one whose file was renamed away from it" ev47 ' dev-a T-4722 DISPATCH_LOST'
+check "047a: the lead is told of each" sh -c "for k in 1 2 3 4 5 6 7 8 9 10; do grep -q 'agent prompt lead .*T-4721' '$MOCK_LOG' && grep -q 'agent prompt lead .*T-4722' '$MOCK_LOG' && exit 0; sleep 1; done; exit 1"
+check "047a: none of the two was taken for delivered" sh -c "! grep -qE ' dev-a T-472[12] DISPATCH round' .team/events.log"
+echo idle >"$tmp/state"; check "047a: the waiter behind them is delivered" ev47 ' dev-a T-4723 DISPATCH round'
+free47; rm -f .team/seats/dev-a.pending/*
+# a rename that keeps the waiter's number only changes its place (29 Nov 2026: it stopped a queue for 47 min)
+q47 T-4731; q47 T-4732; sleep 2
+for f in .team/seats/dev-a.pending/*-T-4732; do mv "$f" ".team/seats/dev-a.pending/1000000000000000000-${f#*pending/*-}"; done
+echo idle >"$tmp/state"; check "047a: a waiter whose file was renamed by hand keeps its turn, at its new place" ev47 ' dev-a T-4732 DISPATCH round'
+free47; echo idle >"$tmp/state"; check "047a: and the queue goes on" ev47 ' dev-a T-4731 DISPATCH round'
+free47; "$squad" "done" dev-a T-4731 FAIL >/dev/null 2>&1 || true
+# S-77: a refused PASS is on record, and the lead knows
+printf '# T-4741\n## Acceptance\n| # | Check |\n|---|---|\n| 1 | x |\n' >.team/tasks/T-4741.md; reset_log
+printf 'RESULT: PASS\nAcceptance:\n| # | Result | Evidence |\n|---|---|---|\n| 1 | fail | no |\n' >.team/reports/T-4741-test.md
+check "047a (S-77): the tester sees why its PASS is refused, and that the lead was told" sh -c "! MOCK_DYNAMIC=1 '$squad' done dev-a T-4741 PASS >'$tmp/o47' 2>&1 && grep -q 'row(s) 1 failed' '$tmp/o47' && grep -q 'lead' '$tmp/o47'"
+check "047a (S-77): a refused PASS is an event that the ledger knows, with the reason" sh -c "grep -q ' dev-a T-4741 PASS_REFUSED .*row(s) 1 failed' .team/events.log && ! '$squad' state --check | grep -q PASS_REFUSED"
+check "047a (S-77): it is no PASS" sh -c "! grep -q ' dev-a T-4741 PASS ' .team/events.log"
+check "047a (S-77): the lead is told" grep -q 'agent prompt lead .*T-4741.*refused' "$MOCK_LOG"
+reset_log; MOCK_FAIL_PROMPT=lead MOCK_DYNAMIC=1 "$squad" "done" dev-a T-4741 PASS >/dev/null 2>&1 || true
+check "047a (S-77): a lead that cannot be reached gets the line later" sh -c "grep -rq 'T-4741' .team/observer/.lead-lines"
+rm -rf .team/observer/.lead-lines
+# S-70: the background work of a task that the lead withdrew does not keep the seat busy
+echo idle >"$tmp/state"; e47 dev-a T-4751 DISPATCH round=1; echo "5 $(date +%s)" >.team/seats/dev-a.background
+d47 dev-a T-4752; sleep 3
+check "047a (S-70): background work of the open task keeps the seat busy" sh -c "grep -q ' dev-a T-4752 DISPATCH_QUEUED' .team/events.log && ! grep -q ' dev-a T-4752 DISPATCH round' .team/events.log"
+e47 lead T-4751 WITHDRAWN
+check "047a (S-70): after the lead's WITHDRAWN the next dispatch goes out" ev47 ' dev-a T-4752 DISPATCH round'
+free47; echo idle >"$tmp/state"; echo "5 $(date +%s)" >.team/seats/dev-a.background
+SQUAD_DISPATCH_QUEUE_WAIT=2 d47 dev-a T-4753
+check "047a (S-70): a dispatch that gives up says what kept the seat busy" ev47 ' dev-a T-4753 DISPATCH_FAILED still busy .*background work'
+rm -f .team/seats/dev-a.background; e47 dev-a T-4752 PASS
+# Q18: while 'squad up' starts the seats, a seat that does not run yet is not gone
+e47 dev-b T-4761 DISPATCH round=1; e47 dev-c T-4762 DISPATCH round=1
+a47='{"result":{"agents":[{"name":"lead","agent_status":"working","pane_id":"w2:p1"}]}}'
+ln -s $$ .team/up.lock; reset_log; MOCK_AGENTS=$a47 "$squad" watch --once >/dev/null 2>&1 || true; rm -f .team/up.lock
+check "047a (Q18): while squad up runs, a seat that does not run yet is not logged as gone or dead" sh -c "! grep -qE ' dev-[bc] T-476[12] SEAT_(GONE|DEAD)' .team/events.log"
+check "047a (Q18): and the owner and the lead hear nothing of it" sh -c "! grep -qE 'notification show|agent prompt lead' '$MOCK_LOG'"
+MOCK_AGENTS=$a47 "$squad" watch --once >/dev/null 2>&1 || true
+check "047a (Q18): a seat that does not run after squad up is gone" grep -q ' dev-b T-4761 SEAT_GONE' .team/events.log
+# S-71: a task that moved to another dev is not sent to the first one from its queue
+cd "$tmp"; "$squad" new p47b >/dev/null 2>&1; cd p47b; reset_log
+printf 'seat lead claude lead -\nseat dev-a claude dev -\nseat dev-b claude dev -\nupgrade off\n' >.team/team.conf
+"$squad" up >/dev/null 2>&1 || true; mkdir -p .team/seats
+q47 T-4771; q47 T-4772; e47 lead T-4771 REASSIGNED "dev-a -> dev-b"; e47 dev-b T-4771 DISPATCH round=1
+check "047a (S-71): the queued copy for the first dev is dropped, and says where the task went" ev47 ' dev-a T-4771 DISPATCH_DROPPED moved to dev-b'
+echo idle >"$tmp/state"; check "047a (S-71): the next one in its queue goes out" ev47 ' dev-a T-4772 DISPATCH round'
+check "047a (S-71): the moved task was not sent to it" sh -c "! grep -q ' dev-a T-4771 DISPATCH round' .team/events.log"
+free47; e47 dev-a T-4772 DONE x; q47 T-4773; e47 lead T-4773 REASSIGNED "dev-b -> dev-a"; echo idle >"$tmp/state"
+check "047a (S-71): a move to the seat drops nothing" ev47 ' dev-a T-4773 DISPATCH round'
+free47; rm -f "$tmp/state"; unset SQUAD_HEAVY_DIR; [ -z "$keep47" ] || export SQUAD_HEAVY_DIR="$keep47"
 # ---- 040: a live team runs a tagged squad; an upgrade and a rollback are one command ----
 cd "$tmp"; git init -q --bare -b main rel.git; git clone -q rel.git rel 2>/dev/null; cd rel; git checkout -q -b main 2>/dev/null || true
 cp -R "$here/../bin" "$here/../templates" "$here/../presets" "$here/../install.sh" .
