@@ -1,5 +1,5 @@
 # 038 · Every gate in code: an APPROVE needs evidence, rounds count verdicts, a brief needs rows
-Status: Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
+Status: items 1 to 3: Done — awaiting PR review; items 4 to 6 wait (open decisions, 037). Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
 Size: M (≤ 1 day)
 
 ## Goal
@@ -17,11 +17,11 @@ GitHub's agent enforce this in code. After this ticket squad does too.
   not a separate check.
 
 ## Done when
-- [ ] The lead's APPROVE of a task is refused unless the tester's PASS and, in a team with a
+- [x] The lead's APPROVE of a task is refused unless the tester's PASS and, in a team with a
       reviewer seat, a reviewer verdict name the same commit; the message names what is
       missing. A team with no tester or reviewer seat keeps today's rule.
-- [ ] The round limit counts reviewer and lead verdicts, not report files.
-- [ ] A dev's DONE on a brief with no acceptance rows is refused (the lead must add rows).
+- [x] The round limit counts reviewer and lead verdicts, not report files.
+- [x] A dev's DONE on a brief with no acceptance rows is refused (the lead must add rows).
 - [ ] The brief's dev check runs under `squad heavy` with a time limit.
 - [ ] A task whose tokens or elapsed time pass `task_budget` in team.conf (off by default)
       logs `OVER_BUDGET` once and tells the lead and the owner.
@@ -54,3 +54,20 @@ One smoke test per item, each failing before the change; the trial for item 6.
 - Differs from the plan: `squad candidate` does not run the helper again. It takes the lead's APPROVE
   of the exact commit, and that APPROVE is logged only with the evidence. A tester's FAIL after the
   APPROVE moves the task to `changes` in 039's table; 039c refuses a candidate of such a task.
+
+## Verification
+Independent verifier on b33f4e4 (30 Nov 2026), the third round: items 1 to 3 READY except CI, which is
+checked on the pull request before the merge.
+
+| Item | Result |
+|---|---|
+| 1: APPROVE needs the tester's PASS and a reviewer's verdict that name the same commit; the message names what is missing; a team with no tester or reviewer keeps the old rule | PASS |
+| 1: a report that names no commit, an old one or a commit that does not exist is evidence for none, and squad says so | PASS |
+| 2: rounds count verdicts; a corrected verdict and the lead's APPROVE logged again are no new round; no review file is written over | PASS |
+| 3: a dev's DONE on a brief with no acceptance rows is refused, with the form | PASS |
+| Legal flows: a fix after a failed candidate, a rerun of the tester, a reassigned task, the lead overrules a CHANGES | PASS |
+| Guards are rows of `TASK_TABLE`; the README diagram is equal | PASS |
+| Tests fail without each rule (mutations; one survivor is equivalent) | PASS |
+| 4, 5 and a reviewer that is down | open decisions for val3ntin-ch |
+| 6: proof on the trial team | waits for 037 |
+| No secrets, no personal data, no data of a live team | PASS |
