@@ -1,6 +1,6 @@
 # squad: rules for an agent that works on this repository
 
-squad is one bash program, `bin/squad`. Its templates (`templates/`), presets (`presets/`) and role prompts (`templates/roles/`) are part of the product: a change there changes what live agents do.
+squad is one bash program, `bin/squad` (and `bin/squad-metrics.py`, python3, for `squad metrics` only). Its templates (`templates/`), presets (`presets/`) and role prompts (`templates/roles/`) are part of the product: a change there changes what live agents do.
 
 ## Public repository
 Write `val3ntin-ch` for the owner. Keep the logs, data and names of real teams out of the repository: every fixture is synthetic.
@@ -25,6 +25,6 @@ A live team can run a checkout of this repository through a link (`install.sh --
 - bash 3.2 is supported (macOS): no associative arrays, no `${x,,}`, no `mapfile`; `"${a[@]}"` of an empty array fails under `set -u`.
 - awk runs as BWK awk, mawk and gawk; sed as BSD and GNU. A read of a missing awk array element creates it: test `(k in a)` first.
 - `set -euo pipefail` is on: a filter that finds nothing ends the command unless you handle it.
-- `events.log` is the record. Write it through `log_event`.
+- `events.log` is the record. Read it through `LEDGER_AWK`; write it through `log_event`.
 
 A new release: follow `docs/RELEASE.md`.

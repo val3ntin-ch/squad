@@ -2186,7 +2186,7 @@ cmd_metrics() { # squad metrics [--by release | --since <date> | --periods <file
   find_repo; load_conf
   command -v python3 >/dev/null 2>&1 || die "squad metrics needs python3."
   local i n seats=""; n=$(seat_count); for ((i = 0; i < n; i++)); do seats="$seats ${S_NAME[$i]}=${S_ROLE[$i]}=${S_KIND[$i]}"; done
-  env TEAM_DIR="$TEAM_DIR" REPO="$REPO" SQUAD_HOME="$SQUAD_HOME" SQUAD_SEATS="$seats" python3 -I "$SQUAD_HOME/bin/squad-metrics.py" "$@"
+  env TEAM_DIR="$TEAM_DIR" REPO="$REPO" SQUAD_HOME="${RELEASE:-$SQUAD_HOME}" SQUAD_SEATS="$seats" python3 -I "${RELEASE:-$SQUAD_HOME}/bin/squad-metrics.py" "$@"
 }
 
 cmd_defect() { # squad defect <task> "<what>": a defect found after the task was merged

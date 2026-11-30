@@ -3436,6 +3436,13 @@ awk -v l="$p40" -v n="$tmp/newpin40" -v h="$tmp/home/moved40" '{ print } /^cmd_w
 SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
 check "040 (CodeRabbit): an upgrade before the watch has its baseline starts it again" sh -c "for k in \$(seq 1 50); do [ \"\$(cat '$tmp/home/watch-new' 2>/dev/null | wc -l | tr -d ' ')\" -lt 2 ] || exit 0; sleep 1; done; exit 1"   # two starts
 kill "$wpid" 2>/dev/null || true; wait "$wpid" 2>/dev/null || true
+# squad metrics is the team's release too, and its periods are the team's upgrades
+git -C "$tmp/home" init -q 2>/dev/null; git -C "$tmp/home" commit -q --allow-empty -m a; git -C "$tmp/home" commit -q --allow-empty -m b; git -C "$tmp/home" reset -q --soft HEAD~1   # a repository above the releases, with a reflog of its own
+"$q40" upgrade v1.0.0 >/dev/null 2>&1; mv "$sh40/v1.10.0/bin/squad-metrics.py" "$tmp/py40"; cp .team/events.log "$tmp/ev40"
+printf '2026-11-01 09:00:00 dev-a T-1 DISPATCH round=1\n2026-11-01 09:10:00 dev-a T-1 DONE x\n2026-11-01 09:15:00 squad - UPGRADE from=v1.0.0 to=v1.10.0\n2026-11-01 09:20:00 lead T-1 APPROVE x\n2026-11-01 09:25:00 lead T-1 MERGE a\n' >.team/events.log
+check "040 (verifier): squad metrics runs the team's release, not the newest one" "$q40" metrics --no-tokens
+check "040 (verifier): its periods are cut at the team's upgrades, and not by another repository" sh -c "test \"\$('$q40' metrics --by release --no-tokens | head -1 | tr -s ' ')\" = 'metric start squad v1.10.0'"
+mv "$tmp/py40" "$sh40/v1.10.0/bin/squad-metrics.py"; mv "$tmp/ev40" .team/events.log; rm -rf "$tmp/home/.git"
 mkdir -p "$tmp/xdg40/squad/.git"
 check "040 (verifier): install.sh does not install into a clone of a repository" sh -c "! XDG_DATA_HOME='$tmp/xdg40' SQUAD_BIN_DIR='$tmp/xdg40/bin' '$rel/install.sh' >'$tmp/o40' 2>&1 && grep -q 'move it away' '$tmp/o40' && test ! -e '$tmp/xdg40/squad/current'"
 check "040: a checkout has no release to leave: squad upgrade says what to run" sh -c "'$squad' upgrade v1.0.0 2>&1 | grep -q install.sh"
