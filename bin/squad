@@ -68,6 +68,8 @@ Usage:
   squad timed <seconds> -- <cmd>    run a command and stop it after the seconds (a viewer or screenshot script)
   squad plan --check|--critique|--approve [F-n]   check it, let GPT critique it, approve it (the owner only)
   squad decisions [--check]         list the decisions; --check: every field filled
+  squad metrics [--by release]      numbers per period from the event log (--since, --periods, --compare, --csv)
+  squad defect <task> "<what>"      a defect found after the task was merged
   squad state <task>                where a task is, read from the event log; --check [log]: the events the table
                                     does not allow; --diagram: the table as a Mermaid diagram
   squad feedback "<text>"           your feedback after testing what can be seen: saved, logged, sent to the lead
@@ -103,6 +105,7 @@ SETUP_CMD=""
 REVIEW_ROUNDS=5
 LEAD=""
 HEAVY_TIMEOUT=20        # minutes a heavy run may hold the lock
+PLAN_MODE=optional      # required: no task starts without an approved PLAN.md, also when the file is missing
 HEAVY_TIMEOUT_DEV=""    # minutes for a dev seat's run (default: heavy_timeout)
 SAMPLE_PERCENT=10       # squad heavy --sample: the share of the tests one dev run takes
 HEAVY_SILENT_MINUTES=5  # a heavy run with no new output and no CPU for this long is hung (0: off)
@@ -171,6 +174,7 @@ load_conf() {
               rest=$((10#$rest))
               case "$kw" in notice_redeliver_minutes) NOTICE_REDELIVER_MINUTES=$rest ;; notice_owner_minutes) NOTICE_OWNER_MINUTES=$rest ;; *) OWNER_REMINDER_HOURS=$rest ;; esac ;;
       notify_os) case "$rest" in on|off) NOTIFY_OS=$rest ;; *) die "team.conf line $line_no: 'notify_os' is on or off." ;; esac ;;
+      plan) case "$rest" in required|optional) PLAN_MODE=$rest ;; *) die "team.conf line $line_no: 'plan' is required or optional." ;; esac ;;
       seat_restart) case "$rest" in on|off) SEAT_RESTART=$rest ;; *) die "team.conf line $line_no: 'seat_restart' is on or off." ;; esac ;;
       done_check) [ -n "$rest" ] || die "team.conf line $line_no: 'done_check' needs the text of a check command, e.g. done_check yarn knip"
                   # the text is compared with a run's command as events.log has it: its words joined by one space, with no quotes
@@ -1025,7 +1029,19 @@ wait_started() { # <seat> <task text> <seconds>
   done
 }
 
-default_task_line() { # <role> <task> <round>
+review_file() { # <task> <round> <seat> -> the report of the seat's next review: no review is written over, and no file that another seat was given (two reviewers of one round)
+  local f=$2 p o
+  while :; do
+    p="$TEAM_DIR/reports/$1-review-$f.md"
+    if [ ! -e "$p" ]; then
+      for o in "$TEAM_DIR"/seats/*.review; do [ "$o" != "$TEAM_DIR/seats/$3.review" ] && grep -qxF -- "$1 $p" "$o" 2>/dev/null && p=""; done
+      [ -z "$p" ] || break
+    fi
+    f=$((f + 1))
+  done
+  printf '%s\n' "$p"
+}
+default_task_line() { # <role> <task> <round> [<seat>]
   case "$1" in
     dev) local sb; sb=$(awk -v t="$2" "$LEDGER_AWK"'D ~ / / && K == t && E ~ /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/ { l = $0 } END { print l }' "$TEAM_DIR/events.log" 2>/dev/null || true)
          # sent back from a candidate: the newest review is the APPROVE, so the line names the candidate and its step log
@@ -1036,15 +1052,19 @@ default_task_line() { # <role> <task> <round>
          elif [ "$3" -gt 1 ] || [ -f "$TEAM_DIR/reports/$2-test.md" ]; then echo "$2 needs changes. Read the newest review in $TEAM_DIR/reports/$2-review-*.md (and $TEAM_DIR/reports/$2-test.md if it failed), fix every finding, update your report."
          else echo "Task $2 is yours. Read $TEAM_DIR/tasks/$2.md and follow your role file."; fi ;;
     tester) echo "Test task $2. Read $TEAM_DIR/tasks/$2.md and follow your role file." ;;
-    reviewer) echo "Review task $2, round $3. Read $TEAM_DIR/tasks/$2.md and follow your role file." ;;
+    reviewer) echo "Review task $2, round $3. Read $TEAM_DIR/tasks/$2.md, follow your role file, and write your review to $(review_file "$2" "$3" "${4:-}")." ;;
     *) echo "Task $2: read $TEAM_DIR/tasks/$2.md." ;;
   esac
 }
 
-review_round() { # <task> -> the round the next review gets (1 + review files so far)
-  local n=0 f
-  for f in "$TEAM_DIR/reports/$1"-review-*.md; do [ -f "$f" ] && n=$((n + 1)); done
-  echo $((n + 1))
+review_round() { # <task> -> the round the next review gets: 1 + the review rounds in the log (the verdicts of reviewer and lead up to the dev's next DONE are one round)
+  local i n revs=" $LEAD"; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
+  # a second verdict of the same seat on the same commit is a new round too (a review that was sent again). Not a new round: the
+  # lead's APPROVE logged again, and a verdict that names its commit after one that named none or another (squad asks for that)
+  { cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v l="$LEAD" -v revs="$revs " -v devs=" $(dev_seats) " "$LEDGER_AWK"'(K "") != (t "") { next }
+    (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") { h = arg("head"); again = (S in seen) && hd[S] != "" && hd[S] == h && !(S == l && E == "APPROVE"); hd[S] = h; if (!in_round || again) { n++; split("", seen) } seen[S] = 1; in_round = 1 }
+    E == "DONE" && index(devs, " " S " ") { in_round = 0; split("", seen) }
+    END { print n + 1 }'
 }
 
 seat_model_arg() { # <index> -> the --model / -m value in the seat's arguments, or nothing
@@ -1060,30 +1080,35 @@ function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = 
 function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
 { lp() }'
 
-# The task lifecycle as data (ticket 039b): <from states> <role:EVENT> <to state>. A '*' is any state or any
+# The task lifecycle as data (ticket 039b): <from states> <role:EVENT> <to state> [<guard>]. A '*' is any state or any
 # role; '=' keeps the state (a fact the ledger records). An event that is in no row is unknown; one whose row
 # does not list the task's state is illegal. Warn mode: both are reported, nothing is refused yet.
+# A guard is a function that gets the task and dies when the event may not happen; task_guards runs it.
 TASK_TABLE='
-new|open|blocked|changes|objected|built  dev:DISPATCH                    open
-approved                                 dev:DISPATCH                    open
-open|blocked|changes|objected            dev:DONE                        built
-built                                    dev:DONE                        built
-approved                                 dev:DONE                        approved
+new|open|blocked|changes|objected|built  dev:DISPATCH                    open plan_gate
+approved                                 dev:DISPATCH                    open plan_gate
+open|blocked|changes|objected            dev:DONE                        built rows_gate
+built                                    dev:DONE                        built rows_gate
+approved                                 dev:DONE                        approved rows_gate
 new|open|built|changes|objected|blocked  dev:BLOCKED                     blocked
 built|approved|changes|objected          lead:CHANGES                    changes
 open                                     lead:CHANGES                    =
 built|approved|objected                  reviewer:CHANGES                objected
 open|changes                             reviewer:CHANGES                =
 built|approved|changes|objected          tester:FAIL                     changes
-built|approved|objected                  lead:APPROVE                    approved
+built|approved|objected                  lead:APPROVE                    approved evidence_gate
 approved                                 lead:MERGE                      merged
 approved                                 lead:MERGE_CONFLICT             approved
 *                                        lead:WITHDRAWN                  =
 *                                        lead:REASSIGNED                 =
 built|approved|changes|objected          *:SENT_BACK                     changes
 open|blocked                             *:SENT_BACK                     =
-*                                        tester:DISPATCH                 =
-*                                        reviewer:DISPATCH               =
+*                                        tester:DISPATCH                 = plan_gate
+*                                        reviewer:DISPATCH               = plan_gate
+*                                        lead:DISPATCH                   = plan_gate
+*                                        planner:DISPATCH                = plan_gate
+*                                        critic:DISPATCH                 = plan_gate
+*                                        observer:DISPATCH               = plan_gate
 *                                        tester:CONTRACT                 =
 *                                        dev:CONTRACT_DEFERRED           =
 *                                        tester:PASS                     =
@@ -1115,13 +1140,14 @@ open|blocked                             *:SENT_BACK                     =
 *                                        *:HEAVY_WAIT                    =
 *                                        *:HEAVY_STALE                   =
 *                                        *:DECISION                      =
+*                                        *:DEFECT                        =
 *                                        *:ILLEGAL_TRANSITION            =
 '
 # The fold over TASK_TABLE, for LEDGER_AWK readers: step(task, role) moves st[task] and returns "", "illegal" or
 # "unknown". Roles come from -v roles="<seat>=<role> ...".
 LEDGER_FOLD='
 BEGIN { n = split(ENVIRON["TASK_TABLE"], tl, "\n")
-  for (i = 1; i <= n; i++) { if (split(tl[i], c, " ") != 3) continue; ev = c[2]; known[substr(ev, index(ev, ":") + 1)] = 1; rows[ev] = rows[ev] " " c[1] "|" c[3] }
+  for (i = 1; i <= n; i++) { if (split(tl[i], c, " ") < 3) continue; ev = c[2]; known[substr(ev, index(ev, ":") + 1)] = 1; rows[ev] = rows[ev] " " c[1] "|" c[3] }
   m = split(roles, rp, " "); for (i = 1; i <= m; i++) { p = index(rp[i], "="); role[substr(rp[i], 1, p - 1)] = substr(rp[i], p + 1) } }
 function move(t, to) { st[t] = to; if (E != "DISPATCH") by[t] = "" }
 function step(t, r,   cur, k, rs, j, x, nf, from, to, q, first) {
@@ -1142,8 +1168,29 @@ function step(t, r,   cur, k, rs, j, x, nf, from, to, q, first) {
 
 task_diagram() { # the moves of TASK_TABLE as a Mermaid diagram (README)
   printf 'stateDiagram-v2\n  [*] --> new\n'
-  awk 'NF == 3 && $3 != "=" { sub(/^\*:/, "any ", $2); sub(/:/, " ", $2); n = split($1, f, "|"); for (i = 1; i <= n; i++) print "  " f[i] " --> " $3 ": " $2 }' <<<"$TASK_TABLE"
+  awk 'NF >= 3 && $3 != "=" { sub(/^\*:/, "any ", $2); sub(/:/, " ", $2); n = split($1, f, "|"); for (i = 1; i <= n; i++) print "  " f[i] " --> " $3 ": " $2 (NF > 3 ? " [" $4 "]" : "") }' <<<"$TASK_TABLE"
   printf '  merged --> [*]\n'
+}
+
+task_guards() { # <role> <EVENT> <task>: run the guards the table names for this event
+  local g; for g in $(awk -v e="$1:$2" '$2 == e && NF > 3 { print $4 }' <<<"$TASK_TABLE" | sort -u); do "$g" "$3"; done
+}
+
+# Guards of TASK_TABLE: each gets the task and dies when the event may not happen (tickets 038 and 042).
+evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdict name the task's commit (only for the seats the team has)
+  has_role tester || has_role reviewer || return 0
+  local head i n tst=" " revs=" " miss
+  head=${TASK_HEAD:-}; [ -n "$head" ] || return 0   # no task branch: there is no commit to approve
+  n=$(seat_count); for ((i = 0; i < n; i++)); do case "${S_ROLE[$i]}" in tester) tst="$tst${S_NAME[$i]} " ;; reviewer) revs="$revs${S_NAME[$i]} " ;; esac; done
+  miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" "$LEDGER_AWK"'D !~ / / || (K "") != (t "") { next }
+    (E == "PASS" || E == "FAIL") && index(tst, " " S " ") { p = (E == "PASS" && arg("head") == h) }
+    (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") && arg("head") == h { r = 1 }
+    END { if (tst != " " && !p) print "the tester\047s PASS"; if (revs != " " && !r) print "a reviewer\047s verdict" }' | paste -sd, - | sed 's/,/ and /')
+  [ -z "$miss" ] || die "APPROVE refused: $miss of ${head:0:7}, the commit of task/$1, is not on record. A PASS or a verdict counts for the commit its report names (\"Tested: task/$1 @ <sha>\", \"Reviewed: …\"); one with no commit (an older squad, or no such line) does not: dispatch the tester on it again, then the reviewer."
+}
+rows_gate() { # a dev's DONE: its brief says what done means
+  [ ! -f "$TEAM_DIR/tasks/$1.md" ] || [ -n "$(acceptance_rows "$TEAM_DIR/tasks/$1.md")" ] \
+    || die "DONE refused: the brief $TEAM_DIR/tasks/$1.md has no acceptance rows (a heading with the word Acceptance, then table rows '| 1 | ... |'). Ask the lead to add them."
 }
 
 task_roles() { local i n out=""; n=$(seat_count); for ((i = 0; i < n; i++)); do out="$out ${S_NAME[$i]}=${S_ROLE[$i]}"; done; echo "${out# }"; }
@@ -1227,7 +1274,7 @@ reassign_commit() { # <seat> <task>: log the move that --reassign asked for, onc
 }
 cmd_dispatch() {
   find_repo; load_conf
-  local seat=${1:-} task=${2:-} escalate=0 reassign=0 holder started=0 i role kind clear text round deferred=0 a
+  local rfile="" seat=${1:-} task=${2:-} escalate=0 reassign=0 holder started=0 i role kind clear text round deferred=0 a
   # a queued delivery runs without --reassign: the move is logged once, when this call is accepted (REASSIGN_FROM)
   local -a orig=(); for a in "$@"; do [ "$a" = --reassign ] || orig+=("$a"); done
   REASSIGN_FROM=""
@@ -1249,7 +1296,7 @@ cmd_dispatch() {
   # the gate holds a task's first start; a task already under way (its test, review, a fix) goes on
   # (started = real work on it: a run, a report, a verdict; a dispatch that failed does not count)
   awk -v t="$task" "$LEDGER_AWK"'K == t && E ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|HEAVY_START|HEAVY_END|BLOCKED|CONTRACT|DONE-FOR-SWITCH)$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null && started=1
-  [ "$started" = 1 ] || plan_gate "$task"
+  [ "$started" = 1 ] || task_guards "$role" DISPATCH "$task"
   round=$(review_round "$task")
   # the round limit: a later round is refused; the owner is told once per task and limit (027)
   # (not a task whose newest verdict of the lead is APPROVE: it goes back to its dev when its candidate fails)
@@ -1279,7 +1326,9 @@ cmd_dispatch() {
     [ "$role" = tester ] || die "--contract goes to the tester."
     shift; text="Contract for task $task: read $TEAM_DIR/tasks/$task.md and follow 'The contract' in your role file."; CONTRACT_TEXT=1
   else
-    text=${*:-$(default_task_line "$role" "$task" "$round")}
+    text=${*:-$(default_task_line "$role" "$task" "$round" "$seat")}
+    [ "$role" != reviewer ] || rfile=$(review_file "$task" "$round" "$seat")
+    [ $# = 0 ] || [ "$role" != reviewer ] || text="$text (Follow your role file, and write your review to $rfile.)"
   fi
   [ "$deferred" = 0 ] || text="$text The contract is not written yet: the tester is in a run. Start on the brief; the tester's contract notes come to you as a RULE line."
   # a busy seat: the task waits for it and is sent when it is free (observer S-39); the call returns at once
@@ -1324,9 +1373,10 @@ cmd_dispatch() {
   fi
   [ "$ready" = 1 ] || wait_ready "$seat" "$kind" 5 || { log_event "$seat" "$task" DISPATCH_FAILED "not at its prompt"; die "$seat is not at its prompt (a menu, a dialog or its start screen). Read its pane: squad herdr agent read $seat --source visible"; }
   # logged before the task is sent: a fast seat's report can never come before its dispatch
-  [ "$started" = 1 ] || plan_gate "$task"   # again: the plan may have changed during the waits above
+  [ "$started" = 1 ] || task_guards "$role" DISPATCH "$task"   # again: the plan may have changed during the waits above
   if held; then return 0; fi
   reassign_commit "$seat" "$task"
+  [ "$role" != reviewer ] || put "$TEAM_DIR/seats/$seat.review" "$task $rfile"   # its verdict reads this report
   log_event "$seat" "$task" DISPATCH "$([ "${CONTRACT_TEXT:-0}" = 1 ] && printf 'contract=1 ')round=$round${model:+ model=$model} $(usage_tag)"
   herdr_team agent prompt "$seat" "$text" >/dev/null || { log_event "$seat" "$task" DISPATCH_FAILED "could not send"; die "could not send the task to $seat."; }
   # started = the pane shows a running turn, or the task left the input line (Gas Town: submit_verify.go)
@@ -1616,7 +1666,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
     # approved against the review of the old commit failed the next candidate too). A team with no reviewer seat: the lead's review.
     r=$(sent_back_from "$t")
     if [ -n "$r" ] && has_role reviewer && ! reviewer_approved "$t" "$h" "${r#* }"; then
-      die "$t was sent back from ${r%% *}, and no reviewer has approved its commit ${h:0:12}: dispatch the reviewer first (squad dispatch $(first_role reviewer) $t), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)"
+      die "$t was sent back from ${r%% *}, and no reviewer has approved its commit ${h:0:12}: dispatch the tester, then the reviewer first (squad dispatch $(first_role reviewer) $t), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)"
     fi
     if [ -n "$from" ]; then   # the same approved commits as the earlier candidate: its record names each task's commit
       r=$(awk -v t="$t" 'index($0, "task=" t ":") == 1 { print substr($0, length(t) + 7); exit }' "$rec" 2>/dev/null || true)
@@ -1925,9 +1975,10 @@ cmd_plan() {
   esac
 }
 
-plan_gate() { # <task>: dies when the task's plan is not approved (only in a team with a planner)
-  [ -n "$(first_role planner)" ] || return 0
+plan_gate() { # <task>: dies when the task's plan is not approved (in a team with a planner, or with 'plan required')
+  [ "$PLAN_MODE" = required ] || [ -n "$(first_role planner)" ] || return 0
   local f="$TEAM_DIR/PLAN.md" fp
+  [ "$PLAN_MODE" != required ] || [ -f "$f" ] || die "no task starts without an approved plan ('plan required' in team.conf) and there is no PLAN.md: $(if [ -n "$(first_role planner)" ]; then echo "start it with squad plan \"<goal>\", then ${OWNER_NAME}: squad plan --approve"; else echo "this team has no planner seat. Add one to .team/team.conf ('seat planner claude planner -') and run squad up, or write 'plan optional' there"; fi)."
   # a team that started before the planner has no PLAN.md: its work goes on, and only new features need a plan;
   # a new team gets a draft PLAN.md at init, so nothing starts there before the owner approves it
   [ ! -f "$f" ] || plan_approved "$f" || die "no task starts before $OWNER_NAME approves the plan: ${f#"$REPO"/} (the planner: squad plan \"<goal>\"; ${OWNER_NAME}: squad plan --approve)."
@@ -2113,6 +2164,21 @@ token_stats_raw() {
           if ((s in meas) && v[p, 1] > 0) { some = 1; line(id, s, p, ""); for (j = 1; j <= 5; j++) v["*", j] += v[p, j] }
           else { miss = 1; printf "%s\t%s\t?\t?\t?\t?\t?\n", id, s } }
         if (some) line(id, "*", "*", (miss ? "\t?" : "")); else printf "%s\t*\t?\t?\t?\t?\t?\n", id } }'
+}
+
+cmd_metrics() { # squad metrics [--by release | --since <date> | --periods <file>] [--compare <a> <b>] [--csv <file>] [--no-tokens]
+  find_repo; load_conf
+  command -v python3 >/dev/null 2>&1 || die "squad metrics needs python3."
+  local i n seats=""; n=$(seat_count); for ((i = 0; i < n; i++)); do seats="$seats ${S_NAME[$i]}=${S_ROLE[$i]}=${S_KIND[$i]}"; done
+  env TEAM_DIR="$TEAM_DIR" REPO="$REPO" SQUAD_HOME="$SQUAD_HOME" SQUAD_SEATS="$seats" python3 -I "$SQUAD_HOME/bin/squad-metrics.py" "$@"
+}
+
+cmd_defect() { # squad defect <task> "<what>": a defect found after the task was merged
+  [ $# -ge 2 ] && [ -n "${2// /}" ] || die 'usage: squad defect <task> "<what>"'
+  local task=$1; shift; valid_task "$task"; find_repo; load_conf
+  case "$task" in T-*) ;; *) die "squad defect takes a task (T-…): squad metrics counts only those." ;; esac
+  awk -v t="$task" -v l="$LEAD" "$LEDGER_AWK"'K == t && S == l && E == "MERGE" { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null || die "$task is not merged: report it to the lead instead (squad done … CHANGES)."
+  log_event "${TEAM_ROLE:-owner}" "$task" DEFECT "$*"
 }
 
 cmd_tokens() {
@@ -2906,7 +2972,7 @@ seat_restart() { # <index> <open task> <why>: start the seat again with its full
   if [ -n "$task" ]; then
     round=$(awk -v s="$name" -v t="$task" "$LEDGER_AWK"'D ~ / / && S == s && K == t && E == "DISPATCH" { r = 1; for (k = A; k <= NF; k++) if ($k ~ /^round=[0-9]+$/) r = substr($k, 7) } END { print r + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 1)
     [ "$round" -ge 1 ] 2>/dev/null || round=1
-    herdr_team agent prompt "$name" "[squad] squad started you again at $(date +%H:%M) ($why). Your open task: $(default_task_line "${S_ROLE[$i]}" "$task" "$round")" >/dev/null 2>&1 || true
+    herdr_team agent prompt "$name" "[squad] squad started you again at $(date +%H:%M) ($why). Your open task: $(default_task_line "${S_ROLE[$i]}" "$task" "$round" "$name")" >/dev/null 2>&1 || true
   elif [ "${S_ROLE[$i]}" = lead ]; then
     herdr_team agent prompt "$name" "$(restart_note)" >/dev/null 2>&1 || true
   fi
@@ -3535,23 +3601,38 @@ cmd_done() {
   case "$role" in
     dev) report="$TEAM_DIR/reports/$task-dev.md" ;;
     tester) if [ "$status" = CONTRACT ]; then report="$TEAM_DIR/reports/$task-contract.md"; else report="$TEAM_DIR/reports/$task-test.md"; fi ;;
-    reviewer|lead) report=$(ls -t "$TEAM_DIR/reports/$task"-review-*.md 2>/dev/null | head -1 || true) ;;
+    reviewer|lead) report=$(ls -t "$TEAM_DIR/reports/$task"-review-*.md 2>/dev/null | head -1 || true)
+      local rt="" rf=""; [ "$role" = lead ] || { read -r rt rf <"$TEAM_DIR/seats/$seat.review"; } 2>/dev/null || true   # its own report, not another reviewer's newer one
+      [ "$rt" != "$task" ] || [ ! -f "$rf" ] || report=$rf ;;
     *) report="" ;;
   esac
   DONE_NOTE=""
+  # one look at the task's commit: the one that the guard checks is the one that a verdict records
+  local head=""; TASK_HEAD=$(git -C "$REPO" rev-parse -q --verify "refs/heads/task/$task" 2>/dev/null || true)
+  task_guards "$role" "$status" "$task"
   case "$role:$status" in dev:DONE|tester:PASS) done_gate "$i" "$task" "$status" "$report" ;; esac
   [ "$role:$status" != dev:DONE ] || done_checks "$i" "$task"
-  local head="" build=""   # a verdict covers one exact commit of the task; a candidate's PASS one build (ticket 018)
+  local build=""   # a verdict covers one exact commit of the task; a candidate's PASS one build (ticket 018)
   case "$task:$status" in CANDIDATE-*:PASS) build=$(plan_hash "$TEAM_DIR/candidates/$task" 2>/dev/null || true) ;; esac
-  case "$status" in APPROVE|CHANGES) head=$(git -C "$WT_ROOT/integration" rev-parse -q --verify "task/$task" 2>/dev/null || true) ;; esac
+  case "$role:$status" in lead:APPROVE|lead:CHANGES|reviewer:APPROVE|reviewer:CHANGES) head=$TASK_HEAD ;; esac
+  # the tester and a reviewer: the commit their report says they checked (the branch may have moved meanwhile)
+  case "$role:$status" in tester:PASS|reviewer:APPROVE|reviewer:CHANGES)
+    local named raw; raw=$(tr -d '*`' <"$report" 2>/dev/null | sed -nE "s/.*(Tested|Reviewed): *(task\/)?${task//./\\.} *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\4/p" | tail -1 || true)   # the newest one: a retest is written below
+    named=""; [ -z "$raw" ] || named=$(git -C "$REPO" rev-parse -q --verify "$raw^{commit}" 2>/dev/null || true)
+    local tip=$TASK_HEAD
+    if [ -n "$tip" ] && [ "$named" != "$tip" ]; then
+      say "squad: note — your report (${report##*/}) names $(if [ -n "$named" ]; then echo "commit ${named:0:7}"; else echo "no commit of $task"; fi), and ${tip:0:7} is the newest commit of task/$task. Write '$(if [ "$role" = tester ]; then echo Tested; else echo Reviewed; fi): task/$task @ <short sha>' with the commit you checked. When that is the newest one, run squad done again."
+    fi
+    head=$named ;;   # a report that names no commit is evidence for none
+  esac
   [ -z "$report" ] || [ -f "$report" ] || say "squad: note — $report does not exist yet; write the report first."
   log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$(usage_tag)${DONE_UNTESTED:+ untested=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}"
   [ -z "$culprit" ] || log_event "$seat" "$task" CANDIDATE_FAIL "task=$culprit"
   [ "$seat" = "$LEAD" ] && return 0
   # ticket 033: a sent-back task's fix goes to the reviewer before the next candidate (squad candidate refuses it until then)
   if [ "$role:$status" = dev:DONE ] && has_role reviewer; then
-    local sb; sb=$(sent_back_from "$task")
-    [ -z "$sb" ] || hint="$hint This task was sent back from ${sb%% *}: dispatch $(first_role reviewer) on it before the next candidate."
+    local sb tst; sb=$(sent_back_from "$task"); tst=$(first_role tester)
+    [ -z "$sb" ] || hint="$hint This task was sent back from ${sb%% *}: dispatch ${tst:+$tst, then }$(first_role reviewer) on it before the next candidate."
   fi
   # Codex injects a message that arrives mid-turn into the running turn and
   # would drop the unfinished step; told to finish first, it does (tested).
@@ -3683,6 +3764,8 @@ cmd_init() {
   mkdir -p "$(dirname "$exclude")"
   grep -qxF '.team/' "$exclude" 2>/dev/null || printf '.team/\n' >>"$exclude"
 
+  # a new team has 'plan required', also from a default of yours that update_conf leaves alone ('upgrade off', an own preset)
+  [ "$new_conf" = 0 ] || grep -qE '^[[:space:]]*plan([[:space:]]|$)' "$TEAM_DIR/team.conf" || { [ -z "$(tail -c 1 "$TEAM_DIR/team.conf")" ] || echo; echo 'plan required'; } >>"$TEAM_DIR/team.conf"
   update_conf
   load_conf
   # a new team starts with a draft plan: no task starts before the planner proves it and the owner approves it
@@ -3740,6 +3823,7 @@ update_conf_locked() {
     grep -qE "^[[:space:]]*$key([[:space:]]|$)" "$conf" && continue
     [ "$key" != rounds ] || ! grep -qE '^[[:space:]]*round_limit([[:space:]]|$)' "$conf" || continue   # the same setting under its other name
     [ "$key" = setup ] && [ -z "$rest" ] && rest=$(detect_setup)
+    [ "$key" != plan ] || rest=optional   # a team that already works is not stopped
     adds="$adds$key${rest:+ $rest}"$'\n'
   done <"$src"
   # seats: each role of the preset that team.conf has no seat for
@@ -4795,6 +4879,8 @@ case "$cmd" in
   wait-owner) cmd_wait_owner "$@" ;;
   seen) cmd_seen "$@" ;;
   state)   cmd_state "$@" ;;
+  metrics) cmd_metrics "$@" ;;
+  defect)  cmd_defect "$@" ;;
   permissions) cmd_permissions ;;
   -v|--version|version) say "squad $VERSION" ;;
   -h|--help|help) usage ;;
