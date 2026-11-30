@@ -1,5 +1,5 @@
 # 045 · The seat state machine: one answer to "may squad type into this seat now?"
-Status: Built, waits for the open decision on Codex seats. Approved (val3ntin-ch, 27 Nov 2026: "add best solution for our squad based on the
+Status: Built. Approved (val3ntin-ch, 27 Nov 2026: "add best solution for our squad based on the
 findings ... begin")
 Size: M (≤ 1 day)
 
@@ -19,7 +19,8 @@ busy, dialog, limit, stopped) and their transitions, and every sender asks it on
 ## Done when
 - [x] Every function that sends keys to a seat calls `seat_may_type` (a grep check in CI).
 - [ ] A seat on a dialog, a permission prompt, a limit screen or a menu gets no keys; the
-      sender queues or logs `DISPATCH_WAIT` with the seat state in the message.
+      sender queues or logs `DISPATCH_WAIT` with the seat state in the message. For a limit
+      this is for Claude seats with squad's hooks (decided below).
 - [x] `squad state --seats` prints each seat's state and how long it has been in it.
 - [ ] `test/smoke.sh` passes in CI, with one test per state that fails before the change.
 
@@ -46,10 +47,10 @@ Smoke tests with the stand-in herdr screens for each state.
   end of the `DISPATCH_QUEUED` line.
 
 ## Assumptions & open questions
-- **Open decision for val3ntin-ch:** "a limit screen gets no keys" covers Claude seats with squad's
-  hooks; a Codex or OpenCode seat at its limit is typed into, as before. (a, recommended) accepted:
-  these agents report no limit, and the screen guess held the wrong seats; (b) a hold on their screen's
-  words too, for 60 minutes.
+- **Decided (val3ntin-ch, 30 Nov 2026):** "a limit screen gets no keys" covers Claude seats with squad's
+  hooks; a Codex or OpenCode seat at its limit is typed into, as before: these agents report no
+  limit, and the screen guess held the wrong seats. Not chosen: a hold on their screen's words too,
+  for 60 minutes.
 
 ## Verification
 Independent verifier on 6a1bdf3 (30 Nov 2026), the fourth round: READY for code and CI (1328 of 1328 on Ubuntu,
