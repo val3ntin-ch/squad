@@ -3421,6 +3421,7 @@ looks45() {
   t45 "limit: a dialog comes first" is45 idle "$menu45" dialog
   t45 "(limit) the report of 10 s ago stays while herdr still shows the seat at work, and holds" is45 working "$free45" limit
   t45 "(limit) (it stays)" test -e "$L45"
+  set45 -99999 -; t45 "(limit) nor does a report from a clock that was ahead hold a seat at work" is45 working "$free45" busy
   set45 30 -; is45 working "$free45" busy
   t45 "(limit) later, a seat at work is not at its limit: the report ends" test ! -e "$L45"
   set45 3000 -; t45 "(limit) with no resets text it holds the seat for 60 min" is45 idle "$free45" limit
@@ -3448,7 +3449,7 @@ looks45() {
 }
 mkdir -p .team/observer/.watchdog
 n45b=0; while IFS='|' read -r rc45 x45; do n45b=$((n45b + 1)); check "045: $x45" test "$rc45" = 0; done < <( . "$tmp/lib45"; looks45 )
-check "045: every one of these checks ran ($n45b)" test "$n45b" = 49
+check "045: every one of these checks ran ($n45b)" test "$n45b" = 50
 rm -f "$L45"
 # the state file of the watch, and 'squad state --seats'
 st45() { "$squad" state --seats 2>/dev/null | awk -v s="${1:-dev-a}" '$1 == s { print $2 }'; }

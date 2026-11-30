@@ -52,8 +52,9 @@ Smoke tests with the stand-in herdr screens for each state.
   words too, for 60 minutes.
 
 ## Verification
-Independent verifier on ba058ae (30 Nov 2026), the third round: READY except CI, which is checked on the pull
-request, and one open decision for val3ntin-ch (above).
+Independent verifier on 6a1bdf3 (30 Nov 2026), the fourth round: READY for code and CI (1328 of 1328 on Ubuntu,
+macOS with bash 5 and with bash 3.2), and one open decision for val3ntin-ch (above). Claude Code's hooks were
+not run live; a `/model` or `/login` typed by the owner may not end a hold before the next prompt or its end time.
 
 | Item | Result |
 |---|---|
@@ -64,6 +65,6 @@ request, and one open decision for val3ntin-ch (above).
 | 4: one test per state that failed before (99 of the block's checks fail on the base) | PASS |
 | A busy service (429, "not your usage limit") and fast mode hold nothing; another seat's limit line holds nothing | PASS |
 | Nothing lost or typed twice: restart notes, notices, queued tasks at a limit | PASS |
-| Cost: a watch tick 303 processes (main 352), a notice 40 (40), a dispatch 156 (160) | PASS |
-| Mutations (about 30 in three rounds; the survivors got a test) | PASS |
+| Cost: a watch tick 303 processes (main 352), a notice 40 (40), a dispatch 156 (160) | measured by the builder, not by the verifier |
+| Mutations (about 30 in four rounds; the survivors got a test) | PASS |
 | No secrets, no personal data, no data of a live team | PASS |
