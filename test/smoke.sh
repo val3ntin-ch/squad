@@ -3206,7 +3206,23 @@ for c in 'no commit line' 'Reviewed: task/T-382 @ 0000000'; do printf '%s\n' "$c
   check "038 (verifier): a review is evidence for no commit, with: $c" sh -c "tail -1 .team/events.log | grep ' rev T-382 APPROVE' | grep -qv 'head=' && grep -q 'names no commit of T-382' '$tmp/o38'"; done
 e38 rev T-388 CHANGES x; e38 dev-a T-388 DONE x; : >.team/reports/T-388-review-1.md; : >.team/reports/T-388-review-2.md; reset_log; rm -f "$tmp/state"
 MOCK_AGENTS='{"result":{"agents":[{"name":"rev","agent_status":"idle","pane_id":"w2:p3"},{"name":"lead","agent_status":"idle","pane_id":"w2:p1"}]}}' MOCK_PANE_TEXT=$'Claude Code\n❯ ' SQUAD_DISPATCH_WAIT=2 "$squad" dispatch rev T-388 >"$tmp/o38r" 2>&1 || true
+check "038 (CodeRabbit): squad keeps the file it named" grep -q '^T-388 .*/T-388-review-3\.md$' .team/seats/rev.review
+reset_log; rm -f "$tmp/state"; MOCK_AGENTS='{"result":{"agents":[{"name":"rev","agent_status":"idle","pane_id":"w2:p3"},{"name":"lead","agent_status":"idle","pane_id":"w2:p1"}]}}' MOCK_PANE_TEXT=$'Claude Code\n❯ ' SQUAD_DISPATCH_WAIT=2 "$squad" dispatch rev T-388 "Look at the new test only." >/dev/null 2>&1 || true
+check "038 (CodeRabbit): a dispatch with its own text names the file too" grep -qE "agent prompt rev Look at the new test only\\. .*write your review to .*/reports/T-388-review-3\\.md" "$MOCK_LOG"
+reset_log; MOCK_AGENTS='{"result":{"agents":[{"name":"rev","agent_status":"idle","pane_id":"w2:p3"},{"name":"lead","agent_status":"idle","pane_id":"w2:p1"}]}}' MOCK_PANE_TEXT=$'Claude Code\n❯ ' SQUAD_DISPATCH_WAIT=2 "$squad" dispatch rev T-388 >/dev/null 2>&1 || true
 check "038 (verifier): the reviewer gets a file name that no review has" grep -qE "agent prompt rev Review task T-388, round 2\. .*write your review to .*/reports/T-388-review-3\.md" "$MOCK_LOG"
+# two reviewers at once: each verdict reads the file that its own dispatch named, also when the other's is newer
+cp .team/team.conf "$tmp/conf38"; printf 'seat rev2 claude reviewer dev-a\n' >>.team/team.conf; printf 'T-382 %s\n' "$PWD/.team/reports/T-382-review-5.md" >.team/seats/rev.review; printf 'T-382 %s\n' "$PWD/.team/reports/T-382-review-6.md" >.team/seats/rev2.review
+printf 'Reviewed: task/T-382 @ %s\n' "$(git rev-parse --short "$old38")" >.team/reports/T-382-review-5.md; printf 'Reviewed: task/T-382 @ %s\n' "$(git rev-parse --short "$new38")" >.team/reports/T-382-review-6.md; touch -t 202601010000 .team/reports/T-382-review-5.md
+"$squad" "done" rev T-382 CHANGES >/dev/null 2>&1 || true; "$squad" "done" rev2 T-382 CHANGES >/dev/null 2>&1 || true
+check "038 (CodeRabbit): a reviewer's verdict reads its own report" sh -c "grep -q ' rev T-382 CHANGES report=T-382-review-5.md .*head=$old38' .team/events.log && grep -q ' rev2 T-382 CHANGES report=T-382-review-6.md .*head=$new38' .team/events.log"
+cp "$tmp/conf38" .team/team.conf; rm -f .team/seats/rev.review .team/seats/rev2.review .team/reports/T-382-review-[56].md
+# a commit that lands while the guards run is not approved
+git branch -q task/T-390 team/integration; h90=$(git rev-parse task/T-390); e38 tester T-390 PASS "head=$h90"; e38 rev T-390 APPROVE "head=$h90"; printf 'x\n' >.team/reports/T-390-review-1.md
+c90=$(git commit-tree "$(git rev-parse "$h90^{tree}")" -p "$h90" -m late); mkdir -p "$tmp/b38"
+printf '#!/bin/sh\ncase "$*" in *"t=T-390"*"h="*) git update-ref refs/heads/task/T-390 %s ;; esac\nexec %s "$@"\n' "$c90" "$(command -v awk)" >"$tmp/b38/awk"; chmod +x "$tmp/b38/awk"
+PATH="$tmp/b38:$PATH" "$squad" "done" lead T-390 APPROVE >/dev/null 2>&1 || true
+check "038 (CodeRabbit): the commit that the guard checked is the one approved" sh -c "test \"\$(git rev-parse task/T-390)\" = $c90 && grep -q ' lead T-390 APPROVE .*head=$h90' .team/events.log"
 check "038 (review): a second verdict of the same seat is a new round" grep -q ' dev-a T-385 DISPATCH round=3' .team/events.log
 e38 lead T-386 SENT_BACK from=CANDIDATE-1; : >.team/reports/T-386-dev.md; h86=$("$squad" "done" dev-a T-386 DONE 2>&1 || true)
 check "038 (review): the hint after a sent-back task's DONE names the tester, then the reviewer" sh -c "printf '%s' \"\$1\" | grep -q 'dispatch tester, then rev'" _ "$h86"

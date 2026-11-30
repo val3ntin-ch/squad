@@ -1027,6 +1027,10 @@ wait_started() { # <seat> <task text> <seconds>
   done
 }
 
+review_file() { # <task> <round> -> the report of the next review: no review is written over (two reviewers of one round, a seat that has another name now)
+  local f=$2; while [ -e "$TEAM_DIR/reports/$1-review-$f.md" ]; do f=$((f + 1)); done
+  printf '%s\n' "$TEAM_DIR/reports/$1-review-$f.md"
+}
 default_task_line() { # <role> <task> <round>
   case "$1" in
     dev) local sb; sb=$(awk -v t="$2" "$LEDGER_AWK"'D ~ / / && K == t && E ~ /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/ { l = $0 } END { print l }' "$TEAM_DIR/events.log" 2>/dev/null || true)
@@ -1038,8 +1042,7 @@ default_task_line() { # <role> <task> <round>
          elif [ "$3" -gt 1 ] || [ -f "$TEAM_DIR/reports/$2-test.md" ]; then echo "$2 needs changes. Read the newest review in $TEAM_DIR/reports/$2-review-*.md (and $TEAM_DIR/reports/$2-test.md if it failed), fix every finding, update your report."
          else echo "Task $2 is yours. Read $TEAM_DIR/tasks/$2.md and follow your role file."; fi ;;
     tester) echo "Test task $2. Read $TEAM_DIR/tasks/$2.md and follow your role file." ;;
-    reviewer) local f=$3; while [ -e "$TEAM_DIR/reports/$2-review-$f.md" ]; do f=$((f + 1)); done   # two reviewers of one round, or a seat that has another name now: no review is written over
-              echo "Review task $2, round $3. Read $TEAM_DIR/tasks/$2.md, follow your role file, and write your review to $TEAM_DIR/reports/$2-review-$f.md." ;;
+    reviewer) echo "Review task $2, round $3. Read $TEAM_DIR/tasks/$2.md, follow your role file, and write your review to $(review_file "$2" "$3")." ;;
     *) echo "Task $2: read $TEAM_DIR/tasks/$2.md." ;;
   esac
 }
@@ -1166,7 +1169,7 @@ task_guards() { # <role> <EVENT> <task>: run the guards the table names for this
 evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdict name the task's commit (only for the seats the team has)
   has_role tester || has_role reviewer || return 0
   local head i n tst=" " revs=" " miss
-  head=$(git -C "$REPO" rev-parse -q --verify "refs/heads/task/$1" 2>/dev/null) || return 0   # no task branch: there is no commit to approve
+  head=${TASK_HEAD:-}; [ -n "$head" ] || return 0   # no task branch: there is no commit to approve
   n=$(seat_count); for ((i = 0; i < n; i++)); do case "${S_ROLE[$i]}" in tester) tst="$tst${S_NAME[$i]} " ;; reviewer) revs="$revs${S_NAME[$i]} " ;; esac; done
   miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" "$LEDGER_AWK"'D !~ / / || (K "") != (t "") { next }
     (E == "PASS" || E == "FAIL") && index(tst, " " S " ") { p = (E == "PASS" && arg("head") == h) }
@@ -1313,6 +1316,7 @@ cmd_dispatch() {
     shift; text="Contract for task $task: read $TEAM_DIR/tasks/$task.md and follow 'The contract' in your role file."; CONTRACT_TEXT=1
   else
     text=${*:-$(default_task_line "$role" "$task" "$round")}
+    [ $# = 0 ] || [ "$role" != reviewer ] || text="$text (Follow your role file, and write your review to $(review_file "$task" "$round").)"
   fi
   [ "$deferred" = 0 ] || text="$text The contract is not written yet: the tester is in a run. Start on the brief; the tester's contract notes come to you as a RULE line."
   # a busy seat: the task waits for it and is sent when it is free (observer S-39); the call returns at once
@@ -1360,6 +1364,7 @@ cmd_dispatch() {
   [ "$started" = 1 ] || task_guards "$role" DISPATCH "$task"   # again: the plan may have changed during the waits above
   if held; then return 0; fi
   reassign_commit "$seat" "$task"
+  [ "$role" != reviewer ] || put "$TEAM_DIR/seats/$seat.review" "$task $(review_file "$task" "$round")"   # its verdict reads this report
   log_event "$seat" "$task" DISPATCH "$([ "${CONTRACT_TEXT:-0}" = 1 ] && printf 'contract=1 ')round=$round${model:+ model=$model} $(usage_tag)"
   herdr_team agent prompt "$seat" "$text" >/dev/null || { log_event "$seat" "$task" DISPATCH_FAILED "could not send"; die "could not send the task to $seat."; }
   # started = the pane shows a running turn, or the task left the input line (Gas Town: submit_verify.go)
@@ -3564,21 +3569,25 @@ cmd_done() {
   case "$role" in
     dev) report="$TEAM_DIR/reports/$task-dev.md" ;;
     tester) if [ "$status" = CONTRACT ]; then report="$TEAM_DIR/reports/$task-contract.md"; else report="$TEAM_DIR/reports/$task-test.md"; fi ;;
-    reviewer|lead) report=$(ls -t "$TEAM_DIR/reports/$task"-review-*.md 2>/dev/null | head -1 || true) ;;
+    reviewer|lead) report=$(ls -t "$TEAM_DIR/reports/$task"-review-*.md 2>/dev/null | head -1 || true)
+      local rt="" rf=""; [ "$role" = lead ] || { read -r rt rf <"$TEAM_DIR/seats/$seat.review"; } 2>/dev/null || true   # its own report, not another reviewer's newer one
+      [ "$rt" != "$task" ] || [ ! -f "$rf" ] || report=$rf ;;
     *) report="" ;;
   esac
   DONE_NOTE=""
+  # one look at the task's commit: the one that the guard checks is the one that a verdict records
+  local head=""; TASK_HEAD=$(git -C "$REPO" rev-parse -q --verify "refs/heads/task/$task" 2>/dev/null || true)
   task_guards "$role" "$status" "$task"
   case "$role:$status" in dev:DONE|tester:PASS) done_gate "$i" "$task" "$status" "$report" ;; esac
   [ "$role:$status" != dev:DONE ] || done_checks "$i" "$task"
-  local head="" build=""   # a verdict covers one exact commit of the task; a candidate's PASS one build (ticket 018)
+  local build=""   # a verdict covers one exact commit of the task; a candidate's PASS one build (ticket 018)
   case "$task:$status" in CANDIDATE-*:PASS) build=$(plan_hash "$TEAM_DIR/candidates/$task" 2>/dev/null || true) ;; esac
-  case "$role:$status" in lead:APPROVE|lead:CHANGES|reviewer:APPROVE|reviewer:CHANGES) head=$(git -C "$WT_ROOT/integration" rev-parse -q --verify "task/$task" 2>/dev/null || true) ;; esac
+  case "$role:$status" in lead:APPROVE|lead:CHANGES|reviewer:APPROVE|reviewer:CHANGES) head=$TASK_HEAD ;; esac
   # the tester and a reviewer: the commit their report says they checked (the branch may have moved meanwhile)
   case "$role:$status" in tester:PASS|reviewer:APPROVE|reviewer:CHANGES)
     local named raw; raw=$(tr -d '*`' <"$report" 2>/dev/null | sed -nE "s/.*(Tested|Reviewed): *(task\/)?${task//./\\.} *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\4/p" | tail -1 || true)   # the newest one: a retest is written below
     named=""; [ -z "$raw" ] || named=$(git -C "$REPO" rev-parse -q --verify "$raw^{commit}" 2>/dev/null || true)
-    local tip=$head; [ -n "$tip" ] || tip=$(git -C "$REPO" rev-parse -q --verify "refs/heads/task/$task" 2>/dev/null || true)
+    local tip=$TASK_HEAD
     if [ -n "$tip" ] && [ "$named" != "$tip" ]; then
       say "squad: note — your report names $(if [ -n "$named" ]; then echo "commit ${named:0:7}"; else echo "no commit of $task"; fi), and ${tip:0:7} is the newest commit of task/$task. Write '$(if [ "$role" = tester ]; then echo Tested; else echo Reviewed; fi): task/$task @ <short sha>' with the commit you checked. When that is the newest one, run squad done again."
     fi
