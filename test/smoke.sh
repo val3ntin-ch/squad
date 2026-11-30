@@ -3466,11 +3466,17 @@ hook45 StopFailure '{"error":"authentication_failed"}'; check "045 (limit): anot
 hook45 StopFailure "{\"error\":\"rate_limit\",\"last_assistant_message\":\"You've hit your limit · resets 3am (Europe/Bucharest)\"}"
 check "045 (limit): the hook of a turn that ended on rate_limit keeps the limit, with the resets text of its JSON" test "$(l45)" = 'resets 3am'
 hook45 UserPromptSubmit '{"prompt":"go on"}'; check "045 (limit): a submitted prompt ends it" test ! -e "$L45"
-on45 "$(printf "  ⎿  You've hit your limit · resets 4:15am (UTC)\n❯ ")" hook45 StopFailure '{"error":"rate_limit"}'
-check "045 (limit): without a text in its JSON, the resets text comes from its screen" test "$(l45)" = 'resets 4:15am'
+hook45 StopFailure "{\"error\":\"rate_limit\",\"error_details\":\"You've hit your session limit · resets 4:15am (UTC)\"}"; check "045 (limit): also from the error's details" test "$(l45)" = 'resets 4:15am'
 hook45 Stop '{"background_tasks":[]}'; check "045 (limit): the end of a turn ends it" test ! -e "$L45"
-on45 "$free45" hook45 StopFailure '{"error":"rate_limit"}'; check "045 (limit): and with no text at all it is -" test "$(l45)" = -
+hook45 StopFailure "{\"error\":\"rate_limit\",\"last_assistant_message\":\"You've hit your limit · resets 3am\"}"
 hook45 SessionStart '{"source":"clear"}'; check "045 (limit): a new start of the session ends it" test ! -e "$L45"
+# rate_limit is also the error of a busy service: a seat is held only by an event that names its usage limit and its reset
+for e45t in 'Server is temporarily limiting requests (not your usage limit)' 'Request rejected (429) · this may be a temporary capacity issue' 'API Error: Rate limit reached' "You've hit your fast limit · resets in 5m" "You've hit your monthly spend limit. Run /usage-credits" ''; do
+  on45 "$(printf "⏺ dev-b's pane:\n  ⎿  You've hit your limit · resets 8:00\n❯ ")" hook45 StopFailure "{\"error\":\"rate_limit\",\"last_assistant_message\":\"$e45t\"}"
+  check "045 (verifier): no hold for: ${e45t:-no text}" test ! -e "$L45"
+done
+printf '%s -\n' $(( $(now45) + 99999 )) >"$L45"; rm -f .team/seats/dev-a.state; MOCK_AGENTS=$(ag45 idle idle) on45 "$free45" w45
+check "045 (verifier): a report from a clock that was ahead holds nothing" grep -q '^ready ' .team/seats/dev-a.state; rm -f "$L45"
 rm -f .team/seats/dev-a.no-options
 # the review: a limit line in the lead's own screen (another seat's output) holds nothing
 reset_log; MOCK_AGENTS=$(ag45 idle idle) lead45 "$(printf "⏺ dev-a's pane:\n  ⎿  You've hit your limit · resets 3pm\n❯ ")" "$squad" "done" dev-a T-478 BLOCKED >/dev/null 2>&1 || true
@@ -3557,8 +3563,14 @@ cp .team/team.conf "$tmp/conf45"; printf 'limit_fallback claude-opus-5-5\n' >>.t
 MOCK_AGENTS=$(ag45 idle idle) on45 "$lim45" w45
 check "045: limit: a switch to another model ends the limit" test ! -e "$L45"
 check "045: limit: the fallback presses Escape, then types /model" sh -c "grep -q 'agent send-keys dev-a Escape' '$MOCK_LOG' && grep -q 'agent prompt dev-a /model claude-opus-5-5' '$MOCK_LOG'"
-reset_log; rm -f .team/observer/.watchdog/fallback-dev-a; MOCK_AGENTS=$(ag45 idle idle) MOCK_FAIL_PROMPT=dev-a on45 "$lim45" w45
+reset_log; at45 dev-a; rm -f .team/observer/.watchdog/fallback-dev-a; MOCK_AGENTS=$(ag45 idle idle) MOCK_FAIL_PROMPT=dev-a on45 "$lim45" w45
 check "045: a switch that did not go through is tried again" test ! -e .team/observer/.watchdog/fallback-dev-a
+check "045 (verifier): and the seat is still held at its limit meanwhile" test -e "$L45"
+# the hook's report is a sign for the watch too, whatever the screen shows
+rm -f .team/observer/.watchdog/*-dev-a; at45 dev-a; reset_log; MOCK_AGENTS=$(ag45 idle idle) on45 "$(printf "  ⎿  You've hit\n     your limit\n❯ ")" w45
+check "045 (verifier): a limit that only the hook reported is switched too (a wrapped or other text)" sh -c "grep -q 'agent send-keys dev-a Escape' '$MOCK_LOG' && grep -q 'agent prompt dev-a /model claude-opus-5-5' '$MOCK_LOG'"
+at45 dev-a; rm -f .team/observer/.watchdog/held-limit-dev-a; reset_log; MOCK_AGENTS=$(ag45 idle idle) on45 "$free45" w45
+check "045 (verifier): a second limit, on the fallback model, tells the owner and presses no key" sh -c "grep -q 'notification show squad: dev-a at its usage limit' '$MOCK_LOG' && ! grep -q 'agent send-keys' '$MOCK_LOG'"
 rm -f .team/observer/.watchdog/*-dev-a "$L45"; reset_log; MOCK_AGENTS=$(ag45 idle idle) on45 "$(printf 'Weekly limit reached\n❯ ')" w45
 check "045: the fallback also switches a seat with the words and no report of its hook" sh -c "grep -q 'agent send-keys dev-a Escape' '$MOCK_LOG' && grep -q 'agent prompt dev-a /model claude-opus-5-5' '$MOCK_LOG'"
 rm -f .team/observer/.watchdog/*-dev-a; reset_log; n45; LIST45=3- MOCK_AGENTS=$(ag45 idle idle) on45 "$lim45" w45
@@ -3580,7 +3592,8 @@ again45() { MOCK_AGENTS=$(ag45 working idle) MOCK_CMDLINE="claude --append-syste
 printf 'seat_restart on\n' >>.team/team.conf; e45 dev-a T-477 DISPATCH round=1; reset_log; up45
 check "045: the note is not typed into the dialog of a seat that was started again" sh -c "grep -q 'agent start dev-a' '$MOCK_LOG' && ! grep -q 'agent prompt dev-a .squad. squad started you again' '$MOCK_LOG'"
 printf '%s\n%s\n' T-477 '[squad] squad started you again (older) T-477' >.team/seats/dev-a.note.claim.999999   # a watch that stopped with the claimed note
-again45; again45
+rm -f "$tmp/seen45"; MOCK_ON_PROMPT="[ ! -e '$PWD/.team/seats/dev-a.note' ] || : >'$tmp/seen45'" again45; again45
+check "045 (verifier): a note is claimed (moved) before it is typed" test ! -e "$tmp/seen45"
 check "045: a note that a stopped watch had claimed does not replace a newer one" refuses log_has "(older)"
 check "045: it goes out when the dialog is gone, once" test "$(grep -c 'agent prompt dev-a \[squad\] squad started you again .*T-477' "$MOCK_LOG")" = 1
 reset_log; printf 'T-477\n[squad] squad started you again\n' >.team/seats/dev-a.note; e45 dev-a T-477 DONE; again45

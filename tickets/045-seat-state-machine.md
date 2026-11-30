@@ -17,10 +17,10 @@ busy, dialog, limit, stopped) and their transitions, and every sender asks it on
   the screen rules per agent kind (candidate 3).
 
 ## Done when
-- [ ] Every function that sends keys to a seat calls `seat_may_type` (a grep check in CI).
+- [x] Every function that sends keys to a seat calls `seat_may_type` (a grep check in CI).
 - [ ] A seat on a dialog, a permission prompt, a limit screen or a menu gets no keys; the
       sender queues or logs `DISPATCH_WAIT` with the seat state in the message.
-- [ ] `squad state --seats` prints each seat's state and how long it has been in it.
+- [x] `squad state --seats` prints each seat's state and how long it has been in it.
 - [ ] `test/smoke.sh` passes in CI, with one test per state that fails before the change.
 
 ## Plan
@@ -31,6 +31,7 @@ Smoke tests with the stand-in herdr screens for each state.
 
 ## Chosen (technical)
 - `limit` has one positive sign: the seat's own `StopFailure` hook with `rate_limit`
+  and a text that names the usage limit and its reset (a busy service has the same error)
   (`seats/<seat>.limit`: the time and the resets text). Words on a screen make no limit: they
   held the wrong seat (a quote, another seat's output) and the wrong day (the same reset text).
 - It ends at the clock time of the resets text when that is 5 hours ahead at most (the length of
@@ -45,4 +46,7 @@ Smoke tests with the stand-in herdr screens for each state.
   end of the `DISPATCH_QUEUED` line.
 
 ## Assumptions & open questions
-- None.
+- **Open decision for val3ntin-ch:** "a limit screen gets no keys" covers Claude seats with squad's
+  hooks; a Codex or OpenCode seat at its limit is typed into, as before. (a, recommended) accepted:
+  these agents report no limit, and the screen guess held the wrong seats; (b) a hold on their screen's
+  words too, for 60 minutes.

@@ -1002,16 +1002,17 @@ limit_end() { # <epoch of the report> <the resets text> -> when the limit ends: 
   fi
   echo $(($1 + 3600))
 }
-limit_text() { # <text> -> the "resets ..." words after its last "hit your", or -
+limit_text() { # <text> -> the "resets ..." words of its usage limit ("hit your ... limit"), or -: rate_limit is also the error of a busy service, and fast mode has a limit of its own
   awk '{ t = t " " tolower($0) }
     END { gsub(/│/, " ", t); gsub(/[[:space:]]+/, " ", t); while (i = index(t, "hit your ")) { t = substr(t, i + 9); f = 1 }
-      if (!f || !match(t, / resets [0-9a-z: ]+/)) { print "-"; exit }
+      if (!f || t !~ /^([^ ]+ )?([^ ]+ )?([^ ]+ )?limit/ || t ~ /^fast / || !match(t, / resets [0-9a-z: ]+/)) { print "-"; exit }
       t = substr(t, RSTART + 1, (RLENGTH < 40) ? RLENGTH - 1 : 39); sub(/ $/, "", t); print t }' <<<"$1"
 }
 limit_now() { # <seat>: its hook reported a usage limit (seats/<seat>.limit: "<epoch> <the resets text, or ->") that is not over
   local at="" t=""
   { read -r at t <"$TEAM_DIR/seats/$1.limit"; } 2>/dev/null || return 1
-  [[ "$at" =~ ^[0-9]+$ ]] && [ "$(date +%s)" -lt "$(limit_end "$at" "$t")" ]
+  local now; now=$(date +%s)
+  [[ "$at" =~ ^[0-9]+$ ]] && [ "$at" -le $((now + 60)) ] && [ "$now" -lt "$(limit_end "$at" "$t")" ]   # a time ahead: the clock was wrong
 }
 
 # ---- the seat states (ticket 045): one answer to "may squad type into this seat now?" ----------
@@ -3399,7 +3400,7 @@ nightly_tick() { # the watch: the same check, silent, once per NIGHTLY_POLL; a n
   ( cmd_nightly ) >/dev/null 2>&1 || true
 }
 watchdog_tick() {
-  local now last lastev wait key mk="$TEAM_DIR/observer/.watchdog" agents i name st text p7 rc
+  local now last lastev wait key mk="$TEAM_DIR/observer/.watchdog" agents i name st text p7 rc w
   mkdir -p "$mk"; now=$(date +%s)
   # 1. a stall: no team event for stall_alert_minutes, and a verdict, a DONE or a test result is the newest event of a task
   lastev=$(awk "$LEDGER_AWK"'D ~ / / && S != "observer" && E != "IDLE" && E != "OBSERVE" && E != "STALLED" && E != "NOTIFY_NOT_SHOWN" && E != "NIGHTLY" && E != "ILLEGAL_TRANSITION" && E !~ /^SEAT_/ { l = D } END { print l }' "$TEAM_DIR/events.log" 2>/dev/null)
@@ -3433,7 +3434,7 @@ watchdog_tick() {
     name=${S_NAME[$i]}; st=$(seat_state "$agents" "$name")
     case "$st" in off|working) owner_alert_end "limit-$name"; continue ;; esac   # a seat at work is not stopped (its screen may only show the words)
     text=$(herdr_team agent read "$name" --source visible 2>/dev/null | tail -15) || continue   # no read: decide nothing
-    case "$text" in *"hit your limit"*|*"hit your "*" limit"*|*"limit reached"*|*"Limit reached"*|*"reached your usage limit"*) ;; *) rm -f "$mk/limit-$name" "$mk/fallback-$name"; owner_alert_end "limit-$name"; continue ;; esac
+    case "$text" in *"hit your limit"*|*"hit your "*" limit"*|*"limit reached"*|*"Limit reached"*|*"reached your usage limit"*) ;; *) limit_now "$name" || { rm -f "$mk/limit-$name" "$mk/fallback-$name"; owner_alert_end "limit-$name"; continue; } ;; esac   # the hook's report counts whatever the screen shows
     local resets; resets=$(printf '%s' "$text" | grep -oE 'resets [^·)]*' | head -1 || true)
     if [ ! -e "$mk/limit-$name" ]; then
       : >"$mk/limit-$name"; log_event "$name" - LIMIT "${resets:-usage limit}"
@@ -3443,17 +3444,20 @@ watchdog_tick() {
       rc=0; seat_press escape "$name" Escape 2>/dev/null || rc=$?
       if [ "$rc" = 0 ]; then
         sleep "${SQUAD_MODEL_WAIT:-2}"
-        rm -f "$TEAM_DIR/seats/$name.limit"   # it goes on with another model
+        w=$(cat "$TEAM_DIR/seats/$name.limit" 2>/dev/null || true); rm -f "$TEAM_DIR/seats/$name.limit"   # it goes on with another model
         if seat_send command "$name" "/model $LIMIT_FALLBACK" 2>/dev/null; then
           : >"$mk/fallback-$name"
           log_event "$name" - FALLBACK "model=$LIMIT_FALLBACK"
           v_notify "squad: $name at its usage limit" "${resets:-usage limit}; switched to $LIMIT_FALLBACK (limit_fallback in team.conf). Set it back after the reset."
         else
+          [ -z "$w" ] || put "$TEAM_DIR/seats/$name.limit" "$w"
           v_notify "squad: $name at its usage limit" "${resets:-usage limit}; the switch to $LIMIT_FALLBACK did not go through ($SEAT_NOW); squad tries again."
         fi
       else   # a dialog gets no key and no /model (squad never answers one): the owner is told, with the state
         owner_alert "limit-$name" "squad: $name at its usage limit" "${resets:-usage limit}. squad did not switch it to $LIMIT_FALLBACK: $([ "$rc" = 2 ] && printf 'it %s' "$(seat_why)" || printf 'herdr refused the key'). Answer its pane."
       fi
+    elif [ -e "$mk/fallback-$name" ] && limit_now "$name"; then
+      owner_alert "limit-$name" "squad: $name at its usage limit" "${resets:-usage limit}. It is on $LIMIT_FALLBACK already: answer its pane."
     fi
   done
   # 3. Claude's week at 80 %: once a day
@@ -4516,10 +4520,9 @@ seat_hook() {
       w=fail; [ "$err" != rate_limit ] || w=limit   # a usage limit: the key of the watchdog's own alert, so one notification
       [ -e "$TEAM_DIR/observer/.watchdog/held-$w-$seat" ] || seat_log_event "$seat" "${task:--}" SEAT_STOPPED "$err"
       if [ "$err" = rate_limit ]; then
-        # the limit state of the seat (limit_now): the resets text of the event, or of its screen
+        # the limit state of the seat (limit_now): only an event that names its limit and the reset; the screen can show another seat's
         q=$(limit_text "$(jq -r '.last_assistant_message // .error_details // empty' <<<"$json" 2>/dev/null || true)")
-        [ "$q" != - ] || q=$(limit_text "$(pane_text "$seat" | tail -15)")
-        mkdir -p "$TEAM_DIR/seats"; put "$TEAM_DIR/seats/$seat.limit" "$now $q"
+        [ "$q" = - ] || { mkdir -p "$TEAM_DIR/seats"; put "$TEAM_DIR/seats/$seat.limit" "$now $q"; }
         [ -n "$LIMIT_FALLBACK" ] || detached owner_alert "limit-$seat" "squad: $seat at its usage limit" "Its turn stopped (rate_limit). It waits for you: answer its pane, or set limit_fallback <model> in team.conf."
       else   # told once until the seat works again (seats_tick ends it)
         detached owner_alert "fail-$seat" "squad: $seat stopped: $err" "Its turn ended on an error${task:+ with $task open}. Read its pane$([ "$err" != authentication_failed ] || printf ' and run /login there')."
