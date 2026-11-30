@@ -3113,7 +3113,7 @@ export DOWN45="$tmp/down45" REAL45="$tmp/bin/herdr"; mkdir -p "$tmp/b45"
 printf '#!/bin/sh\nif [ "$1 $2" = "agent list" ] && [ -e "$DOWN45" ]; then exit 1; fi\nexec "$REAL45" "$@"\n' >"$tmp/b45/herdr"; chmod +x "$tmp/b45/herdr"
 PATH45=$PATH; PATH="$tmp/b45:$PATH"
 ag45() { printf '{"result":{"agents":[{"name":"lead","agent_status":"%s","pane_id":"w2:p1"},{"name":"dev-a","agent_status":"%s","pane_id":"w2:p2"},{"name":"dev-b","agent_status":"working","pane_id":"w2:p3"},{"name":"planner","agent_status":"idle"},{"name":"critic","agent_status":"idle"},{"name":"observer","agent_status":"idle"}]}}' "$1" "$2"; }   # <lead's status> <dev-a's status>
-free45=$(printf 'Claude Code\n❯ '); lim45=$(printf "You've hit your limit · resets 3pm\n❯ "); menu45=$(printf 'Do you want to proceed?\n❯ 1. Yes\n  2. No')
+free45=$(printf 'Claude Code\n❯ '); lim45=$(printf "You've hit your limit · resets Nov 20 at 9am\n❯ "); menu45=$(printf 'Do you want to proceed?\n❯ 1. Yes\n  2. No')
 e45() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>.team/events.log; }
 on45() { local s=$1; shift; MOCK_PANE_ONLY=dev-a MOCK_PANE_TEXT=$s "$@"; }   # <dev-a's screen> <command...>
 lead45() { local s=$1; shift; MOCK_PANE_ONLY=lead MOCK_PANE_TEXT=$s "$@"; }
@@ -3155,6 +3155,41 @@ is45 idle "$free45" ready || true; at45=$(cat .team/seats/dev-a.state 2>/dev/nul
 printf 'ready %s\n' "$(( $(date +%s) - 720 ))" >.team/seats/dev-a.state; is45 idle "$free45" ready || true
 check "045: the watch keeps '<state> <epoch>' and writes it only on a change; state --seats says for how long" sh -c "printf '%s' '$at45' | grep -qE '^ready [0-9]+\$' && '$squad' state --seats | grep -qE '^dev-a +ready +12 min\$'"
 check "045: state --seats lists every seat" test "$("$squad" state --seats 2>/dev/null | awk '{ print $1 }' | tr '\n' ' ')" = 'lead dev-a dev-b observer '
+# the limit: the sentence of a real limit, with its "resets", and it ends by itself
+L45=.team/seats/dev-a.limit; now45() { date +%s; }
+saw45() { { read -r a45 t45 <"$L45"; } 2>/dev/null || return 1; test "$t45" = "$1" -a $(( $(now45) - a45 )) -lt "$2"; }   # <resets text> <younger than s>
+check "045 (limit): a line that says 'round limit reached' is no limit" is45 idle "$(printf 'T-1: round limit reached, stop\n❯ ')" ready
+check "045 (limit): nor is a 'resets' three lines below, or 'presets' beside" is45 idle "$(printf 'the presets of the usage limit\na\nb\nit resets 3pm\n❯ ')" ready
+check "045 (limit): and no sighting is kept" test ! -e "$L45"
+check "045 (limit): 'resets' two lines below counts" is45 idle "$(printf '5-hour limit reached\n\n  resets Nov 21 at 9am\n❯ ')" limit
+check "045 (limit): the sighting is kept, with its resets text" saw45 'resets nov 21 at 9am' 60
+check "045 (limit): a sentence that a narrow pane wraps counts; another resets text is a new sighting" is45 idle "$(printf "You've hit your\nlimit · resets\nNov 22 at 9am\n❯ ")" limit
+check "045 (limit): with its own text and time" saw45 'resets nov 22 at 9am' 60
+printf '%s resets nov 20 at 9am\n' "$(( $(now45) - 3000 ))" >"$L45"
+check "045 (limit): a text with a date holds the seat for 60 min" is45 idle "$lim45" limit
+check "045 (limit): and the first sighting stays" refuses saw45 'resets nov 20 at 9am' 2900
+printf '%s resets nov 20 at 9am\n' "$(( $(now45) - 3700 ))" >"$L45"
+check "045 (limit): then the seat is judged without the words" is45 idle "$lim45" ready
+check "045 (limit): the watch still says ready at its next tick" is45 idle "$lim45" ready
+check "045 (limit): another resets text after that is a new limit" is45 idle "$(printf "You've hit your limit · resets soon\n❯ ")" limit
+check "045 (limit): (its sighting)" saw45 'resets soon' 60
+printf '%s resets soon\n' "$(( $(now45) - 3700 ))" >"$L45"
+check "045 (limit): a text with no readable time ends after 60 min too" is45 idle "$(printf "You've hit your limit · resets soon\n❯ ")" ready
+MOCK_PANE_ONLY=dev-a MOCK_PANE_FILE=/dev/null MOCK_AGENTS=$(ag45 idle idle) w45
+check "045 (limit): a screen that cannot be read keeps the sighting" test -e "$L45"
+printf '%s resets 3pm (europe/bucharest)\n' "$(( $(now45) - 90000 ))" >"$L45"
+check "045 (limit): a clock time is over a day later" is45 idle "$(printf "You've hit your limit · resets 3pm (Europe/Bucharest)\n❯ ")" ready
+h45=$(( ($(date +%H | sed 's/^0//') + 2) % 24 )); printf '%s resets %s:00\n' "$(now45)" "$h45" >"$L45"
+check "045 (limit): a clock time that is still to come holds the seat" is45 idle "$(printf "You've hit your limit · resets %s:00\n❯ " "$h45")" limit
+is45 working "$free45" busy || true
+check "045 (limit): the sighting goes when the words are gone, also while the seat works" test ! -e "$L45"
+sed -n '/^day_epoch() {/,/^}/p; /^limit_end() {/,/^}/p' "$here/../bin/squad" >"$tmp/end45"
+ends45() { local at=1700000000 x; x=$( set -euo pipefail; . "$tmp/end45"; export TZ=${3:-UTC}; limit_end "${4:-$at}" "$1" ) || return 1; test "$x" = "$2"; }   # <resets text> <its end> [<zone> [<sighting>]]: the sighting is 14 Nov 2023, 22:13:20 UTC
+for c45 in 'resets 3pm=1700060400' 'resets 3 pm (Europe/Bucharest)=1700060400' 'resets 10:30pm=1700001000' 'resets 22:30=1700001000' 'resets 3:30am=1700019000' 'resets 12am=1700006400' 'resets 12:15pm=1700050500' 'resets 08:09=1700035740' \
+  'resets nov 20 at 9am=1700003600' 'resets monday 9am=1700003600' 'resets tomorrow at 9am=1700003600' 'resets in 2:30=1700003600' 'resets soon=1700003600' 'resets 25:99=1700003600' 'resets 13pm=1700003600' 'resets=1700003600'; do
+  check "045 (limit): the end of '${c45%=*}'" ends45 "${c45%=*}" "${c45#*=}"
+done
+check "045 (limit): the next day's time on the night the clock changes" ends45 'resets 3pm' 1698584400 Europe/Bucharest 1698512400
 # a dispatch: a seat that may not be typed into gets no key; the task is queued, with the state in its line
 printf 'x\n' >.team/reports/T-451-contract.md
 disp45() { MOCK_AGENTS=$(ag45 idle "$1") on45 "$2" env SQUAD_DISPATCH_QUEUE_WAIT=1 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_WAIT=2 "$squad" dispatch dev-a "$3" 2>&1 || true; end45 "$3" || true; }
@@ -3184,6 +3219,10 @@ rm -f "$tmp/pane45"
 out45() { end45 T-458 && log_has "agent prompt dev-a Task T-458 is yours"; }
 check "045: limit: and goes out when they are gone" out45
 rm -f "$tmp/state"
+# the limit is over by its time, with the words still on the screen: the dispatch goes out
+printf '%s resets nov 20 at 9am\n' "$(( $(now45) - 3700 ))" >"$L45"; reset_log; disp45 idle "$lim45" T-463 >/dev/null
+check "045 (limit): a limit that is over lets the next dispatch start the seat" log_has "agent prompt dev-a Task T-463 is yours"
+e45 dev-a T-463 DONE; rm -f "$L45"
 # messages: the lead, a rule, the planner, the critic, the observer, the stranded Enter
 reset_log; o45=$(MOCK_AGENTS=$(ag45 idle idle) lead45 "$lim45" "$squad" "done" dev-a T-458 BLOCKED 2>&1 || true)
 check "045: limit: squad done types nothing into a lead at its limit, and says that the notice is held" sh -c "printf '%s' \"\$1\" | grep -q '^held: lead is at its usage limit' && ! grep -q 'agent prompt lead' '$MOCK_LOG'" _ "$o45"
@@ -3209,7 +3248,7 @@ reset_log; o45=$(MOCK_AGENTS=$(ag45 idle idle) lead45 "$lim45" "$squad" brief 2>
 check "045: limit: squad brief types nothing into a lead at its limit, and names the state" sh -c "printf '%s' \"\$1\" | grep -q 'could not brief lead (limit' && ! grep -q 'agent prompt lead' '$MOCK_LOG'" _ "$o45"
 # the stranded Enter: not into a seat that went to its limit screen after the send
 reset_log; rm -f "$tmp/pane45"
-MOCK_AGENTS=$(ag45 idle idle) MOCK_PANE_FILE="$tmp/pane45" MOCK_PANE_TEXT=$free45 MOCK_ON_PROMPT="case \$4 in Task*) printf '%s\n' \"You've hit your limit\" '❯ Task T-460 is yours. Read $tmp/p45/.team/tasks/T-460.md' >'$tmp/pane45' ;; esac" SQUAD_DISPATCH_WAIT=3 "$squad" dispatch dev-a T-460 >/dev/null 2>"$tmp/err45" || true
+MOCK_AGENTS=$(ag45 idle idle) MOCK_PANE_FILE="$tmp/pane45" MOCK_PANE_TEXT=$free45 MOCK_ON_PROMPT="case \$4 in Task*) printf '%s\n' \"You've hit your limit · resets Nov 20 at 9am\" '❯ Task T-460 is yours. Read $tmp/p45/.team/tasks/T-460.md' >'$tmp/pane45' ;; esac" SQUAD_DISPATCH_WAIT=3 "$squad" dispatch dev-a T-460 >/dev/null 2>"$tmp/err45" || true
 rm -f "$tmp/pane45"
 check "045: limit: a stranded task gets no Enter, and the message has the state" sh -c "grep -q 'agent prompt dev-a Task T-460' '$MOCK_LOG' && ! grep -q 'agent send-keys' '$MOCK_LOG' && grep -q 'did not start on T-460 within 3s (limit)' '$tmp/err45'"
 # limit_fallback: Escape at the limit, then /model; the words that stay on the screen do not hold the seat any more

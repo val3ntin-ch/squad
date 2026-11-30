@@ -268,7 +268,7 @@ stateDiagram-v2
 | `busy` | herdr shows the seat at work. |
 | `starting` | The seat runs, and its screen shows no free prompt. A command that stays in its input line counts too. |
 | `dialog` | One of the signs of a dialog says so (see "The board"). |
-| `limit` | The seat does not work, and the last lines of its screen show a usage limit. |
+| `limit` | The seat does not work, and the last lines of its screen show a usage limit that is not over. |
 | `stopped` | herdr does not list the seat. |
 | `unknown` | herdr did not answer. |
 
@@ -282,7 +282,7 @@ stateDiagram-v2
 | enter (submits a prompt that stays in the input line) | `ready`, `busy`, `starting` |
 | escape (`limit_fallback`) | `limit` |
 
-`seat_send` and `seat_press` are the only functions that type into a seat, and both ask the table first. A dispatch that the table holds back goes into the seat's queue; its `DISPATCH_QUEUED` line ends with the state (`waits for dev-a to be free (limit)`). A seat leaves `limit` when the words are gone from the last 15 lines of its screen, or when `limit_fallback` switched it to another model. The other commands keep the message for later, or print the state and send nothing.
+`seat_send` and `seat_press` are the only functions that type into a seat, and both ask the table first. A dispatch that the table holds back goes into the seat's queue; its `DISPATCH_QUEUED` line ends with the state (`waits for dev-a to be free (limit)`). A usage limit is the sentence of a limit ("hit your … limit", "usage limit", "limit reached") with "resets" on the same line or within the next 2 lines; "round limit reached" is none. `squad` keeps the first time it saw the limit, with the resets text, in `.team/seats/<seat>.limit`. The limit is over at the first clock time of that text (`3pm`, `3:30am`, `15:30`; the machine's own time zone) after the first sighting. A text with a date, or with no readable time, is over after 60 minutes. Then the seat counts as `ready`, also with the words still on its screen, and the next message or dispatch starts it again. The state also ends when the words are gone, or when `limit_fallback` switched the seat to another model. A new resets text is a new limit. The alert to you about a usage limit still needs only the words. The other commands keep the message for later, or print the state and send nothing.
 
 `squad watch` keeps each seat's state in `.team/seats/<seat>.state` and writes it only when it changes. `squad state --seats` prints each seat, its state at the last check of the watch, and how long it has been in it.
 

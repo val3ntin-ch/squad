@@ -29,5 +29,17 @@ busy, dialog, limit, stopped) and their transitions, and every sender asks it on
 ## Tests
 Smoke tests with the stand-in herdr screens for each state.
 
+## Chosen (technical)
+- `limit` holds a seat only for the sentence of a real limit with "resets" near it (same line or
+  the next 2), and it ends by itself: at the clock time of the resets text, or 60 minutes after
+  the first sighting when the text has a date or no readable time. Without that end, a seat whose
+  screen keeps the old words would get no message and no dispatch after its reset.
+- The owner's alert (watchdog) keeps its looser words: a Codex limit has no "resets" text, and an
+  alert too many costs less than one that does not come.
+- A seat that `limit_fallback` switched is not at its limit, whatever words stay on its screen.
+- A message to a `stopped` seat is tried as before: herdr refuses a name that it does not list.
+- A held dispatch always has a queue, so there is no `DISPATCH_WAIT` event; the state is at the
+  end of the `DISPATCH_QUEUED` line.
+
 ## Assumptions & open questions
 - None.

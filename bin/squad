@@ -949,14 +949,75 @@ owner_wait_open() { # <seat> [<agents json> [<its screen text>]]: its hook recor
   [[ "${nr:-}" =~ ^[0-9]+$ ]] || return 0
   ! awk -v n="$nr" -v s="$1" "$LEDGER_AWK"'NR > n && D ~ / / && S == s && E ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|BLOCKED|CONTRACT|SEEN|WAIT_OWNER|MERGE|CANDIDATE|RULE|CONSULT)$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null
 }
-limit_words() { # <screen text>: the last lines show a usage limit
+limit_words() { # <screen text>: the last lines show words of a usage limit: enough for the owner's alert; what holds a seat is limit_resets
   case "$(printf '%s\n' "$1" | tail -15)" in *"hit your limit"*|*"hit your "*" limit"*|*"limit reached"*|*"Limit reached"*|*"reached your usage limit"*) return 0 ;; esac
   return 1
 }
 
+limit_resets() { # <screen text> -> the "resets ..." text of a real limit: its sentence (a narrow pane can wrap it) and "resets" there or within the next 2 lines; or fail
+  printf '%s\n' "$1" | tail -15 | awk '
+    { gsub(/│/, " "); l[NR] = tolower($0) }
+    END {
+      for (i = NR; i >= 1; i--) {
+        t = l[i] " " ((i < NR) ? l[i + 1] : "")
+        if (!match(t, /hit your (.* )?limit|usage limit|limit reached/) || RSTART > length(l[i])) continue
+        for (k = i; k <= i + 2 && k <= NR; k++) if (match(" " l[k] " ", /[^a-z]resets[^a-z]/)) {
+          t = substr(l[k], RSTART)
+          if (t ~ /^resets[[:space:]]*$/ && k < NR) t = t " " l[k + 1]
+          if (c = index(t, "·")) t = substr(t, 1, c - 1)
+          if (c = index(t, ")")) t = substr(t, 1, c)
+          gsub(/[[:space:]]+/, " ", t); sub(/ $/, "", t); print t; exit 0
+        }
+      }
+      exit 1
+    }'
+}
+day_epoch() { # <YYYY-MM-DD HH:MM:SS> -> that local time as an epoch
+  date -j -f '%Y-%m-%d %H:%M:%S' "$1" +%s 2>/dev/null || date -d "$1" +%s 2>/dev/null
+}
+limit_end() { # <epoch of the sighting> <the resets text> -> when the limit ends: the first such clock time after the sighting; a date, or no readable time: 60 min after it
+  local re h="" m=0 day x t=${2%%(*}   # a time zone in brackets is the machine's own: ignored
+  re='(^|[^a-z])((jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun|tomorrow)|in [0-9])|[0-9][-/][0-9]'
+  if ! [[ "$t" =~ $re ]]; then
+    re='(^|[^0-9:])([0-9]{1,2})(:([0-9]{2}))? ?(am|pm)([^a-z0-9]|$)'
+    if [[ "$t" =~ $re ]]; then
+      h=$((10#${BASH_REMATCH[2]})); m=$((10#${BASH_REMATCH[4]:-0}))
+      if [ "$h" -ge 1 ] && [ "$h" -le 12 ]; then
+        h=$((h % 12)); [ "${BASH_REMATCH[5]}" = am ] || h=$((h + 12))
+      else h=""; fi
+    else
+      re='(^|[^0-9:])([0-9]{1,2}):([0-9]{2})([^0-9:]|$)'
+      if [[ "$t" =~ $re ]]; then h=$((10#${BASH_REMATCH[2]})); m=$((10#${BASH_REMATCH[3]})); fi
+    fi
+  fi
+  if [ -n "$h" ] && [ "$h" -le 23 ] && [ "$m" -le 59 ]; then
+    day=$(date -r "$1" +%Y-%m-%d 2>/dev/null || date -d "@$1" +%Y-%m-%d 2>/dev/null) || day=""
+    h=$(printf '%02d:%02d:00' "$h" "$m")
+    x=$(day_epoch "$day $h") || x=""
+    if [ -n "$x" ] && [ "$x" -le "$1" ]; then   # the next day, from its noon: a night on which the clock changes has 23 or 25 hours
+      x=$(day_epoch "$day 12:00:00") || x=0
+      day=$(date -r $((x + 86400)) +%Y-%m-%d 2>/dev/null || date -d "@$((x + 86400))" +%Y-%m-%d 2>/dev/null) || day=""
+      x=$(day_epoch "$day $h") || x=""
+    fi
+    if [ -n "$x" ] && [ "$x" -gt "$1" ]; then echo "$x"; return 0; fi
+  fi
+  echo $(($1 + 3600))
+}
+limit_now() { # <seat> <screen text>: it shows a limit that is not over. The first sighting is kept (seats/<seat>.limit: "<epoch> <the resets text>") while the words are there
+  local f="$TEAM_DIR/seats/$1.limit" t at="" old="" now
+  [ -n "$2" ] || return 1   # a screen that cannot be read says nothing
+  t=$(limit_resets "$2") || { rm -f "$f"; return 1; }
+  { read -r at old <"$f"; } 2>/dev/null || true
+  now=$(date +%s)
+  if [ "$old" != "$t" ] || ! [[ "$at" =~ ^[0-9]+$ ]]; then
+    at=$now; mkdir -p "$TEAM_DIR/seats" 2>/dev/null && put "$f" "$at $t" 2>/dev/null || true
+  fi
+  [ "$now" -lt "$(limit_end "$at" "$t")" ]
+}
+
 # ---- the seat states (ticket 045): one answer to "may squad type into this seat now?" ----------
 # stopped: herdr does not list it. dialog: any sign of a dialog (above). busy: herdr shows it at work. limit: its screen
-# shows a usage limit. ready: idle at its prompt. starting: none of these, with no prompt yet (also a command that is
+# shows a usage limit that is not over. ready: idle at its prompt. starting: none of these, with no prompt yet (also a command that is
 # stranded in its input line). unknown: herdr did not answer.
 seat_now() { # <seat> [<agents json> [<its screen text>]] -> its state, one word
   local agents=${2:-} st text i kind=""
@@ -967,9 +1028,9 @@ seat_now() { # <seat> [<agents json> [<its screen text>]] -> its state, one word
   if has_menu "$text"; then echo dialog; return 0; fi   # also when herdr does not list the seat: its pane shows an agent that asks
   case "$st" in off) echo stopped; return 0 ;; esac
   if owner_wait_open "$1" "$agents" "$text"; then echo dialog; return 0; fi
-  case "$st" in working) echo busy; return 0 ;; esac
+  case "$st" in working) [ ! -e "$TEAM_DIR/seats/$1.limit" ] || limit_now "$1" "$text" || true; echo busy; return 0 ;; esac   # (only its sighting ends)
   # a seat that limit_fallback switched to another model goes on below the old words (watchdog_tick ends the mark with them)
-  if [ ! -e "$TEAM_DIR/observer/.watchdog/fallback-$1" ] && limit_words "$text"; then echo limit; return 0; fi
+  if [ ! -e "$TEAM_DIR/observer/.watchdog/fallback-$1" ] && limit_now "$1" "$text"; then echo limit; return 0; fi
   i=$(seat_index "$1") && kind=${S_KIND[$i]}
   # the prompt line of claude and codex is there at work too: with another herdr state it does not say that they are free
   case "$st:$kind" in idle:*|"done":*) ;; *:claude|*:codex) kind="" ;; esac
@@ -1520,7 +1581,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
   disown $! 2>/dev/null || true
   case "$SEAT_NOW" in
     dialog) say "$seat shows a dialog or a question: $task waits and is sent when it is answered (queued; log: ${log#"$REPO"/})." ;;
-    limit) say "$seat is at its usage limit: $task waits and is sent when the limit is gone from its screen (queued; log: ${log#"$REPO"/})." ;;
+    limit) say "$seat is at its usage limit: $task waits and is sent when the limit is over (queued; log: ${log#"$REPO"/})." ;;
     *) say "$seat is busy: $task waits and is sent when $seat is free (queued; log: ${log#"$REPO"/})." ;;
   esac
 }
