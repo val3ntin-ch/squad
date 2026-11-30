@@ -5,7 +5,7 @@ Size: M (≤ 1 day)
 ## Goal
 Remove two defects seen on a live team and in the reviews of ticket 030 (val3ntin-ch, 22 Nov 2026: "do all
 of them"):
-- The lead withdrew batch 85, and squad still sent its queued dispatch to the tester (21 Nov).
+- The lead withdrew a batch, and squad still sent its queued dispatch to the tester.
 - A short lock older than 1 minute is taken as abandoned. This can remove a lock that is in
   use (`squad candidate` and `squad merge` hold theirs for more than a minute), and two
   waiters can both remove a stale lock and both go on (review of ticket 030, known limit d).
@@ -44,9 +44,7 @@ One smoke test per "Done when" item, each failing before the change.
 - The owner of a lock is its process, machine and boot. The network name is not used: it changes with the network.
 - Known limits, safe (a lock stays, the message names the file to delete): a process number used again in the same
   boot; a crash between the two lines of a removal (`<lock>.break` stays); a claim that cannot be read.
-- Known limit: two lost requests of one seat and task, kept by an older squad (no place in the log), around one withdrawal: the
-  lead is asked about the first too; squad sends nothing.
 - The DISPATCH line decides: a withdrawal after it, also before the prompt, comes after the dispatch.
 - A withdrawal and the DISPATCH or DISPATCH_QUEUED line exclude each other (one short lock): a withdrawal is before the line and stops the send,
   or after it, and the task was sent. A withdrawal written by hand in the log does not take the lock.
-- A boot that cannot be read (a Codex sandbox on macOS) is unknown, not another boot: the process decides.
+- A boot that cannot be read (a Codex sandbox on macOS) is unknown, not another boot: the process decides. A machine id that cannot be read is the network name.

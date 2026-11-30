@@ -3701,7 +3701,23 @@ e31 dev-a T-316 DISPATCH_QUEUED waits; e31 lead T-316 WITHDRAWN; n31=$(wc -l <.t
 printf "squad-request $n31\\0dev-a\\0T-316\\0" >".team/seats/dev-a.pending/1795000000000000002-999997-T-316"; reset_log
 "$squad" watch --once >/dev/null 2>&1 || true
 check "031 (review): each lost request is judged by its own place in the log" sh -c "[ \$(grep -c 'T-316 waited' '$MOCK_LOG') = 1 ] && [ \$(grep -c ' dev-a T-316 DISPATCH_DROPPED withdrawn' .team/events.log) = 1 ]"
+# the contract that a dispatch asks for itself: a withdrawal after the task was sent stops it, and one before this dispatch frees the way
+sed "s/^    log_event \"\$seat\" \"\$task\" CONTRACT_DEFERRED/  '$(printf '%s' "$squad" | sed 's/[&|\/]/\\&/g')' done lead T-322 WITHDRAWN >\/dev\/null 2>\&1\n&/" "$here/../bin/squad" >"$tmp/sd31/bin/squad"
+echo idle >"$tmp/state"; reset_log; MOCK_TESTER=working MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_WAIT=5 "$tmp/sd31/bin/squad" dispatch dev-a T-322 >"$tmp/o31" 2>&1 || true
+check "031 (verifier): no contract is asked for a task withdrawn after its dispatch, and the lead is not told to send it" sh -c "grep -q ' lead T-322 WITHDRAWN' .team/events.log && grep -q ' dev-a T-322 CONTRACT_DEFERRED' .team/events.log && ! grep -q ' tester T-322 DISPATCH_QUEUED' .team/events.log && ! grep -q 'contract for T-322 was not sent' '$MOCK_LOG'"
+e31 tester T-323 DISPATCH_QUEUED contract=1 waits; e31 lead T-323 WITHDRAWN; echo idle >"$tmp/state"
+MOCK_TESTER=working MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch dev-a T-323 >"$tmp/o31" 2>&1 || true
+check "031 (verifier): a withdrawn contract request is not taken for a waiting one: the new dispatch asks for its own" sh -c "[ \$(grep -c ' tester T-323 DISPATCH_QUEUED contract=1' .team/events.log) = 2 ]"
+"$squad" "done" lead T-323 WITHDRAWN >/dev/null 2>&1 || true; check "031: and it is dropped with its task" ev31 ' tester T-323 DISPATCH_DROPPED withdrawn'; echo idle >"$tmp/state"
+# the same with the files of an older squad, which have no place in the log: the time in the file's name decides
+q31f() { date -r "$1" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date -d "@$1" '+%Y-%m-%d %H:%M:%S'; }; n31=$(date +%s)
+printf 'squad-request\0dev-a\0T-321\0' >".team/seats/dev-a.pending/$((n31 - 300))000000000-999996-T-321"; printf 'squad-request\0dev-a\0T-321\0' >".team/seats/dev-a.pending/$((n31 - 100))000000000-999995-T-321"
+printf '%s dev-a T-321 DISPATCH_QUEUED waits\n%s lead T-321 WITHDRAWN\n%s dev-a T-321 DISPATCH_QUEUED waits\n' "$(q31f $((n31 - 301)))" "$(q31f $((n31 - 200)))" "$(q31f $((n31 - 100)))" >>.team/events.log
+reset_log; "$squad" watch --once >/dev/null 2>&1 || true
+check "031 (CodeRabbit): two lost requests of an older squad around a withdrawal: one is dropped, one is asked about" sh -c "[ \$(grep -c 'T-321 waited' '$MOCK_LOG') = 1 ] && [ \$(grep -c ' dev-a T-321 DISPATCH_DROPPED withdrawn' .team/events.log) = 1 ]"
 # a short lock: its owner decides, not its age
+{ sed -n '/^machine_id() {/,/^}/p;/^mutex_dead() {/,/^}/p;/^mutex() {/,/^}/p' "$here/../bin/squad"; printf '%s\n' 'MACHINE_ID=""; die() { exit 1; }; mutex "$1"; test "$(cut -d" " -f1-3 "$1")" = "$$ $(machine_id)"'; } >"$tmp/claim31"
+check "031 (verifier): a held lock names its process, machine and boot" bash "$tmp/claim31" "$tmp/m31"
 L31=.team/.feedback.lock
 id31=$("$squad" _machine); host31=${id31% *}; boot31=${id31#* }; old31() { touch -t 202601010000 "$L31"; }
 sleep 300 & alive31=$!
@@ -3742,7 +3758,6 @@ exec /bin/rm "$@"
 SH
 printf '#!/bin/sh\n%s "$@"; rc=$?; case "$*" in -n) sleep 0.6 ;; esac; exit $rc\n' "$(command -v sort)" >"$tmp/b31/sort"   # the section takes time between its number and its entry
 chmod +x "$tmp/b31/rm" "$tmp/b31/sort"; printf '%s %s %s 1\n' "$alive31" "$host31" "$boot31" >"$L31"
-n31=$(grep -c '^## F-' .team/FEEDBACK.md 2>/dev/null || echo 0)
 for k in 1 2 3 4 5 6; do ( export B31="$tmp/b31"; PATH="$tmp/b31:$PATH" "$squad" feedback "w31-$k" >"$tmp/f31.$k" 2>&1 ) & done; wait
 check "031: waiters that find the same abandoned lock at the same moment take it one at a time: no number is used twice" sh -c "grep -oE ' owner - FEEDBACK F-[0-9]+' .team/events.log | sort | uniq -d | wc -l | grep -q '^ *0$' && [ \$(grep -c ' FEEDBACK .* w31-' .team/events.log) = 6 ]"
 check "031: and the lock is free after them" test ! -e "$L31" -a ! -e "$L31.break"
