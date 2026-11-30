@@ -473,7 +473,7 @@ cp "$tmp/events.keep" .team/events.log
 agents_on='{"result":{"agents":[{"name":"lead","agent_status":"blocked","pane_id":"w2:p1","agent":"claude"}]}}'
 reset_log; MOCK_AGENTS="$agents_on" MOCK_PANE_TEXT="You've hit your Opus limit · resets Nov 20 at 9am" "$squad" watch --once >/dev/null 2>&1
 check "a seat at its usage limit: the owner gets a notification, events.log a LIMIT line" sh -c "grep -q ' lead - LIMIT resets Nov 20 at 9am' .team/events.log && grep -q 'notification show squad: lead at its usage limit' '$MOCK_LOG'"
-rm -f .team/observer/.watchdog/limit-lead; printf 'limit_fallback claude-opus-5-5\n' >>.team/team.conf
+rm -f .team/observer/.watchdog/limit-lead; printf 'limit_fallback claude-test-tier\n' >>.team/team.conf
 agents_li='{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w2:p1","agent":"claude"}]}}'
 # 2c: nothing is sent to a seat that shows a dialog (herdr: blocked, or a menu in its pane): only the owner is told
 rm -f .team/observer/.watchdog/held-limit-lead
@@ -483,7 +483,7 @@ rm -f .team/observer/.watchdog/held-limit-lead
 reset_log; MOCK_AGENTS="$agents_li" MOCK_PANE_TEXT="$(printf "You've hit your Opus limit · resets Nov 20 at 9am\n❯ 1. Stop and wait for the reset\n  2. Upgrade")" "$squad" watch --once >/dev/null 2>&1
 check "2c: nor a seat whose pane shows a menu" sh -c "! grep -qE 'agent (send-keys|prompt) lead' '$MOCK_LOG' && grep -q 'notification show squad: lead at its usage limit' '$MOCK_LOG' && ! grep -q ' lead - FALLBACK' .team/events.log"
 reset_log; MOCK_AGENTS="$agents_li" MOCK_PANE_TEXT="You've hit your Opus limit · resets Nov 20 at 9am" "$squad" watch --once >/dev/null 2>&1
-check "with limit_fallback the seat switches to that model" sh -c "grep -q 'agent prompt lead /model claude-opus-5-5' '$MOCK_LOG' && grep -q ' lead - FALLBACK model=claude-opus-5-5' .team/events.log"
+check "with limit_fallback the seat switches to that model" sh -c "grep -q 'agent prompt lead /model claude-test-tier' '$MOCK_LOG' && grep -q ' lead - FALLBACK model=claude-test-tier' .team/events.log"
 sed -i.bak '/^limit_fallback /d' .team/team.conf; rm -f .team/team.conf.bak .team/observer/.watchdog/limit-lead .team/observer/.watchdog/held-limit-lead
 agents_w='{"result":{"agents":[{"name":"lead","agent_status":"working","pane_id":"w2:p1","agent":"claude"}]}}'
 reset_log; MOCK_AGENTS="$agents_w" MOCK_PANE_TEXT="reading a diff that says: You've hit your limit" "$squad" watch --once >/dev/null 2>&1
@@ -3604,20 +3604,20 @@ MOCK_AGENTS=$(ag45 idle idle) MOCK_PANE_FILE="$tmp/pane45" MOCK_PANE_TEXT=$free4
 rm -f "$tmp/pane45" "$L45"
 check "045: limit: a stranded task gets no Enter, and the message has the state" sh -c "grep -q 'agent prompt dev-a Task T-460' '$MOCK_LOG' && ! grep -q 'agent send-keys' '$MOCK_LOG' && grep -q 'did not start on T-460 within 2s (limit)' '$tmp/err45'"
 # limit_fallback: Escape at the limit, then /model; the words that stay on the screen do not hold the seat any more
-cp .team/team.conf "$tmp/conf45"; printf 'limit_fallback claude-opus-5-5\n' >>.team/team.conf; reset_log; at45 dev-a
+cp .team/team.conf "$tmp/conf45"; printf 'limit_fallback claude-test-tier\n' >>.team/team.conf; reset_log; at45 dev-a
 MOCK_AGENTS=$(ag45 idle idle) on45 "$lim45" w45
 check "045: limit: a switch to another model ends the limit" test ! -e "$L45"
-check "045: limit: the fallback presses Escape, then types /model" sh -c "grep -q 'agent send-keys dev-a Escape' '$MOCK_LOG' && grep -q 'agent prompt dev-a /model claude-opus-5-5' '$MOCK_LOG'"
+check "045: limit: the fallback presses Escape, then types /model" sh -c "grep -q 'agent send-keys dev-a Escape' '$MOCK_LOG' && grep -q 'agent prompt dev-a /model claude-test-tier' '$MOCK_LOG'"
 reset_log; at45 dev-a; rm -f .team/observer/.watchdog/fallback-dev-a; MOCK_AGENTS=$(ag45 idle idle) MOCK_FAIL_PROMPT=dev-a on45 "$lim45" w45
 check "045: a switch that did not go through is tried again" test ! -e .team/observer/.watchdog/fallback-dev-a
 check "045 (verifier): and the seat is still held at its limit meanwhile" test -e "$L45"
 # the hook's report is a sign for the watch too, whatever the screen shows
 rm -f .team/observer/.watchdog/*-dev-a; at45 dev-a; reset_log; MOCK_AGENTS=$(ag45 idle idle) on45 "$(printf "  ⎿  You've hit\n     your limit\n❯ ")" w45
-check "045 (verifier): a limit that only the hook reported is switched too (a wrapped or other text)" sh -c "grep -q 'agent send-keys dev-a Escape' '$MOCK_LOG' && grep -q 'agent prompt dev-a /model claude-opus-5-5' '$MOCK_LOG'"
+check "045 (verifier): a limit that only the hook reported is switched too (a wrapped or other text)" sh -c "grep -q 'agent send-keys dev-a Escape' '$MOCK_LOG' && grep -q 'agent prompt dev-a /model claude-test-tier' '$MOCK_LOG'"
 at45 dev-a; rm -f .team/observer/.watchdog/held-limit-dev-a; reset_log; MOCK_AGENTS=$(ag45 idle idle) on45 "$free45" w45
 check "045 (verifier): a second limit, on the fallback model, tells the owner and presses no key" sh -c "grep -q 'notification show squad: dev-a at its usage limit' '$MOCK_LOG' && ! grep -q 'agent send-keys' '$MOCK_LOG'"
 rm -f .team/observer/.watchdog/*-dev-a "$L45"; reset_log; MOCK_AGENTS=$(ag45 idle idle) on45 "$(printf 'Weekly limit reached\n❯ ')" w45
-check "045: the fallback also switches a seat with the words and no report of its hook" sh -c "grep -q 'agent send-keys dev-a Escape' '$MOCK_LOG' && grep -q 'agent prompt dev-a /model claude-opus-5-5' '$MOCK_LOG'"
+check "045: the fallback also switches a seat with the words and no report of its hook" sh -c "grep -q 'agent send-keys dev-a Escape' '$MOCK_LOG' && grep -q 'agent prompt dev-a /model claude-test-tier' '$MOCK_LOG'"
 rm -f .team/observer/.watchdog/*-dev-a; reset_log; n45; LIST45=3- MOCK_AGENTS=$(ag45 idle idle) on45 "$lim45" w45
 check "045: a switch that the table refuses tells the owner the state, and no key is pressed" sh -c "grep -q 'notification show squad: dev-a at its usage limit .*(unknown)' '$MOCK_LOG' && ! grep -q 'agent send-keys' '$MOCK_LOG'"
 cp "$tmp/conf45" .team/team.conf; rm -f .team/observer/.watchdog/*-dev-a "$L45"
@@ -3692,7 +3692,7 @@ check "031: the first event of a team can be a queued dispatch" grep -q ' dev-a 
 "$squad" "done" dev-a T-312 WITHDRAWN >/dev/null 2>&1 || true
 "$squad" "done" lead T-311 WITHDRAWN >/dev/null 2>&1 || true
 check "031: the queued dispatch of a withdrawn task is removed, and an event says so" ev31 ' dev-a T-311 DISPATCH_DROPPED withdrawn'
-check "031: no request of it stays" sh -c "! ls .team/seats/dev-a.pending 2>/dev/null | grep -q T-311"
+check "031: no request of it stays" sh -c "for k in 1 2 3 4 5 6 7 8 9 10; do ls .team/seats/dev-a.pending 2>/dev/null | grep -q T-311 || exit 0; sleep 1; done; exit 1"
 reset_log; echo idle >"$tmp/state"
 check "031: only the lead withdraws: the other queued task goes out" ev31 ' dev-a T-312 DISPATCH round=1'
 check "031: the withdrawn task is not sent to the seat" sh -c "! grep -q ' dev-a T-311 DISPATCH round' .team/events.log && ! grep -q 'Task T-311 is yours' '$MOCK_LOG'"
@@ -3704,13 +3704,15 @@ check "031: a task dispatched again after its withdrawal is sent" ev31 ' dev-a T
 for k in 1 2 3 4 5 6 7 8 9 10; do [ ! -L .team/seats/dev-a.dispatching ] && break; sleep 1; done
 # withdrawn while the delivery is between the clear and the send, queued or direct
 printf 'x\n' >.team/reports/T-314-contract.md; printf 'x\n' >.team/reports/T-315-contract.md
-"$squad" "done" dev-a T-311 DONE >/dev/null 2>&1 || true; reset_log; q31 T-314; echo idle >"$tmp/state"
-for k in $(seq 1 60); do grep -q 'agent prompt dev-a /clear' "$MOCK_LOG" && break; sleep 0.2; done; "$squad" "done" lead T-314 WITHDRAWN >/dev/null 2>&1 || true
+"$squad" "done" dev-a T-311 DONE >/dev/null 2>&1 || true; reset_log
+on31() { printf '%s' "case \"\$3:\$4\" in dev-a:/clear) '$squad' done lead $1 WITHDRAWN ;; esac"; }   # recorded while the clear is typed, before it returns
+MOCK_ON_PROMPT=$(on31 T-314) q31 T-314; echo idle >"$tmp/state"
+check "031 (review): the withdrawal came during the delivery" ev31 ' lead T-314 WITHDRAWN'
 check "031 (review): a withdrawal during the delivery stops it" ev31 ' dev-a T-314 DISPATCH_DROPPED withdrawn'
 sleep 1; check "031 (review): nothing was sent, and the lead gets no failure" sh -c "! grep -q 'Task T-314 is yours' '$MOCK_LOG' && ! grep -q ' dev-a T-314 DISPATCH round' .team/events.log && ! grep -q 'T-314 to dev-a failed' '$MOCK_LOG'"
-echo idle >"$tmp/state"; reset_log; ( for k in $(seq 1 60); do grep -q 'agent prompt dev-a /clear' "$MOCK_LOG" && break; sleep 0.2; done; "$squad" "done" lead T-315 WITHDRAWN >/dev/null 2>&1 ) &
-MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch dev-a T-315 >"$tmp/o31" 2>&1 || true; wait
-check "031 (review): a direct dispatch is stopped too, with the reason" sh -c "grep -q 'withdrawn' '$tmp/o31' && ! grep -q ' dev-a T-315 DISPATCH round' .team/events.log"
+echo idle >"$tmp/state"; reset_log
+MOCK_ON_PROMPT=$(on31 T-315) MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch dev-a T-315 >"$tmp/o31" 2>&1 || true
+check "031 (review): a direct dispatch is stopped too, with the reason" sh -c "grep -q ' lead T-315 WITHDRAWN' .team/events.log && grep -q 'withdrawn' '$tmp/o31' && ! grep -q ' dev-a T-315 DISPATCH round' .team/events.log"
 echo idle >"$tmp/state"
 # withdrawn between the look at the seat and the DISPATCH line
 printf 'x\n' >.team/reports/T-317-contract.md; mkdir -p "$tmp/sd31/bin"; cp -R "$here/../templates" "$here/../presets" "$tmp/sd31/"
@@ -3777,9 +3779,9 @@ printf '%s %s an-older-boot 1\n' $$ "$host31" >"$L31"
 check "031 (review): a lock from before a restart of this machine is left over, also when its number runs again" env SQUAD_MUTEX_TRIES=3 "$squad" feedback "y34"
 check "031 (review): the machine's identity is not its network name" sh -c "mkdir -p '$tmp/h31'; printf '#!/bin/sh\necho other-name\n' >'$tmp/h31/uname'; chmod +x '$tmp/h31/uname'; test \"\$(PATH='$tmp/h31':\$PATH '$squad' _machine)\" = '$id31'"
 # a sandbox refuses the look at a process: that is no proof that it is gone
-sed 's/^mutex_dead() {/kill() { case "$*" in "-0 $SBX31") echo "kill: ($2) - Operation not permitted" >\&2; return 1 ;; *) builtin kill "$@" ;; esac; }\nps() { return 126; }\n&/' "$here/../bin/squad" >"$tmp/sq31"; mkdir -p "$tmp/sb31/bin"; cp "$tmp/sq31" "$tmp/sb31/bin/squad"; chmod +x "$tmp/sb31/bin/squad"; cp -R "$here/../templates" "$here/../presets" "$tmp/sb31/"
+sed 's/^mutex_dead() {/kill() { case "$*" in "-0 $SBX31") : >"$SBX31M"; echo "kill: ($2) - Operation not permitted" >\&2; return 1 ;; *) builtin kill "$@" ;; esac; }\nps() { return 126; }\n&/' "$here/../bin/squad" >"$tmp/sq31"; mkdir -p "$tmp/sb31/bin"; cp "$tmp/sq31" "$tmp/sb31/bin/squad"; chmod +x "$tmp/sb31/bin/squad"; cp -R "$here/../templates" "$here/../presets" "$tmp/sb31/"
 sleep 300 & alive31=$!; printf '%s %s %s 1\n' "$alive31" "$host31" "$boot31" >"$L31"
-check "031 (review): a process that cannot be looked at is alive" sh -c "! SBX31=$alive31 SQUAD_MUTEX_TRIES=3 '$tmp/sb31/bin/squad' feedback z >/dev/null 2>&1 && grep -q '^$alive31 ' $L31"
+check "031 (review): a process that cannot be looked at is alive" sh -c "! SBX31M='$tmp/sbx31' SBX31=$alive31 SQUAD_MUTEX_TRIES=3 '$tmp/sb31/bin/squad' feedback z >/dev/null 2>&1 && grep -q '^$alive31 ' $L31 && test -e '$tmp/sbx31'"
 # a sandbox that cannot read the boot writes "-": unknown is not "another boot"
 printf '%s %s - 1\n' "$alive31" "$host31" >"$L31"
 check "031 (verifier): a live owner whose boot is unknown keeps its lock" sh -c "! SQUAD_MUTEX_TRIES=3 '$squad' feedback z >/dev/null 2>&1 && grep -q '^$alive31 ' $L31"
@@ -3859,10 +3861,14 @@ git -C "$rel" tag -f v1.0.0 HEAD >/dev/null 2>&1; git -C "$rel" push -qf origin 
 "$q40" upgrade v1.0.0 >/dev/null 2>&1 || true
 check "040: a tag moved later does not change an installed release" sh -c "bash -n '$sh40/v1.0.0/bin/squad' && test \"\$('$q40' version)\" = 'squad v1.0.0'"
 check "040: and the next upgrade still reads the releases" sh -c "'$q40' upgrade && test \"\$('$q40' version)\" = 'squad v1.10.0'"
+git -C "$sh40/repo.git" fetch -qf origin '+refs/tags/*:refs/tags/*'; c40=$(cksum <"$sh40/v1.0.0/templates/roles/dev.md"); "$q40" upgrade v1.0.0 >/dev/null 2>&1 || true
+check "040 (CodeRabbit): and its files stay, also when the moved tag is in the cache" sh -c "git -C '$sh40/repo.git' show v1.0.0:templates/roles/dev.md | grep -q 'A rule of v1.10.0' && test \"\$(cksum <'$sh40/v1.0.0/templates/roles/dev.md')\" = '$c40' && test \"\$('$q40' version)\" = 'squad v1.0.0' && '$q40' upgrade v1.10.0"
 git -C "$rel" tag v1.11.0 v1.10.0 2>/dev/null; git -C "$rel" push -q origin v1.11.0; mkdir "$sh40/v1.11.0"
 check "040: a folder that is not a whole release is named, not used" sh -c "! '$q40' upgrade v1.11.0 && '$q40' upgrade v1.11.0 2>&1 | grep -q 'not a whole release' && test -z \"\$(ls '$sh40/v1.11.0')\" && test \"\$('$q40' version)\" = 'squad v1.10.0'"
 rmdir "$sh40/v1.11.0"; mkdir -p "$tmp/b40"; printf '#!/bin/sh\ncase "$*" in *.new.*) sleep 2 ;; esac\nexec /bin/mv "$@"\n' >"$tmp/b40/mv"; chmod +x "$tmp/b40/mv"   # every install looks before the first one has moved its folder
-for k in 1 2 3; do ( export PATH="$tmp/b40:$PATH"; "$q40" upgrade v1.11.0 >/dev/null 2>&1 ) & done; wait
+u40=""; for k in 1 2 3; do ( export PATH="$tmp/b40:$PATH"; "$q40" upgrade v1.11.0 >/dev/null 2>&1 ) & u40="$u40 $!"; done
+ok40=0; for k in $u40; do wait "$k" && ok40=$((ok40 + 1)) || true; done
+check "040 (CodeRabbit): three installs of one release at once: each one succeeds" test "$ok40" = 3
 check "040: three installs of one release at once: one whole folder, no copy in it" sh -c "test \"\$(v=\$('$q40' version); echo \$v)\" = 'squad v1.11.0' && ! ls -A '$sh40/v1.11.0' '$sh40' | grep -q '^.new'"
 "$q40" upgrade v1.10.0 >/dev/null 2>&1; rm -f "$tmp/home/watch-new"; SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
 for k in $(seq 1 30); do [ ! -e "$tmp/home/watch-new" ] || break; sleep 1; done
@@ -3892,7 +3898,7 @@ SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
 check "040 (CodeRabbit): an upgrade before the watch has its baseline starts it again" sh -c "for k in \$(seq 1 50); do [ \"\$(cat '$tmp/home/watch-new' 2>/dev/null | wc -l | tr -d ' ')\" -lt 2 ] || exit 0; sleep 1; done; exit 1"   # two starts
 kill "$wpid" 2>/dev/null || true; wait "$wpid" 2>/dev/null || true
 # squad metrics is the team's release too, and its periods are the team's upgrades
-git -C "$tmp/home" init -q 2>/dev/null; git -C "$tmp/home" commit -q --allow-empty -m a; git -C "$tmp/home" commit -q --allow-empty -m b; git -C "$tmp/home" reset -q --soft HEAD~1   # a repository above the releases, with a reflog of its own
+git -C "$tmp/home" init -q 2>/dev/null; git -C "$tmp/home" commit -q --allow-empty -m a; git -C "$tmp/home" commit -q --allow-empty -m b; GIT_COMMITTER_DATE='2026-11-01 09:05:00' git -C "$tmp/home" reset -q --soft HEAD~1   # a repository above the releases, with a reflog of its own
 "$q40" upgrade v1.0.0 >/dev/null 2>&1; mv "$sh40/v1.10.0/bin/squad-metrics.py" "$tmp/py40"; cp .team/events.log "$tmp/ev40"
 printf '2026-11-01 09:00:00 dev-a T-1 DISPATCH round=1\n2026-11-01 09:10:00 dev-a T-1 DONE x\n2026-11-01 09:15:00 squad - UPGRADE from=v1.0.0 to=v1.10.0\n2026-11-01 09:20:00 lead T-1 APPROVE x\n2026-11-01 09:25:00 lead T-1 MERGE a\n' >.team/events.log
 check "040 (verifier): squad metrics runs the team's release, not the newest one" "$q40" metrics --no-tokens
