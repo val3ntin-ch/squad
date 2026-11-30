@@ -224,11 +224,11 @@ def token_calls(team, seats, repo, start):
     return out
 
 
-def releases(squad_home, decisions):
-    """[(time, label)]: each install of squad (the reflog of its checkout) and each decision with a 'Period:' line"""
-    out = []
-    r = subprocess.run(['git', '-C', squad_home, 'reflog', 'show', '--date=format-local:' + FMT, '--format=%gd|%h|%gs', 'HEAD'], capture_output=True, text=True)
-    rows = [l.split('|', 2) for l in r.stdout.splitlines() if l.count('|') >= 2]   # the newest first
+def releases(squad_home, decisions, ev):
+    """[(time, label)]: each install of squad (the reflog of its checkout, or the team's UPGRADE events) and each decision with a 'Period:' line"""
+    out = [(t, 'squad ' + m.group(1)) for t, _, _, e, rest, _ in ev if e == 'UPGRADE' for m in [re.search(r'(?:^| )to=(\S+)', rest)] if m]
+    r = None if not os.path.exists(squad_home + '/.git') else subprocess.run(['git', '-C', squad_home, 'reflog', 'show', '--date=format-local:' + FMT, '--format=%gd|%h|%gs', 'HEAD'], capture_output=True, text=True)
+    rows = [l.split('|', 2) for l in (r.stdout if r else '').splitlines() if l.count('|') >= 2]   # the newest first
     for i, (at, sha, what) in enumerate(rows):
         m = re.match(r'HEAD@\{(.*)\}$', at)
         if m and re.match(r'(pull|merge|reset)\b', what) and (i + 1 == len(rows) or rows[i + 1][1] != sha):   # HEAD moved
@@ -276,7 +276,7 @@ def main():
         if twice:
             sys.exit(f"squad metrics: two periods are named '{twice[0]}' in {a.periods}.")
     else:
-        cuts = [c for c in releases(squad_home, team + '/DECISIONS.md') if c[0] > start and c[0] <= ev[-1][0]] if a.by else []
+        cuts = [c for c in releases(squad_home, team + '/DECISIONS.md', ev) if c[0] > start and c[0] <= ev[-1][0]] if a.by else []
         marks = [(start, 'start')] + cuts
         per = [(label, t, marks[i + 1][0] if i + 1 < len(marks) else end) for i, (t, label) in enumerate(marks)]
     log = Log(ev, {s[0]: s[1] for s in seats})

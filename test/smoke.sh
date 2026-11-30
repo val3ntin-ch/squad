@@ -3805,6 +3805,103 @@ chmod +x "$tmp/b31/rm" "$tmp/b31/sort"; printf '%s %s %s 1\n' "$alive31" "$host3
 for k in 1 2 3 4 5 6; do ( export B31="$tmp/b31"; PATH="$tmp/b31:$PATH" "$squad" feedback "w31-$k" >"$tmp/f31.$k" 2>&1 ) & done; wait
 check "031: waiters that find the same abandoned lock at the same moment take it one at a time: no number is used twice" sh -c "grep -oE ' owner - FEEDBACK F-[0-9]+' .team/events.log | sort | uniq -d | wc -l | grep -q '^ *0$' && [ \$(grep -c ' FEEDBACK .* w31-' .team/events.log) = 6 ]"
 check "031: and the lock is free after them" test ! -e "$L31" -a ! -e "$L31.break"
+# ---- 040: a live team runs a tagged squad; an upgrade and a rollback are one command ----
+cd "$tmp"; git init -q --bare -b main rel.git; git clone -q rel.git rel 2>/dev/null; cd rel; git checkout -q -b main 2>/dev/null || true
+cp -R "$here/../bin" "$here/../templates" "$here/../presets" "$here/../install.sh" .
+git add -A; git commit -qm one; git push -q origin main
+export XDG_DATA_HOME="$tmp/home/.local/share" SQUAD_BIN_DIR="$tmp/home/.local/bin"
+q40="$SQUAD_BIN_DIR/squad"; sh40="$XDG_DATA_HOME/squad"; rel="$tmp/rel"
+check "040: install.sh with no release tag installs nothing" sh -c "! ./install.sh && test ! -e '$q40'"
+check "040: install.sh --link runs the checkout, as before" sh -c "./install.sh --link && test \"\$(readlink '$q40')\" = \"\$(pwd -P)/bin/squad\""
+git tag v1.0.0; git push -q origin v1.0.0
+check "040: install.sh installs the newest release tag" ./install.sh
+check "040: squad version prints the tag" test "$("$q40" version 2>&1)" = "squad v1.0.0"
+cd "$tmp"; "$q40" new r40 >/dev/null 2>&1; for k in p40 q40; do "$q40" new $k >/dev/null 2>&1; printf 'seat lead claude lead -\nseat dev-a claude dev -\nupgrade off\n' >$k/.team/team.conf; ( cd $k; HERDR_ENV=1 "$q40" up >/dev/null 2>&1 || true ); done; cd "$rel"
+v40() { ( cd "$tmp/$1" && "$q40" version 2>&1 ); }   # <team>: the release it runs
+echo 'echo merged; exit 9' >bin/squad; git commit -qam bad; git push -q origin main
+check "040: a merge to main does not change what the team runs" test "$("$q40" version 2>&1)" = "squad v1.0.0"
+git checkout -q v1.0.0 -- bin; awk '{ print } /^cmd_watch\(\) \{/ { print "  echo x >>\"$HOME/watch-new\"" }' bin/squad >sq.new; cat sq.new >bin/squad; rm sq.new
+echo 'A rule of v1.10.0.' >>templates/roles/dev.md; git add -A; git commit -qm two; git tag v1.10.0; git push -q origin main v1.10.0
+echo 'if then' >>bin/squad; git commit -qam three; git tag v1.9.0; git push -q origin main v1.9.0; git checkout -q v1.10.0
+check "040: the newest tag is the highest version, not the last text (v1.10.0 after v1.9.0)" sh -c "'$rel/install.sh' && test \"\$(cat '$sh40/current/.tag')\" = v1.10.0"
+check "040: a new install.sh does not change a team that runs" test "$(v40 p40)$(v40 q40)" = "squad v1.0.0squad v1.0.0"
+check "040 (CodeRabbit): a team that was only created keeps the release that created it" test "$(v40 r40)" = "squad v1.0.0"
+cd "$tmp/p40"; rm -f "$tmp/home/watch-new"
+check "040: what a seat keeps for its whole life (its settings) names the current squad, not a version" sh -c "grep -rqF '$sh40/current/bin/squad' .team/seats && ! grep -rqF '$sh40/v1.0.0' .team/seats"
+SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
+sleep 2
+check "040: a tag that does not exist is refused" refuses "$q40" upgrade v7.7.7
+check "040: a tag whose squad does not parse is refused" refuses "$q40" upgrade v1.9.0
+check "040: something that is not a tag is refused" refuses "$q40" upgrade ../../evil
+cp .team/team.conf "$tmp/conf40"; echo 'setting_of_a_newer_squad on' >>.team/team.conf
+check "040: a release that cannot read the team's team.conf is refused" refuses "$q40" upgrade v1.10.0
+cp "$tmp/conf40" .team/team.conf
+check "040: a seat cannot upgrade the squad" refuses env TEAM_ROLE=dev-a "$q40" upgrade v1.10.0
+check "040: after a refused upgrade the team runs what it ran, and no event is written" sh -c "test \"\$('$q40' version)\" = 'squad v1.0.0' && ! grep -q UPGRADE .team/events.log"
+check "040: squad upgrade switches to the tag" "$q40" upgrade v1.10.0
+check "040: only this team: another team of the machine keeps its release" test "$(v40 p40)$(v40 q40)" = "squad v1.10.0squad v1.0.0"
+check "040: a seat's worktree runs its team's release" sh -c "cd '$tmp/p40-team/dev-a' && test \"\$('$q40' version)\" = 'squad v1.10.0'"
+check "040: the seats' instruction files are written again" grep -q 'A rule of v1.10.0' .team/seats/dev-a.md
+( cd "$tmp/q40" && "$q40" upgrade v1.10.0 >/dev/null 2>&1 && "$q40" upgrade v1.0.0 >/dev/null 2>&1 )
+check "040: the second team has its own events, and its rollback leaves the first team" sh -c "test \"\$(grep -c ' squad - UPGRADE ' '$tmp/q40/.team/events.log')\" = 2 && test \"\$('$q40' version)\" = 'squad v1.10.0'"
+check "040: it logs the upgrade, once" test "$(grep -c ' squad - UPGRADE from=v1.0.0 to=v1.10.0$' .team/events.log)" = 1
+check "040: it renders the role files of the new tag" grep -q 'A rule of v1.10.0' .team/roles/dev.md
+check "040: the running watch starts again on the new tag" sh -c "for k in \$(seq 1 20); do [ ! -e '$tmp/home/watch-new' ] || exit 0; sleep 1; done; exit 1"
+check "040: and it is the same process" kill -0 "$wpid"
+kill "$wpid" 2>/dev/null || true
+mv "$tmp/rel.git" "$tmp/rel.gone"
+check "040: a rollback is one command, and needs no network" sh -c "'$q40' upgrade v1.0.0 && test \"\$('$q40' version)\" = 'squad v1.0.0' && grep -q ' squad - UPGRADE from=v1.10.0 to=v1.0.0$' .team/events.log && ! grep -q 'A rule of v1.10.0' .team/roles/dev.md"
+mv "$tmp/rel.gone" "$tmp/rel.git"
+check "040: squad upgrade alone takes the newest release" sh -c "'$q40' upgrade && test \"\$('$q40' version)\" = 'squad v1.10.0'"
+n40=$(grep -c UPGRADE .team/events.log); "$q40" upgrade v1.10.0 >/dev/null 2>&1 || true
+check "040: an upgrade to the tag that runs already writes no event" test "$(grep -c UPGRADE .team/events.log)" = "$n40"
+git -C "$rel" tag -f v1.0.0 HEAD >/dev/null 2>&1; git -C "$rel" push -qf origin v1.0.0
+"$q40" upgrade v1.0.0 >/dev/null 2>&1 || true
+check "040: a tag moved later does not change an installed release" sh -c "bash -n '$sh40/v1.0.0/bin/squad' && test \"\$('$q40' version)\" = 'squad v1.0.0'"
+check "040: and the next upgrade still reads the releases" sh -c "'$q40' upgrade && test \"\$('$q40' version)\" = 'squad v1.10.0'"
+git -C "$rel" tag v1.11.0 v1.10.0 2>/dev/null; git -C "$rel" push -q origin v1.11.0; mkdir "$sh40/v1.11.0"
+check "040: a folder that is not a whole release is named, not used" sh -c "! '$q40' upgrade v1.11.0 && '$q40' upgrade v1.11.0 2>&1 | grep -q 'not a whole release' && test -z \"\$(ls '$sh40/v1.11.0')\" && test \"\$('$q40' version)\" = 'squad v1.10.0'"
+rmdir "$sh40/v1.11.0"; mkdir -p "$tmp/b40"; printf '#!/bin/sh\ncase "$*" in *.new.*) sleep 2 ;; esac\nexec /bin/mv "$@"\n' >"$tmp/b40/mv"; chmod +x "$tmp/b40/mv"   # every install looks before the first one has moved its folder
+for k in 1 2 3; do ( export PATH="$tmp/b40:$PATH"; "$q40" upgrade v1.11.0 >/dev/null 2>&1 ) & done; wait
+check "040: three installs of one release at once: one whole folder, no copy in it" sh -c "test \"\$(v=\$('$q40' version); echo \$v)\" = 'squad v1.11.0' && ! ls -A '$sh40/v1.11.0' '$sh40' | grep -q '^.new'"
+"$q40" upgrade v1.10.0 >/dev/null 2>&1; rm -f "$tmp/home/watch-new"; SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
+for k in $(seq 1 30); do [ ! -e "$tmp/home/watch-new" ] || break; sleep 1; done
+check "040 (CodeRabbit): the watch started" test -e "$tmp/home/watch-new"
+rm -f "$tmp/home/watch-new"; sleep 2
+check "040 (CodeRabbit): a watch does not start again with no upgrade" test ! -e "$tmp/home/watch-new"
+"$q40" upgrade v1.11.0 >/dev/null 2>&1
+check "040 (CodeRabbit): the watch starts again on a release with the same bin/squad" sh -c "for k in \$(seq 1 20); do [ ! -e '$tmp/home/watch-new' ] || exit 0; sleep 1; done; exit 1"
+kill "$wpid" 2>/dev/null || true
+check "040 (verifier): the watch of a checkout runs" "$squad" watch --once
+wait "$wpid" 2>/dev/null || true; rm -f "$tmp/home/watch-new"
+pin40=$(ls -d "$sh40"/teams/p40-*); rm -f "$pin40"; v40b=$("$q40" version); SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
+for k in $(seq 1 30); do [ ! -e "$tmp/home/watch-new" ] || break; sleep 1; done; sleep 1
+check "040 (verifier): the watch of a team with no pin started" test -e "$tmp/home/watch-new"
+rm -f "$tmp/home/watch-new"
+"$q40" upgrade v1.11.0 >/dev/null 2>&1
+check "040 (verifier): the watch of a team with no pin yet starts again at its first upgrade ($v40b)" sh -c "for k in \$(seq 1 20); do [ ! -e '$tmp/home/watch-new' ] || exit 0; sleep 1; done; exit 1"
+kill "$wpid" 2>/dev/null || true
+wait "$wpid" 2>/dev/null || true
+git init -q --bare -b main "$tmp/other.git"; git clone -q "$tmp/other.git" "$tmp/other" 2>/dev/null; cp "$rel/install.sh" "$tmp/other/"; mkdir -p "$tmp/other/bin"; cp "$rel/bin/squad" "$tmp/other/bin/"
+check "040 (CodeRabbit): releases of another repository are not mixed in" sh -c "! '$tmp/other/install.sh' v1.0.0 >'$tmp/o40' 2>&1 && grep -q 'come from .*rel.git' '$tmp/o40' && test \"\$(cat '$sh40/current/.tag')\" = v1.10.0"
+# an upgrade right after the hand-over to the release, before the watch took its baseline: this copy of v1.10.0 moves the pin itself, once, as its watch starts
+"$q40" upgrade v1.10.0 >/dev/null 2>&1; rm -f "$tmp/home/watch-new"
+p40=$(ls -d "$sh40"/teams/p40-*); ln -s "$sh40/v1.11.0" "$tmp/newpin40"
+awk -v l="$p40" -v n="$tmp/newpin40" -v h="$tmp/home/moved40" '{ print } /^cmd_watch\(\) \{/ { print "  [ -e " h " ] || { : >" h "; rm -f " l "; cp -P " n " " l "; }" }' "$sh40/v1.10.0/bin/squad" >"$tmp/w40"; cat "$tmp/w40" >"$sh40/v1.10.0/bin/squad"
+SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
+check "040 (CodeRabbit): an upgrade before the watch has its baseline starts it again" sh -c "for k in \$(seq 1 50); do [ \"\$(cat '$tmp/home/watch-new' 2>/dev/null | wc -l | tr -d ' ')\" -lt 2 ] || exit 0; sleep 1; done; exit 1"   # two starts
+kill "$wpid" 2>/dev/null || true; wait "$wpid" 2>/dev/null || true
+# squad metrics is the team's release too, and its periods are the team's upgrades
+git -C "$tmp/home" init -q 2>/dev/null; git -C "$tmp/home" commit -q --allow-empty -m a; git -C "$tmp/home" commit -q --allow-empty -m b; git -C "$tmp/home" reset -q --soft HEAD~1   # a repository above the releases, with a reflog of its own
+"$q40" upgrade v1.0.0 >/dev/null 2>&1; mv "$sh40/v1.10.0/bin/squad-metrics.py" "$tmp/py40"; cp .team/events.log "$tmp/ev40"
+printf '2026-11-01 09:00:00 dev-a T-1 DISPATCH round=1\n2026-11-01 09:10:00 dev-a T-1 DONE x\n2026-11-01 09:15:00 squad - UPGRADE from=v1.0.0 to=v1.10.0\n2026-11-01 09:20:00 lead T-1 APPROVE x\n2026-11-01 09:25:00 lead T-1 MERGE a\n' >.team/events.log
+check "040 (verifier): squad metrics runs the team's release, not the newest one" "$q40" metrics --no-tokens
+check "040 (verifier): its periods are cut at the team's upgrades, and not by another repository" sh -c "test \"\$('$q40' metrics --by release --no-tokens | head -1 | tr -s ' ')\" = 'metric start squad v1.10.0'"
+mv "$tmp/py40" "$sh40/v1.10.0/bin/squad-metrics.py"; mv "$tmp/ev40" .team/events.log; rm -rf "$tmp/home/.git"
+mkdir -p "$tmp/xdg40/squad/.git"
+check "040 (verifier): install.sh does not install into a clone of a repository" sh -c "! XDG_DATA_HOME='$tmp/xdg40' SQUAD_BIN_DIR='$tmp/xdg40/bin' '$rel/install.sh' >'$tmp/o40' 2>&1 && grep -q 'move it away' '$tmp/o40' && test ! -e '$tmp/xdg40/squad/current'"
+check "040: a checkout has no release to leave: squad upgrade says what to run" sh -c "'$squad' upgrade v1.0.0 2>&1 | grep -q install.sh"
+unset XDG_DATA_HOME SQUAD_BIN_DIR
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
