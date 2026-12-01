@@ -4019,6 +4019,15 @@ ok40=0; for k in $u40; do wait "$k" && ok40=$((ok40 + 1)) || true; done
 check "040 (CodeRabbit): three installs of one release at once: each one succeeds" test "$ok40" = 3
 [ "$ok40" = 3 ] || cat "$tmp"/u40.[123]   # its cause (macOS, 1 Dec 2026, once): what each one said
 check "040: three installs of one release at once: one whole folder, no copy in it" sh -c "test \"\$(v=\$('$q40' version); echo \$v)\" = 'squad v1.11.0' && ! ls -A '$sh40/v1.11.0' '$sh40' | grep -q '^.new'"
+printf '#!/bin/sh\ncase "$*" in *" fetch "*) mkdir "%s" 2>/dev/null || : >"%s"; sleep 1; rmdir "%s" 2>/dev/null; echo x >>"%s" ;; esac\nexec "%s" "$@"\n' "$tmp/fetch40" "$tmp/fetch40.two" "$tmp/fetch40" "$tmp/fetch40.n" "$(command -v git)" >"$tmp/b40/git"; chmod +x "$tmp/b40/git"; rm -f "$tmp/b40/mv"
+u40=""; for k in 1 2 3; do ( export PATH="$tmp/b40:$PATH"; "$q40" upgrade >"$tmp/u40.$k" 2>&1 ) & u40="$u40 $!"; done
+ok40=0; for k in $u40; do wait "$k" && ok40=$((ok40 + 1)) || true; done
+check "050a (Q22): three upgrades at once read the releases one after the other, and each one succeeds" test "$ok40 $(grep -c x "$tmp/fetch40.n") $([ -e "$tmp/fetch40.two" ] && echo overlap || echo single)" = "3 3 single"
+[ "$ok40" = 3 ] || cat "$tmp"/u40.[123]
+check "050a (Q22): no install lock stays after them" test ! -e "$sh40/.install.lock"
+mv "$tmp/rel.git" "$tmp/rel.gone"
+check "050a (Q22): a fetch that fails says so, and leaves no install lock" sh -c "! '$q40' upgrade 2>'$tmp/o40' && grep -q 'could not read the releases' '$tmp/o40' && test ! -e '$sh40/.install.lock'"
+mv "$tmp/rel.gone" "$tmp/rel.git"
 "$q40" upgrade v1.10.0 >/dev/null 2>&1; rm -f "$tmp/home/watch-new"; SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
 for k in $(seq 1 30); do [ ! -e "$tmp/home/watch-new" ] || break; sleep 1; done
 check "040 (CodeRabbit): the watch started" test -e "$tmp/home/watch-new"

@@ -5,7 +5,9 @@
 # <share>/repo.git has the tags, <share>/<tag> is one release and never changes, <share>/current links to the one that runs.
 
 release_fetch() { # <share>: only release tags; an installed release never changes, whatever its tag does later
-  git -C "$1/repo.git" fetch -q --prune --no-tags origin '+refs/tags/v*:refs/tags/v*' >&2 || die "could not read the releases (see the message above)."
+  mutex "$1/.install.lock"   # two fetches at once in one repository: git refuses the second one when both write a ref
+  git -C "$1/repo.git" fetch -q --prune --no-tags origin '+refs/tags/v*:refs/tags/v*' >&2 || { rm -f "$1/.install.lock"; die "could not read the releases (see the message above)."; }
+  rm -f "$1/.install.lock"
 }
 
 release_install() { # <share> <tag, or empty for the newest> -> the tag, its folder in place; nothing is switched yet
