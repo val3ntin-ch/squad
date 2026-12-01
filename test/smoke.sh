@@ -4339,11 +4339,11 @@ check "050b (bots 2): the end of an older attempt leaves the newer one open" sh 
 check "050b (bots 2): log_event answers for its own line" bash -c 'set -euo pipefail; . "$1"; find_repo; load_conf; TEAM_DIR=$2; task_warn() { chmod 444 "$TEAM_DIR/events.log"; echo x; }; : >"$2/events.log"; log_event dev-a T-1 DISPATCH x; r=$?; chmod 644 "$2/events.log"; exit $r' _ "$tmp/lib50" "$tmp/w50"
 chmod 644 "$tmp/w50/events.log" 2>/dev/null || true
 # a seat that is started again does not get a task whose send is not confirmed
-rs50() { rm -rf .team/seats/dev-a.note .team/observer/.watchdog/restart-dev-a; MOCK_AGENTS='{"result":{"agents":[{"name":"lead","agent_status":"idle"}]}}' MOCK_WS='{"result":{"workspaces":[{"label":"p50 team","workspace_id":"w9"}]}}' MOCK_PANES='{"result":{"panes":[{"label":"dev-a","pane_id":"w9:p2"}]}}' bash -c 'set -euo pipefail; . "$1"; find_repo; load_conf; start_seat() { START_FAILED=0; }; mkdir -p "$TEAM_DIR/observer/.watchdog"; seat_restart "$(seat_index dev-a)" "$2" "its agent was gone" || exit 1' _ "$tmp/lib50" "$1" >/dev/null 2>&1 || true; }   # <task>
+rs50() { reset_log; rm -rf .team/seats/dev-a.note .team/observer/.watchdog/restart-dev-a; MOCK_AGENTS='{"result":{"agents":[{"name":"lead","agent_status":"idle"}]}}' MOCK_WS='{"result":{"workspaces":[{"label":"p50 team","workspace_id":"w9"}]}}' MOCK_PANES='{"result":{"panes":[{"label":"dev-a","pane_id":"w9:p2"}]}}' bash -c 'set -euo pipefail; . "$1"; find_repo; load_conf; start_seat() { START_FAILED=0; }; mkdir -p "$TEAM_DIR/observer/.watchdog"; seat_restart "$(seat_index dev-a)" "$2" "its agent was gone" || exit 1' _ "$tmp/lib50" "$1" >/dev/null 2>&1 || true; }   # <task>
 n50b dev-a T-5411 DISPATCH_SENDING intent=dispatch owner="$own50" id="$i50-41"; n50b dev-a T-5411 DISPATCH round=1 id="$i50-41"; rs50 T-5411
-check "050b (bots 2): a restarted seat does not get a task whose send is not confirmed" sh -c "grep -q ' dev-a T-5411 SEAT_RESTART its agent was gone' $l50 && test ! -e .team/seats/dev-a.note"
+check "050b (bots 2): a restarted seat does not get a task whose send is not confirmed" sh -c "grep -q ' dev-a T-5411 SEAT_RESTART its agent was gone' $l50 && ! grep -q 'Your open task' '$MOCK_LOG' && test ! -e .team/seats/dev-a.note"
 n50b dev-a T-5411 DISPATCH_SENT id="$i50-41"; rs50 T-5411
-check "050b (bots 2): and gets one that is" grep -q 'Your open task: .*T-5411' .team/seats/dev-a.note
+check "050b (bots 2): and gets one that is" grep -q 'agent prompt dev-a .*Your open task: .*T-5411' "$MOCK_LOG"
 
 # ---- 050a: bin/squad is the join of src/ ----
 check "050a: bin/squad is the join of src/" "$here/../build.sh" --check
