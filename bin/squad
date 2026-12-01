@@ -5257,6 +5257,7 @@ release_install() { # <share> <tag, or empty for the newest> -> the tag, its fol
     git -C "$share/repo.git" rev-parse -q --verify "refs/tags/$tag" >/dev/null || release_fetch "$share"
     git -C "$share/repo.git" rev-parse -q --verify "refs/tags/$tag" >/dev/null || die "there is no release $tag."
     mutex "$share/.install.lock"   # before the folder is made: an install that does not get it leaves nothing
+    if [ -f "$share/$tag/.tag" ]; then rm -f "$share/.install.lock"; printf '%s\n' "$tag"; return 0; fi   # another install made it while this one waited
     new=$(mktemp -d "$share/.new.XXXXXX") || { rm -f "$share/.install.lock"; die "could not write in $share."; }
     git -C "$share/repo.git" archive "refs/tags/$tag" | tar -x -C "$new" && bash -n "$new/bin/squad" && chmod 755 "$new" "$new/bin/squad" \
       && printf '%s\n' "$tag" >"$new/.tag" || { rm -rf "$new"; rm -f "$share/.install.lock"; die "release $tag is not complete: nothing is changed."; }

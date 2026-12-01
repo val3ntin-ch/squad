@@ -4019,7 +4019,7 @@ ok40=0; for k in $u40; do wait "$k" && ok40=$((ok40 + 1)) || true; done
 check "040 (CodeRabbit): three installs of one release at once: each one succeeds" test "$ok40" = 3
 [ "$ok40" = 3 ] || cat "$tmp"/u40.[123]   # its cause (macOS, 1 Dec 2026, once): what each one said
 check "040: three installs of one release at once: one whole folder, no copy in it" sh -c "test \"\$(v=\$('$q40' version); echo \$v)\" = 'squad v1.11.0' && ! ls -A '$sh40/v1.11.0' '$sh40' | grep -q '^.new'"
-printf '#!/bin/sh\ncase "$*" in *" fetch "*) mkdir "%s" 2>/dev/null || : >"%s"; sleep 1; rmdir "%s" 2>/dev/null; echo x >>"%s" ;; esac\nexec "%s" "$@"\n' "$tmp/fetch40" "$tmp/fetch40.two" "$tmp/fetch40" "$tmp/fetch40.n" "$(command -v git)" >"$tmp/b40/git"; chmod +x "$tmp/b40/git"; rm -f "$tmp/b40/mv"
+printf '#!/bin/sh\ncase "$*" in *" fetch "*) mkdir "%s" 2>/dev/null || : >"%s"; sleep 1; "%s" "$@"; r=$?; rmdir "%s" 2>/dev/null; echo x >>"%s"; exit $r ;; esac\nexec "%s" "$@"\n' "$tmp/fetch40" "$tmp/fetch40.two" "$(command -v git)" "$tmp/fetch40" "$tmp/fetch40.n" "$(command -v git)" >"$tmp/b40/git"; chmod +x "$tmp/b40/git"; rm -f "$tmp/b40/mv"
 u40=""; for k in 1 2 3; do ( export PATH="$tmp/b40:$PATH"; "$q40" upgrade >"$tmp/u40.$k" 2>&1 ) & u40="$u40 $!"; done
 ok40=0; for k in $u40; do wait "$k" && ok40=$((ok40 + 1)) || true; done
 check "050a (Q22): three upgrades at once read the releases one after the other, and each one succeeds" test "$ok40 $(grep -c x "$tmp/fetch40.n") $([ -e "$tmp/fetch40.two" ] && echo overlap || echo single)" = "3 3 single"
@@ -4031,6 +4031,11 @@ mv "$tmp/rel.gone" "$tmp/rel.git"
 git -C "$rel" tag v1.11.1 v1.11.0 2>/dev/null; git -C "$rel" push -q origin v1.11.1; git -C "$sh40/repo.git" fetch -q --no-tags origin '+refs/tags/v*:refs/tags/v*'
 printf '%s %s 1\n' "$$" "$("$squad" _machine)" >"$sh40/.install.lock"
 check "050a (review): an install that cannot get the lock says who holds it, and leaves no folder" sh -c "! SQUAD_MUTEX_TRIES=2 '$q40' upgrade v1.11.1 2>'$tmp/o40' && grep -q 'held by process $$' '$tmp/o40' && test -z \"\$(ls -A '$sh40' | grep '^.new')\" && test ! -e '$sh40/v1.11.1'"
+cur40=$(cat "$sh40/current/.tag"); ( "$q40" _install-release "$sh40" v1.11.1 >"$tmp/o40" 2>&1 ) & w40=$!; sleep 2   # it waits for the lock; another install of the release ends meanwhile, and its tag goes away
+cp -R "$sh40/v1.11.0" "$sh40/v1.11.1"; printf 'v1.11.1\n' >"$sh40/v1.11.1/.tag"; git -C "$sh40/repo.git" tag -d v1.11.1 >/dev/null; rm -f "$sh40/.install.lock"
+r40=0; wait "$w40" || r40=$?
+check "050a (CodeRabbit): an install that waited for the lock uses the release that another one installed meanwhile" test "$r40 $(cat "$sh40/current/.tag") $([ -e "$sh40/.install.lock" ] && echo held || echo free)" = "0 v1.11.1 free"
+"$q40" _install-release "$sh40" "$cur40" >/dev/null 2>&1; rm -rf "$sh40/v1.11.1"
 rm -f "$sh40/.install.lock"; git -C "$rel" tag -d v1.11.1 >/dev/null; git -C "$rel" push -q origin :v1.11.1
 "$q40" upgrade v1.10.0 >/dev/null 2>&1; rm -f "$tmp/home/watch-new"; SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
 for k in $(seq 1 30); do [ ! -e "$tmp/home/watch-new" ] || break; sleep 1; done

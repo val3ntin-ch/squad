@@ -1,0 +1,38 @@
+# 051 · Findings of the review of 050a in code that it only moved
+Status: Draft — waiting for a decision (which of these are fixed in bash)
+Size: L if all in bash (split by module)
+
+## Goal
+CodeRabbit read the whole program in the pull request of 050a (1 Dec 2026), because every line moved. 19 of its 22 findings are older than that
+pull request. Each one was read against the code and is listed here, so none is lost. 050a changes no function (its "Done when"),
+and the bash program is frozen except step A and the queue defects (val3ntin-ch, 30 Nov 2026).
+
+## The list
+Read: the code has the described order or condition. None was reproduced, and no live team's log was searched for them.
+
+| # | Where | What goes wrong | Reach |
+|---|---|---|---|
+| 1 | candidate `cmd_merge` | `read-tree` fails after the branch moved: no `MERGE` is written, and a second `squad merge` is refused | 050c builds it |
+| 2 | candidate `--without` | a kept task that shares a commit with a task left out is refused | safe side: a refusal |
+| 3 | heavy `heavy_clear_stale` | the lock of a new owner can be removed while an owner over its time is stopped: two heavy runs | only an owner 5 min over its budget |
+| 4 | heavy lock budget | the snapshot's setup counts in the lock's age, not in its budget: a run can be stopped early | setup above 5 min |
+| 5 | heavy step result | a check that ended in time gets 124 when its left-over processes take it over the limit | last seconds of the limit |
+| 6 | heavy receipt | a receipt that cannot be written (disk full) does not fail the run | `squad done ... PASS` refuses later |
+| 7 | heavy batch snapshot | `--sample` with a batch leaves a `checks.<pid>` file | one file for each refused call |
+| 8 | plan `cmd_consult` | the loop for a free number never ends when the folder takes no file | disk full |
+| 9 | plan `run_consult` | a report that cannot be written can be logged as ready | disk full |
+| 10 | plan `plan_seal` | two checkouts with the same folder name share an approval seal | an approval of one is valid in the other when the plans are equal |
+| 11 | plan `--approve` | an edit of the plan between the last comparison and the copy is lost | milliseconds |
+| 12 | plan `--check` of decisions | a status that goes back to an earlier one is not logged again | the ledger says the older status |
+| 13 | watch `notices_tick_1` | a new notice of the same task and seat can be deleted with the older one | milliseconds |
+| 14 | watch `owner_wait_tick` | a new wait can be deleted by the dispatch that ended the older one | milliseconds |
+| 15 | watch stall fold | a task withdrawn after its DONE can still raise the stall alarm | until the next event |
+| 16 | watch deep pass | a refused `/model` still counts as a deep pass | one observer pass |
+| 17 | read `cmd_statusline` | all seats write one temporary file: a sample can be lost or cut | the usage display |
+| 18 | read `task_stats_raw` | a task with one undated and one dated event has a wrong duration | logs before 13 Nov 2026 |
+| 19 | read `usage_codex` | a session file with no rate limits ends `squad usage` | the usage display |
+
+## Assumptions & open questions
+- **Open decision for val3ntin-ch:** (a, recommended) 1 with 050c; 3 and 10 in bash, after 050d, each with its test: two heavy runs at once and an
+  approval that counts for another checkout are the two with a real loss; the others become acceptance checks of their module in step C;
+  (b) all 18 in bash, after 050d; (c) all in step C.

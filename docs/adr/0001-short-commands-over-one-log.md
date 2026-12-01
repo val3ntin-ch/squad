@@ -11,3 +11,4 @@ squad stays a set of short commands over one append-only log; there is no server
 
 - It does not fix a misread screen, and it does not stop an agent that writes a line in the log by hand.
 - One lock and one log live on one machine. A second machine may run tests; it may not hold the log.
+- It is the target. Ticket 050 builds it in parts: dispatch in 050b, merge in 050c; until then a command logs as before.
