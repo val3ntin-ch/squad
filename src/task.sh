@@ -200,8 +200,7 @@ open_intents() { # -> "<seat> <task> <id> [--contract]" for each intent with no 
 
 open_tasks() { # -> "seat task" for each seat whose last dispatch has no answer yet
   awk -v l="$LEAD" "$LEDGER_AWK"'
-         E ~ /^DISPATCH(_QUEUED)?$/ { copy[S, K] = (E == "DISPATCH_QUEUED") }
-         E == "DISPATCH_FAILED" && copy[S, K] { copy[S, K] = 0; next }   # a copy that was not sent leaves the dispatch that runs
+         E == "DISPATCH_FAILED" && arg("id") != "" { next }   # an intent that ended: the dispatch that runs stays
          E == "DISPATCH" { open[S] = K }
          E ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && open[S] == K { delete open[S] }
          E == "WITHDRAWN" && S == l { for (s in open) if (open[s] == K) delete open[s] }   # the lead ended it: no seat has it any more

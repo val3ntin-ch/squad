@@ -11,11 +11,11 @@ tell_lead() { # <text>: squad's own message to the lead. False: not sent (SEAT_T
   seat_send message "$LEAD" "$1" 2>/dev/null
 }
 lead_line() { # <text>: tell the lead now; a line that is not sent is kept, and the watch sends it when the lead is free (lead_lines_tick). False: kept
-  local d="$TEAM_DIR/observer/.lead-lines"
   tell_lead "$1" && return 0
-  mkdir -p "$d" && put "$d/$(date +%s)-$$-$RANDOM" "$1"
+  lead_keep "$1"
   return 1
 }
+lead_keep() { mkdir -p "$TEAM_DIR/observer/.lead-lines" && put "$TEAM_DIR/observer/.lead-lines/$(date +%s)-$$-$RANDOM" "$1"; }
 
 review_file() { # <task> <round> <seat> -> the report of the seat's next review: no review is written over, and no file that another seat was given (two reviewers of one round)
   local f=$2 p o
@@ -181,8 +181,8 @@ cmd_dispatch() {
   if [ "$deferred" = 1 ]; then   # the contract follows: queued for the tester, sent when its run ends
     log_event "$seat" "$task" CONTRACT_DEFERRED "the tester was in a run"
     local tq; tq=$(first_role tester)
-    # a contract request already waiting (or the contract written): no second one
-    if [ -f "$TEAM_DIR/reports/$task-contract.md" ] || awk -v s="$tq" -v t="$task" -v l="$LEAD" "$LEDGER_AWK"'D ~ / / && S == l && K == t && E == "WITHDRAWN" { q = 0 } D ~ / / && S == s && K == t { if (E == "DISPATCH_QUEUED") q = 1; else if (E == "DISPATCH" || E == "DISPATCH_DROPPED" || E == "DISPATCH_FAILED" || E == "DISPATCH_LOST") q = 0 } END { exit !q }' "$TEAM_DIR/events.log" 2>/dev/null; then :
+    # a contract request already waiting, or sent since this dispatch began (or the contract written): no second one
+    if [ -f "$TEAM_DIR/reports/$task-contract.md" ] || awk -v s="$tq" -v t="$task" -v l="$LEAD" -v n="$since" "$LEDGER_AWK"'D ~ / / && S == l && K == t && E == "WITHDRAWN" { q = 0 } D ~ / / && S == s && K == t { if (E == "DISPATCH_QUEUED") q = 1; else if (E == "DISPATCH") q = (NR > n && arg("contract") == 1); else if (E ~ /^DISPATCH_(DROPPED|FAILED|LOST|NOT_STARTED)$/) q = 0 } END { exit !q }' "$TEAM_DIR/events.log" 2>/dev/null; then :
     elif ! ( SQUAD_DISPATCH_SINCE=$since SQUAD_DISPATCH_QUEUED=0 SQUAD_CONTRACT_DEFERRED=0 "$SQUAD_HOME/bin/squad" dispatch "$(first_role tester)" "$task" --contract ) >/dev/null 2>&1 && ! request_withdrawn "$task" "$since" "$tq" 1; then
       say "squad dispatch: the contract for $task could not be sent to $(first_role tester); send it: squad dispatch $(first_role tester) $task --contract"
       lead_line "[squad] the contract for $task was not sent to $(first_role tester): send it again (squad dispatch $(first_role tester) $task --contract)." || true

@@ -49,6 +49,7 @@ function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) retu
 # with intent=dispatch, and the option of its dispatch. The seat's next DISPATCH event for the task ends it.
 LEDGER_INTENTS='
 E == "WITHDRAWN" || E == "MERGE" { for (x in sending) if (substr(x, index(x, " ") + 1) == K) delete sending[x] }
+E == "REASSIGNED" { delete sending[$A " " K] }
 E ~ /^DISPATCH/ && E != "DISPATCH_DROPPED" { if (arg("intent") == "dispatch") sending[S " " K] = arg("id") (arg("contract") == 1 ? " --contract" : ""); else delete sending[S " " K] }'
 
 events_count() { if [ -f "$TEAM_DIR/events.log" ]; then wc -l <"$TEAM_DIR/events.log" | tr -d ' '; else echo 0; fi; }

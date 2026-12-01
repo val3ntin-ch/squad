@@ -4149,6 +4149,15 @@ check "050b: the intent of a dead process does not hold its own seat: the lead s
 e50 dev-c T-5006 DISPATCH round=1; kill50 dev-c T-5006; sq50 watch --once >/dev/null 2>&1 || true; reset_log
 sq50 notify a b >/dev/null 2>&1 || true
 check "050b: a killed copy leaves the dispatch that runs open" sh -c "grep -q ' dev-c T-5006 DISPATCH_FAILED' .team/events.log && grep -q 'agent prompt dev-c .*Rule changed' '$MOCK_LOG' && '$squad' state T-5006 | grep -qx 'holders dev-c'"
+check "050b (review): and the sidebar still shows it" bash -c '. "$1"; find_repo; load_conf; seat_phase dev-c dev | grep -q "^T-5006|CODING|"' _ "$tmp/lib50"
+check "050b (review): and its token window stays open" bash -c '. "$1"; find_repo; load_conf; token_stats_raw | grep -q "^T-5006"' _ "$tmp/lib50"
+kill50 dev-a T-5016; sq50 dispatch dev-b T-5016 --reassign >/dev/null 2>&1 || true; reset_log; sq50 watch --once >/dev/null 2>&1 || true
+check "050b (review): a move ends the intent of a killed dispatch: the lead is not told to send it to the old dev" sh -c "grep -q ' dev-b T-5016 DISPATCH round' .team/events.log && ! grep -q ' T-5016 DISPATCH_FAILED' .team/events.log && ! grep -q 'T-5016 to dev-a stopped' '$MOCK_LOG'"
+# the watch is killed while it tells the lead
+printf '#!/bin/sh\necho $$ >"$H50/pid"; exec "%s" "$@"\n' "$squad" >"$tmp/pid50"; chmod +x "$tmp/pid50"
+kill50 dev-a T-5017; ( squad=$tmp/pid50 MOCK_ON_PROMPT='case "$3:$4" in lead:*T-5017*) kill -9 $(cat "$H50/pid"); exit 1 ;; esac' sq50 watch --once ) >/dev/null 2>&1 || true
+sleep 0.2; reset_log; sq50 watch --once >/dev/null 2>&1 || true
+check "050b (review): a watch killed while it tells the lead: the next one tells it" grep -q 'agent prompt lead .*T-5017 to dev-a stopped' "$MOCK_LOG"
 # a dispatch that says itself that it failed leaves no intent, and answers no report
 e50 dev-c T-5006 DONE x; e50 dev-a T-5007 DONE x; mkdir -p .team/observer/.notices; printf '%s %s dev-a DONE T-5007\nthe report\n' "$(date +%s)" "$(wc -l <.team/events.log | tr -d ' ')" >.team/observer/.notices/T-5007.dev-a
 MOCK_FAIL_PROMPT=dev-c sq50 dispatch dev-c T-5007 >"$tmp/o50" 2>&1 || true; sq50 watch --once >/dev/null 2>&1 || true
@@ -4159,10 +4168,16 @@ check "050b: a dispatch that logs its failure itself logs it once" sh -c "[ \$(g
 e50 dev-b T-5011 DISPATCH round=1; MOCK_FAIL_PROMPT=dev-c sq50 dispatch dev-c T-5011 --reassign >/dev/null 2>&1 || true
 check "050b: a --reassign that cannot reach its seat moves nothing" sh -c "'$squad' state T-5011 | grep -qx 'holders dev-b' && ! grep -q ' T-5011 REASSIGNED' .team/events.log"
 check "050b: and the report it followed still waits for the lead" test -e .team/observer/.notices/T-5007.dev-a
-printf '2026-01-01 10:00:0%s\n' '0 dev-a T-5008 DONE x' '1 dev-c T-5008 DISPATCH_QUEUED sending id=999999-1 intent=dispatch' '2 dev-c T-5008 DISPATCH_LOST x' '3 dev-c T-5009 DISPATCH_QUEUED contract=1 sending id=999999-2 intent=dispatch' >.team/events.log
+printf '2026-01-01 10:00:0%s\n' '0 dev-a T-5008 DONE x' '1 dev-c T-5008 DISPATCH_QUEUED sending id=999999-1 intent=dispatch' '2 dev-c T-5008 DISPATCH_LOST x' >.team/events.log
 reset_log; sq50 watch --once >/dev/null 2>&1 || true
 check "050b: so does the stall alarm" grep -q ' lead - STALLED .*T-5008 DONE' .team/events.log
+e50 dev-c T-5009 DISPATCH_QUEUED contract=1 sending id=999999-2 intent=dispatch; sq50 watch --once >/dev/null 2>&1 || true
 check "050b: a contract's intent is told with its option" grep -q 'agent prompt lead .*squad dispatch dev-c T-5009 --contract' "$MOCK_LOG"
+# the tester gets the contract while its dev's dispatch waits
+printf 'seat tester claude tester -\n' >>.team/team.conf; reset_log
+ag50="${ag50%]\}\}},{\"name\":\"tester\",\"agent_status\":\"working\",\"pane_id\":\"w2:p1\"}]}}"
+MOCK_ON_PROMPT='case "$3:$4" in dev-a:/clear) printf "2026-01-01 10:00:09 tester T-5018 DISPATCH contract=1 round=1\n" >>.team/events.log ;; esac' sq50 dispatch dev-a T-5018 >"$tmp/o50" 2>&1 || true
+check "050b (review): a contract sent meanwhile is not reported as not sent" sh -c "grep -q ' dev-a T-5018 CONTRACT_DEFERRED' .team/events.log && ! grep -q 'could not be sent' '$tmp/o50' && ! grep -q 'contract for T-5018 was not sent' '$MOCK_LOG'"
 unset H50 WAIT50
 # ---- 050a: bin/squad is the join of src/ ----
 check "050a: bin/squad is the join of src/" "$here/../build.sh" --check
