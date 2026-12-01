@@ -57,6 +57,8 @@ is found and repaired from the log. This removes most of the race class (10 of 7
   its intent and its send: the watch ends it and tells the lead, and squad sends nothing again by itself; the `git fetch`
   of `release_install` goes under the install lock with 050a (a check of 040 failed once on macOS; the cause is not proven,
   but two fetches at once in one repository is a proven weak point). This is the one change of behaviour in 050a.
+  Known limit: a fetch that hangs for more than 2 minutes makes another install wait, then fail with the lock's holder named (nothing is left
+  behind); a rollback to an installed release takes no lock.
 
 ## Assumptions & open questions
 - Assumed: `bin/squad` stays in the repository as the joined file, because a linked install runs it from a checkout.

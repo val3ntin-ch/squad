@@ -21,10 +21,11 @@ release_install() { # <share> <tag, or empty for the newest> -> the tag, its fol
   if [ ! -f "$share/$tag/.tag" ]; then
     git -C "$share/repo.git" rev-parse -q --verify "refs/tags/$tag" >/dev/null || release_fetch "$share"
     git -C "$share/repo.git" rev-parse -q --verify "refs/tags/$tag" >/dev/null || die "there is no release $tag."
-    new=$(mktemp -d "$share/.new.XXXXXX") || die "could not write in $share."
+    mutex "$share/.install.lock"   # before the folder is made: an install that does not get it leaves nothing
+    new=$(mktemp -d "$share/.new.XXXXXX") || { rm -f "$share/.install.lock"; die "could not write in $share."; }
     git -C "$share/repo.git" archive "refs/tags/$tag" | tar -x -C "$new" && bash -n "$new/bin/squad" && chmod 755 "$new" "$new/bin/squad" \
-      && printf '%s\n' "$tag" >"$new/.tag" || { rm -rf "$new"; die "release $tag is not complete: nothing is changed."; }
-    mutex "$share/.install.lock"   # BSD mv moves a folder into an existing one: the look and the rename are one step
+      && printf '%s\n' "$tag" >"$new/.tag" || { rm -rf "$new"; rm -f "$share/.install.lock"; die "release $tag is not complete: nothing is changed."; }
+    # BSD mv moves a folder into an existing one: the look and the rename are one step (the lock)
     if [ -e "$share/$tag" ]; then rm -rf "$new"; else mv "$new" "$share/$tag" || rm -rf "$new"; fi   # there already: another install of this tag was first
     rm -f "$share/.install.lock"
     [ -f "$share/$tag/.tag" ] || die "$share/$tag is not a whole release: move it away, then run this again."

@@ -4028,6 +4028,10 @@ check "050a (Q22): no install lock stays after them" test ! -e "$sh40/.install.l
 mv "$tmp/rel.git" "$tmp/rel.gone"
 check "050a (Q22): a fetch that fails says so, and leaves no install lock" sh -c "! '$q40' upgrade 2>'$tmp/o40' && grep -q 'could not read the releases' '$tmp/o40' && test ! -e '$sh40/.install.lock'"
 mv "$tmp/rel.gone" "$tmp/rel.git"
+git -C "$rel" tag v1.11.1 v1.11.0 2>/dev/null; git -C "$rel" push -q origin v1.11.1; git -C "$sh40/repo.git" fetch -q --no-tags origin '+refs/tags/v*:refs/tags/v*'
+printf '%s %s 1\n' "$$" "$("$squad" _machine)" >"$sh40/.install.lock"
+check "050a (review): an install that cannot get the lock says who holds it, and leaves no folder" sh -c "! SQUAD_MUTEX_TRIES=2 '$q40' upgrade v1.11.1 2>'$tmp/o40' && grep -q 'held by process $$' '$tmp/o40' && test -z \"\$(ls -A '$sh40' | grep '^.new')\" && test ! -e '$sh40/v1.11.1'"
+rm -f "$sh40/.install.lock"; git -C "$rel" tag -d v1.11.1 >/dev/null; git -C "$rel" push -q origin :v1.11.1
 "$q40" upgrade v1.10.0 >/dev/null 2>&1; rm -f "$tmp/home/watch-new"; SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
 for k in $(seq 1 30); do [ ! -e "$tmp/home/watch-new" ] || break; sleep 1; done
 check "040 (CodeRabbit): the watch started" test -e "$tmp/home/watch-new"
