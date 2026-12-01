@@ -1,6 +1,6 @@
 # squad: rules for an agent that works on this repository
 
-squad is one bash program, `bin/squad` (and `bin/squad-metrics.py`, python3, for `squad metrics` only). Its templates (`templates/`), presets (`presets/`) and role prompts (`templates/roles/`) are part of the product: a change there changes what live agents do.
+squad is one bash program, `bin/squad`, joined by `./build.sh` from one file per module in `src/` (and `bin/squad-metrics.py`, python3, for `squad metrics` only). Its templates (`templates/`), presets (`presets/`) and role prompts (`templates/roles/`) are part of the product: a change there changes what live agents do.
 
 ## Public repository
 Write `val3ntin-ch` for the owner. Keep the logs, data and names of real teams out of the repository: every fixture is synthetic.
@@ -18,10 +18,11 @@ A live team can run a checkout of this repository through a link (`install.sh --
 
 ## Tests
 - `test/smoke.sh` takes 13 to 40 minutes and starts many processes: it runs in GitHub CI (Ubuntu; macOS with bash 5 and bash 3.2). On a machine with a live team, run only the block you changed: the file's setup, then the block.
-- `shellcheck -S warning bin/squad install.sh test/smoke.sh` is clean.
+- `shellcheck -S warning bin/squad build.sh install.sh test/smoke.sh` is clean.
 - A stand-in `herdr` at the top of the smoke test records every call. A behaviour of the real herdr, Claude Code or Codex needs a trial with real agents on a throwaway team; the stand-in proves only what squad does.
 
 ## Code
+- Change `src/<module>.sh`, run `./build.sh`, commit both: CI fails when `bin/squad` is not the join. A module is chosen by the subject of its head line; the list in `build.sh` is the order.
 - bash 3.2 is supported (macOS): no associative arrays, no `${x,,}`, no `mapfile`; `"${a[@]}"` of an empty array fails under `set -u`.
 - awk runs as BWK awk, mawk and gawk; sed as BSD and GNU. A read of a missing awk array element creates it: test `(k in a)` first.
 - `set -euo pipefail` is on: a filter that finds nothing ends the command unless you handle it.

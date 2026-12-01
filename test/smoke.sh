@@ -4057,6 +4057,23 @@ mkdir -p "$tmp/xdg40/squad/.git"
 check "040 (verifier): install.sh does not install into a clone of a repository" sh -c "! XDG_DATA_HOME='$tmp/xdg40' SQUAD_BIN_DIR='$tmp/xdg40/bin' '$rel/install.sh' >'$tmp/o40' 2>&1 && grep -q 'move it away' '$tmp/o40' && test ! -e '$tmp/xdg40/squad/current'"
 check "040: a checkout has no release to leave: squad upgrade says what to run" sh -c "'$squad' upgrade v1.0.0 2>&1 | grep -q install.sh"
 unset XDG_DATA_HOME SQUAD_BIN_DIR
+
+# ---- 050a: bin/squad is the join of src/ ----
+check "050a: bin/squad is the join of src/" "$here/../build.sh" --check
+mkdir -p "$tmp/j50/bin"; cp -R "$here/../src" "$here/../build.sh" "$tmp/j50/"; cp "$here/../bin/squad" "$tmp/j50/bin/"
+j50() { "$tmp/j50/build.sh" --check >"$tmp/j50.out" 2>&1; }
+check "050a: the check of the join passes on a copy" j50
+printf '# a change by hand\n' >>"$tmp/j50/bin/squad"
+check "050a: a change of bin/squad only is found" sh -c "! '$tmp/j50/build.sh' --check 2>'$tmp/j50.out' && grep -q 'is not the join of src/' '$tmp/j50.out'"
+check "050a: build.sh writes the join again" sh -c "'$tmp/j50/build.sh' && '$tmp/j50/build.sh' --check && cmp -s '$tmp/j50/bin/squad' '$here/../bin/squad' && test -x '$tmp/j50/bin/squad'"
+printf '# a change of a module\n' >>"$tmp/j50/src/task.sh"
+check "050a: a change of a module only is found" refuses "$tmp/j50/build.sh" --check
+printf 'if\n' >>"$tmp/j50/src/task.sh"
+check "050a: a join that does not parse is not written" sh -c "! '$tmp/j50/build.sh' 2>/dev/null && cmp -s '$tmp/j50/bin/squad' '$here/../bin/squad' && test -z \"\$(ls -A '$tmp/j50/bin' | grep '^.squad')\""
+cp "$here/../src/task.sh" "$tmp/j50/src/task.sh"; : >"$tmp/j50/src/extra.sh"
+check "050a: a file in src/ that is not in the list is found" sh -c "! '$tmp/j50/build.sh' --check 2>'$tmp/j50.out' && grep -q 'extra.sh is not in the list' '$tmp/j50.out'"
+rm -f "$tmp/j50/src/extra.sh" "$tmp/j50/src/plan.sh"
+check "050a: a module that is missing is found" sh -c "! '$tmp/j50/build.sh' --check 2>'$tmp/j50.out' && grep -q 'plan.sh is missing' '$tmp/j50.out'"
 finished=1
 echo
 echo "$pass passed, $fail failed"

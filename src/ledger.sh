@@ -1,0 +1,40 @@
+
+# ==== ledger: the line format of events.log, and the append ===========================================
+
+# ---- the ledger ----------------------------------------------------------------
+# .team/events.log: one line per event, read by the lead after a restart, by the
+# observer and by 'squad report'. Format:
+#   YYYY-MM-DD HH:MM:SS <seat> <task or -> <EVENT> [detail...]
+# Older teams wrote "HH:MM:SS <seat> <task> <status>"; the readers accept both.
+valid_task() { # task ids reach file names, git branches and the report
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || die "task id '$1' must be letters, digits, '.', '_' or '-' (for example T-001)."
+}
+
+log_event() { # <seat> <task> <EVENT> [detail...]
+  local seat=$1 task=$2 ev=$3; shift 3
+  mkdir -p "$TEAM_DIR"
+  local d="$*"; d=${d//$'\n'/ }; d=${d//$'\r'/ }   # one event is one line: a text cannot add a forged event
+  local line v; line="$(date '+%Y-%m-%d %H:%M:%S') $seat ${task:--} $ev${d:+ $d}"
+  printf '%s\n' "$line" >>"$TEAM_DIR/events.log"
+  # after the append: the event is judged at its own place in the log, whatever another seat writes at the same moment
+  case "$task:$ev" in T-*:ILLEGAL_TRANSITION) ;; T-*:*) v=$(task_warn "$task" "$line"); [ -z "$v" ] || printf '%s\n' "$v" >>"$TEAM_DIR/events.log" ;; esac
+}
+
+usage_tag() { # "u=<Claude 5h %>/<7d %> c=<Codex 5h %>/<7d %>" for cost lines (each only when known)
+  local json out=""
+  json=$(usage_claude)
+  [ -z "$json" ] || out=$(jq -r '"u=\(.p5 // "?" | tostring | split(".")[0])/\(.p7 // "?" | tostring | split(".")[0])"' <<<"$json" 2>/dev/null || true)
+  json=$(usage_codex)
+  [ -z "$json" ] || out="$out${out:+ }$(jq -r '"c=\(.p5 // "?" | tostring | split(".")[0])/\(.p7 // "?" | tostring | split(".")[0])"' <<<"$json" 2>/dev/null || true)"
+  printf '%s' "$out"
+}
+
+# ---- the task ledger: the one reader of events.log (ticket 039) ---------------------------------
+# A line is "<date> <time> <seat> <task> <EVENT> [k=v...]", or, before 13 Nov 2026, the same with no date.
+# LEDGER_AWK is the only code that knows that: every reader runs it first and uses S, K, E and arg().
+LEDGER_AWK='
+function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = $4 ""; E = $5; A = 6 } else { D = $1; S = $2; K = $3 ""; E = $4; A = 5 } }
+function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
+{ lp() }'
+
+events_count() { if [ -f "$TEAM_DIR/events.log" ]; then wc -l <"$TEAM_DIR/events.log" | tr -d ' '; else echo 0; fi; }

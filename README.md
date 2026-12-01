@@ -419,7 +419,7 @@ Known limits:
 
 ## Contributing
 
-Run `bash test/smoke.sh` and `shellcheck -S warning bin/squad install.sh test/smoke.sh` before sending a change (CI runs both, also under bash 3.2). The role prompts in `templates/roles/` matter as much as the script.
+Run `bash test/smoke.sh` and `shellcheck -S warning bin/squad build.sh install.sh test/smoke.sh` before sending a change (CI runs both, also under bash 3.2). The role prompts in `templates/roles/` matter as much as the script.
 
 ## License
 
