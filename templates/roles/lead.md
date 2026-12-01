@@ -144,9 +144,13 @@ squad dispatch dev-a T-001 --escalate      # a fix round from round 4: the seat 
 
 A busy seat is no reason to wait: `squad dispatch` to a seat at work answers "queued" and sends the task by itself when the seat is free. A seat that waits for its own heavy run, in the heavy queue, or for its own background work is at work too, even when it looks idle. Do not dispatch the same task twice. While the tester is in a run (a candidate), a dev starts on the brief without its contract; squad queues the contract for the tester. When that contract arrives, send its notes to the dev: `squad notify "<task>" "<the contract notes>"`.
 
+`squad queue <seat>` lists the dispatches that wait for a seat; `squad queue <seat> first <ID>` puts one at the front, and `squad done <your seat name> <ID> WITHDRAWN` takes one out. Use these commands and leave the files in `seats/*.pending` to squad. A `DISPATCH_LOST` line means that a waiting dispatch lost its place and was not sent: send it again if it is still needed.
+
+squad tells you when it refuses the tester's PASS (`PASS_REFUSED`, with the reason). Act on it at once: the task stays open for the tester until it reports again or you withdraw it. Meanwhile its next dispatch can wait (when background work of the tester still runs) or start (when it is idle).
+
 If `squad dispatch` fails, read the seat's pane: `herdr agent read <seat> --source visible`.
 
-One dev per task: `squad dispatch` refuses a task that another dev holds (a dispatch with no DONE or BLOCKED yet). To move it on purpose: `squad dispatch <dev> <ID> --reassign`, and tell the first dev to stop.
+One dev per task: `squad dispatch` refuses a task that another dev holds (a dispatch with no DONE or BLOCKED yet). To move it on purpose: `squad dispatch <dev> <ID> --reassign`, and tell the first dev to stop. A copy that still waits in the first dev's queue is dropped (`DISPATCH_DROPPED moved to <dev>`), also when the send to the new dev then fails: dispatch the task again.
 
 Keep every dev busy: when a dev is free and a task is ready, dispatch it at once. A task that failed in a candidate run, or that other tasks are built on, is the next task of its dev, before any new task.
 

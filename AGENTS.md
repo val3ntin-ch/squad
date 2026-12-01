@@ -1,0 +1,30 @@
+# squad: rules for an agent that works on this repository
+
+squad is one bash program, `bin/squad` (and `bin/squad-metrics.py`, python3, for `squad metrics` only). Its templates (`templates/`), presets (`presets/`) and role prompts (`templates/roles/`) are part of the product: a change there changes what live agents do.
+
+## Public repository
+Write `val3ntin-ch` for the owner. Keep the logs, data and names of real teams out of the repository: every fixture is synthetic.
+
+## Live teams
+A live team can run a checkout of this repository through a link (`install.sh --link`): then a `git pull` or an edit there changes that team at once. Work in a git worktree. Read `ls -l "$(command -v squad)"` before you touch a checkout. A live team's folder (`.team/`, its panes, its settings) is read-only: measure, and report a proposal to val3ntin-ch. Leave a seat's permission, sign-in and billing prompts to val3ntin-ch.
+
+## Work
+1. A ticket in `tickets/` with a "Done when" list that val3ntin-ch approved. An open choice goes into the ticket as "Open decision", with options and a recommendation.
+2. The test first, in `test/smoke.sh`; run it and see it fail. Done when the failure names the missing behaviour.
+3. The smallest change that passes. Done when the test fails again with your change taken out.
+4. One review by a GPT model and one by a Claude model on the full branch diff. Done when every finding is fixed with a test, or answered with the reason.
+5. A fresh verifier checks the ticket. Done when its verdict is READY on the final commit.
+6. The pull request merges when CI is green and every review thread is answered and resolved.
+
+## Tests
+- `test/smoke.sh` takes 13 to 40 minutes and starts many processes: it runs in GitHub CI (Ubuntu; macOS with bash 5 and bash 3.2). On a machine with a live team, run only the block you changed: the file's setup, then the block.
+- `shellcheck -S warning bin/squad install.sh test/smoke.sh` is clean.
+- A stand-in `herdr` at the top of the smoke test records every call. A behaviour of the real herdr, Claude Code or Codex needs a trial with real agents on a throwaway team; the stand-in proves only what squad does.
+
+## Code
+- bash 3.2 is supported (macOS): no associative arrays, no `${x,,}`, no `mapfile`; `"${a[@]}"` of an empty array fails under `set -u`.
+- awk runs as BWK awk, mawk and gawk; sed as BSD and GNU. A read of a missing awk array element creates it: test `(k in a)` first.
+- `set -euo pipefail` is on: a filter that finds nothing ends the command unless you handle it.
+- `events.log` is the record. Read it through `LEDGER_AWK`; write it through `log_event`.
+
+A new release: follow `docs/RELEASE.md`.

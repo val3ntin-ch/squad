@@ -15,8 +15,8 @@ squad up                      # from any terminal: opens this repository's herdr
 
 | Seat | Model | Job |
 |---|---|---|
-| `lead` | Claude Fable 5.2 | Writes the spec and the task briefs, decides, adjudicates every review, merges. Never implements. |
-| `dev-a`, `dev-b`, `dev-c` | Claude Opus 5.5, medium effort | Implement one task each, in parallel, each in its own worktree. From review round 4 a fix runs on Fable. |
+| `lead` | Claude Opus 5.5 | Writes the spec and the task briefs, decides, adjudicates every review, merges. Never implements. |
+| `dev-a`, `dev-b`, `dev-c` | Claude Opus 5.5, medium effort | Implement one task each, in parallel, each in its own worktree. From review round 4 a fix runs on the `escalate_model`. |
 | `tester` | Claude Sonnet 5.5, low effort | QA. Agrees each task's acceptance contract before code is written, then runs the checks, measures, saves screenshots. Evidence only. |
 | `rev-gpt` | GPT Sol 6.1, medium effort (Codex) | Reviews every diff after the tester's PASS, with a fresh context and another vendor's eyes. |
 | `observer` | Claude Sonnet 5.5, low effort | Watches the team, measures what goes wrong, and writes ranked suggestions. A pass that finds a loss over 30 minutes is redone on Opus. |
@@ -31,10 +31,13 @@ Requirements: `git`, `jq`, [herdr](https://herdr.dev), Claude Code (`claude`) an
 
 ```bash
 git clone https://github.com/val3ntin-ch/squad ~/.squad
-~/.squad/install.sh           # links ~/.local/bin/squad
+~/.squad/install.sh           # the newest release into ~/.local/share/squad/<tag>
+                              # (while no release exists: install.sh --link, which runs the checkout)
 squad doctor                  # checks what is installed
 squad permissions             # once per machine: Claude usage status line, Codex rules for squad's commands
 ```
+
+**Releases.** A team runs a release (a tag): the one that created it (`squad new`, `squad init`), or for a team from before releases the one that its first `squad up` ran (its pin). A merge to `main`, another team's upgrade and a new `install.sh` do not change a team that has its pin. `squad version` in the repository prints the release. `squad upgrade` there moves the team to the newest release, and `squad upgrade v<x.y.z>` to a named one, which is also the way back. It checks that the release can read the team's `team.conf`, writes the role files and the seats' instruction files again, logs `UPGRADE from=<a> to=<b>` when the release changes, and the running `squad watch` starts again on it. A Codex seat reads its new instructions after its next clear; a Claude seat has them after `squad down` and `squad up`. If squad ran from a checkout before the first `install.sh`: run `squad permissions` (and `squad ui-setup` if you use it), then `squad down` and `squad up`, because the seats and the Codex rules name the checkout's path until then. `install.sh --link` runs the checkout itself (for work on squad). A repository that moves to another path gets a new pin at its next `squad up`. How a release is made: [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Make it your default
 
@@ -50,7 +53,7 @@ Each repository's team runs in its own herdr session, named after the repository
 
 - `squad up` from a terminal outside herdr starts or attaches that session and starts the team in it. Its start log is `.team/up.log`.
 - `squad up` inside herdr works in that repository's session and refuses another repository's session, with the command to switch.
-- **Resume.** After a restart (herdr, the Mac), `squad up` brings every seat back with its own conversation: Claude seats with `--resume <their session>`, Codex seats with `codex resume <their session>`. A Claude seat records its current session at every start, `/clear` and compaction (a SessionStart hook passed with `--settings`; the same file has the Stop hook that records the seat's background work). The lead and the observer then get one line: check the heavy lock, the queue and uncommitted work. squad resumes the recorded session, or else the seat's session used last that has a user turn, so an exit with "Move to background" (which records a new, empty session) does not lose the conversation; a session from before the seat's last `/clear` or fresh start is never resumed. When a resume is refused, the seat stays stopped: squad logs `RESUME_FAILED` and tells you, and never starts it fresh in its place. `squad up --fresh` starts new conversations instead; `squad up --fresh <seat>...` only for the seats named.
+- **Resume.** After a restart (herdr, the Mac), `squad up` brings every seat back with its own conversation: Claude seats with `--resume <their session>`, Codex seats with `codex resume <their session>`. A Claude seat records its current session at every start, `/clear` and compaction (a SessionStart hook passed with `--settings`; the same file has the Stop hook that records the seat's background work). The lead and the observer then get one line: check the heavy lock, the queue and uncommitted work. squad resumes the recorded session, or else the seat's session used last that has a user turn, so an exit with "Move to background" (which records a new, empty session) does not lose the conversation; a session from before the seat's last `/clear` or fresh start is never resumed. When a resume is refused, the seat stays stopped: squad logs `RESUME_FAILED` and tells you, and never starts it fresh in its place. When herdr's own server stops during the start, squad logs `HERDR_STOPPED`, says "herdr is not running" and ends: nothing is wrong with the seats. Set `resume_agents_on_restore = false` under `[session]` in herdr's `config.toml`: else a herdr restart starts each seat itself as a bare `claude --resume`, without its role, settings and model, and `squad up` can only tell you. With it off, herdr brings back the panes and `squad up` starts every seat with its options. The setting applies to all your herdr sessions. `squad up --fresh` starts new conversations instead; `squad up --fresh <seat>...` only for the seats named.
 
 ## Commands
 
@@ -64,7 +67,7 @@ Each repository's team runs in its own herdr session, named after the repository
 | `squad watch` | The live board in the team tab: usage, tasks, seats and their trouble. `--once` prints it once. |
 | `squad usage` | One line of plan usage: the 5-hour and 7-day windows, and when a nearly used-up window comes back. |
 | `squad tokens` | Per seat and per task: the model calls and the input, cache-read, cache-write and output tokens, read from the agents' own session files (numbers only). A task's part of a seat is what the seat used from its dispatch to its report. A seat or a part with no session file shows `not measured`, never 0. The report's Cost tab shows the same numbers per task. |
-| `squad metrics` | Numbers per period from the event log (needs `python3`): active hours, merges, dispatch to merge, review rounds, failed batches, alarms, defects, tokens (`-` when not measured), each with its n. `--by release` cuts at each squad install and at each decision with a `- Period: <name>` line; `--since <date>`; `--periods <file>` (`name\|from\|to` lines); `--compare <a> <b>` gives the p-value of each median difference, or "too few" under 5 values; `--csv <file>`; `--no-tokens` is faster. |
+| `squad metrics` | Numbers per period from the event log (needs `python3`): active hours, merges, dispatch to merge, review rounds, failed batches, alarms, defects, tokens (`-` when not measured), each with its n. `--by release` cuts at each squad install (a checkout's pulls, a release's `UPGRADE` events) and at each decision with a `- Period: <name>` line; `--since <date>`; `--periods <file>` (`name\|from\|to` lines); `--compare <a> <b>` gives the p-value of each median difference, or "too few" under 5 values; `--csv <file>`; `--no-tokens` is faster. |
 | `squad defect <task> "<what>"` | Records a defect that was found after the task was merged; `squad metrics` counts it. |
 | `squad status` | Shows the seats, the spec status, the task table and the agent states. |
 | `squad down` | Stops the team: closes its herdr workspace and every agent in it. Worktrees, branches and `.team/` stay. |
@@ -78,7 +81,7 @@ Each repository's team runs in its own herdr session, named after the repository
 | `squad doctor` | Checks what is installed. |
 | `squad permissions` | Once per machine: Claude Code's status line, and the Codex rules for the squad commands its seats run. |
 
-Used by the agents (you do not need them): `squad dispatch`, `squad done`, `squad heavy`, `squad candidate`, `squad merge`, `squad notify`, `squad seen`, `squad consult`, `squad decisions`, `squad state`, `squad git`, `squad herdr`, `squad session-id`, `squad seat-hook`.
+Used by the agents (you do not need them): `squad dispatch`, `squad queue`, `squad done`, `squad heavy`, `squad candidate`, `squad merge`, `squad notify`, `squad seen`, `squad consult`, `squad decisions`, `squad state`, `squad git`, `squad herdr`, `squad session-id`, `squad seat-hook`.
 
 `init`, `new` and `config` accept `--preset NAME`. `-h` or `--help` as the first argument of any command prints the help and does nothing else (`squad herdr` passes it on to herdr).
 
@@ -91,7 +94,7 @@ seat <name> <agent> <role> <reviews> [agent arguments...]
 ```
 
 ```
-seat lead      claude  lead      -                  --model claude-fable-5-2
+seat lead      claude  lead      -                  --model claude-opus-5-5
 seat dev-a     claude  dev       -                  --model claude-opus-5-5 --effort medium
 seat dev-b     claude  dev       -                  --model claude-opus-5-5 --effort medium
 seat dev-c     claude  dev       -                  --model claude-opus-5-5 --effort medium
@@ -101,7 +104,7 @@ seat observer  claude  observer  -                  --model claude-sonnet-5-5 --
 
 base team/integration
 rounds 5
-escalate_model claude-fable-5-2
+escalate_model claude-opus-5-5
 observer_deep_model claude-opus-5-5
 consult codex --search exec -m gpt-6.1-sol -c model_reasoning_effort=medium
 heavy_timeout 20
@@ -177,7 +180,7 @@ Switch tabs with herdr's `prefix 1`…`9` (or `prefix n` / `prefix p`); `prefix 
 
 Every seat shows ● working, ○ idle, ! blocked or · off, and its trouble in red (a seat whose own heavy run is alive, or that waits in the heavy queue or, with a task open, for its own background work, is busy: never stalled, never idle): `dead` (its agent is gone), `login` (a sign-in error), `blocked` (a prompt or a question: herdr shows it `blocked`, or the seat shows a dialog by one of the signs below), `stalled` (an open task and no work for `stall_minutes`). A seat that shows a dialog is `blocked`, never `stalled` and never idle: the lead's line says that the seat waits for your answer and that squad queues any dispatch to it, and you get the one "waits for you" notification. Each trouble is written to `events.log` under the watch's own event name (`SEAT_DEAD`, `SEAT_LOGIN`, `SEAT_BLOCKED`, `SEAT_STALLED`; a plain `BLOCKED` is only what a seat reports with `squad done`, so the watch's finding never closes a seat's task) and told to the lead once.
 
-The watch also acts on each seat by itself, also while other seats work. squad never answers a seat's question or permission prompt; it only tells you (a herdr notification, and an operating-system notification with `notify_os on`). It types nothing into a seat that shows a dialog. A seat shows a dialog when any of three signs says so: herdr shows it `blocked`; a Claude seat's hook recorded a permission request or a question that is still open (herdr shows a seat with a question as `idle` in a narrow pane and as `blocked` in a wide one); or its visible screen shows a menu. The screen sign is the shape of a dialog, not its words: a dialog footer ("Esc to cancel", "Enter to select", also wrapped by a narrow pane) in the last lines below the last horizontal rule, or a selected numbered row (`❯ 1. …`) as the last prompt-marked line with the next numbered row below it. The words of a dialog in a seat's last message, or in an echoed prompt, are no sign: an idle seat is not held because of them. For such a seat, `squad dispatch` types no `/clear` and no task: the task waits in the seat's queue (`DISPATCH_QUEUED`), the command says "<seat> shows a dialog or a question: <task> waits and is sent when it is answered", and the task goes out when the dialog is gone. squad's own messages to the lead (a seat in trouble, an idle dev, a team stall, a queued dispatch that was not sent, a `squad done` notice, `squad feedback`, a consult result) wait and go out at a later tick. `squad notify` skips such a seat and prints its name, `squad plan` refuses, and with `limit_fallback` such a seat is not switched to the other model (you are told).
+The watch also acts on each seat by itself, also while other seats work. squad never answers a seat's question or permission prompt; it only tells you (a herdr notification, and an operating-system notification with `notify_os on`). It types nothing into a seat that shows a dialog or its usage limit (see "The states of a seat"). A seat shows a dialog when any of three signs says so: herdr shows it `blocked`; a Claude seat's hook recorded a permission request or a question that is still open (herdr shows a seat with a question as `idle` in a narrow pane and as `blocked` in a wide one); or its visible screen shows a menu. The screen sign is the shape of a dialog, not its words: a dialog footer ("Esc to cancel", "Enter to select", also wrapped by a narrow pane) in the last lines below the last horizontal rule, or a selected numbered row (`❯ 1. …`) as the last prompt-marked line with the next numbered row below it. The words of a dialog in a seat's last message, or in an echoed prompt, are no sign: an idle seat is not held because of them. For such a seat, `squad dispatch` types no `/clear` and no task: the task waits in the seat's queue (`DISPATCH_QUEUED`), the command says "<seat> shows a dialog or a question: <task> waits and is sent when it is answered", and the task goes out when the dialog is gone. squad's own messages to the lead (a seat in trouble, an idle dev, a team stall, a queued dispatch that was not sent, a `squad done` notice, `squad feedback`, a consult result) wait and go out at a later tick. `squad notify` skips such a seat and prints its name and state, `squad plan` refuses, and with `limit_fallback` such a seat is not switched to the other model (you are told).
 
 - **A seat waits for you.** A Claude seat's hooks report a permission request or a question at once; any seat that herdr shows `blocked` for 5 minutes is reported from its screen. The notification names the seat, its task and the first line of the question. The hook's record ends when the dialog is over: the tool call it asked for ended (it ran or it failed; another call of the same tool, in parallel or in a subagent, does not end it), the seat's turn ended, a prompt was submitted or the session started again. A record older than 2 minutes also ends when the seat ended a turn or reported after it. Escape closes a dialog and no hook runs, so the seat's screen can also end a record: when the record is older than 20 seconds, herdr does not show the seat `blocked`, and the screen shows the seat's prompt line and no menu on two checks at least 10 seconds apart, the record ends, your alert for that wait ends, and a queued dispatch goes out. A screen that cannot be read, or shows anything else, keeps the record. A seat with no record that herdr shows idle while its screen shows a menu is reported after 5 minutes, like a `blocked` seat. A turn that ends on a usage limit or a sign-in error is reported at once. The hooks start the notification in the background and return, so the seat's dialog does not wait for it.
 - **A seat is stuck.** A `stalled` seat or a seat with a sign-in error is told to you, not only to the lead.
@@ -262,6 +265,34 @@ stateDiagram-v2
   merged --> [*]
 ```
 
+### The states of a seat
+
+`squad` asks one function, `seat_now`, for the state of a seat. Nothing else decides whether squad may type into it.
+
+| State | Meaning |
+|---|---|
+| `ready` | herdr shows the seat idle, and its screen shows its prompt. |
+| `busy` | herdr shows the seat at work (a sender also looks for a menu on its screen; the watch does not read the screen of a seat at work). |
+| `starting` | The seat runs, and its screen shows no free prompt. A command that stays in its input line counts too. |
+| `dialog` | One of the signs of a dialog says so (see "The board"). |
+| `limit` | The seat's own hook reported a usage limit, and it is not over. |
+| `stopped` | herdr does not list the seat. |
+| `unknown` | herdr did not answer. |
+
+`SEAT_TABLE` in `bin/squad` says as data what may be typed in which state:
+
+| Purpose | States |
+|---|---|
+| message (a notice, a rule, a note) | `ready`, `busy`, `starting`, `stopped` (herdr refuses a seat that it does not list, so nothing is typed) |
+| task (a dispatch) | `ready` |
+| command (`/clear`, `/model`, `/exit`) | `ready`, `starting` |
+| enter (submits a prompt that stays in the input line) | `ready`, `busy`, `starting` |
+| escape (`limit_fallback`, after the hook reported a limit, or the watch saw the words of one on its screen) | `limit`, `ready`, `starting` |
+
+`seat_send` and `seat_press` are the only functions that type into a seat, and both ask the table first. A dispatch that the table holds back goes into the seat's queue; its `DISPATCH_QUEUED` line ends with the state (`waits for dev-a to be free (limit)`). The state `limit` comes only from the seat itself: when its turn ends on a usage limit, its hook (`StopFailure`, `rate_limit`, and a text that names the limit and its reset: a busy service has the same error) writes `.team/seats/<seat>.limit` with the time and the resets text of the event. No words on a screen make a limit, so a seat that quotes one is not held. The limit is over at the first clock time of that text (`3pm`, `3:30am`, `15:30`; the machine's own time zone) when that is 5 hours ahead at most, the length of a usage window. A later time, a date or no readable time is over after 60 minutes. It also ends at once when a prompt is submitted, a turn ends, the session starts again, herdr shows the seat at work, squad starts the seat again, or `limit_fallback` switches it. Then the seat counts as `ready`, also with the words still on its screen, and the next message or dispatch starts it again. The time at a limit does not count toward the wait of a queued dispatch. Not covered: a seat with no hooks (Codex, OpenCode, a Claude seat started without its squad settings) is never `limit`; squad types into it as before. The alert to you about a usage limit, and the fallback, take the hook's report or the words on the screen. The other commands keep the message for later, or print the state and send nothing.
+
+`squad watch` keeps each seat's state in `.team/seats/<seat>.state` and writes it only when it changes. `squad state --seats` prints each seat, its state at the last check of the watch, and how long it has been in it.
+
 ### The fast gate and the nightly full run
 
 One machine has one test lock, and a full suite on every candidate makes that lock the team's queue. With `nightly_workflow` set, each candidate runs only the fast checks (lint, types, build, unit tests, the tests of the changed parts), and the full suite runs once a night in GitHub Actions on the integration branch. The workflow is your project's own file; squad only reads its result. An example, `.github/workflows/nightly.yml` (put your project's commands in it; `team/integration` is the default `base`):
@@ -342,7 +373,7 @@ Add a `planner` seat (and a `critic` seat, GPT) to team.conf, then `squad start-
 - The cheap seats collect the evidence and watch; the expensive seat only decides.
 - Failing work never reaches the review.
 - Tasks own named files, so devs never collide; the brief names the consumers, so a change does not break a neighbour unseen.
-- One heavy run at a time, through `squad heavy`: first come, first served, with an owner and a time limit. Parallel full runs on one machine make every run slower and turn slow tests into false failures.
+- One heavy run at a time, through `squad heavy`: the tester's run first, then first come, first served, with an owner and a time limit. Parallel full runs on one machine make every run slower and turn slow tests into false failures.
 - Findings are written per class, and a fix round from round 4 runs on the stronger model.
 - The lead reacts to events instead of polling. squad tells it when a seat finishes or gets into trouble.
 
@@ -365,7 +396,8 @@ Claude asks once whether to trust a new repository. `squad up` starts one seat, 
 | "squad: <seat> does not stay up" | With `seat_restart on`: squad restarted the seat 3 times in one hour and stopped. Read its pane, fix the cause, then run `squad up`. |
 | "squad: check <seat>'s options" | With `seat_restart on`: squad restarted the seat and still cannot see its squad options in its process. Read its pane; `squad up` after you close its agent starts it with its options. |
 | "an agent named … is already running" | Another team runs in this herdr session. Each repository needs its own: run `squad up` from outside herdr. |
-| `squad heavy` waits a long time | `squad heavy --status` names the owner and the queue. A lock whose process is gone is cleared by the next caller. Each wait is in `events.log`: `HEAVY_WAIT` when it starts, and `waited=<seconds>s` in the run's `HEAVY_START`. |
+| `squad heavy` waits a long time | `squad heavy --status` names the owner and the queue. A lock whose process is gone is cleared by the next caller. Each wait is in `events.log`: `HEAVY_WAIT` when it starts, and `waited=<seconds>s` in the run's `HEAVY_START`. The tester's run goes before waiting dev runs. |
+| A seat is idle and its dispatches wait | `squad queue <seat>` lists them. `squad queue <seat> first <ID>` moves one to the front (the lead). A dispatch that gives up after its time logs `DISPATCH_FAILED still busy …` with what kept the seat busy: its heavy run, its place in the heavy queue, or background work of its open task. |
 | `squad candidate` says the number is used | One number is one commit. Build the candidate again with the next free number, which the message names. |
 | An agent lost track | Tell it to read `.team/PROTOCOL.md` and its role file again. |
 | A seat rejects `--effort` | Check the levels your Claude Code accepts with `claude --help`, and change the seat line. |
