@@ -615,6 +615,10 @@ heavy_ticket() { # -> the next arrival number (a counter under a mutex: callers 
   printf '%012d' "$n"
 }
 
+heavy_next() { # -> the queue file whose run starts next: the first tester's (13 digits: its 0, then the arrival), else the first one
+  ls "$HEAVY_DIR/queue" | awk -F- 'NR == 1 { a = $0 } length($1) == 13 && t == "" { t = $0 } END { print (t != "" ? t : a) }'
+}
+
 cmd_heavy() {
   find_repo; load_conf
   [ "${1:-}" = --status ] && { heavy_status; return 0; }
@@ -714,7 +718,7 @@ cmd_heavy() {
     heavy_clear_stale
     # a waiter whose queue entry is gone would wait forever (hive observer, pass 64): stop and say so
     [ -e "$HV_ME" ] || { HV_ME=""; die "your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again."; }
-    if [ "$(ls "$q" | head -1)" = "$(basename "$HV_ME")" ] && ln -s "$HV_VAL" "$HV_LOCK" 2>/dev/null; then break; fi
+    if [ "$(heavy_next)" = "$(basename "$HV_ME")" ] && ln -s "$HV_VAL" "$HV_LOCK" 2>/dev/null; then break; fi
     [ "$waited" = 1 ] || { say "squad heavy: waiting ($(heavy_status | tr '\n' ' '))"; waited=1; log_event "$seat" "$task" HEAVY_WAIT "$(heavy_status | tr '\n' ' ')"; }
     sleep "$HEAVY_POLL"
     HV_VAL="$seat@$(basename "$REPO"):$$:$(date +%s):$budget"

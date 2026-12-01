@@ -3830,6 +3830,12 @@ order47() { awk -v p="$1" 'index($4, p) == 1 && $5 == "HEAVY_START" { printf "%s
 check "047a: the tester's run goes before a dev that waited longer" test "$(order47 T-4701)" = "dev-b dev-a dev-c "
 check "047a: and before a dev that came later" test "$(order47 T-4702)" = "dev-b dev-a dev-c "
 check "047a: the run that held the lock was not stopped" test "$(grep -cE ' dev-b T-470[12]-hold HEAVY_END rc=0 ' .team/events.log)" = 2
+# a nearly new counter: the dev that waits has number 2, the tester gets 21 (as text, 0 and 21 sort after 2)
+rm -f "$SQUAD_HEAVY_DIR/seq"
+"$squad" heavy dev-b T-4703-hold -- sleep 5 >/dev/null 2>&1 & ev47 ' dev-b T-4703-hold HEAVY_START' || true
+"$squad" heavy dev-c T-4703-wait -- true >/dev/null 2>&1 & ev47 ' dev-c T-4703-wait HEAVY_WAIT' || true
+echo 20 >"$SQUAD_HEAVY_DIR/seq"; "$squad" heavy dev-a T-4703-wait -- true >/dev/null 2>&1 || true; wait
+check "047a (Copilot): the tester goes first also when the dev's number is much lower" test "$(order47 T-4703)" = "dev-b dev-a dev-c "
 # the dispatch queue of the tester: a candidate goes before task tests; the lead can move one to the front
 q47() { echo working >"$tmp/state"; d47 dev-a "$@"; }
 q47 T-4711; q47 T-4712; q47 T-4713 --contract; q47 CANDIDATE-47
