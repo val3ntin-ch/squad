@@ -220,7 +220,8 @@ reviewer_approved() { # <task> <commit> <line>: the newest reviewer verdict on t
 
 open_tasks() { # -> "seat task" for each seat whose last dispatch has no answer yet
   awk -v l="$LEAD" "$LEDGER_AWK"'
-         E == "DISPATCH" { open[S] = K }
+         E == "DISPATCH" { open[S] = K; oid[S] = arg("id") }
+         E ~ /^DISPATCH_(FAILED|NOT_STARTED)$/ { x = arg("id"); if (x != "" && (S in oid) && oid[S] != "" && x != oid[S]) next }   # the end of another attempt
          E ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && open[S] == K { delete open[S] }
          E == "WITHDRAWN" && S == l { for (s in open) if (open[s] == K) delete open[s] }   # the lead ended it: no seat has it any more
        END { for (s in open) print s, open[s] }' "$TEAM_DIR/events.log" 2>/dev/null || true

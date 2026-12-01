@@ -4,7 +4,7 @@
 lead_lines_tick() { # the kept lines, oldest first; the first that is not sent ends the tick
   # Two watches can run at once (the strip, and squad watch --once): each line is claimed (mv to a hidden name with the
   # pid) before it is sent, so it goes out once. A line that is not sent, or whose claimer is gone, gets its name back.
-  local d="$TEAM_DIR/observer/.lead-lines" f c p
+  local d="$TEAM_DIR/observer/.lead-lines" f c p if_
   for c in "$d"/.claim.*; do
     [ -f "$c" ] || continue
     p=${c##*/.claim.}; p=${p%%.*}
@@ -14,7 +14,10 @@ lead_lines_tick() { # the kept lines, oldest first; the first that is not sent e
     [ -f "$f" ] || continue
     c="$d/.claim.$$.${f##*/}"
     mv "$f" "$c" 2>/dev/null || continue   # another watch has it
-    if tell_lead "$(cat "$c")"; then rm -f "$c"; else mv "$c" "$f"; return 0; fi
+    if_=$(sed -n '$s/^squad-if //p' "$c")   # a line about a dispatch: not sent once the task is withdrawn or moved
+    # shellcheck disable=SC2086  # its four words
+    if [ -n "$if_" ] && request_withdrawn $if_; then rm -f "$c"; continue; fi
+    if tell_lead "$(sed '$ { /^squad-if /d; }' "$c")"; then rm -f "$c"; else mv "$c" "$f"; return 0; fi
   done
 }
 
@@ -198,6 +201,8 @@ seat_restart() { # <index> <open task> <why>: start the seat again with its full
   # a lead or a dev goes on with its open task (ticket 023); other seats wait for the lead's next dispatch
   case "${S_ROLE[$i]}" in lead|dev) ;; *) return 0 ;; esac
   # what is not sent now (it started into a dialog) goes out at a later tick: lead_lines_tick, and seats_tick for a dev (seats/<seat>.note)
+  # a task whose send is not confirmed is not typed here: claims_tick ends its claim and tells the lead
+  if [ -n "$task" ] && claims_open "$task" | awk -v s="$name" '$2 == s { f = 1 } END { exit !f }'; then return 0; fi
   local note=""
   if [ -n "$task" ]; then
     round=$(awk -v s="$name" -v t="$task" "$LEDGER_AWK"'D ~ / / && S == s && K == t && E == "DISPATCH" { r = 1; for (k = A; k <= NF; k++) if ($k ~ /^round=[0-9]+$/) r = substr($k, 7) } END { print r + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 1)
