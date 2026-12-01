@@ -4019,6 +4019,28 @@ ok40=0; for k in $u40; do wait "$k" && ok40=$((ok40 + 1)) || true; done
 check "040 (CodeRabbit): three installs of one release at once: each one succeeds" test "$ok40" = 3
 [ "$ok40" = 3 ] || cat "$tmp"/u40.[123]   # its cause (macOS, 1 Dec 2026, once): what each one said
 check "040: three installs of one release at once: one whole folder, no copy in it" sh -c "test \"\$(v=\$('$q40' version); echo \$v)\" = 'squad v1.11.0' && ! ls -A '$sh40/v1.11.0' '$sh40' | grep -q '^.new'"
+printf '#!/bin/sh\ncase "$*" in *" fetch "*) mkdir "%s" 2>/dev/null || : >"%s"; sleep 1; "%s" "$@"; r=$?; rmdir "%s" 2>/dev/null; echo x >>"%s"; exit $r ;; esac\nexec "%s" "$@"\n' "$tmp/fetch40" "$tmp/fetch40.two" "$(command -v git)" "$tmp/fetch40" "$tmp/fetch40.n" "$(command -v git)" >"$tmp/b40/git"; chmod +x "$tmp/b40/git"; rm -f "$tmp/b40/mv"
+u40=""; for k in 1 2 3; do ( export PATH="$tmp/b40:$PATH"; "$q40" upgrade >"$tmp/u40.$k" 2>&1 ) & u40="$u40 $!"; done
+ok40=0; for k in $u40; do wait "$k" && ok40=$((ok40 + 1)) || true; done
+check "050a (Q22): three upgrades at once read the releases one after the other, and each one succeeds" test "$ok40 $(grep -c x "$tmp/fetch40.n") $([ -e "$tmp/fetch40.two" ] && echo overlap || echo single)" = "3 3 single"
+[ "$ok40" = 3 ] || cat "$tmp"/u40.[123]
+check "050a (Q22): no install lock stays after them" test ! -e "$sh40/.install.lock"
+mv "$tmp/rel.git" "$tmp/rel.gone"
+check "050a (Q22): a fetch that fails says so, and leaves no install lock" sh -c "! '$q40' upgrade 2>'$tmp/o40' && grep -q 'could not read the releases' '$tmp/o40' && test ! -e '$sh40/.install.lock'"
+mv "$tmp/rel.gone" "$tmp/rel.git"
+git -C "$rel" tag v1.11.1 v1.11.0 2>/dev/null; git -C "$rel" push -q origin v1.11.1; git -C "$sh40/repo.git" fetch -q --no-tags origin '+refs/tags/v*:refs/tags/v*'
+printf '%s %s 1\n' "$$" "$("$squad" _machine)" >"$sh40/.install.lock"
+check "050a (review): an install that cannot get the lock says who holds it, and leaves no folder" sh -c "! SQUAD_MUTEX_TRIES=2 '$q40' upgrade v1.11.1 2>'$tmp/o40' && grep -q 'held by process $$' '$tmp/o40' && test -z \"\$(ls -A '$sh40' | grep '^.new')\" && test ! -e '$sh40/v1.11.1'"
+mkdir -p "$tmp/b41"; printf '#!/bin/sh\n"%s" "$@"; r=$?\ncase "$r $*" in "0 "*"rev-parse"*"refs/tags/v1.11.1") echo x >>"%s" ;; esac\nexit $r\n' "$(command -v git)" "$tmp/tag41" >"$tmp/b41/git"; chmod +x "$tmp/b41/git"
+cur40=$(cat "$sh40/current/.tag"); ( export PATH="$tmp/b41:$PATH"; "$q40" _install-release "$sh40" v1.11.1 >"$tmp/o40" 2>&1 ) & w40=$!
+k=0; until [ "$(wc -l 2>/dev/null <"$tmp/tag41" || echo 0)" -ge 2 ] || [ "$k" -ge 120 ]; do k=$((k + 1)); sleep 0.25; done   # both looks at the tag are done: next it waits for the lock
+check "050a (CodeRabbit): the installer made both looks at the tag before the next step" test "$(wc -l <"$tmp/tag41" | tr -d ' ')" -ge 2
+# another install of the release ends meanwhile, and its tag goes away
+cp -R "$sh40/v1.11.0" "$sh40/v1.11.1"; printf 'v1.11.1\n' >"$sh40/v1.11.1/.tag"; git -C "$sh40/repo.git" tag -d v1.11.1 >/dev/null; rm -f "$sh40/.install.lock"
+r40=0; wait "$w40" || r40=$?
+check "050a (CodeRabbit): an install that waited for the lock uses the release that another one installed meanwhile" test "$r40 $(cat "$sh40/current/.tag") $([ -e "$sh40/.install.lock" ] && echo held || echo free)" = "0 v1.11.1 free"
+"$q40" _install-release "$sh40" "$cur40" >/dev/null 2>&1; rm -rf "$sh40/v1.11.1"
+rm -f "$sh40/.install.lock"; git -C "$rel" tag -d v1.11.1 >/dev/null; git -C "$rel" push -q origin :v1.11.1
 "$q40" upgrade v1.10.0 >/dev/null 2>&1; rm -f "$tmp/home/watch-new"; SQUAD_WATCH_POLL=1 "$q40" watch >/dev/null 2>&1 & wpid=$!
 for k in $(seq 1 30); do [ ! -e "$tmp/home/watch-new" ] || break; sleep 1; done
 check "040 (CodeRabbit): the watch started" test -e "$tmp/home/watch-new"
@@ -4057,6 +4079,26 @@ mkdir -p "$tmp/xdg40/squad/.git"
 check "040 (verifier): install.sh does not install into a clone of a repository" sh -c "! XDG_DATA_HOME='$tmp/xdg40' SQUAD_BIN_DIR='$tmp/xdg40/bin' '$rel/install.sh' >'$tmp/o40' 2>&1 && grep -q 'move it away' '$tmp/o40' && test ! -e '$tmp/xdg40/squad/current'"
 check "040: a checkout has no release to leave: squad upgrade says what to run" sh -c "'$squad' upgrade v1.0.0 2>&1 | grep -q install.sh"
 unset XDG_DATA_HOME SQUAD_BIN_DIR
+
+# ---- 050a: bin/squad is the join of src/ ----
+check "050a: bin/squad is the join of src/" "$here/../build.sh" --check
+mkdir -p "$tmp/j50/bin"; cp -R "$here/../src" "$here/../build.sh" "$tmp/j50/"; cp "$here/../bin/squad" "$tmp/j50/bin/"
+j50() { "$tmp/j50/build.sh" --check >"$tmp/j50.out" 2>&1; }
+check "050a: the check of the join passes on a copy" j50
+printf '# a change by hand\n' >>"$tmp/j50/bin/squad"
+check "050a: a change of bin/squad only is found" sh -c "! '$tmp/j50/build.sh' --check 2>'$tmp/j50.out' && grep -q 'is not the join of src/' '$tmp/j50.out'"
+check "050a: build.sh writes the join again" sh -c "'$tmp/j50/build.sh' && '$tmp/j50/build.sh' --check && cmp -s '$tmp/j50/bin/squad' '$here/../bin/squad' && test -x '$tmp/j50/bin/squad'"
+chmod 644 "$tmp/j50/bin/squad"
+check "050a (verifier): a bin/squad that is not executable is found" sh -c "! '$tmp/j50/build.sh' --check 2>'$tmp/j50.out' && grep -q 'is not executable' '$tmp/j50.out'"
+chmod 755 "$tmp/j50/bin/squad"
+printf '# a change of a module\n' >>"$tmp/j50/src/task.sh"
+check "050a: a change of a module only is found" refuses "$tmp/j50/build.sh" --check
+printf 'if\n' >>"$tmp/j50/src/task.sh"
+check "050a: a join that does not parse is not written" sh -c "! '$tmp/j50/build.sh' 2>/dev/null && cmp -s '$tmp/j50/bin/squad' '$here/../bin/squad' && test -z \"\$(ls -A '$tmp/j50/bin' | grep '^.squad')\""
+cp "$here/../src/task.sh" "$tmp/j50/src/task.sh"; : >"$tmp/j50/src/extra.sh"
+check "050a: a file in src/ that is not in the list is found" sh -c "! '$tmp/j50/build.sh' --check 2>'$tmp/j50.out' && grep -q 'extra.sh is not in the list' '$tmp/j50.out'"
+rm -f "$tmp/j50/src/extra.sh" "$tmp/j50/src/plan.sh"
+check "050a: a module that is missing is found" sh -c "! '$tmp/j50/build.sh' --check 2>'$tmp/j50.out' && grep -q 'plan.sh is missing' '$tmp/j50.out'"
 finished=1
 echo
 echo "$pass passed, $fail failed"

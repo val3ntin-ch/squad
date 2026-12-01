@@ -1,0 +1,709 @@
+
+# ==== watch: the ticks, the alerts, the observer, the nightly run =====================================
+
+lead_lines_tick() { # the kept lines, oldest first; the first that is not sent ends the tick
+  # Two watches can run at once (the strip, and squad watch --once): each line is claimed (mv to a hidden name with the
+  # pid) before it is sent, so it goes out once. A line that is not sent, or whose claimer is gone, gets its name back.
+  local d="$TEAM_DIR/observer/.lead-lines" f c p
+  for c in "$d"/.claim.*; do
+    [ -f "$c" ] || continue
+    p=${c##*/.claim.}; p=${p%%.*}
+    kill -0 "$p" 2>/dev/null || mv "$c" "$d/${c##*/.claim."$p".}" 2>/dev/null || true
+  done
+  for f in "$d"/*; do
+    [ -f "$f" ] || continue
+    c="$d/.claim.$$.${f##*/}"
+    mv "$f" "$c" 2>/dev/null || continue   # another watch has it
+    if tell_lead "$(cat "$c")"; then rm -f "$c"; else mv "$c" "$f"; return 0; fi
+  done
+}
+
+# squad watch — the live board in the team tab, refreshed every 20 s:
+#   plan usage · progress of the whole goal · every task with its state and
+#   owner · every seat's state and the last event.
+# Colour only on a terminal (and never with NO_COLOR), so --once stays plain.
+# ---- trouble: dead, login, blocked and stalled seats ---------------------------
+# A seat that stops on a sign-in error, a prompt, or simply stops working with a
+# task open sends no message. The watch loop finds it, shows it in red, writes
+# one line to events.log and tells the lead once (hive: 72 min unseen).
+seat_trouble() { # <agents json> <index> <open task or ""> [<the seat's screen text> <its state (seat_now)>] -> dead|login|blocked|stalled|""
+  local json=$1 i=$2 task=$3 name state text since now f
+  name=${S_NAME[$i]}
+  state=$(seat_state "$json" "$name")
+  f="$TEAM_DIR/observer/.seen/$name"
+  now=$(date +%s)
+  if [ "$state" = working ]; then rm -f "$f"; return 0; fi
+  if [ "$state" = off ]; then [ -z "$task" ] || up_runs || echo dead; return 0; fi
+  if [ $# -ge 4 ]; then text=$4; else text=$(pane_text "$name"); fi
+  case "$(printf '%s\n' "$text" | tail -12)" in *"Please run /login"*|*"API Error: 401"*|*"API Error: 403"*|*"OAuth token has expired"*|*"Invalid API key"*) echo login; return 0 ;; esac
+  # a seat that shows a dialog is blocked, never stalled: in a narrow pane herdr shows a seat with a question as idle
+  if [ "$state" = blocked ] || [ "${5:-$(seat_now "$name" "$json" "$text")}" = dialog ]; then rm -f "$f"; echo blocked; return 0; fi   # and its stall clock starts again after the dialog
+  [ -n "$task" ] || { rm -f "$f"; return 0; }
+  # busy, not stalled: the seat's own heavy run is alive, or it waits in the heavy queue or on background work
+  if seat_busy "$name"; then rm -f "$f"; return 0; fi
+  mkdir -p "$(dirname "$f")"
+  # the clock's file can be gone or empty here (the seat's hook removes it at any moment): the clock then starts now
+  since=$(num_in "$f"); [ "$since" -gt 0 ] || { since=$now; echo "$now" >"$f"; }
+  [ $((now - since)) -ge $((STALL_MINUTES * 60)) ] && echo stalled
+  return 0
+}
+
+trouble_hint() { # <kind> <seat>
+  case "$1" in
+    dead) echo "its agent is gone (closed pane or crash): run 'squad up' to start it again" ;;
+    login) echo "it shows a sign-in error: $OWNER_NAME must run /login in its pane" ;;
+    blocked) echo "it shows a prompt or a question and waits for $OWNER_NAME's answer: squad queues any dispatch to it and sends it after the answer (read it with squad herdr agent read $2 --source visible)" ;;
+    stalled) echo "it has an open task and has not worked for $STALL_MINUTES min: read its pane, then re-send or re-dispatch" ;;
+  esac
+}
+
+alert_trouble() { # <index> <trouble> <task>: once per seat and kind
+  local name=${S_NAME[$1]} kind=$2 task=$3 f hint
+  f="$TEAM_DIR/observer/.alerted/$name"
+  mkdir -p "$(dirname "$f")"
+  if [ "$(cat "$f" 2>/dev/null)" = "$kind" ]; then
+    [ -e "$f.untold" ] || return 0   # logged, and the lead could not be told yet (it showed a dialog): only the message, again
+  else
+    echo "$kind" >"$f"; rm -f "$f.untold"
+    # the watch's own finding, never the seat's report: SEAT_BLOCKED is not the BLOCKED a seat reports with squad done
+    seat_log_event "$name" "${task:--}" "SEAT_$(echo "$kind" | tr '[:lower:]' '[:upper:]')"
+  fi
+  hint=$(trouble_hint "$kind" "$name")
+  [ "$name" = "$LEAD" ] && return 0
+  # seat_restart on: the watch starts a gone seat again itself (seats_tick), so "run 'squad up'" is not typed into the
+  # lead. The line is kept back, and goes out only when squad has stopped restarting the seat.
+  if [ "$kind" = dead ] && [ "$SEAT_RESTART" = on ] && [ ! -e "$TEAM_DIR/observer/.watchdog/restart-$name.stopped" ]; then : >"$f.untold"; return 0; fi
+  if tell_lead "[squad] $name is $kind${task:+ on $task}: $hint. (Notification: first finish what you were doing.)"; then rm -f "$f.untold"; else : >"$f.untold"; fi
+}
+
+idle_dev_check() { # <index> <state> <open task> <its state (seat_now)>: a dev with nothing to do (GUPP: work on the hook gets run)
+  local name=${S_NAME[$1]} f a now since
+  f="$TEAM_DIR/observer/.idle/$name"; a="$TEAM_DIR/observer/.idle/$name.told"
+  [ "$IDLE_MINUTES" -gt 0 ] || return 0
+  if [ -n "$3" ] || [ "$2" = working ] || [ "$2" = off ] || seat_busy "$name" || [ "$4" = dialog ]; then rm -f "$f" "$a" "$a.owner"; return 0; fi
+  mkdir -p "$(dirname "$f")"; now=$(date +%s)
+  [ -f "$f" ] || echo "$now" >"$f"
+  since=$(cat "$f")
+  if [ $((now - since)) -ge $((IDLE_MINUTES * 60)) ] && [ ! -f "$a" ] \
+     && tell_lead "[squad] $name has had no task for $(( (now - since) / 60 )) min: write its next brief and dispatch it (squad dispatch $name <ID>). (Notification: first finish what you were doing.)"; then
+    : >"$a"   # told; a lead that shows a dialog is told at a later tick
+    log_event "$name" - IDLE "no task for $(( (now - since) / 60 )) min"
+  fi
+  # nothing happened: after IDLE_OWNER_MINUTES the owner is told once, when tasks are open (ticket 024), also when the
+  # lead could not be told (it shows a dialog)
+  if [ $((now - since)) -ge $((IDLE_OWNER_MINUTES * 60)) ] && [ ! -f "$a.owner" ]; then
+    # ticket 035: a row is open unless its status says merged, done, closed or not needed (hive writes "**merged** 21 Nov …");
+    # the open rows that wait for the owner are named, so the owner sees what unblocks the team
+    local open waits nw
+    read -r open waits < <(awk -F'|' -v o="$(printf '%s' "$OWNER_NAME" | tr '[:upper:]' '[:lower:]')" '/^\| *T-[0-9]/ { st = tolower($5); h = st; gsub(/[*_`]/, "", h); sub(/^ +/, "", h)
+        if (h ~ /^(merged|done|closed|not needed)([^a-z]|$)/) next   # only the first word of the status: unmerged or reopened rows stay open
+        n++; if (st ~ /open decision|decision for|waits for d-[0-9]/ || index(st, "waits for " o)) { id = $2; gsub(/ /, "", id); w = w " " id } }
+      END { print n + 0, w }' "$TEAM_DIR/TASKS.md" 2>/dev/null || echo 0)
+    [ "${open:-0}" -gt 0 ] || return 0
+    nw=0; [ -z "$waits" ] || nw=$(wc -w <<<"$waits" | tr -d ' ')
+    : >"$a.owner"
+    log_event "$name" - IDLE "no task for $(( (now - since) / 60 )) min, $open open task(s)${waits:+, $nw wait for $OWNER_NAME ($waits)}: $OWNER_NAME is told"
+    v_notify "squad: $name has no task" "$name has had no task for $(( (now - since) / 60 )) min; $open open task(s) in TASKS.md${waits:+; $nw wait for $OWNER_NAME: $waits}."
+  fi
+}
+
+# A condition that still holds (ticket 025): the caller calls owner_alert at every tick while it holds and
+# owner_alert_end when it ends. The owner is told at once, then again every OWNER_REPEAT_MINUTES, OWNER_REPEATS times at most.
+OWNER_REPEAT_MINUTES=30 OWNER_REPEATS=3
+owner_alert() { # <key> <title> <body>
+  local f="$TEAM_DIR/observer/.watchdog/held-$1" n=0 last=0 now; now=$(date +%s)
+  mkdir -p "$TEAM_DIR/observer/.watchdog"
+  if [ -f "$f" ]; then
+    read -r n last <"$f" || true
+    [ "${n:-0}" -le "$OWNER_REPEATS" ] && [ $((now - ${last:-0})) -ge $((OWNER_REPEAT_MINUTES * 60)) ] || return 0
+  fi
+  put "$f" "$((n + 1)) $now"
+  if [ "$n" -gt 0 ]; then v_notify "$2" "$3 (reminder $n of $OWNER_REPEATS)"; else v_notify "$2" "$3"; fi
+}
+owner_alert_end() { rm -f "$TEAM_DIR/observer/.watchdog/held-$1"; }
+
+# ---- each seat by itself (ticket 023) ---------------------------------------------
+# A seat that waits for the owner, is stuck, or runs without its squad options is handled while the other
+# seats work. squad never answers a seat's question or permission prompt: it only tells the owner.
+BLOCKED_MINUTES=5        # a seat blocked this long (and no hook told squad sooner): tell the owner
+RESTART_GAP_MINUTES=10   # at most one automatic restart of a seat in this time
+RESTART_MAX=3            # after this many restarts of a seat in one hour squad stops and tells the owner, until 'squad up'
+NOTICE_RESENDS=3         # after the owner was told of a notice, it is sent to the lead this many times more, then no more
+
+seat_question() { # <seat> -> the first line of what it asks, from its screen
+  local t; t=$(pane_tail "$1" 15 | sed 's/^[[:space:]│]*//; s/[[:space:]│]*$//' | grep -v '^$' || true)
+  clip 200 "$({ grep -m1 '?' <<<"$t" || head -1 <<<"$t"; } || true)"
+}
+
+seat_restart() { # <index> <open task> <why>: start the seat again with its full options (start_seat, as 'squad up' does); true when it runs again
+  local i=$1 task=$2 why=$3 name=${S_NAME[$1]} mk="$TEAM_DIR/observer/.watchdog" f now n ws pane round quit agents st last hold=""
+  ! up_runs || return 1   # 'squad up' runs: it starts the seats itself
+  f="$mk/restart-$name"; now=$(date +%s)
+  if [ ! -e "$f.stopped" ]; then
+    n=$(awk -v t=$((now - 3600)) '$1 > t' "$f" 2>/dev/null | wc -l | tr -d ' ')
+    [ "$n" -lt "$RESTART_MAX" ] || { : >"$f.stopped"; seat_log_event "$name" "${task:--}" SEAT_RESTART_STOPPED "$n restarts in one hour: $why"; }
+  fi
+  if [ -e "$f.stopped" ]; then   # stopped: nothing more, also after the hour, until 'squad up' or the seat is seen healthy (seats_tick)
+    owner_alert "restart-$name" "squad: $name does not stay up" "squad restarted it $RESTART_MAX times in one hour ($why) and stopped. Read its pane, then run squad up."
+    return 1
+  fi
+  last=$(tail -1 "$f" 2>/dev/null || true); [[ "$last" =~ ^[0-9]+$ ]] || last=0
+  [ $((now - last)) -ge $((RESTART_GAP_MINUTES * 60)) ] || return 1
+  ws=$(herdr_team workspace list 2>/dev/null | jq -r --arg l "$(basename "$REPO") team" '.result.workspaces[] | select(.label == $l) | .workspace_id' 2>/dev/null | head -1) || ws=""
+  pane=""; [ -z "$ws" ] || pane=$(herdr_team pane list --workspace "$ws" 2>/dev/null | jq -r --arg l "$name" '.result.panes[] | select(.label == $l) | .pane_id' 2>/dev/null | head -1) || pane=""
+  if [ -z "$pane" ]; then   # its pane is closed: only 'squad up' lays out a new one
+    owner_alert "restart-$name" "squad: $name is gone" "Its pane is closed${task:+ and $task is open}: run squad up."
+    return 1
+  fi
+  # The tick's state is old by now, and herdr reads it from the screen: read it again, and type only into a seat that
+  # is free. squad never types into a seat that works, is busy, gets a dispatch or shows a dialog.
+  agents=$(herdr_team agent list 2>/dev/null) || agents=""
+  st=$(seat_state "$agents" "$name" 2>/dev/null) || st=""
+  case "$st" in
+    idle|"done")
+      if seat_busy "$name"; then hold="it has a run, a place in the heavy queue or background work"
+      elif queue_lock_held "$name"; then hold="a dispatch is being delivered to it"
+      # the input line must be empty: wait_ready takes a line with text (a hint), and "/exit" would go in after a draft
+      elif ! seat_may_type command "$name" "$agents" || ! wait_ready "$name" "${S_KIND[$i]}" 0 || input_line "$(pane_text "$name")" | grep -q '[^[:space:]│❯›]'; then hold="it is not at an empty prompt (a dialog, a menu, its usage limit or text in its input line; $SEAT_NOW)"; fi ;;
+    off)   # as 'squad up': an agent herdr sees in the pane without a name is not gone; anything but a bare shell is not typed into
+      if [ -n "$(jq -r --arg p "$pane" '.result.agents[] | select(.pane_id == $p and .name == null) | .pane_id' <<<"$agents" 2>/dev/null)" ]; then hold="an agent without a name runs in its pane"
+      elif [ "$(pane_shell "$pane")" != shell ]; then hold="its pane does not show a bare shell"; fi ;;
+    *) hold="it is ${st:-not readable} now" ;;
+  esac
+  if [ -n "$hold" ]; then   # nothing is typed; the next tick looks again, and the owner is told when it stays so
+    [ -f "$mk/defer-$name" ] || put "$mk/defer-$name" "$now"
+    [ $((now - $(num_in "$mk/defer-$name"))) -lt $((RESTART_GAP_MINUTES * 60)) ] \
+      || owner_alert "restart-$name" "squad: $name needs a restart" "squad does not start it again ($why) while $hold. Read its pane, then run squad up."
+    return 1
+  fi
+  rm -f "$mk/defer-$name"
+  echo "$now" >>"$f"
+  if [ "$st" != off ]; then   # the agent runs: end it at its own prompt, then start it again in the same pane
+    quit=/exit; [ "${S_KIND[$i]}" != codex ] || quit=/quit
+    seat_send command "$name" "$quit" 2>/dev/null || true
+    wait_for_state "$name" "${SQUAD_EXIT_WAIT:-20}" off || { seat_log_event "$name" "${task:--}" SEAT_RESTART_FAILED "it did not exit: $why"; return 1; }
+  fi
+  local rc=0
+  ( HERDR_SOCKET_PATH=$(cat "$TEAM_DIR/herdr.sock" 2>/dev/null || true)
+         if [ -n "$HERDR_SOCKET_PATH" ]; then export HERDR_SOCKET_PATH; else unset HERDR_SOCKET_PATH; fi
+         START_FAILED=0; start_seat "$i" "$pane"; case "$START_FAILED" in 0) ;; stopped) exit 3 ;; *) exit 1 ;; esac ) >/dev/null 2>&1 || rc=$?
+  [ "$rc" != 3 ] || return 1   # herdr stopped (logged): the seat did not fail
+  if [ "$rc" != 0 ]; then
+    seat_log_event "$name" "${task:--}" SEAT_RESTART_FAILED "it did not become ready: $why"
+    owner_alert "restart-$name" "squad: $name did not start again" "squad started it again ($why) and it did not become ready. Read its pane, then run squad up."
+    return 1
+  fi
+  owner_alert_end "restart-$name"
+  seat_log_event "$name" "${task:--}" SEAT_RESTART "$why"
+  # a lead or a dev goes on with its open task (ticket 023); other seats wait for the lead's next dispatch
+  case "${S_ROLE[$i]}" in lead|dev) ;; *) return 0 ;; esac
+  # what is not sent now (it started into a dialog) goes out at a later tick: lead_lines_tick, and seats_tick for a dev (seats/<seat>.note)
+  local note=""
+  if [ -n "$task" ]; then
+    round=$(awk -v s="$name" -v t="$task" "$LEDGER_AWK"'D ~ / / && S == s && K == t && E == "DISPATCH" { r = 1; for (k = A; k <= NF; k++) if ($k ~ /^round=[0-9]+$/) r = substr($k, 7) } END { print r + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 1)
+    [ "$round" -ge 1 ] 2>/dev/null || round=1
+    note="[squad] squad started you again at $(date +%H:%M) ($why). Your open task: $(default_task_line "${S_ROLE[$i]}" "$task" "$round" "$name")"
+  elif [ "${S_ROLE[$i]}" = lead ]; then note=$(restart_note); fi
+  [ -n "$note" ] || return 0
+  if [ "$name" = "$LEAD" ]; then lead_line "$note" || true
+  elif seat_send message "$name" "$note" 2>/dev/null; then rm -f "$TEAM_DIR/seats/$name.note"
+  else put "$TEAM_DIR/seats/$name.note" "$task" "$note"; fi
+  return 0
+}
+
+seats_tick() { # <agents json>
+  local agents=$1 mk="$TEAM_DIR/observer/.watchdog" i n name st task now up=0 w q kind why opt opens wl bare="it ran without its squad options"
+  n=$(seat_count); now=$(date +%s); opens=$(open_tasks)
+  for ((i = 0; i < n; i++)); do [ "$(seat_state "$agents" "${S_NAME[$i]}")" = off ] || up=1; done
+  [ "$up" = 1 ] || return 0   # a team that is down (no seat runs) is not in trouble
+  for ((i = 0; i < n; i++)); do
+    name=${S_NAME[$i]}; st=$(seat_state "$agents" "$name"); task=$(awk -v s="$name" '$1 == s { print $2; exit }' <<<"$opens")
+    # the note of its restart that could not be typed then, while the same task is open
+    # (claimed before it is typed, as in lead_lines_tick; a claim whose watch is gone, or that is not sent, goes back, never over a newer note)
+    w="$TEAM_DIR/seats/$name.note"
+    for q in "$w".claim.*; do
+      if [ -f "$q" ] && ! kill -0 "${q##*.}" 2>/dev/null; then ln "$q" "$w" 2>/dev/null || true; rm -f "$q"; fi
+    done
+    q="$w.claim.$$"
+    if [ "$st" != off ] && [ -f "$w" ] && mv "$w" "$q" 2>/dev/null; then
+      [ "$(head -1 "$q")" != "$task" ] || seat_send message "$name" "$(sed 1d "$q")" 2>/dev/null || ln "$q" "$w" 2>/dev/null || true
+      rm -f "$q"
+    fi
+    # a. it waits for the owner: its hook said so (seats/<seat>.owner-wait), or herdr shows it blocked for BLOCKED_MINUTES
+    #    (a seat with no record that herdr shows idle while its screen shows a menu counts as blocked)
+    w="$TEAM_DIR/seats/$name.owner-wait"; wl=$(head -1 "$w" 2>/dev/null || true)
+    if [ "$st" = blocked ] || { [ ! -f "$w" ] && { [ "$st" = idle ] || [ "$st" = "done" ]; } && has_menu "$(pane_text "$name")"; }; then
+      [ -f "$mk/blocked-$name" ] || put "$mk/blocked-$name" "$now"
+      if [ -f "$w" ] || [ $((now - $(num_in "$mk/blocked-$name"))) -ge $((BLOCKED_MINUTES * 60)) ]; then
+        q=$(sed -n '2p' "$w" 2>/dev/null || true); [ -n "$q" ] || q=$(seat_question "$name")
+        owner_alert "wait-$name" "squad: $name waits for you${task:+ ($task)}" "${q:-It shows a prompt or a question.}"
+      fi
+    elif owner_wait_open "$name" "$agents"; then   # the hook's record: in a narrow pane herdr shows a seat with a question as idle for the whole dialog
+      q=$(sed -n '2p' "$w" 2>/dev/null || true)
+      owner_alert "wait-$name" "squad: $name waits for you${task:+ ($task)}" "${q:-It shows a prompt or a question.}"
+    else   # a record that is over ends; the record of a new dialog, written meanwhile, stays (wait_end)
+      rm -f "$mk/blocked-$name"; [ ! -f "$w" ] || wait_end "$w" "$wl" || true
+      [ -f "$w" ] || owner_alert_end "wait-$name"
+    fi
+    [ "$st" != working ] || owner_alert_end "fail-$name"
+    # b. it is stuck (watch_once found it): the lead was told; the owner is told too, also while other seats work
+    kind=$(cat "$TEAM_DIR/observer/.alerted/$name" 2>/dev/null || true)
+    case "$kind" in
+      stalled) owner_alert "stuck-$name" "squad: $name stalled${task:+ on $task}" "$(trouble_hint "$kind" "$name")" ;;
+      login) owner_alert "stuck-$name" "squad: $name needs a sign-in" "$(trouble_hint "$kind" "$name")" ;;
+      *) owner_alert_end "stuck-$name" ;;
+    esac
+    # c. its agent is gone with a task open (the lead: always), or it runs without its squad options (herdr resumed
+    #    it bare). seat_restart off (the default; the owner, 21 Nov 2026): the watch ends and starts no seat; it logs
+    #    the case and tells the owner. seat_restart on: start it again; a seat at work or at a prompt is left alone
+    #    until it is idle.
+    why=""
+    if [ "$st" = off ]; then { [ -z "$task" ] && [ "$name" != "$LEAD" ]; } || up_runs || why="its agent was gone"
+    elif { [ "$st" = idle ] || [ "$st" = "done" ]; } && loads_role "${S_KIND[$i]}"; then
+      opt=$(seat_options "$agents" "$i")
+      if [ "$opt" = yes ]; then rm -f "$TEAM_DIR/seats/$name.no-options" "$mk/bare-$name"; owner_alert_end "bare-$name"; owner_alert_end "options-$name"
+      elif [ "$opt" = no ] || [ -f "$TEAM_DIR/seats/$name.no-options" ]; then why=$bare; fi
+    fi
+    if [ "$SEAT_RESTART" != on ]; then
+      case "$why" in
+        "") owner_alert_end "gone-$name" ;;
+        "$bare")
+          owner_alert_end "gone-$name"
+          [ -e "$mk/held-options-$name" ] || seat_log_event "$name" "${task:--}" SEAT_NO_OPTIONS "it runs without its squad options: $OWNER_NAME is told"
+          owner_alert "options-$name" "squad: $name runs without its squad options" "$name runs without its squad options: end its agent in its pane when its work is finished, then run squad up." ;;
+        *)
+          [ -e "$mk/held-gone-$name" ] || seat_log_event "$name" "${task:--}" SEAT_GONE "its agent is gone: $OWNER_NAME is told"
+          owner_alert "gone-$name" "squad: $name is gone${task:+ ($task)}" "$name is gone: run squad up." ;;
+      esac
+    elif [ "$why" = "$bare" ] && [ -e "$mk/bare-$name" ]; then
+      # squad started it with its options and they still do not show: the check cannot be trusted here; never restart in a loop
+      owner_alert "bare-$name" "squad: check $name's options" "squad started $name again and still cannot see its squad options in its process. Read its pane."
+    elif [ -n "$why" ]; then
+      if seat_restart "$i" "$task" "$why" && [ "$why" = "$bare" ]; then : >"$mk/bare-$name"; rm -f "$TEAM_DIR/seats/$name.no-options"; fi
+    else   # nothing to start: a seat that runs is healthy again, so a stop of its restarts ends
+      owner_alert_end "restart-$name"; rm -f "$mk/defer-$name"; [ "$st" = off ] || rm -f "$mk/restart-$name.stopped"
+    fi
+  done
+}
+
+# ---- notices to the lead, and the lead's wait for the owner (ticket 025) -------------
+# A DONE, a verdict or a BLOCKED is one line in the lead's pane. squad keeps each one until the lead acts
+# on the task, sends it again, and tells the owner when it stays unanswered.
+notice_keep() { # <seat> <task> <status> <the line sent to the lead>
+  local d="$TEAM_DIR/observer/.notices"; mkdir -p "$d"
+  # the boundary is the report's own line: an event of the lead that came after it (a 'squad seen') counts
+  [ -z "${SQUAD_TEST_NOTICE_PAUSE:-}" ] || sleep "$SQUAD_TEST_NOTICE_PAUSE"   # the test adds an event of the lead here
+  put "$d/$2.$1" "$(date +%s) $(awk -v s="$1" -v t="$2" -v e="$3" "$LEDGER_AWK"'D ~ / / && S == s && K == t && E == e { n = NR } END { print n + 0 }' "$TEAM_DIR/events.log") $1 $3 $2" "$4"
+  rm -f "$d/.sent-$2.$1" "$d/.owner-$2.$1" "$d/.unsent-$2.$1"
+}
+
+notices_tick() { # one watch at a time: two watches (the strip, and squad watch --once) would each send the same notice
+  local lk="$TEAM_DIR/observer/.notices/.tick" p
+  mkdir -p "$TEAM_DIR/observer/.notices"
+  # the lock is a symbolic link to its owner's pid, made in one step (like the heavy lock): it never exists without its owner
+  [ ! -d "$lk" ] || rm -rf "$lk"   # a lock folder of an older squad
+  if ! ln -s "$$" "$lk" 2>/dev/null; then
+    p=$(readlink "$lk" 2>/dev/null || true)
+    if [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null; then return 0; fi   # another watch's tick holds the notices
+    rm -rf "$lk"; ln -s "$$" "$lk" 2>/dev/null || return 0                      # its holder is gone
+  fi
+  notices_tick_1 || true
+  [ "$(readlink "$lk" 2>/dev/null)" != "$$" ] || rm -f "$lk"
+}
+notices_tick_1() {
+  local d="$TEAM_DIR/observer/.notices" f b at nr seat status task line now sent; now=$(date +%s)
+  for f in "$d"/*; do
+    [ -f "$f" ] || continue
+    b=${f##*/}
+    { read -r at nr seat status task && IFS= read -r line; } <"$f" || continue
+    # the lead acted on the task after the notice: its own event for it (a verdict, a merge, 'squad seen', a candidate
+    # that holds it), a new dispatch of it (not a contract request to another seat: squad sends those itself), or, for
+    # a BLOCKED, a wait for the owner. A candidate's notice: the lead's event for it (CANDIDATE_MERGED, a new build of
+    # it, 'squad seen'), any newer candidate build, or, after a FAIL, a dispatch of the candidate or of one of its tasks.
+    if awk -v n="$nr" -v l="$LEAD" -v t="$task" -v st="$status" -v s="$seat" "$LEDGER_AWK"'
+         D !~ / / { next }
+         K == t && E == "CANDIDATE" { mine = $0; sub(/.*tasks=/, "", mine); mine = " " mine " " }   # a candidate: its tasks
+         NR <= n { next }
+         { disp = (E == "DISPATCH" || E == "DISPATCH_QUEUED") }
+         S == l && K == t && E != "ILLEGAL_TRANSITION" && E != "QUEUE_FIRST" { f = 1 }   # a warning, or a move in a queue, is no action
+         t ~ /^CANDIDATE-/ {
+           if (S == l && E == "CANDIDATE") f = 1
+           if (st == "FAIL" && disp && (K == t || index(mine, " " K " "))) f = 1
+           next }
+         disp && K == t && (index($0, "contract=1") == 0 || S == s) { f = 1 }
+         S == l && E == "CANDIDATE" { x = $0; sub(/tasks=/, " ", x); if (index(x " ", " " t " ")) f = 1 }
+         st == "BLOCKED" && S == l && E == "WAIT_OWNER" { f = 1 }
+         END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null; then
+      rm -f "$f" "$d/.sent-$b" "$d/.owner-$b" "$d/.unsent-$b"; continue
+    fi
+    sent=$(num_in "$d/.sent-$b"); [ "$sent" -gt 0 ] || sent=$at
+    if [ -e "$d/.unsent-$b" ]; then   # its first send was held (the lead showed a dialog) or failed (squad done could not reach herdr): it goes out as soon as the lead is free
+      # the lead's state is asked again for each line (tell_lead): a line just sent can make the lead open a dialog
+      # squad done can replace the notice during the send (a newer report, with its own marker): then the marker stays
+      if tell_lead "$line"; then
+        put "$d/.sent-$b" "$now"
+        [ "$(cat "$f" 2>/dev/null)" != "$at $nr $seat $status $task"$'\n'"$line" ] || rm -f "$d/.unsent-$b"
+      fi
+    elif [ $((now - sent)) -ge $((NOTICE_REDELIVER_MINUTES * 60)) ]; then
+      # nothing is typed into a lead that shows a dialog (squad never answers one): the line goes out at a later tick
+      if [ -e "$d/.owner-$b" ] && [ "$(num_in "$d/.owner-$b")" -ge "$NOTICE_RESENDS" ]; then :   # the owner knows: no line for ever
+      elif tell_lead "$line (Sent again: no event of yours for $task since $(fmt_hm "$at"). When it needs no action: squad seen $task)"; then
+        put "$d/.sent-$b" "$now"
+        [ ! -e "$d/.owner-$b" ] || put "$d/.owner-$b" "$(( $(num_in "$d/.owner-$b") + 1 ))"
+      fi
+    fi
+    if [ $((now - at)) -ge $((NOTICE_OWNER_MINUTES * 60)) ] && [ ! -e "$d/.owner-$b" ]; then
+      : >"$d/.owner-$b"
+      v_notify "squad: $task $status waits for the lead" "$seat reported $status on $task at $(fmt_hm "$at"); the lead has not acted on it for $(( (now - at) / 60 )) min."
+    fi
+  done
+  return 0
+}
+
+# squad seen <task> — the lead says that it read the pending notices of a task and that they need no event of
+# its own (a BLOCKED answered in the dev's pane, a CONTRACT answered with squad notify): they are not sent again.
+cmd_seen() {
+  find_repo; load_conf
+  [ $# -eq 1 ] || die "usage: squad seen <task>"
+  valid_task "$1"
+  [ -z "${TEAM_ROLE:-}" ] || [ "$TEAM_ROLE" = "$LEAD" ] || die "only the lead (or $OWNER_NAME at a terminal) runs squad seen."
+  log_event "$LEAD" "$1" SEEN
+  say "$1: its pending notices are not sent again."
+}
+
+# squad wait-owner "<what>" | --done — the lead says that the team waits for the owner: a chosen wait, not a
+# lost one. The owner is told now and reminded every owner_reminder_hours; the stall alarm is silent meanwhile.
+cmd_wait_owner() {
+  find_repo; load_conf
+  local f="$TEAM_DIR/owner-wait" what=${1:-} now; now=$(date +%s)
+  [ -z "${TEAM_ROLE:-}" ] || [ "$TEAM_ROLE" = "$LEAD" ] || die "$TEAM_ROLE cannot set the team's wait for $OWNER_NAME: only the lead runs squad wait-owner (report BLOCKED with squad done)."
+  if [ "$what" = --done ]; then
+    [ -f "$f" ] || { say "no wait for $OWNER_NAME is set."; return 0; }
+    rm -f "$f" "$f.reminded"; log_event "$LEAD" - WAIT_OWNER_DONE
+    say "the wait for $OWNER_NAME is over."; return 0
+  fi
+  [ -n "$what" ] || die 'usage: squad wait-owner "<what the team waits for>"  |  squad wait-owner --done'
+  what=${what//$'\n'/ }
+  log_event "$LEAD" - WAIT_OWNER "$what"
+  put "$f" "$now $(wc -l <"$TEAM_DIR/events.log" | tr -d ' ') $now" "$what"; rm -f "$f.reminded"
+  v_notify "squad: $(basename "$REPO") waits for you" "$what"
+  say "$OWNER_NAME was told and is reminded every $OWNER_REMINDER_HOURS h. When the answer is there: squad wait-owner --done (a new dispatch ends the wait too)."
+}
+
+owner_wait_tick() {
+  local f="$TEAM_DIR/owner-wait" at nr last what now r; now=$(date +%s)
+  [ -f "$f" ] || return 0
+  { read -r at nr last && IFS= read -r what; } <"$f" || return 0
+  if [ -n "$(awk -v n="$nr" "$LEDGER_AWK"'NR > n && D ~ / / && E == "DISPATCH" { print; exit }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
+    rm -f "$f" "$f.reminded"; log_event "$LEAD" - WAIT_OWNER_DONE "a new dispatch"; return 0
+  fi
+  r=$(num_in "$f.reminded"); [ "$r" -le "$last" ] || last=$r   # the newest reminder of this wait (one of an earlier wait is older than its start)
+  [ $((now - last)) -ge $((OWNER_REMINDER_HOURS * 3600)) ] || return 0
+  [ -z "${SQUAD_TEST_REMIND_PAUSE:-}" ] || sleep "$SQUAD_TEST_REMIND_PAUSE"   # the test ends the wait here
+  # the reminder's time has its own file: writing the wait again would bring back a wait that 'squad wait-owner --done' just ended
+  put "$f.reminded" "$now"
+  v_notify "squad: $(basename "$REPO") still waits for you" "$what (since $(fmt_hm "$at"))"
+}
+# ---- squad nightly: the night's full run on GitHub (ticket 029) ----------------
+# Each candidate runs the fast checks; the full suite runs once a night in GitHub Actions (the team's own workflow,
+# team.conf "nightly_workflow <file name>"). squad reads the newest scheduled run of that workflow through gh.
+# GitHub records a scheduled run under the repository's default branch, whatever ref the workflow checks out: the run
+# is found by its workflow and its event, never by a branch, and its commit is the workflow's, not the tested one.
+# One NIGHTLY event per run; a failed run is told to the lead (one line) and to the owner (one notification), once.
+GH_LIMIT=${SQUAD_GH_LIMIT:-30}   # seconds one gh call may take: a gh that hangs must not stop the watch
+gh_limited() { # <command...>: its output; false when it fails (then: the first line of its error) or does not end in GH_LIMIT s (124)
+  local out p k=0 rc=0
+  out=$(mktemp) || return 1
+  ( run_in_group "$REPO" "$@" ) >"$out" 2>"$out.err" & p=$!
+  while kill -0 "$p" 2>/dev/null; do
+    if [ "$k" -ge $((GH_LIMIT * 5)) ]; then
+      stop_group "$p"; kill_tree "$p" KILL; wait "$p" 2>/dev/null || true
+      rm -f "$out" "$out.err"; echo "no answer in $GH_LIMIT s"; return 124
+    fi
+    sleep 0.2; k=$((k + 1))
+  done
+  wait "$p" || rc=$?
+  if [ "$rc" = 0 ]; then cat "$out"; else head -1 "$out.err"; fi
+  rm -f "$out" "$out.err"
+  return "$rc"
+}
+cmd_nightly() { # prints the run; with no setting, no gh or no run it says so; always true
+  find_repo; load_conf
+  local gh=${SQUAD_GH:-gh} j id sha concl status at url res jobs="" names="" n ts old="" hint=""
+  [ -n "$NIGHTLY_WORKFLOW" ] || { say "squad nightly: no workflow is set. Name the workflow that runs the full suite at night: nightly_workflow <file name> in $TEAM_DIR/team.conf."; return 0; }
+  command -v "$gh" >/dev/null 2>&1 || { say "squad nightly: gh (the GitHub CLI) is not installed; the night's result is not read."; return 0; }
+  j=$(gh_limited "$gh" run list --workflow "$NIGHTLY_WORKFLOW" --event schedule --limit 1 --json databaseId,headSha,conclusion,status,createdAt,url) \
+    || { case "$j" in *[Aa]uth*|*401*|*403*|*[Ll]ogin*) hint=" (see: gh auth status)" ;; esac   # the hint only for an error about authentication
+         say "squad nightly: gh could not list the runs of $NIGHTLY_WORKFLOW${j:+: $j}$hint."; return 0; }
+  jq -e 'type == "array"' >/dev/null 2>&1 <<<"$j" || { say "squad nightly: the answer of gh is not a list of runs; the night's result is not read."; return 0; }
+  id=$(jq -r '.[0].databaseId // empty' <<<"$j" 2>/dev/null || true)
+  [[ "$id" =~ ^[0-9]+$ ]] || { say "squad nightly: no scheduled run of $NIGHTLY_WORKFLOW yet."; return 0; }
+  { IFS=$'\t' read -r sha concl status at url ts; } < <(jq -r '.[0] | [.headSha, .conclusion, .status, .createdAt, .url, (.createdAt | try fromdateiso8601 catch 0)] | map(. // "" | tostring | gsub("[[:space:]]"; " ") | if . == "" then "-" else . end) | @tsv' <<<"$j") || true
+  if [ "$status" != completed ]; then say "squad nightly: $at  $status (not ended yet)  $url"; return 0; fi
+  res=FAIL; [ "$concl" != success ] || res=PASS
+  if [ "$res" = FAIL ]; then   # the jobs that did not pass, each with its URL
+    jobs=$(gh_limited "$gh" run view "$id" --json jobs | jq -r '.jobs[]? | select((.conclusion // "") as $c | $c != "" and $c != "success" and $c != "skipped" and $c != "neutral") | "\(.name) \(.url)" | gsub("[[:space:]]+"; " ")' 2>/dev/null || true)
+  fi
+  # a newest run older than 36 hours: the schedule may not be running
+  [[ "$ts" =~ ^[0-9]+$ ]] && [ "$ts" -gt 0 ] && [ $(($(date +%s) - ts)) -gt 129600 ] && old=" ($(( ($(date +%s) - ts + 43200) / 86400 )) days old: the schedule may not be running)"
+  say "squad nightly: $at$old  $res  $url  (workflow commit ${sha:0:12}: the default branch, not the tested commit)"
+  [ -z "$jobs" ] || printf '  failed: %s\n' "$jobs" | sed '2,$s/^/  failed: /'
+  # this run is on record: one event, one line, one notification. The watch and this command, or two watches, can read
+  # the same run at once: bash makes the run's marker in one step (set -C: a new file or a failure), and only the caller
+  # that made it logs and tells. Never mkdir for this: the mkdir of uutils 0.2.2 to 0.10.0 (the Rust coreutils of newer
+  # Ubuntu releases) looks first and creates after, and it answers "made" for a folder that another caller made in between.
+  mkdir -p "$TEAM_DIR/observer/.nightly-runs"
+  ( set -C; : >"$TEAM_DIR/observer/.nightly-runs/$id" ) 2>/dev/null || return 0
+  # the event and the lead's line: the number of failed jobs and the first 5; the run's page has the others
+  if [ -n "$jobs" ]; then
+    n=$(printf '%s\n' "$jobs" | grep -c . || true)
+    names="$n failed job$([ "$n" = 1 ] || echo s): $(printf '%s\n' "$jobs" | sed -n '1,5p' | tr '\n' ';' | sed 's/;$//; s/;/; /g')"
+    [ "$n" -le 5 ] || names="$names; and $((n - 5)) more: $url"
+  fi
+  log_event "$LEAD" - NIGHTLY "$res run=$id workflow_commit=$sha date=$at url=$url${names:+ failed: $names}"
+  [ "$res" = FAIL ] || return 0
+  lead_line "[squad] The nightly run of $at$old ($NIGHTLY_WORKFLOW) failed: ${names:-see the run}. Run: $url. Make a fix task for each failure (PROTOCOL, \"The fast gate and the nightly full run\"). (Notification: first finish what you were doing.)" || true
+  v_notify "squad: the nightly run failed" "$(basename "$REPO"), $at: ${names:-see the run}. $url"
+}
+NIGHTLY_POLL=${SQUAD_NIGHTLY_POLL:-600}   # seconds between two questions of the watch to GitHub
+nightly_tick() { # the watch: the same check, silent, once per NIGHTLY_POLL; a new run is handled once (cmd_nightly)
+  local f="$TEAM_DIR/observer/.nightly-asked" now; now=$(date +%s)
+  [ -n "$NIGHTLY_WORKFLOW" ] && command -v "${SQUAD_GH:-gh}" >/dev/null 2>&1 || return 0
+  [ $((now - $(num_in "$f"))) -ge "$NIGHTLY_POLL" ] || return 0
+  mkdir -p "$TEAM_DIR/observer"; put "$f" "$now"
+  ( cmd_nightly ) >/dev/null 2>&1 || true
+}
+# The watchdog (observer S-48), from the team tab's strip: it tells the owner when the team stalls while
+# work waits for the lead, when a seat stops at its usage limit, and when Claude's week reaches 80 %.
+watchdog_tick() {
+  local now last lastev wait key mk="$TEAM_DIR/observer/.watchdog" agents i name st text p7 rc w
+  mkdir -p "$mk"; now=$(date +%s)
+  # 1. a stall: no team event for stall_alert_minutes, and a verdict, a DONE or a test result is the newest event of a task
+  lastev=$(awk "$LEDGER_AWK"'D ~ / / && S != "observer" && E != "IDLE" && E != "OBSERVE" && E != "STALLED" && E != "NOTIFY_NOT_SHOWN" && E != "NIGHTLY" && E != "ILLEGAL_TRANSITION" && E !~ /^SEAT_/ { l = D } END { print l }' "$TEAM_DIR/events.log" 2>/dev/null)
+  if [ -n "$lastev" ]; then
+    last=$(date -j -f '%Y-%m-%d %H:%M:%S' "$lastev" +%s 2>/dev/null || date -d "$lastev" +%s 2>/dev/null || echo "$now")
+    agents=$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')
+    if [ $(( (now - last) / 60 )) -ge "$STALL_ALERT_MINUTES" ] && [ -z "$(heavy_owner)" ] && [ ! -f "$TEAM_DIR/owner-wait" ] \
+       && ! jq -e '.result.agents[] | select(.agent_status == "working")' <<<"$agents" >/dev/null 2>&1; then
+      # waiting for the lead: a task whose newest event is a verdict, a DONE or a test result, with no
+      # queued dispatch after it, and (for an approved task) no candidate run started after it
+      wait=$(awk "$LEDGER_AWK"'D ~ / / {
+          if (K ~ /^CANDIDATE-/ && E == "DISPATCH") { open[K] = NR }
+          if (K ~ /^CANDIDATE-/ && (E == "PASS" || E == "FAIL")) { delete open[K]; ended = NR }
+          if (K ~ /^T-/ && E ~ /^(DISPATCH|DISPATCH_QUEUED|DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK|MERGE|BLOCKED)$/) { e[K] = E; at[K] = NR } }
+        END { held = 0; for (c in open) if (open[c] > held) held = open[c]
+          for (t in e) if (e[t] ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK)$/ && !(e[t] == "APPROVE" && held > at[t])) printf "%s %s ", t, e[t] }' "$TEAM_DIR/events.log" 2>/dev/null)
+      key="$mk/stall-$last"
+      if [ -n "$wait" ] && [ ! -e "$key" ]; then
+        [ -e "$key.logged" ] || { : >"$key.logged"; log_event "$LEAD" - STALLED "no event for $(( (now - last) / 60 )) min while waiting: $wait"; }
+        # a lead that shows a dialog gets the line at a later tick (the owner is told below at once)
+        ! tell_lead "[squad] No event for $(( (now - last) / 60 )) min, and these wait for you: $wait. Read their newest report or review and act (dispatch the next round, merge, or put it in a candidate). (Notification: first finish what you were doing.)" || : >"$key"
+      fi
+      if [ -n "$wait" ]; then owner_alert "stall-$last" "squad: $(basename "$REPO") stalled" "No event for $(( (now - last) / 60 )) min; waiting for the lead: $wait"; fi
+    fi
+  fi
+  # the alert ends when the newest event changes, not when the condition is false for one tick (the lead works for a minute)
+  for key in "$mk"/held-stall-*; do [ "$key" = "$mk/held-stall-${last:-}" ] || rm -f "$key"; done
+  # 2. a seat at its usage limit: tell the owner once; with limit_fallback, switch a Claude seat to that model
+  [ -n "${agents:-}" ] || agents=$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')   # one list for the tick's parts
+  for ((i = 0; i < $(seat_count); i++)); do
+    name=${S_NAME[$i]}; st=$(seat_state "$agents" "$name")
+    case "$st" in off|working) owner_alert_end "limit-$name"; continue ;; esac   # a seat at work is not stopped (its screen may only show the words)
+    text=$(herdr_team agent read "$name" --source visible 2>/dev/null | tail -15) || continue   # no read: decide nothing
+    case "$text" in *"hit your limit"*|*"hit your "*" limit"*|*"limit reached"*|*"Limit reached"*|*"reached your usage limit"*) ;; *) limit_now "$name" || { rm -f "$mk/limit-$name" "$mk/fallback-$name"; owner_alert_end "limit-$name"; continue; } ;; esac   # the hook's report counts whatever the screen shows
+    local resets; resets=$(printf '%s' "$text" | grep -oE 'resets [^·)]*' | head -1 || true)
+    if [ ! -e "$mk/limit-$name" ]; then
+      : >"$mk/limit-$name"; log_event "$name" - LIMIT "${resets:-usage limit}"
+    fi
+    [ -n "$LIMIT_FALLBACK" ] && [ "${S_KIND[$i]}" = claude ] || owner_alert "limit-$name" "squad: $name at its usage limit" "${resets:-usage limit}. It waits for you: answer its pane, or set limit_fallback <model> in team.conf."
+    if [ -n "$LIMIT_FALLBACK" ] && [ "${S_KIND[$i]}" = claude ] && [ ! -e "$mk/fallback-$name" ]; then
+      rc=0; seat_press escape "$name" Escape 2>/dev/null || rc=$?
+      if [ "$rc" = 0 ]; then
+        sleep "${SQUAD_MODEL_WAIT:-2}"
+        w=$(cat "$TEAM_DIR/seats/$name.limit" 2>/dev/null || true); rm -f "$TEAM_DIR/seats/$name.limit"   # it goes on with another model
+        if seat_send command "$name" "/model $LIMIT_FALLBACK" 2>/dev/null; then
+          : >"$mk/fallback-$name"
+          log_event "$name" - FALLBACK "model=$LIMIT_FALLBACK"
+          v_notify "squad: $name at its usage limit" "${resets:-usage limit}; switched to $LIMIT_FALLBACK (limit_fallback in team.conf). Set it back after the reset."
+        else
+          [ -z "$w" ] || put "$TEAM_DIR/seats/$name.limit" "$w"
+          v_notify "squad: $name at its usage limit" "${resets:-usage limit}; the switch to $LIMIT_FALLBACK did not go through ($SEAT_NOW); squad tries again."
+        fi
+      else   # a dialog gets no key and no /model (squad never answers one): the owner is told, with the state
+        owner_alert "limit-$name" "squad: $name at its usage limit" "${resets:-usage limit}. squad did not switch it to $LIMIT_FALLBACK: $([ "$rc" = 2 ] && printf 'it %s' "$(seat_why)" || printf 'herdr refused the key'). Answer its pane."
+      fi
+    elif [ -e "$mk/fallback-$name" ] && limit_now "$name"; then
+      owner_alert "limit-$name" "squad: $name at its usage limit" "${resets:-usage limit}. It is on $LIMIT_FALLBACK already: answer its pane."
+    fi
+  done
+  # 3. Claude's week at 80 %: once a day
+  p7=$(usage_claude | jq -r --argjson now "$now" 'if (.r7 // 0) > 0 and (.r7 // 0) < $now then empty else (.p7 // empty) end' 2>/dev/null | cut -d. -f1 || true)   # a window past its reset is 0 %
+  if [ -n "$p7" ] && [ "$p7" -ge 80 ] 2>/dev/null && [ ! -e "$mk/week-$(date +%Y%m%d)" ]; then
+    : >"$mk/week-$(date +%Y%m%d)"
+    v_notify "squad: Claude week at $p7 %" "The 7-day Claude usage is at $p7 %. Consider limit_fallback in team.conf before a seat stops."
+  fi
+  # 4. each seat by itself (ticket 023); 5. notices the lead has not acted on, the lead's wait for the owner (ticket 025)
+  seats_tick "$agents" || true
+  notices_tick || true
+  lead_lines_tick || true
+  owner_wait_tick || true
+  nightly_tick || true
+  return 0
+}
+
+watch_once() {
+  local agents_json states="" i n state ev mark color=0 trouble task opens text="" listed="" is
+  [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && color=1
+  agents_json=$(herdr_team agent list 2>/dev/null) || { agents_json='{"result":{"agents":[]}}'; listed=unreadable; }
+  agents_read "$agents_json"
+  n=$(seat_count)
+  opens=$(open_tasks)
+  record_sessions "$agents_json"
+  # a team that is down (no seat runs) is not in trouble
+  local up=0
+  for ((i = 0; i < n; i++)); do [ "$(seat_state "$agents_json" "${S_NAME[$i]}")" = off ] || up=1; done
+  for ((i = 0; i < n; i++)); do
+    state=$(seat_state "$agents_json" "${S_NAME[$i]}")
+    trouble=""
+    # the seat's screen is read once for this tick's checks, and one look at it answers them; a seat at work is busy, or
+    # its hook says dialog: its screen is not read
+    text=""; case "$state" in working|off) ;; *) text=$(pane_text "${S_NAME[$i]}") ;; esac
+    is=$(seat_now "${S_NAME[$i]}" "${listed:-$agents_json}" "$text")
+    if [ "$up" = 1 ]; then
+      task=$(awk -v s="${S_NAME[$i]}" '$1 == s { print $2; exit }' <<<"$opens")
+      trouble=$(seat_trouble "$agents_json" "$i" "$task" "$text" "$is")
+      if [ -n "$trouble" ]; then alert_trouble "$i" "$trouble" "$task"; else rm -f "$TEAM_DIR/observer/.alerted/${S_NAME[$i]}" "$TEAM_DIR/observer/.alerted/${S_NAME[$i]}.untold"; fi
+    fi
+    seat_mark "${S_NAME[$i]}" "$is"
+    [ "$up" = 1 ] && [ "${S_ROLE[$i]}" = dev ] && idle_dev_check "$i" "$state" "$task" "$is"
+    case "$state" in working) mark="●" ;; blocked) mark="!" ;; idle|done) mark="○" ;; *) mark="·" ;; esac
+    if [ "$color" = 1 ]; then
+      case "$state" in working) mark=$'\033[36m●\033[0m' ;; blocked) mark=$'\033[1;31m!\033[0m' ;; esac
+    fi
+    if [ -n "$trouble" ]; then
+      if [ "$color" = 1 ]; then mark="$mark"$'\033[1;31m'" $trouble"$'\033[0m'; else mark="$mark $trouble"; fi
+    fi
+    states="$states${S_NAME[$i]} $mark  "
+  done
+  ev=$(tail -1 "$TEAM_DIR/events.log" 2>/dev/null || true)  # no events yet on a fresh team
+  printf '\033[H\033[2J'
+  printf ' %s\n' "$(usage_line)"
+  # the status table of TASKS.md: | ID | Title | Owner | Status | Depends on |
+  awk -F'|' -v color="$color" '
+    function trim(x) { gsub(/^ +| +$/, "", x); return x }
+    function paint(code, text) { return color == 1 ? "\033[" code "m" text "\033[0m" : text }
+    /^\| *T-[0-9]/ {
+      id = trim($2); owner = trim($4); st = trim($5); total++
+      if (st == "merged")            { merged++;  chip = paint("32", "✔ " id) }
+      else if (st ~ /^review/)       { review++;  chip = paint("35", "◆ " id " " st " " owner) }
+      else if (st == "test")         { test++;    chip = paint("34", "▲ " id " test " owner) }
+      else if (st == "dev")          { dev++;     chip = paint("36", "● " id " dev " owner) }
+      else if (st == "blocked")      { blocked++; chip = paint("1;31", "! " id " blocked " owner) }
+      else                           { todo++;    chip = paint("2", "○ " id) }
+      chips = chips (chips == "" ? "" : "   ") chip
+    }
+    END {
+      if (total == 0) { print " no tasks yet"; exit }
+      cells = int(merged * 20 / total); bar = ""
+      for (k = 0; k < 20; k++) bar = bar (k < cells ? "▓" : "░")
+      printf " %s %d/%d merged", paint("32", bar), merged, total
+      if (review)  printf " · review %d", review
+      if (test)    printf " · test %d", test
+      if (dev)     printf " · dev %d", dev
+      if (todo)    printf " · todo %d", todo
+      if (blocked) printf " · %s", paint("1;31", "blocked " blocked)
+      printf "\n %s\n", chips
+    }' "$TEAM_DIR/TASKS.md" 2>/dev/null || true
+  printf ' %s%s\n' "$states" "${ev:+  last: $ev}"
+  [ ! -L "$HEAVY_DIR/lock" ] || printf ' %s\n' "$(heavy_status | tr '\n' ' ')"
+}
+
+# ---- observer passes --------------------------------------------------------------
+# squad starts each pass itself (no timer inside the observer's session, which
+# dies with it): after a merge or new trouble, and at least every
+# observe_minutes. A pass that reports a loss over 30 min is followed by a deep
+# pass on observer_deep_model.
+observer_index() { local i n; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = observer ] && { echo "$i"; return 0; }; done; return 1; }
+
+team_has_work() { # a task is open (a dispatch with no merge or withdrawal after it), or a candidate run holds the lock
+  # a dispatch that failed or did not start (the seat's next event) closes what that attempt opened, not another seat's dispatch
+  local lock=0; [ ! -L "$HEAVY_DIR/lock" ] || lock=1
+  awk -v lock="$lock" "$LEDGER_AWK"'D ~ / / {
+      a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/) att[S] = ""   # a finding of the watch about the seat is not the next event of the seat
+      if (E == "HEAVY_START") { run[S] = (K ~ /^CANDIDATE-/); next }
+      if (E == "HEAVY_END") { run[S] = 0; next }
+      if (K ~ /^CANDIDATE-/) next
+      if (E == "DISPATCH") { open[K]++; att[S] = K }
+      else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && a == K && (K in open)) { if (--open[K] < 1) delete open[K] }
+      else if (E == "MERGE" || E == "WITHDRAWN") delete open[K] }
+    END { for (t in open) exit 0; if (lock) for (s in run) if (run[s]) exit 0; exit 1 }' "$TEAM_DIR/events.log" 2>/dev/null
+}
+
+observe_tick() {
+  local i name dir="$TEAM_DIR/observer" now last marks prev due="" pass state loss
+  i=$(observer_index) || return 0
+  name=${S_NAME[$i]}
+  mkdir -p "$dir"
+  state=$(seat_state "$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')" "$name")
+  case "$state" in idle|"done") ;; *) return 0 ;; esac
+  seat_may_type message "$name" || return 0   # nothing is typed into a seat that shows a dialog or its limit
+  now=$(date +%s)
+  last=$(cat "$dir/.last-pass" 2>/dev/null || echo 0)
+  # no pass while no task is open (ticket 026); the timer starts again at the first event that opens work
+  marks=$(grep -cE ' (MERGE|STALLED|SEAT_STALLED|SEAT_DEAD|SEAT_LOGIN|SEAT_BLOCKED|BLOCKED|RESTART|FAIL)( |$)' "$TEAM_DIR/events.log" 2>/dev/null || true)
+  # (the marks too: the merge that closed the last task is no "new event" for the next pass)
+  # ticket 033: a timed pass needs a work event since the last pass (hive: 43 passes in 14 h in which nothing happened).
+  # The watch's own lines and the observer's are no work; a stall the watch finds is a mark above and brings a pass.
+  local work; work=$(awk "$LEDGER_AWK"'D ~ / / && E !~ /^(OBSERVE|IDLE|STALLED|ILLEGAL_TRANSITION|SEAT_[A-Z_]+)$/ { n++ } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
+  if ! team_has_work; then [ "$last" = 0 ] || { echo "$now" >"$dir/.last-pass"; echo "${marks:-0}" >"$dir/.last-marks"; echo "$work" >"$dir/.last-work"; }; return 0; fi
+  prev=$(cat "$dir/.last-marks" 2>/dev/null || echo 0)
+  if [ "$last" = 0 ]; then due="first pass"
+  elif [ "${marks:-0}" != "$prev" ]; then due="new events"
+  elif [ $((now - last)) -ge $((OBSERVE_MINUTES * 60)) ] && [ "$work" != "$(cat "$dir/.last-work" 2>/dev/null || echo -)" ]; then due="$OBSERVE_MINUTES min"; fi
+  [ -n "$due" ] || return 0
+  pass=$(( $(cat "$dir/.pass" 2>/dev/null || echo 0) + 1 ))
+  # back to the seat's own model after a deep pass
+  if [ -f "$dir/.deep" ]; then
+    seat_send command "$name" "/model $(seat_model_arg "$i")" 2>/dev/null || true
+    rm -f "$dir/.deep"; sleep "${SQUAD_MODEL_WAIT:-2}"
+  else
+    loss=$(awk '/^Largest loss:/ { sub(/^Largest loss: */, ""); if (match($0, /^[0-9]+/)) print substr($0, 1, RLENGTH); exit }' "$dir/NOW.md" 2>/dev/null || true)
+    # one deep pass per loss (observer S-49): the loss is known by the first time in its line (when it started)
+    local lkey lline; lline=$(grep -m1 '^Largest loss:' "$dir/NOW.md" 2>/dev/null || true)
+    lkey=$(printf '%s' "$lline" | grep -oE '[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?' | head -1 || true)
+    [ -n "$lkey" ] || lkey=$(printf '%s' "$lline" | sed 's/[0-9]//g' | cut -c1-60)   # no time: its cause, without the growing numbers
+    if [ -n "$OBSERVER_DEEP_MODEL" ] && [ -n "$(seat_model_arg "$i")" ] && [ "${loss:-0}" -gt 30 ] && [ "$(cat "$dir/.deep-for" 2>/dev/null)" != "$((pass - 1))" ] \
+       && { [ -z "$lkey" ] || ! grep -qxF -- "$lkey" "$dir/.deep-keys" 2>/dev/null; }; then
+      [ -z "$lkey" ] || echo "$lkey" >>"$dir/.deep-keys"
+      seat_send command "$name" "/model $OBSERVER_DEEP_MODEL" 2>/dev/null || true
+      : >"$dir/.deep"; echo "$((pass - 1))" >"$dir/.deep-for"; sleep "${SQUAD_MODEL_WAIT:-2}"
+      due="deep pass: pass $((pass - 1)) found a loss of $loss min; find its cause and the change that prevents it"
+    fi
+  fi
+  seat_send message "$name" "Observer pass $pass ($due). Follow 'A pass' in your role file." 2>/dev/null || return 0
+  echo "$pass" >"$dir/.pass"; echo "$now" >"$dir/.last-pass"; echo "${marks:-0}" >"$dir/.last-marks"; echo "$work" >"$dir/.last-work"
+  log_event "$name" - OBSERVE "pass=$pass $due"
+}
+
+cmd_watch() {
+  find_repo; load_conf
+  local once=0 observe=0 a self sum csum
+  for a in "$@"; do case "$a" in --once) once=1 ;; --observe) observe=1 ;; esac; done
+  watch_self() { self="$SQUAD_HOME/bin/squad"; [ -z "$RELEASE" ] || [ ! -e "$(release_pin "$REPO")/bin/squad" ] || self="$(release_pin "$REPO")/bin/squad"; }   # an upgrade moves (or makes) the pin
+  watch_sum() { { cat "$self"; cat "${self%/bin/squad}/.tag"; } 2>/dev/null | cksum || true; }   # the program and its release: two releases can have the same program; a checkout has no .tag
+  # the baseline is the release that runs, not the pin: an upgrade between the start and this line restarts it too
+  if [ -n "$RELEASE" ]; then self="$RELEASE/bin/squad"; else watch_self; fi; sum=$(watch_sum); csum=$(cksum <"$TEAM_DIR/team.conf" 2>/dev/null || true)
+  [ "$observe" = 1 ] || [ "$once" = 1 ] || ui_reset   # a new strip (squad up, a herdr restart): send herdr everything again; one check (--once) leaves the running strip's folder
+  while :; do
+    watch_once
+    [ "$observe" = 1 ] || { watchdog_tick || true; ui_sync || true; report_lost_requests || true; }
+    [ "$observe" = 0 ] || observe_tick
+    [ "$once" = 1 ] && return 0
+    sleep "${SQUAD_WATCH_POLL:-20}"
+    # a new bin/squad on disk (an update): run it, so a long watch never keeps old code; a file that does not parse is not run
+    watch_self
+    if [ "$(watch_sum)" != "$sum" ] && bash -n "$self" 2>/dev/null; then exec "$self" watch "$@"; fi
+    # a changed team.conf (seat_restart on, a new limit): the same new start, so every setting is read again; a file that does not load is not used
+    if [ "$(cksum <"$TEAM_DIR/team.conf" 2>/dev/null || true)" != "$csum" ] && ( load_conf ) >/dev/null 2>&1 && bash -n "$self" 2>/dev/null; then exec "$self" watch "$@"; fi
+  done
+}
