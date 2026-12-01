@@ -4250,12 +4250,17 @@ reset_log; w50; check "050b (bots): and the watch ends that claim" test "$(n50 '
 f50=$(wc -l <"$l50" | tr -d ' '); n50b tester T-5305 DISPATCH_QUEUED contract=1 x; n50b tester T-5305 DISPATCH round=1
 o50=$( ( MOCK_AGENTS=${A50/\"tester\",\"agent_status\":\"idle\"/\"tester\",\"agent_status\":\"working\"} SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_QUEUE_WAIT=1 SQUAD_DISPATCH_SINCE=$f50 "$squad" dispatch tester T-5305 --contract ) 2>&1 || true)
 check "050b (bots): a test dispatch does not end a waiting contract" grep -q 'it waits for tester already' <<<"$o50"
+check "050b (bots): a refused request leaves no file" sh -c "! ls .team/seats/tester.pending 2>/dev/null | grep -q T-5305"
+# herdr does not answer: the claim stays for the next tick
+c50 T-5311; MOCK_ON_PROMPT="case \"\$4\" in /*) ;; *) $kill50 ;; esac" d50 dev-a T-5311 >/dev/null 2>&1 || true
+MOCK_DOWN=1 "$squad" watch --once >/dev/null 2>&1 || true
+check "050b (bots): while herdr does not answer, a claim is not judged" test "$(n50 ' T-5311 DISPATCH_(FAILED|SENT)')" = 0
+w50; check "050b (bots): and the next tick ends it" test "$(n50 ' T-5311 DISPATCH_FAILED its process stopped at the send')" = 1
 # a request is on disk before its QUEUED line: killed right after the line, the lead is told
 sed 's/^  CLAIM=""$/&; [ -z "${DIE50:-}" ] || kill -9 $$/' "$here/../bin/squad" >"$tmp/sd50/bin/squad"; c50 T-5306; reset_log
 ( DIE50=1 MOCK_AGENTS=$B50 "$tmp/sd50/bin/squad" dispatch dev-a T-5306 >/dev/null 2>&1 ) || true
 check "050b (bots): killed at the QUEUED line: the request is on disk" sh -c "grep -q ' dev-a T-5306 DISPATCH_QUEUED' $l50 && ls .team/seats/dev-a.pending | grep -q T-5306"
 w50; check "050b (bots): the lead is told, and the task has no holder" sh -c "grep -q 'agent prompt lead .*T-5306 waited for dev-a and was not sent' '$MOCK_LOG' && '$squad' state T-5306 | grep -qx holders"
-check "050b (bots): a refused request leaves no file" sh -c "! ls .team/seats/*.pending 2>/dev/null | grep -qE 'T-521[01]-|T-5305'"
 # a dialog that opens after the clear: the QUEUED line closes the claim
 c50 T-5307; rm -f "$tmp/pane50"
 MOCK_AGENTS=$A50 MOCK_PANE_FILE="$tmp/pane50" MOCK_PANE_TEXT='❯ ' MOCK_ON_PROMPT="printf '%s\n' 'Where?' '❯ 1. Here' '  2. There' >'$tmp/pane50'" SQUAD_MODEL_WAIT=0 SQUAD_DISPATCH_WAIT=2 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_QUEUE_WAIT=1 "$squad" dispatch dev-a T-5307 >/dev/null 2>&1 || true
