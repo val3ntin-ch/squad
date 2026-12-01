@@ -1,5 +1,5 @@
 # 050 · Step A: modules in the shape of step C, and one transaction for each task move
-Status: Approved (val3ntin-ch, 1 Dec 2026, "yes to all"); 050a in review, 050b to 050d open
+Status: Approved (val3ntin-ch, 1 Dec 2026, "yes to all"); 050a merged, 050b in review, 050c and 050d open
 Size: L — split: 050a modules (M); 050b transaction and dispatch (M); 050c merge repair (S); 050d pure core (M)
 
 ## Goal
@@ -19,7 +19,7 @@ is found and repaired from the log. This removes most of the race class (10 of 7
 - [ ] 050a: the source is in `src/*.sh`, one file per module below; `bin/squad` is the joined file, in the
       repository as today; CI fails when it is not the join of `src/`. No function changes its text in this part.
 - [ ] 050b: 8 processes that dispatch the same task to 2 seats at the same moment, 25 times: each time one
-      `DISPATCH` and the others refused; a dispatch process killed after its intent and before its send leaves an
+      `DISPATCH` and the others refused; a dispatch process killed after its intent and before its `DISPATCH` line leaves an
       open intent that the watch ends with `DISPATCH_FAILED`, and the lead is told.
 - [ ] 050b: the lock of a task move is never held during a call of herdr or git, or a sleep (a test with a
       stand-in that takes 5 s: another task's move is not delayed by it).
@@ -59,6 +59,9 @@ is found and repaired from the log. This removes most of the race class (10 of 7
   but two fetches at once in one repository is a proven weak point). This is the one change of behaviour in 050a.
   Known limit: a fetch that hangs for more than 2 minutes makes another install wait, then fail with the lock's holder named (nothing is left
   behind); a rollback to an installed release takes no lock.
+- 1 Dec 2026, evening ("all approved"): pull request 44 (the first 050b, +243 source lines) is closed and 050b comes from a new, smaller
+  branch; a dispatch killed between its `DISPATCH` line and its prompt stays as on main (the task looks sent until the stall alarm),
+  so the second item of "Done when" says "before its `DISPATCH` line"; it said "before its send".
 
 ## Assumptions & open questions
 - Assumed: `bin/squad` stays in the repository as the joined file, because a linked install runs it from a checkout.
