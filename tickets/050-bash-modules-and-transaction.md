@@ -63,3 +63,9 @@ is found and repaired from the log. This removes most of the race class (10 of 7
 ## Assumptions & open questions
 - Assumed: `bin/squad` stays in the repository as the joined file, because a linked install runs it from a checkout.
 - Assumed, not measured: the whole ticket takes 4 to 6 days of agent work (study).
+
+## Verification (050a, fresh verifier, commit b728acb, 1 Dec 2026)
+READY apart from CI; CI on that commit: 1494 of 1494 on Ubuntu (bash 5.3), macOS bash 5.3 and macOS bash 3.2. The smoke job against main (ab41948):
+Ubuntu -4 %, macOS bash 5 -3 %, macOS bash 3.2 +9 % (one run each). `declare -f` of the 269 functions is equal before and after the move; after it only
+`release_fetch` and `release_install` differ (Q22). `squad state --check` gives the same answer on both synthetic logs. Each piece taken out
+makes its check fail. After b728acb only a test (a handshake in place of a `sleep`) and tickets changed. Not shown: a red CI run, an install by a person.

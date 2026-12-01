@@ -4,8 +4,9 @@ Size: L if all in bash (split by module)
 
 ## Goal
 CodeRabbit read the whole program in the pull request of 050a (1 Dec 2026), because every line moved. 19 of its 22 findings are older than that
-pull request. Each one was read against the code and is listed here, so none is lost. 050a changes no function (its "Done when"),
-and the bash program is frozen except step A and the queue defects (val3ntin-ch, 30 Nov 2026).
+pull request. Each one was read against the code and is listed here, so none is lost. 050a moves
+text only (its "Done when"); its one change of behaviour, the fetch of the releases under the install lock (Q22), is in `release_fetch` and
+`release_install`, and none of the 19 is there. The bash program is frozen except step A and the queue defects (val3ntin-ch, 30 Nov 2026).
 
 ## The list
 Read: the code has the described order or condition. None was reproduced, and no live team's log was searched for them.
@@ -34,5 +35,5 @@ Read: the code has the described order or condition. None was reproduced, and no
 
 ## Assumptions & open questions
 - **Open decision for val3ntin-ch:** (a, recommended) 1 with 050c; 3 and 10 in bash, after 050d, each with its test: two heavy runs at once and an
-  approval that counts for another checkout are the two with a real loss; the others become acceptance checks of their module in step C;
-  (b) all 18 in bash, after 050d; (c) all in step C.
+  approval that counts for another checkout lose the most of the rest (a judgement); the others become acceptance checks of their module in step C;
+  (b) 1 with 050c and the other 18 in bash, after 050d; (c) all in step C.
