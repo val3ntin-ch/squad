@@ -4079,6 +4079,9 @@ check "050a: the check of the join passes on a copy" j50
 printf '# a change by hand\n' >>"$tmp/j50/bin/squad"
 check "050a: a change of bin/squad only is found" sh -c "! '$tmp/j50/build.sh' --check 2>'$tmp/j50.out' && grep -q 'is not the join of src/' '$tmp/j50.out'"
 check "050a: build.sh writes the join again" sh -c "'$tmp/j50/build.sh' && '$tmp/j50/build.sh' --check && cmp -s '$tmp/j50/bin/squad' '$here/../bin/squad' && test -x '$tmp/j50/bin/squad'"
+chmod 644 "$tmp/j50/bin/squad"
+check "050a (verifier): a bin/squad that is not executable is found" sh -c "! '$tmp/j50/build.sh' --check 2>'$tmp/j50.out' && grep -q 'is not executable' '$tmp/j50.out'"
+chmod 755 "$tmp/j50/bin/squad"
 printf '# a change of a module\n' >>"$tmp/j50/src/task.sh"
 check "050a: a change of a module only is found" refuses "$tmp/j50/build.sh" --check
 printf 'if\n' >>"$tmp/j50/src/task.sh"
