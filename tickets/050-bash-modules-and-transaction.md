@@ -42,15 +42,23 @@ is found and repaired from the log. This removes most of the race class (10 of 7
 - 050b, technical choices (1 Dec 2026):
   - The lock keeps its file `.team/.withdraw.lock`: a waiter that an older squad started takes the same one. `transact` is the only code
     that takes it. A decision returns its reason; it does not end the process while it holds the lock.
-  - The claim comes before the first key: `transact` writes `<seat> <task> DISPATCH_SENDING id=<n> intent=dispatch owner=<pid machine boot>`
+  - The claim comes before the first key: `transact` writes `<seat> <task> DISPATCH_SENDING intent=dispatch owner=<pid>:<machine>:<boot> id=<n>`
     before the `/clear`, so a dispatch that loses the race types nothing into the winner's seat. It is refused when another dev holds the
     task or a live claim of it exists (for a tester or a reviewer: a live claim of the same seat and kind).
   - `DISPATCH` gets `id=<n>` at its end; after the prompt is sent, `DISPATCH_SENT id=<n>` closes the claim. Each other way out closes it too.
-  - A claim that ends before its `DISPATCH` is `DISPATCH_FAILED sent=0 id=<n> <why>`. `LEDGER_AWK` gives it to its readers as
+  - A claim that ends before its `DISPATCH` is `DISPATCH_FAILED <why> id=<n> sent=0` (`sent=0` is the last word). `LEDGER_AWK` gives it to its readers as
     `DISPATCH_UNSENT`, so it never ends an earlier dispatch of the same task that was sent.
     A queued delivery that fails writes the plain form: it ends the copy in the queue, also for a waiter that an older squad started.
   - A process that ends by a signal or a crash leaves its claim open; only a refusal closes it. An old claim whose seat logged something later
-    for the task (a newer `DISPATCH`, an answer) is closed with no effect; a seat that works on a task sent later is no proof.
+    for the task (a newer `DISPATCH`, an answer) is closed with no effect; a seat that works on a task sent later is no proof. A claim of a task that was withdrawn, moved away or merged meanwhile is
+    closed and the lead gets no line. A seat that works, with nothing later in the log, keeps the task, and the lead is asked to look.
+  - The decision reads the claim from the log under the lock. The line for the lead is on disk before the claim is closed. The watch does
+    this first in its tick, before a restarted seat can get an open task typed.
+  - A queued request is on disk before its `DISPATCH_QUEUED` line. A dispatch whose line cannot be written types nothing.
+  - A process number that was given to a later process (more than 60 s younger than the claim) is no owner.
+  - Known limit: a claim of another machine is never ended (one log lives on one machine, ADR 0001).
+  - Not changed (review): a deferred contract is not asked for while a contract for the task is being sent by someone else: when that send
+    fails, its own caller or waiter says so.
   - Known limits after a rollback to an older squad, with these lines in the log: its contract check takes a `DISPATCH_SENDING` for a hand-out, a
     `DISPATCH_FAILED ... sent=0` ends an earlier dispatch of the same seat and task (as a failed look at the seat did before 050b), `DISPATCH_SENT`
     counts as the seat's next event (an attempt that did not start stays open), and its `--check` prints UNKNOWN for the two new events.

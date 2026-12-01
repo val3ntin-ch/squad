@@ -633,9 +633,10 @@ team_has_work() { # a task is open (a dispatch with no merge or withdrawal after
       if (E == "HEAVY_START") { run[S] = (K ~ /^CANDIDATE-/); next }
       if (E == "HEAVY_END") { run[S] = 0; next }
       if (K ~ /^CANDIDATE-/) next
-      if (E == "DISPATCH") { open[K]++; att[S] = K }
-      else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && a == K && (K in open)) { if (--open[K] < 1) delete open[K] }
-      else if (E == "MERGE" || E == "WITHDRAWN") delete open[K] }
+      id = arg("id")
+      if (E == "DISPATCH") { open[K]++; att[S] = K; if (id != "") did[id] = K }
+      else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && (K in open) && (id == "" ? a == K : (id in did) && did[id] == K)) { delete did[id]; if (--open[K] < 1) delete open[K] }
+      else if (E == "MERGE" || E == "WITHDRAWN") { delete open[K]; for (id in did) if (did[id] == K) delete did[id] } }
     END { for (t in open) exit 0; if (lock) for (s in run) if (run[s]) exit 0; exit 1 }' "$TEAM_DIR/events.log" 2>/dev/null
 }
 
@@ -654,7 +655,7 @@ observe_tick() {
   # (the marks too: the merge that closed the last task is no "new event" for the next pass)
   # ticket 033: a timed pass needs a work event since the last pass (hive: 43 passes in 14 h in which nothing happened).
   # The watch's own lines and the observer's are no work; a stall the watch finds is a mark above and brings a pass.
-  local work; work=$(awk "$LEDGER_AWK"'D ~ / / && E !~ /^(OBSERVE|IDLE|STALLED|ILLEGAL_TRANSITION|SEAT_[A-Z_]+)$/ { n++ } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
+  local work; work=$(awk "$LEDGER_AWK"'D ~ / / && E !~ /^(OBSERVE|IDLE|STALLED|ILLEGAL_TRANSITION|DISPATCH_(SENDING|SENT|UNSENT)|SEAT_[A-Z_]+)$/ { n++ } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
   if ! team_has_work; then [ "$last" = 0 ] || { echo "$now" >"$dir/.last-pass"; echo "${marks:-0}" >"$dir/.last-marks"; echo "$work" >"$dir/.last-work"; }; return 0; fi
   prev=$(cat "$dir/.last-marks" 2>/dev/null || echo 0)
   if [ "$last" = 0 ]; then due="first pass"
@@ -695,8 +696,9 @@ cmd_watch() {
   if [ -n "$RELEASE" ]; then self="$RELEASE/bin/squad"; else watch_self; fi; sum=$(watch_sum); csum=$(cksum <"$TEAM_DIR/team.conf" 2>/dev/null || true)
   [ "$observe" = 1 ] || [ "$once" = 1 ] || ui_reset   # a new strip (squad up, a herdr restart): send herdr everything again; one check (--once) leaves the running strip's folder
   while :; do
+    [ "$observe" = 1 ] || claims_tick || true   # before anything that acts on an open task (a restarted seat gets its task typed)
     watch_once
-    [ "$observe" = 1 ] || { watchdog_tick || true; ui_sync || true; report_lost_requests || true; claims_tick || true; }
+    [ "$observe" = 1 ] || { watchdog_tick || true; ui_sync || true; report_lost_requests || true; }
     [ "$observe" = 0 ] || observe_tick
     [ "$once" = 1 ] && return 0
     sleep "${SQUAD_WATCH_POLL:-20}"

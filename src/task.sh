@@ -159,10 +159,11 @@ task_state() { # <task> -> one "key value" line per field: the task folded from 
     E == "DISPATCH" && arg("round") != "" { round = arg("round") }
     E == "REASSIGNED" { rf = (($A in w) && w[$A]) ? $A : ""; split("", w); split("", q); rt = $(A + 2); next }   # <from> -> <to>; a copy that only waited is dropped
     E == "MERGE" { sb = ""; merged = $A }
-    E == "MERGE" || E == "WITHDRAWN" { split("", w); split("", q); rf = ""; open = 0; next }
+    E == "MERGE" || E == "WITHDRAWN" { split("", w); split("", q); split("", did); rf = ""; open = 0; next }
     E == "SENT_BACK" { sb = arg("from"); sbn = NR }
-    E == "DISPATCH" { open++; att[S] = t }
-    (E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && a == t && open > 0 { open-- }
+    E == "DISPATCH" { open++; att[S] = t; if (arg("id") != "") did[arg("id")] = 1 }
+    # a failure with an id ends the dispatch of that id, whatever the seat got after it; an older line ends the last attempt of the seat
+    (E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && open > 0 { x = arg("id"); if (x == "") { if (a == t) open-- } else if (x in did) { open--; delete did[x] } }
     (E == "APPROVE" || E == "CHANGES") && D ~ / / {
       h = arg("head"); if (S == l) lv = E " " h; if (index(revs, " " S " ")) rv[S] = E " head=" h " line=" NR }
     index(devs, " " S " ") {

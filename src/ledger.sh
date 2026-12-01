@@ -15,7 +15,7 @@ log_event() { # <seat> <task> <EVENT> [detail...]
   mkdir -p "$TEAM_DIR"
   local d="$*"; d=${d//$'\n'/ }; d=${d//$'\r'/ }   # one event is one line: a text cannot add a forged event
   local line v; line="$(date '+%Y-%m-%d %H:%M:%S') $seat ${task:--} $ev${d:+ $d}"
-  printf '%s\n' "$line" >>"$TEAM_DIR/events.log"
+  printf '%s\n' "$line" >>"$TEAM_DIR/events.log" || return 1
   # after the append: the event is judged at its own place in the log, whatever another seat writes at the same moment
   case "$task:$ev" in T-*:ILLEGAL_TRANSITION) ;; T-*:*) v=$(task_warn "$task" "$line"); [ -z "$v" ] || printf '%s\n' "$v" >>"$TEAM_DIR/events.log" ;; esac
 }

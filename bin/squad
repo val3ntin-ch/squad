@@ -1013,7 +1013,7 @@ log_event() { # <seat> <task> <EVENT> [detail...]
   mkdir -p "$TEAM_DIR"
   local d="$*"; d=${d//$'\n'/ }; d=${d//$'\r'/ }   # one event is one line: a text cannot add a forged event
   local line v; line="$(date '+%Y-%m-%d %H:%M:%S') $seat ${task:--} $ev${d:+ $d}"
-  printf '%s\n' "$line" >>"$TEAM_DIR/events.log"
+  printf '%s\n' "$line" >>"$TEAM_DIR/events.log" || return 1
   # after the append: the event is judged at its own place in the log, whatever another seat writes at the same moment
   case "$task:$ev" in T-*:ILLEGAL_TRANSITION) ;; T-*:*) v=$(task_warn "$task" "$line"); [ -z "$v" ] || printf '%s\n' "$v" >>"$TEAM_DIR/events.log" ;; esac
 }
@@ -1200,10 +1200,11 @@ task_state() { # <task> -> one "key value" line per field: the task folded from 
     E == "DISPATCH" && arg("round") != "" { round = arg("round") }
     E == "REASSIGNED" { rf = (($A in w) && w[$A]) ? $A : ""; split("", w); split("", q); rt = $(A + 2); next }   # <from> -> <to>; a copy that only waited is dropped
     E == "MERGE" { sb = ""; merged = $A }
-    E == "MERGE" || E == "WITHDRAWN" { split("", w); split("", q); rf = ""; open = 0; next }
+    E == "MERGE" || E == "WITHDRAWN" { split("", w); split("", q); split("", did); rf = ""; open = 0; next }
     E == "SENT_BACK" { sb = arg("from"); sbn = NR }
-    E == "DISPATCH" { open++; att[S] = t }
-    (E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && a == t && open > 0 { open-- }
+    E == "DISPATCH" { open++; att[S] = t; if (arg("id") != "") did[arg("id")] = 1 }
+    # a failure with an id ends the dispatch of that id, whatever the seat got after it; an older line ends the last attempt of the seat
+    (E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && open > 0 { x = arg("id"); if (x == "") { if (a == t) open-- } else if (x in did) { open--; delete did[x] } }
     (E == "APPROVE" || E == "CHANGES") && D ~ / / {
       h = arg("head"); if (S == l) lv = E " " h; if (index(revs, " " S " ")) rv[S] = E " head=" h " line=" NR }
     index(devs, " " S " ") {
@@ -2598,11 +2599,11 @@ tell_lead() { # <text>: squad's own message to the lead. False: not sent (SEAT_T
   seat_send message "$LEAD" "$1" 2>/dev/null
 }
 lead_line() { # <text>: tell the lead now; a line that is not sent is kept, and the watch sends it when the lead is free (lead_lines_tick). False: kept
-  local d="$TEAM_DIR/observer/.lead-lines"
   tell_lead "$1" && return 0
-  mkdir -p "$d" && put "$d/$(date +%s)-$$-$RANDOM" "$1"
+  lead_keep "$1"
   return 1
 }
+lead_keep() { local d="$TEAM_DIR/observer/.lead-lines"; mkdir -p "$d" && put "$d/$(date +%s)-$$-$RANDOM" "$1"; }   # <text>: a line for the lead that the watch sends (lead_lines_tick)
 
 review_file() { # <task> <round> <seat> -> the report of the seat's next review: no review is written over, and no file that another seat was given (two reviewers of one round)
   local f=$2 p o
@@ -2636,7 +2637,7 @@ REASSIGN_FROM=""
 
 # ---- the claim of a dispatch (050b): written before the first key, so a dispatch that comes second types nothing ----
 CLAIM="" CLAIM_SEAT="" CLAIM_TASK="" CLAIM_LOGGED=0   # this process's open claim; 1: its DISPATCH line is written
-REFUSED_WHY="" QUEUE_SINCE=0 CLAIM_TELL=0
+REFUSED_WHY="" QUEUE_SINCE=0
 
 claims_open() { # [<task>] -> "<id> <seat> <task> <1: a contract> <1: its DISPATCH is written> <owner>" for each claim that is not closed
   awk -v t="${1:-}" "$LEDGER_AWK"'
@@ -2653,8 +2654,17 @@ request_sent() { # <task> <seat> <line of events.log> <1: a contract>: after tha
     if (E == "DISPATCH") { k = (index($0, "contract=1") > 0) ? 1 : 0; if (k == c) f = 1 } else if (E ~ /^DISPATCH_(NOT_STARTED|FAILED)$/ && k == c) f = 0 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null
 }
 
+claim_gone() { # <id> <owner>: the process of the claim is gone; a process that started after the claim only has its number
+  local pid machine boot t
+  IFS=: read -r pid machine boot <<<"$2"
+  if owner_gone "$pid" "$machine" "$boot"; then return 0; fi
+  machine_id >/dev/null; [ "$machine" = "${MACHINE_ID% *}" ] && [[ "${1%%-*}" =~ ^[0-9]+$ ]] || return 1
+  t=$(ps -o etime= -p "$pid" 2>/dev/null | awk -F'[-:]' '{ s = $NF + 60 * $(NF - 1); if (NF > 2) s += 3600 * $(NF - 2); if (NF > 3) s += 86400 * $(NF - 3); print s }') || return 1
+  [ -n "$t" ] && [ $(( $(date +%s) - t )) -gt $(( ${1%%-*} + 60 )) ]
+}
+
 dispatch_refused() { # <task> <seat> <role> <line of events.log: the request> <1: a contract>: REFUSED_WHY. 0: free; 4: another dev has it; 5: a dispatch of it runs; 6: sent meanwhile
-  local h id s t c d o pid machine boot i
+  local h id s t c d o i
   if [ "$3" = dev ]; then
     h=$(task_holder "$1" "$2")
     if [ -n "$h" ] && [ "$h" != "$REASSIGN_FROM" ]; then REFUSED_WHY="it is with $h (one dev per task)"; return 4; fi
@@ -2664,9 +2674,8 @@ dispatch_refused() { # <task> <seat> <role> <line of events.log: the request> <1
     [ -n "$id" ] && [ "$id" != "$CLAIM" ] || continue
     if [ "$3" = dev ]; then i=$(seat_index "$s") && [ "${S_ROLE[$i]}" = dev ] || continue
     else [ "$s:$c" = "$2:$5" ] || continue; fi
-    IFS=: read -r pid machine boot <<<"$o"
-    if owner_gone "$pid" "$machine" "$boot"; then continue; fi   # the watch ends it
-    REFUSED_WHY="a dispatch of it to $s is under way (process $pid)"; return 5
+    if claim_gone "$id" "$o"; then continue; fi   # the watch ends it
+    REFUSED_WHY="a dispatch of it to $s is under way (process ${o%%:*})"; return 5
   done < <(claims_open "$1")
   if request_sent "$1" "$2" "$4" "$5"; then
     REFUSED_WHY="it was sent to $2 meanwhile"; return 6
@@ -2676,26 +2685,26 @@ dispatch_refused() { # <task> <seat> <role> <line of events.log: the request> <1
 claim_decide() { # <task> <seat> <role> <line of the request> <1: a contract>: 0: claimed (CLAIM); 1: withdrawn; 4, 5, 6: dispatch_refused
   if request_withdrawn "$1" "$4" "$2" "$5"; then return 1; fi
   dispatch_refused "$@" || return $?
-  CLAIM="$(date +%s)-$$" CLAIM_SEAT=$2 CLAIM_TASK=$1 CLAIM_LOGGED=0
-  log_event "$2" "$1" DISPATCH_SENDING "$([ "$5" = 0 ] || printf 'contract=1 ')intent=dispatch owner=$$:${MACHINE_ID% *}:${MACHINE_ID#* } id=$CLAIM"
+  CLAIM="$(date +%s)-$$-$RANDOM" CLAIM_SEAT=$2 CLAIM_TASK=$1 CLAIM_LOGGED=0
+  log_event "$2" "$1" DISPATCH_SENDING "$([ "$5" = 0 ] || printf 'contract=1 ')intent=dispatch owner=$$:${MACHINE_ID% *}:${MACHINE_ID#* } id=$CLAIM" || { CLAIM="" REFUSED_WHY="events.log could not be written"; return 7; }
 }
 
 queue_decide() { # <task> <seat> <role> <line of the request> <1: a contract> <why it waits>: the same, for the queue; QUEUE_SINCE: the place in the log
   if request_withdrawn "$1" "$4" "$2" "$5"; then return 1; fi
   dispatch_refused "${@:1:5}" || return $?
-  if awk -v s="$2" -v t="$1" -v n="$4" -v c="$5" "$LEDGER_AWK"'NR > n && D ~ / / && S == s && K == t { if (E == "DISPATCH_QUEUED") { if ((index($0, "contract=1") > 0) == c) f = 1 } else if (E ~ /^DISPATCH(_FAILED|_LOST|_DROPPED)?$/) f = 0 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null; then
+  if awk -v s="$2" -v t="$1" -v n="$4" -v c="$5" "$LEDGER_AWK"'NR > n && D ~ / / && S == s && K == t { if (E == "DISPATCH_QUEUED") { if ((index($0, "contract=1") > 0) == c) f = 1 } else if (E ~ /^DISPATCH_(FAILED|LOST|DROPPED)$/ || (E == "DISPATCH" && (index($0, "contract=1") > 0) == c)) f = 0 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null; then
     REFUSED_WHY="it waits for $2 already"; return 5
   fi
   reassign_commit "$2" "$1"
   QUEUE_SINCE=$(events_count)   # before the QUEUED line: a DISPATCH right after it still counts
-  log_event "$2" "$1" DISPATCH_QUEUED "$([ "$5" = 0 ] || printf 'contract=1 ')$6${CLAIM:+ id=$CLAIM}"
+  log_event "$2" "$1" DISPATCH_QUEUED "$([ "$5" = 0 ] || printf 'contract=1 ')$6${CLAIM:+ id=$CLAIM}" || { REFUSED_WHY="events.log could not be written"; return 7; }
   CLAIM=""
 }
 
 claim_fail() { # <why>: this process's claim ends; without its DISPATCH line nothing was sent
   [ -n "$CLAIM" ] || return 0
   # a queued delivery: the plain form ends the copy in the queue, also for a waiter that an older squad started
-  log_event "$CLAIM_SEAT" "$CLAIM_TASK" DISPATCH_FAILED "$1 id=$CLAIM$([ "$CLAIM_LOGGED" = 1 ] || [ "${SQUAD_DISPATCH_QUEUED:-0}" = 1 ] || printf ' sent=0')"
+  log_event "$CLAIM_SEAT" "$CLAIM_TASK" DISPATCH_FAILED "$1 id=$CLAIM$([ "$CLAIM_LOGGED" = 1 ] || [ "${SQUAD_DISPATCH_QUEUED:-0}" = 1 ] || printf ' sent=0')" || true
   CLAIM=""
 }
 
@@ -2705,33 +2714,44 @@ back_decide() { # <task> <seat> <line of the request> <1: a contract>: a queued 
   CLAIM=""
 }
 
-claim_end_decide() { # <task> <seat> <id> <1: its DISPATCH is written> <1: the seat works>: CLAIM_TELL=1: the lead must look. False: it is closed already
-  local later
-  CLAIM_TELL=0
-  claims_open "$1" | awk -v id="$3" '$1 == id { f = 1 } END { exit !f }' || return 1
-  # what the seat logged after the claim's DISPATCH: "mine" a newer DISPATCH of the task, or its answer; "other" a newer DISPATCH of another task
-  later=$(awk -v s="$2" -v t="$1" -v id="$3" "$LEDGER_AWK"'
+claim_end_decide() { # <task> <seat> <id> <1: the seat works>: ends a claim whose process is gone, from the log as it is now. False: it is closed already
+  local s t c d o later end="stopped halfway (its process ended" again
+  read -r _ s t c d o < <(claims_open "$1" | awk -v id="$3" '$1 == id') || return 1
+  # after the claim: "over": the lead withdrew the task, moved it away from the seat, or it is merged; after its DISPATCH: "mine": the seat got
+  # it again or answered; "other": it got another task
+  later=$(awk -v s="$2" -v t="$1" -v id="$3" -v l="$LEAD" "$LEDGER_AWK"'
+    K == t && E == "DISPATCH_SENDING" && arg("id") == id { in_ = 1; next }
+    !in_ { next }
+    K == t && (E == "MERGE" || (S == l && (E == "WITHDRAWN" || (E == "REASSIGNED" && $A == s)))) { r = "over"; exit }
     S != s { next }
     E == "DISPATCH" && K == t && arg("id") == id { on = 1; next }
     !on { next }
     K == t && E ~ /^(DISPATCH|DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|HEAVY_START)$/ { r = "mine"; exit }
     K != t && E == "DISPATCH" { r = "other" }
     END { print r }' "$TEAM_DIR/events.log" 2>/dev/null) || true
-  if [ "$4" = 0 ]; then log_event "$2" "$1" DISPATCH_FAILED "its process stopped before the send id=$3 sent=0"; CLAIM_TELL=1
-  elif [ "$later" = mine ] || [ "$5:$later" = 1: ]; then log_event "$2" "$1" DISPATCH_SENT "repaired=1 id=$3"   # it arrived, or a newer one did: nothing to end
-  else log_event "$2" "$1" DISPATCH_FAILED "its process stopped at the send id=$3"; CLAIM_TELL=1; fi
+  again="Check the seat first; if it does not have the task, send it again: squad dispatch $2 $1$([ "$c" = 0 ] || printf ' --contract')."
+  # the line for the lead is on disk before the claim is closed: a watch that stops in between tells it twice, never not at all
+  case "$d:$later:$4" in
+    0:over:*) log_event "$2" "$1" DISPATCH_FAILED "its process stopped before the send id=$3 sent=0" ;;
+    1:over:*|1:mine:*) log_event "$2" "$1" DISPATCH_SENT "repaired=1 id=$3" ;;   # nothing to end, or it arrived
+    0:*) lead_keep "[squad] the dispatch of $1 to $2 $end before the send). $again"
+      log_event "$2" "$1" DISPATCH_FAILED "its process stopped before the send id=$3 sent=0" ;;
+    1::1) lead_keep "[squad] the dispatch of $1 to $2 $end at the send), and $2 works now: look that it works on $1. If it does not, send it again: squad dispatch $2 $1$([ "$c" = 0 ] || printf ' --contract')."
+      log_event "$2" "$1" DISPATCH_SENT "repaired=1 id=$3" ;;
+    *) lead_keep "[squad] the dispatch of $1 to $2 $end at the send). $again"
+      log_event "$2" "$1" DISPATCH_FAILED "its process stopped at the send id=$3" ;;
+  esac
 }
 
 claims_tick() { # a dispatch whose process is gone: its claim ends and the lead is told; squad sends nothing again by itself (val3ntin-ch, 1 Dec 2026)
-  local id s t c d o pid machine boot works
+  local id s t c d o now told=0
   while read -r id s t c d o <&3; do
-    IFS=: read -r pid machine boot <<<"$o"
-    owner_gone "$pid" "$machine" "$boot" || continue
-    works=0; [ "$d" = 0 ] || [ "$(seat_now "$s" </dev/null)" != busy ] || works=1
-    transact "$t" claim_end_decide "$s" "$id" "$d" "$works" || continue
-    [ "$CLAIM_TELL" = 1 ] || continue
-    lead_line "[squad] the dispatch of $t to $s stopped halfway (its process ended$([ "$d" = 1 ] || printf ' before the send')). Check the seat first; if it does not have the task, send it again: squad dispatch $s $t$([ "$c" = 0 ] || printf ' --contract')." </dev/null || true
+    claim_gone "$id" "$o" || continue
+    now=$(seat_now "$s" </dev/null)   # a call of herdr: before the lock
+    [ "$now" != unknown ] || continue   # herdr did not answer: the next tick
+    if transact "$t" claim_end_decide "$s" "$id" "$([ "$now" = busy ] && echo 1 || echo 0)"; then told=1; fi
   done 3< <(claims_open)
+  [ "$told" = 0 ] || lead_lines_tick </dev/null || true
 }
 
 cmd_dispatch() {
@@ -2857,7 +2877,7 @@ cmd_dispatch() {
     if request_withdrawn "$task" "$since" "$seat" "$contract"; then return 1; fi
     reassign_commit "$seat" "$task"; rm -f "$TEAM_DIR/seats/$seat.note"
     [ "$role" != reviewer ] || put "$TEAM_DIR/seats/$seat.review" "$task $rfile"   # its verdict reads this report
-    log_event "$seat" "$task" DISPATCH "$([ "$contract" = 1 ] && printf 'contract=1 ')round=$round${model:+ model=$model} $tag id=$CLAIM"
+    log_event "$seat" "$task" DISPATCH "$([ "$contract" = 1 ] && printf 'contract=1 ')round=$round${model:+ model=$model} $tag id=$CLAIM" || return 1
     CLAIM_LOGGED=1
   }
   # one look decides, logs and sends; a screen that is being drawn, or one failed answer of herdr, is asked again, 5 times at most
@@ -2930,15 +2950,18 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
   contract=$(request_kind "$@")
   mkdir -p "$TEAM_DIR/seats/$seat.pending"
   # one step against a withdrawal (cmd_done): a QUEUED line after it would give the task a holder again
-  local rc=0
+  # the request is on disk before its QUEUED line: a process that dies at any point from here leaves a file that report_lost_requests finds
+  local rc=0 rank req; case "$task" in CANDIDATE-*) rank=0 ;; *) rank=2 ;; esac   # a candidate goes before task tests and contracts (ticket 047a); 1<time> is the file of an older squad
+  req="$TEAM_DIR/seats/$seat.pending/$rank$(date +%s%N 2>/dev/null | tr -dc 0-9 | cut -c1-19)-$$-$task"
+  printf '%s\0' "squad-request ${asked:-$(events_count)}" "$@" >"$req"
   transact "$task" queue_decide "$seat" "$role" "${asked:-$(events_count)}" "$contract" "waits for $seat to be free ($SEAT_NOW)" || rc=$?
+  [ "$rc" = 0 ] || rm -f "$req"
   case "$rc" in 0) ;; 1) die "not sent: $task, $WITHDRAWN_WHY meanwhile." ;; *) die "not sent: $task, $REFUSED_WHY." ;; esac
   since=$QUEUE_SINCE
   (
     set +e
-    case "$task" in CANDIDATE-*) rank=0 ;; *) rank=2 ;; esac   # a candidate goes before task tests and contracts (ticket 047a); 1<time> is the file of an older squad
-    me=$(exec sh -c 'echo "$PPID"'); mine="$TEAM_DIR/seats/$seat.pending/$rank$(date +%s%N 2>/dev/null | tr -dc 0-9 | cut -c1-19)-$me-$task"
-    printf '%s\0' "squad-request ${asked:-$since}" "$@" >"$mine"; lockd="$TEAM_DIR/seats/$seat.dispatching"   # the request, NUL-separated: after a restart the lead is told (report_lost_requests)
+    me=$(exec sh -c 'echo "$PPID"'); mine=${req##*/}; mine="$TEAM_DIR/seats/$seat.pending/${mine%%-*}-$me-$task"
+    mv "$req" "$mine" 2>/dev/null; lockd="$TEAM_DIR/seats/$seat.dispatching"   # the request, NUL-separated: after a restart the lead is told (report_lost_requests)
     place() { # my file: found by my number, because 'squad queue' moves it by renaming it. False: it is gone, or no longer names me
       local f k
       for k in 1 2 3; do   # a look at a folder in which a file is renamed at that moment can miss it
@@ -3001,6 +3024,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
     tell_lead "[squad] $task waited $((DISPATCH_QUEUE_WAIT / 60)) min for $seat (${st:-$SEAT_NOW}${held_by:+: $held_by}) and was not sent." || keep=1
   ) >>"$log" 2>&1 </dev/null &
   disown $! 2>/dev/null || true
+  for a in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e "$req" ] || break; sleep 0.1; done   # the waiter has taken the request over: until then this process owns it
   case "$SEAT_NOW" in
     dialog) say "$seat shows a dialog or a question: $task waits and is sent when it is answered (queued; log: ${log#"$REPO"/})." ;;
     limit) say "$seat is at its usage limit: $task waits and is sent when the limit is over (queued; log: ${log#"$REPO"/})." ;;
@@ -4656,9 +4680,10 @@ team_has_work() { # a task is open (a dispatch with no merge or withdrawal after
       if (E == "HEAVY_START") { run[S] = (K ~ /^CANDIDATE-/); next }
       if (E == "HEAVY_END") { run[S] = 0; next }
       if (K ~ /^CANDIDATE-/) next
-      if (E == "DISPATCH") { open[K]++; att[S] = K }
-      else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && a == K && (K in open)) { if (--open[K] < 1) delete open[K] }
-      else if (E == "MERGE" || E == "WITHDRAWN") delete open[K] }
+      id = arg("id")
+      if (E == "DISPATCH") { open[K]++; att[S] = K; if (id != "") did[id] = K }
+      else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && (K in open) && (id == "" ? a == K : (id in did) && did[id] == K)) { delete did[id]; if (--open[K] < 1) delete open[K] }
+      else if (E == "MERGE" || E == "WITHDRAWN") { delete open[K]; for (id in did) if (did[id] == K) delete did[id] } }
     END { for (t in open) exit 0; if (lock) for (s in run) if (run[s]) exit 0; exit 1 }' "$TEAM_DIR/events.log" 2>/dev/null
 }
 
@@ -4677,7 +4702,7 @@ observe_tick() {
   # (the marks too: the merge that closed the last task is no "new event" for the next pass)
   # ticket 033: a timed pass needs a work event since the last pass (hive: 43 passes in 14 h in which nothing happened).
   # The watch's own lines and the observer's are no work; a stall the watch finds is a mark above and brings a pass.
-  local work; work=$(awk "$LEDGER_AWK"'D ~ / / && E !~ /^(OBSERVE|IDLE|STALLED|ILLEGAL_TRANSITION|SEAT_[A-Z_]+)$/ { n++ } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
+  local work; work=$(awk "$LEDGER_AWK"'D ~ / / && E !~ /^(OBSERVE|IDLE|STALLED|ILLEGAL_TRANSITION|DISPATCH_(SENDING|SENT|UNSENT)|SEAT_[A-Z_]+)$/ { n++ } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
   if ! team_has_work; then [ "$last" = 0 ] || { echo "$now" >"$dir/.last-pass"; echo "${marks:-0}" >"$dir/.last-marks"; echo "$work" >"$dir/.last-work"; }; return 0; fi
   prev=$(cat "$dir/.last-marks" 2>/dev/null || echo 0)
   if [ "$last" = 0 ]; then due="first pass"
@@ -4718,8 +4743,9 @@ cmd_watch() {
   if [ -n "$RELEASE" ]; then self="$RELEASE/bin/squad"; else watch_self; fi; sum=$(watch_sum); csum=$(cksum <"$TEAM_DIR/team.conf" 2>/dev/null || true)
   [ "$observe" = 1 ] || [ "$once" = 1 ] || ui_reset   # a new strip (squad up, a herdr restart): send herdr everything again; one check (--once) leaves the running strip's folder
   while :; do
+    [ "$observe" = 1 ] || claims_tick || true   # before anything that acts on an open task (a restarted seat gets its task typed)
     watch_once
-    [ "$observe" = 1 ] || { watchdog_tick || true; ui_sync || true; report_lost_requests || true; claims_tick || true; }
+    [ "$observe" = 1 ] || { watchdog_tick || true; ui_sync || true; report_lost_requests || true; }
     [ "$observe" = 0 ] || observe_tick
     [ "$once" = 1 ] && return 0
     sleep "${SQUAD_WATCH_POLL:-20}"
