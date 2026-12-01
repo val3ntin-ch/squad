@@ -4034,6 +4034,7 @@ check "050a (review): an install that cannot get the lock says who holds it, and
 mkdir -p "$tmp/b41"; printf '#!/bin/sh\n"%s" "$@"; r=$?\ncase "$r $*" in "0 "*"rev-parse"*"refs/tags/v1.11.1") echo x >>"%s" ;; esac\nexit $r\n' "$(command -v git)" "$tmp/tag41" >"$tmp/b41/git"; chmod +x "$tmp/b41/git"
 cur40=$(cat "$sh40/current/.tag"); ( export PATH="$tmp/b41:$PATH"; "$q40" _install-release "$sh40" v1.11.1 >"$tmp/o40" 2>&1 ) & w40=$!
 k=0; until [ "$(wc -l 2>/dev/null <"$tmp/tag41" || echo 0)" -ge 2 ] || [ "$k" -ge 120 ]; do k=$((k + 1)); sleep 0.25; done   # both looks at the tag are done: next it waits for the lock
+check "050a (CodeRabbit): the installer made both looks at the tag before the next step" test "$(wc -l <"$tmp/tag41" | tr -d ' ')" -ge 2
 # another install of the release ends meanwhile, and its tag goes away
 cp -R "$sh40/v1.11.0" "$sh40/v1.11.1"; printf 'v1.11.1\n' >"$sh40/v1.11.1/.tag"; git -C "$sh40/repo.git" tag -d v1.11.1 >/dev/null; rm -f "$sh40/.install.lock"
 r40=0; wait "$w40" || r40=$?
