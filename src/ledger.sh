@@ -29,6 +29,15 @@ usage_tag() { # "u=<Claude 5h %>/<7d %> c=<Codex 5h %>/<7d %>" for cost lines (e
   printf '%s' "$out"
 }
 
+transact() { # <decide> [args]: one move of a task: the lock, the decision, its lines. False: the decision said no
+  # the decision calls no herdr and no git, does not sleep, and returns where others die
+  local rc=0
+  mutex "$TEAM_DIR/.withdraw.lock"   # the name of ticket 031: a program of an older release waits for it too
+  "$@" || rc=$?
+  rm -f "$TEAM_DIR/.withdraw.lock"
+  return "$rc"
+}
+
 # ---- the task ledger: the one reader of events.log (ticket 039) ---------------------------------
 # A line is "<date> <time> <seat> <task> <EVENT> [k=v...]", or, before 13 Nov 2026, the same with no date.
 # LEDGER_AWK is the only code that knows that: every reader runs it first and uses S, K, E and arg().
@@ -36,5 +45,10 @@ LEDGER_AWK='
 function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = $4 ""; E = $5; A = 6 } else { D = $1; S = $2; K = $3 ""; E = $4; A = 5 } }
 function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
 { lp() }'
+# The open intents, for LEDGER_AWK readers: sending["<seat> <task>"] = the id (<process>-<number>) of a DISPATCH_QUEUED line
+# with intent=dispatch, and the option of its dispatch. The seat's next DISPATCH event for the task ends it.
+LEDGER_INTENTS='
+E == "WITHDRAWN" || E == "MERGE" { for (x in sending) if (substr(x, index(x, " ") + 1) == K) delete sending[x] }
+E ~ /^DISPATCH/ && E != "DISPATCH_DROPPED" { if (arg("intent") == "dispatch") sending[S " " K] = arg("id") (arg("contract") == 1 ? " --contract" : ""); else delete sending[S " " K] }'
 
 events_count() { if [ -f "$TEAM_DIR/events.log" ]; then wc -l <"$TEAM_DIR/events.log" | tr -d ' '; else echo 0; fi; }

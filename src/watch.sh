@@ -18,6 +18,17 @@ lead_lines_tick() { # the kept lines, oldest first; the first that is not sent e
   done
 }
 
+intents_tick() { # a dispatch whose process died between its intent and its send: the intent ends and the lead is told; squad sends nothing again
+  local seat task id
+  while read -r seat task id; do
+    if [ -z "$id" ] || kill -0 "${id%%-*}" 2>/dev/null || ! transact intent_end "$seat" "$task" "$id"; then continue; fi
+    lead_line "[squad] the dispatch of $task to $seat stopped before it was sent (its process is gone). Check the seat first; if it does not have the task, send it again: squad dispatch $seat $task${id#"${id%% *}"}. (Notification: first finish what you were doing.)" || true
+  done <<<"$(open_intents)"
+}
+intent_end() { # <seat> <task> <id>: in transact: another watch, or a new dispatch, can have ended it meanwhile
+  grep -qxF -- "$*" <<<"$(open_intents)" && log_event "$1" "$2" DISPATCH_FAILED "its process ended before the send"
+}
+
 # squad watch — the live board in the team tab, refreshed every 20 s:
 #   plan usage · progress of the whole goal · every task with its state and
 #   owner · every seat's state and the last event.
@@ -324,7 +335,7 @@ notices_tick_1() {
          D !~ / / { next }
          K == t && E == "CANDIDATE" { mine = $0; sub(/.*tasks=/, "", mine); mine = " " mine " " }   # a candidate: its tasks
          NR <= n { next }
-         { disp = (E == "DISPATCH" || E == "DISPATCH_QUEUED") }
+         { disp = (E == "DISPATCH" || (E == "DISPATCH_QUEUED" && arg("intent") == "")) }   # an intent is no dispatch yet
          S == l && K == t && E != "ILLEGAL_TRANSITION" && E != "QUEUE_FIRST" { f = 1 }   # a warning, or a move in a queue, is no action
          t ~ /^CANDIDATE-/ {
            if (S == l && E == "CANDIDATE") f = 1
@@ -490,7 +501,7 @@ watchdog_tick() {
       wait=$(awk "$LEDGER_AWK"'D ~ / / {
           if (K ~ /^CANDIDATE-/ && E == "DISPATCH") { open[K] = NR }
           if (K ~ /^CANDIDATE-/ && (E == "PASS" || E == "FAIL")) { delete open[K]; ended = NR }
-          if (K ~ /^T-/ && E ~ /^(DISPATCH|DISPATCH_QUEUED|DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK|MERGE|BLOCKED)$/) { e[K] = E; at[K] = NR } }
+          if (K ~ /^T-/ && arg("intent") == "" && E ~ /^(DISPATCH|DISPATCH_QUEUED|DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK|MERGE|BLOCKED)$/) { e[K] = E; at[K] = NR } }
         END { held = 0; for (c in open) if (open[c] > held) held = open[c]
           for (t in e) if (e[t] ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK)$/ && !(e[t] == "APPROVE" && held > at[t])) printf "%s %s ", t, e[t] }' "$TEAM_DIR/events.log" 2>/dev/null)
       key="$mk/stall-$last"
@@ -696,7 +707,7 @@ cmd_watch() {
   [ "$observe" = 1 ] || [ "$once" = 1 ] || ui_reset   # a new strip (squad up, a herdr restart): send herdr everything again; one check (--once) leaves the running strip's folder
   while :; do
     watch_once
-    [ "$observe" = 1 ] || { watchdog_tick || true; ui_sync || true; report_lost_requests || true; }
+    [ "$observe" = 1 ] || { watchdog_tick || true; ui_sync || true; report_lost_requests || true; intents_tick || true; }
     [ "$observe" = 0 ] || observe_tick
     [ "$once" = 1 ] && return 0
     sleep "${SQUAD_WATCH_POLL:-20}"
