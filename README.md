@@ -81,7 +81,7 @@ Each repository's team runs in its own herdr session, named after the repository
 | `squad doctor` | Checks what is installed. |
 | `squad permissions` | Once per machine: Claude Code's status line, and the Codex rules for the squad commands its seats run. |
 
-Used by the agents (you do not need them): `squad dispatch`, `squad done`, `squad heavy`, `squad candidate`, `squad merge`, `squad notify`, `squad seen`, `squad consult`, `squad decisions`, `squad state`, `squad git`, `squad herdr`, `squad session-id`, `squad seat-hook`.
+Used by the agents (you do not need them): `squad dispatch`, `squad queue`, `squad done`, `squad heavy`, `squad candidate`, `squad merge`, `squad notify`, `squad seen`, `squad consult`, `squad decisions`, `squad state`, `squad git`, `squad herdr`, `squad session-id`, `squad seat-hook`.
 
 `init`, `new` and `config` accept `--preset NAME`. `-h` or `--help` as the first argument of any command prints the help and does nothing else (`squad herdr` passes it on to herdr).
 
@@ -373,7 +373,7 @@ Add a `planner` seat (and a `critic` seat, GPT) to team.conf, then `squad start-
 - The cheap seats collect the evidence and watch; the expensive seat only decides.
 - Failing work never reaches the review.
 - Tasks own named files, so devs never collide; the brief names the consumers, so a change does not break a neighbour unseen.
-- One heavy run at a time, through `squad heavy`: first come, first served, with an owner and a time limit. Parallel full runs on one machine make every run slower and turn slow tests into false failures.
+- One heavy run at a time, through `squad heavy`: the tester's run first, then first come, first served, with an owner and a time limit. Parallel full runs on one machine make every run slower and turn slow tests into false failures.
 - Findings are written per class, and a fix round from round 4 runs on the stronger model.
 - The lead reacts to events instead of polling. squad tells it when a seat finishes or gets into trouble.
 
@@ -396,7 +396,8 @@ Claude asks once whether to trust a new repository. `squad up` starts one seat, 
 | "squad: <seat> does not stay up" | With `seat_restart on`: squad restarted the seat 3 times in one hour and stopped. Read its pane, fix the cause, then run `squad up`. |
 | "squad: check <seat>'s options" | With `seat_restart on`: squad restarted the seat and still cannot see its squad options in its process. Read its pane; `squad up` after you close its agent starts it with its options. |
 | "an agent named … is already running" | Another team runs in this herdr session. Each repository needs its own: run `squad up` from outside herdr. |
-| `squad heavy` waits a long time | `squad heavy --status` names the owner and the queue. A lock whose process is gone is cleared by the next caller. Each wait is in `events.log`: `HEAVY_WAIT` when it starts, and `waited=<seconds>s` in the run's `HEAVY_START`. |
+| `squad heavy` waits a long time | `squad heavy --status` names the owner and the queue. A lock whose process is gone is cleared by the next caller. Each wait is in `events.log`: `HEAVY_WAIT` when it starts, and `waited=<seconds>s` in the run's `HEAVY_START`. The tester's run goes before waiting dev runs. |
+| A seat is idle and its dispatches wait | `squad queue <seat>` lists them. `squad queue <seat> first <ID>` moves one to the front (the lead). A dispatch that gives up after its time logs `DISPATCH_FAILED still busy …` with what kept the seat busy: its heavy run, its place in the heavy queue, or background work of its open task. |
 | `squad candidate` says the number is used | One number is one commit. Build the candidate again with the next free number, which the message names. |
 | An agent lost track | Tell it to read `.team/PROTOCOL.md` and its role file again. |
 | A seat rejects `--effort` | Check the levels your Claude Code accepts with `claude --help`, and change the seat line. |
