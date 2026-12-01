@@ -1,5 +1,5 @@
 # 050 · Step A: modules in the shape of step C, and one transaction for each task move
-Status: Approved (val3ntin-ch, 1 Dec 2026, "yes to all"); 050a merged, 050b in review, 050c and 050d open
+Status: Approved (val3ntin-ch, 1 Dec 2026, "yes to all"); 050a merged, 050b in review; 050c and 050d move to 048
 Size: L — split: 050a modules (M); 050b transaction and dispatch (M); 050c merge repair (S); 050d pure core (M)
 
 ## Goal
@@ -36,8 +36,8 @@ is found and repaired from the log. This removes most of the race class (10 of 7
   `gates`, `dispatch`, `heavy`, `candidate`, `plan`, `watch`, `read`, `release`, `main`.
 - 050a only moves text (the proof: the sorted function bodies of the old and the new file are equal).
 - 050b: `transact <decide> [args]`: the lock of 031 (`mutex`, one for the team, at its path `.withdraw.lock`), the decision
-  on the log as it is then, the append. `DISPATCH` gets `id=` at its end; before it the log gets an intent (`DISPATCH_QUEUED
-  sending id=… intent=dispatch`), which `LEDGER_AWK` hides from every reader: `squad state` prints as today. An intent
+  on the log as it is then, the append. the `DISPATCH` of a direct dispatch gets `id=` at its end; before it the log gets an intent (`DISPATCH_QUEUED
+  sending id=… intent=dispatch`), which `LEDGER_AWK` hides from each of its readers (`squad metrics` and the raw log show it): `squad state` prints as today. An intent
   ends by its own id, or when the lead withdraws the task. Old lines stay valid.
 - 050c: `squad merge` writes its intent (candidate, commit) before it moves the branch.
 - 050d: what crosses a seam becomes text records; the nested functions `held`, `sent` and `kv` move out first.
@@ -64,6 +64,8 @@ is found and repaired from the log. This removes most of the race class (10 of 7
   so the second item of "Done when" says "before its `DISPATCH` line"; it said "before its send".
 - 1 Dec 2026, late evening ("allapproved"): 050c and 050d are not built in bash; they are built in TypeScript (048), which starts
   after 050b merges. Until then a `squad merge` killed halfway is repaired by hand, as on main.
+- Known limits of 050b: a line that a full disk cuts (the decision says no, the cut line can still hold the task); a killed dispatch that its
+  parent has not collected counts as running; a dispatch that fails late can end a newer one of the same task and seat, as on main.
 
 ## Assumptions & open questions
 - Assumed: `bin/squad` stays in the repository as the joined file, because a linked install runs it from a checkout.

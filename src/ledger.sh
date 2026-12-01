@@ -43,10 +43,11 @@ transact() { # <decide> [args]: one move of a task: the lock, the decision, its 
 # LEDGER_AWK is the only code that knows that: every reader runs it first and uses S, K, E and arg().
 LEDGER_AWK='
 function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = $4 ""; E = $5; A = 6 } else { D = $1; S = $2; K = $3 ""; E = $4; A = 5 }
-  if (E ~ /^DISPATCH_(QUEUED|FAILED)$/ && arg("intent") != "") { IK = K; K = "-"; E = "INTENT" } }
+  hid = (E ~ /^DISPATCH_(QUEUED|FAILED)$/ && arg("intent") != ""); if (hid) { IK = K; K = "-"; E = "-" } }
 function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
 { lp() }
-E == "INTENT" { if (arg("intent") == "dispatch") sending[arg("id")] = S " " IK; else delete sending[arg("id")]; next }'
+hid { if (arg("contract") == 1) asks[arg("id")] = 1
+  if (arg("intent") == "dispatch") sending[arg("id")] = S " " IK; else delete sending[arg("id")]; next }'
 # An intent (a dispatch that has not sent yet) is no event of its task: LEDGER_AWK skips it, and keeps sending[<id>] = "<seat> <task>".
 # This ends it at its DISPATCH, and at a withdrawal by the lead (-v l).
 LEDGER_INTENTS='

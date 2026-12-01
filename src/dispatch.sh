@@ -183,8 +183,8 @@ cmd_dispatch() {
   if [ "$deferred" = 1 ]; then   # the contract follows: queued for the tester, sent when its run ends
     log_event "$seat" "$task" CONTRACT_DEFERRED "the tester was in a run"
     local tq; tq=$(first_role tester)
-    # a contract request already waiting, or sent since this dispatch began (or the contract written): no second one
-    if [ -f "$TEAM_DIR/reports/$task-contract.md" ] || awk -v s="$tq" -v t="$task" -v l="$LEAD" -v n="$since" "$LEDGER_AWK"'D ~ / / && S == l && K == t && E == "WITHDRAWN" { q = 0 } D ~ / / && S == s && K == t { if (E == "DISPATCH_QUEUED") q = 1; else if (E == "DISPATCH") q = (NR > n && arg("contract") == 1); else if (E ~ /^DISPATCH_(DROPPED|FAILED|LOST|NOT_STARTED)$/) q = 0 } END { exit !q }' "$TEAM_DIR/events.log" 2>/dev/null; then :
+    # a contract request already waiting, being sent, or sent since this dispatch began (or the contract written): no second one
+    if [ -f "$TEAM_DIR/reports/$task-contract.md" ] || awk -v s="$tq" -v t="$task" -v l="$LEAD" -v n="$since" "$LEDGER_AWK$LEDGER_INTENTS"'D ~ / / && S == l && K == t && E == "WITHDRAWN" { q = 0 } D ~ / / && S == s && K == t { if (E == "DISPATCH_QUEUED") q = 1; else if (E == "DISPATCH") q = (NR > n && arg("contract") == 1); else if (E ~ /^DISPATCH_(DROPPED|FAILED|LOST|NOT_STARTED)$/) q = 0 } END { for (x in sending) if ((x in asks) && sending[x] == s " " t) q = 1; exit !q }' "$TEAM_DIR/events.log" 2>/dev/null; then :
     elif ! ( SQUAD_DISPATCH_SINCE=$since SQUAD_DISPATCH_QUEUED=0 SQUAD_CONTRACT_DEFERRED=0 "$SQUAD_HOME/bin/squad" dispatch "$(first_role tester)" "$task" --contract ) >/dev/null 2>&1 && ! request_withdrawn "$task" "$since" "$tq" 1; then
       say "squad dispatch: the contract for $task could not be sent to $(first_role tester); send it: squad dispatch $(first_role tester) $task --contract"
       lead_line "[squad] the contract for $task was not sent to $(first_role tester): send it again (squad dispatch $(first_role tester) $task --contract)." || true
@@ -232,7 +232,7 @@ dispatch_free() { # <seat> <task> <line of events.log> <1: a contract> <1: --rea
       holders)   # one dev per task (ticket 033)
         for h in $a $b; do [ "$dev" = 0 ] || [ "$h" = "$1" ] || [ -n "$REASSIGN_FROM" ] || REASSIGN_FROM=$h; done
         [ -z "$REASSIGN_FROM" ] || [ "$5" = 1 ] || MOVE_WHY="$2 is with $REASSIGN_FROM (its dispatch has no DONE or BLOCKED yet): one dev per task. Not sent. To move the task: squad dispatch $1 $2 --reassign, and tell $REASSIGN_FROM to stop." ;;
-      sending) if [ "$b" != "$INTENT" ] && [ "$(proc_id "${b%%-*}")" = "$b" ]; then MOVE_RUNS=1; MOVE_WHY="${MOVE_WHY:-a dispatch of $2 to $a runs now. Not sent. If it hangs: squad done $LEAD $2 WITHDRAWN.}"; fi ;;
+      sending) if [ "$b" != "$INTENT" ] && proc_runs "$b"; then MOVE_RUNS=1; MOVE_WHY="${MOVE_WHY:-a dispatch of $2 to $a runs now (process ${b%%-*}). Not sent. If it hangs, end that process.}"; fi ;;
       gone) MOVE_WHY="not sent: $2, $a${b:+ $b} meanwhile." ;;
       sent) MOVE_WHY="not sent: $2, sent to $1 by another dispatch meanwhile." ;;
     esac

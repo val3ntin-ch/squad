@@ -21,7 +21,7 @@ lead_lines_tick() { # the kept lines, oldest first; the first that is not sent e
 intents_tick() { # a dispatch whose process died between its intent and its send: the intent ends and the lead is told; squad sends nothing again
   local seat task id
   while read -r id seat task; do   # in a subshell: a lock that stays ends this look, not the watch
-    [ -z "$id" ] || [ "$(proc_id "${id%%-*}")" = "$id" ] || ( SQUAD_MUTEX_TRIES=${SQUAD_MUTEX_TRIES:-25}; transact intent_end "$id" "$seat" "$task" ) || true
+    [ -z "$id" ] || proc_runs "$id" || ( SQUAD_MUTEX_TRIES=${SQUAD_MUTEX_TRIES:-25}; transact intent_end "$id" "$seat" "$task" ) || true
   done <<<"$(open_intents)"
 }
 intent_end() { # <id> <seat> <task>: in transact: another watch, or a new dispatch, can have ended it meanwhile

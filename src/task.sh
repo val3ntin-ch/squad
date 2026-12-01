@@ -170,7 +170,7 @@ task_state() { # <task> [<seat> <line of events.log> <1: a contract>] -> one "ke
       print "task " t; print "state " ((t in st) ? st[t] : "new"); print "last " last; print "last_at " lastd; print "open " (open > 0 ? open : 0)
       print "holders" hs; print "lead " lv; for (s in rv) print "reviewer " s " " rv[s]
       if (me != "") {
-        for (x in sending) { split(sending[x], sx, " "); if (sx[2] == t && (sx[1] == me || index(devs, " " sx[1] " ") && index(devs, " " me " "))) print "sending " sx[1], x }
+        for (x in sending) { split(sending[x], sx, " "); if ((sx[2] "") == (t "") && ((sx[1] "") == (me "") || index(devs, " " sx[1] " ") && index(devs, " " me " "))) print "sending " sx[1], x }
         if (gone != "") print "gone " gone; if (sent) print "sent" }
       print "round " round; print "batch " batch; print "sent_back " (sb != "" ? sb " " sbn : ""); print "merged " merged }' "$log"
 }
