@@ -629,7 +629,7 @@ team_has_work() { # a task is open (a dispatch with no merge or withdrawal after
   # a dispatch that failed or did not start (the seat's next event) closes what that attempt opened, not another seat's dispatch
   local lock=0; [ ! -L "$HEAVY_DIR/lock" ] || lock=1
   awk -v lock="$lock" "$LEDGER_AWK"'D ~ / / {
-      a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/) att[S] = ""   # a finding of the watch about the seat is not the next event of the seat
+      a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$|DISPATCH_(SENDING|SENT|UNSENT)$)/) att[S] = ""   # a finding of the watch about the seat is not the next event of the seat
       if (E == "HEAVY_START") { run[S] = (K ~ /^CANDIDATE-/); next }
       if (E == "HEAVY_END") { run[S] = 0; next }
       if (K ~ /^CANDIDATE-/) next
@@ -696,7 +696,7 @@ cmd_watch() {
   [ "$observe" = 1 ] || [ "$once" = 1 ] || ui_reset   # a new strip (squad up, a herdr restart): send herdr everything again; one check (--once) leaves the running strip's folder
   while :; do
     watch_once
-    [ "$observe" = 1 ] || { watchdog_tick || true; ui_sync || true; report_lost_requests || true; }
+    [ "$observe" = 1 ] || { watchdog_tick || true; ui_sync || true; report_lost_requests || true; claims_tick || true; }
     [ "$observe" = 0 ] || observe_tick
     [ "$once" = 1 ] && return 0
     sleep "${SQUAD_WATCH_POLL:-20}"

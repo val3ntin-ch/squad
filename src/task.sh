@@ -53,6 +53,9 @@ open|blocked                             *:SENT_BACK                     =
 *                                        reviewer:APPROVE                =
 *                                        reviewer:BLOCKED                =
 *                                        tester:BLOCKED                  =
+*                                        *:DISPATCH_SENDING              =
+*                                        *:DISPATCH_SENT                 =
+*                                        *:DISPATCH_UNSENT               =
 *                                        *:DISPATCH_QUEUED               =
 *                                        *:DISPATCH_FAILED               =
 *                                        *:DISPATCH_DROPPED              =
@@ -112,6 +115,16 @@ task_diagram() { # the moves of TASK_TABLE as a Mermaid diagram (README)
   printf '  merged --> [*]\n'
 }
 
+transact() { # <task> <decision> [args...]: one task move: the lock, the decision on the log as it is now, its lines (050b, ADR 0001)
+  # the decision calls no herdr, no git and no sleep, and returns its answer: it never ends the process. The lock file is the one of a
+  # withdrawal (031), so a waiter that an older squad started is kept out too.
+  local rc=0
+  mutex "$TEAM_DIR/.withdraw.lock"
+  "$2" "$1" "${@:3}" || rc=$?
+  rm -f "$TEAM_DIR/.withdraw.lock"
+  return "$rc"
+}
+
 task_guards() { # <role> <EVENT> <task>: run the guards the table names for this event
   local g; for g in $(awk -v e="$1:$2" '$2 == e && NF > 3 { print $4 }' <<<"$TASK_TABLE" | sort -u); do "$g" "$3"; done
 }
@@ -140,9 +153,9 @@ task_state() { # <task> -> one "key value" line per field: the task folded from 
     E == "CANDIDATE_FAIL" && arg("task") == t { sb = K; sbn = NR }
     E == "CANDIDATE" { x = $0; sub(/.*tasks=/, "", x); if (index(" " x " ", " " t " ")) batch = K }
     K == t { step(t, (S in role) ? role[S] : "?") }
-    {   a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/) att[S] = "" }
+    {   a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$|DISPATCH_(SENDING|SENT|UNSENT)$)/) att[S] = "" }
     K != t { next }
-    E != "ILLEGAL_TRANSITION" { last = E; lastd = D }
+    E !~ /^(ILLEGAL_TRANSITION|DISPATCH_(SENDING|SENT|UNSENT))$/ { last = E; lastd = D }
     E == "DISPATCH" && arg("round") != "" { round = arg("round") }
     E == "REASSIGNED" { rf = (($A in w) && w[$A]) ? $A : ""; split("", w); split("", q); rt = $(A + 2); next }   # <from> -> <to>; a copy that only waited is dropped
     E == "MERGE" { sb = ""; merged = $A }

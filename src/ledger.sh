@@ -32,8 +32,11 @@ usage_tag() { # "u=<Claude 5h %>/<7d %> c=<Codex 5h %>/<7d %>" for cost lines (e
 # ---- the task ledger: the one reader of events.log (ticket 039) ---------------------------------
 # A line is "<date> <time> <seat> <task> <EVENT> [k=v...]", or, before 13 Nov 2026, the same with no date.
 # LEDGER_AWK is the only code that knows that: every reader runs it first and uses S, K, E and arg().
+# A claim of a dispatch (050b): DISPATCH_SENDING id= opens it; DISPATCH_SENT, DISPATCH_FAILED, DISPATCH_NOT_STARTED, DISPATCH_QUEUED and
+# DISPATCH_DROPPED with its id close it; a DISPATCH_FAILED whose last word is sent=0 is read as DISPATCH_UNSENT.
 LEDGER_AWK='
-function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = $4 ""; E = $5; A = 6 } else { D = $1; S = $2; K = $3 ""; E = $4; A = 5 } }
+function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = $4 ""; E = $5; A = 6 } else { D = $1; S = $2; K = $3 ""; E = $4; A = 5 }
+  if (E == "DISPATCH_FAILED" && $NF == "sent=0") E = "DISPATCH_UNSENT" }   # nothing was sent (050b): it ends its own claim, never an earlier dispatch
 function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
 { lp() }'
 

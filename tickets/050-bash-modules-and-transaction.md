@@ -39,6 +39,23 @@ is found and repaired from the log. This removes most of the race class (10 of 7
   takes the place of `.withdraw.lock`. `DISPATCH` stays the line it is; before it the log gets an intent as extra
   fields at the end of an event line (`id=`, `intent=`), and the state `sending` stays inside the program: `squad
   state` prints as today. Old lines stay valid.
+- 050b, technical choices (1 Dec 2026):
+  - The lock keeps its file `.team/.withdraw.lock`: a waiter that an older squad started takes the same one. `transact` is the only code
+    that takes it. A decision returns its reason; it does not end the process while it holds the lock.
+  - The claim comes before the first key: `transact` writes `<seat> <task> DISPATCH_SENDING id=<n> intent=dispatch owner=<pid machine boot>`
+    before the `/clear`, so a dispatch that loses the race types nothing into the winner's seat. It is refused when another dev holds the
+    task or a live claim of it exists (for a tester or a reviewer: a live claim of the same seat and kind).
+  - `DISPATCH` gets `id=<n>` at its end; after the prompt is sent, `DISPATCH_SENT id=<n>` closes the claim. Each other way out closes it too.
+  - A claim that ends before its `DISPATCH` is `DISPATCH_FAILED sent=0 id=<n> <why>`. `LEDGER_AWK` gives it to its readers as
+    `DISPATCH_UNSENT`, so it never ends an earlier dispatch of the same task that was sent.
+    A queued delivery that fails writes the plain form: it ends the copy in the queue, also for a waiter that an older squad started.
+  - A process that ends by a signal or a crash leaves its claim open; only a refusal closes it. An old claim whose seat logged something later
+    for the task (a newer `DISPATCH`, an answer) is closed with no effect; a seat that works on a task sent later is no proof.
+  - Known limits after a rollback to an older squad, with these lines in the log: its contract check takes a `DISPATCH_SENDING` for a hand-out, a
+    `DISPATCH_FAILED ... sent=0` ends an earlier dispatch of the same seat and task (as a failed look at the seat did before 050b), `DISPATCH_SENT`
+    counts as the seat's next event (an attempt that did not start stays open), and its `--check` prints UNKNOWN for the two new events.
+  - The watch ends an open claim whose process is gone (the same proof as a left-over lock, `mutex_dead`), in both gaps: before `DISPATCH`
+    (`sent=0`) and between `DISPATCH` and `DISPATCH_SENT` (the lead is told to look at the seat first, as with a lost request).
 - 050c: `squad merge` writes its intent (candidate, commit) before it moves the branch.
 - 050d: what crosses a seam becomes text records; the nested functions `held`, `sent` and `kv` move out first.
 - Each part: test first, one dual review, one fix round, one verifier (val3ntin-ch, 30 Nov 2026). Each part is its

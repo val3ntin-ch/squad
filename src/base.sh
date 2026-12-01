@@ -124,15 +124,19 @@ machine_id() { # "<machine> <boot>": not the network name, which changes with th
   printf '%s\n' "$MACHINE_ID"
 }
 
+owner_gone() { # <process> <machine> <boot>: it is certain that the process is gone
+  local me; me=$(machine_id); [ "$2" = "${me% *}" ] || return 1
+  # only "no such process" says gone: a sandbox refuses the look at a process that lives
+  # another boot says gone only when both are known: a Codex sandbox on macOS cannot read it ("-")
+  case "$3:${me#* }" in -:*|*:-) false ;; *) [ "$3" != "${me#* }" ] ;; esac || { ! me=$(LC_ALL=C kill -0 "$1" 2>&1) && case "$me" in *"No such process"*) true ;; *) false ;; esac; }
+}
+
 mutex_dead() { # <path> -> the claim, when it is left over: its process is gone or from before a restart (this machine), or it has no owner (an older squad) and is older than a minute
-  local c="" pid machine boot me
+  local c="" pid machine boot
   if [ ! -d "$1" ]; then c=$(cat "$1" 2>/dev/null) || return 1; fi
   read -r pid machine boot _ <<<"$c" || true
   if [[ "${pid:-}" =~ ^[0-9]+$ ]] && [ -n "${boot:-}" ]; then
-    me=$(machine_id); [ "$machine" = "${me% *}" ] || return 1
-    # only "no such process" says gone: a sandbox refuses the look at a process that lives
-    # another boot says gone only when both are known: a Codex sandbox on macOS cannot read it ("-")
-    case "$boot:${me#* }" in -:*|*:-) false ;; *) [ "$boot" != "${me#* }" ] ;; esac || { ! me=$(LC_ALL=C kill -0 "$pid" 2>&1) && case "$me" in *"No such process"*) true ;; *) false ;; esac; } || return 1
+    owner_gone "$pid" "$machine" "$boot" || return 1
   else [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1; fi
   printf '%s.' "$c"
 }

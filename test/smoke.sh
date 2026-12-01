@@ -3535,7 +3535,7 @@ printf 'seat lead claude lead -\nseat dev-a claude dev -\nupgrade off\n' >.team/
 # a dispatch: a seat that may not be typed into gets no key; the task is queued, with the state in its line
 printf 'x\n' >.team/reports/T-451-contract.md
 disp45() { MOCK_AGENTS=$(ag45 idle "$1") on45 "$2" env SQUAD_DISPATCH_QUEUE_WAIT=1 "$squad" dispatch dev-a "$3" 2>&1 || true; end45 "$3" || true; }
-held45() { grep -q " dev-a $1 DISPATCH_QUEUED waits for dev-a to be free ($2)\$" .team/events.log && ! typed45 dev-a; }   # <task> <state>
+held45() { grep -q " dev-a $1 DISPATCH_QUEUED waits for dev-a to be free ($2)\( id=[0-9-]*\)\{0,1\}\$" .team/events.log && ! typed45 dev-a; }   # <task> <state>
 reset_log; disp45 idle "$menu45" T-451 >/dev/null; check "045: dialog: a dispatch is queued with the state, and no key is typed" held45 T-451 dialog
 reset_log; at45 dev-a
 o45=$(MOCK_AGENTS=$(ag45 idle idle) MOCK_PANE_TEXT=$free45 SQUAD_DISPATCH_QUEUE_WAIT=3 "$squad" dispatch dev-a T-452 2>&1 || true); sleep 5
@@ -3566,7 +3566,7 @@ check "045: a dialog that opens after the last look leaves no DISPATCH that fail
 reset_log; READ45='3 99 Where?\n❯ 1. Here\n  2. There' d45 T-472
 check "045: a dialog that opens before it queues the task, with no DISPATCH" sh -c "grep -q ' dev-a T-472 DISPATCH_QUEUED .*(dialog)' .team/events.log && ! grep -q ' dev-a T-472 DISPATCH round' .team/events.log && ! grep -q 'agent prompt dev-a Task' '$MOCK_LOG'"
 rc45=0; n45; MOCK_AGENTS=$(ag45 idle idle) SQUAD_DISPATCH_QUEUED=1 READ45='3 99 Where?\n❯ 1. Here\n  2. There' on45 "$free45" "$squad" dispatch dev-a T-474 >/dev/null 2>&1 || rc45=$?
-check "045: a queued delivery goes back to its waiter (exit 75), with no DISPATCH and no failure" sh -c "[ $rc45 = 75 ] && ! grep -qE ' dev-a T-474 DISPATCH' .team/events.log"
+check "045: a queued delivery goes back to its waiter (exit 75), with no DISPATCH and no failure" sh -c "[ $rc45 = 75 ] && ! grep -qE ' dev-a T-474 DISPATCH(_FAILED| round)' .team/events.log && grep -q ' dev-a T-474 DISPATCH_QUEUED waits again for dev-a (dialog) id=' .team/events.log"
 reset_log; READ45='3 3 Loading' d45 T-475
 check "045: starting: one look at a screen that is being drawn does not fail the dispatch" log_has "agent prompt dev-a Task T-475"
 reset_log; LIST45=5 d45 T-476
@@ -3724,7 +3724,7 @@ check "031 (CodeRabbit): and its lock is free" test ! -e .team/.withdraw.lock
 printf 'x\n' >.team/reports/T-318-contract.md
 sed "s/^  seat_may_type \"\$1\" \"\$2\" || return 2/  [ \"\$1\" != task ] || { '$(printf '%s' "$squad" | sed 's/[&|\/]/\\&/g')' done lead T-318 WITHDRAWN >\/dev\/null 2>\&1; SEAT_NOW=dialog; return 2; }\n&/" "$here/../bin/squad" >"$tmp/sd31/bin/squad"
 reset_log; MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 "$tmp/sd31/bin/squad" dispatch dev-a T-318 >"$tmp/o31" 2>&1 || true
-check "031 (review): a withdrawal before a refused last look queues nothing" sh -c "grep -q ' lead T-318 WITHDRAWN' .team/events.log && grep -q 'withdrawn' '$tmp/o31' && ! grep -q ' dev-a T-318 DISPATCH' .team/events.log"
+check "031 (review): a withdrawal before a refused last look queues nothing" sh -c "grep -q ' lead T-318 WITHDRAWN' .team/events.log && grep -q 'withdrawn' '$tmp/o31' && ! grep -qE ' dev-a T-318 DISPATCH(_QUEUED| round)' .team/events.log && grep -qE ' dev-a T-318 DISPATCH_FAILED withdrawn id=[0-9-]+ sent=0$' .team/events.log"
 # withdrawn between the look at a busy seat and the QUEUED line
 printf 'x\n' >.team/reports/T-320-contract.md
 sed "s/^  contract=\$(request_kind \"\$@\")/  '$(printf '%s' "$squad" | sed 's/[&|\/]/\\&/g')' done lead T-320 WITHDRAWN >\/dev\/null 2>\&1\n&/" "$here/../bin/squad" >"$tmp/sd31/bin/squad.2"; cp "$tmp/sd31/bin/squad" "$tmp/sd31/bin/squad.3"; cat "$tmp/sd31/bin/squad.2" >"$tmp/sd31/bin/squad"
@@ -4079,6 +4079,150 @@ mkdir -p "$tmp/xdg40/squad/.git"
 check "040 (verifier): install.sh does not install into a clone of a repository" sh -c "! XDG_DATA_HOME='$tmp/xdg40' SQUAD_BIN_DIR='$tmp/xdg40/bin' '$rel/install.sh' >'$tmp/o40' 2>&1 && grep -q 'move it away' '$tmp/o40' && test ! -e '$tmp/xdg40/squad/current'"
 check "040: a checkout has no release to leave: squad upgrade says what to run" sh -c "'$squad' upgrade v1.0.0 2>&1 | grep -q install.sh"
 unset XDG_DATA_HOME SQUAD_BIN_DIR
+
+# ---- 050b: the claim of a dispatch, and the transaction of a task move ----
+cd "$tmp"; "$squad" new p50 >/dev/null 2>&1; cd p50; reset_log; rm -f "$tmp/state"
+printf 'seat lead claude lead -\nseat dev-a claude dev -\nseat dev-b claude dev -\nseat tester claude tester -\nupgrade off\n' >.team/team.conf
+"$squad" up >/dev/null 2>&1 || true
+A50='{"result":{"agents":[{"name":"dev-a","agent_status":"idle"},{"name":"dev-b","agent_status":"idle"},{"name":"tester","agent_status":"idle"},{"name":"lead","agent_status":"idle"}]}}'
+P50='Claude Code
+✻ Working… (esc to interrupt)
+❯ '
+l50=.team/events.log; : >>"$l50"
+c50() { printf 'x\n' >".team/reports/$1-contract.md"; }
+d50() { MOCK_AGENTS=$A50 MOCK_PANE_TEXT=$P50 SQUAD_MODEL_WAIT=0 SQUAD_DISPATCH_WAIT=3 "$squad" dispatch "$@"; }
+n50() { grep -cE "$1" "$l50" || true; }
+bad50=""
+for r in $(seq 1 25); do
+  t=T-5$(printf '%03d' "$r"); c50 "$t"; from=$(wc -l <"$l50" | tr -d ' '); p50=""; : >"$tmp/o50"; reset_log
+  for k in 1 2 3 4 5 6 7 8; do ( SQUAD_DISPATCH_SINCE=$from d50 "dev-$([ $((k % 2)) = 0 ] && echo a || echo b)" "$t" >>"$tmp/o50" 2>&1 ) & p50="$p50 $!"; done
+  ok50=0; for k in $p50; do ! wait "$k" || ok50=$((ok50 + 1)); done
+  [ "$ok50 $(n50 " $t DISPATCH round=") $(n50 " $t DISPATCH_QUEUED") $(grep -c 'agent prompt .*Task '"$t" "$MOCK_LOG") $(grep -c 'agent prompt dev-. /clear' "$MOCK_LOG")" = "1 1 0 1 1" ] || bad50="$bad50 $t:$ok50/$(n50 " $t DISPATCH round=")"
+done
+check "050b: 8 dispatches of one task to 2 seats at once, 25 times: one DISPATCH, the others are refused and type nothing ($bad50)" test -z "$bad50"
+check "050b: the refusal says why" grep -qE 'not sent: T-5025, (it is with dev-|a dispatch of it to dev-|it was sent to dev-)|T-5025 is with dev-' "$tmp/o50"
+check "050b: no lock stays" test ! -e .team/.withdraw.lock
+check "050b: each claim is closed: the claim, DISPATCH with its id, DISPATCH_SENT" test "$(awk '$5 == "DISPATCH_SENDING" || $5 == "DISPATCH" || $5 == "DISPATCH_SENT" { for (i = 6; i <= NF; i++) if ($i ~ /^id=/) c[$i] = c[$i] $5 " " } END { for (x in c) print c[x] }' "$l50" | sort | uniq -c | sed 's/^ *//')" = "25 DISPATCH_SENDING DISPATCH DISPATCH_SENT "
+check "050b: squad state --check has nothing to report" sh -c "'$squad' state --check | grep -vE '^COUNT' | grep -q . && exit 1; exit 0"
+check "050b: squad state prints the state as before: no word of a claim" sh -c "'$squad' state T-5001 | grep -qx 'last DISPATCH' && '$squad' state T-5001 | grep -qx 'state open' && ! '$squad' state T-5001 | grep -q SENDING"
+c50 T-5108; MOCK_AGENTS='{"result":{"agents":[]}}' MOCK_FAIL_PROMPT=dev-a SQUAD_MODEL_WAIT=0 "$squad" dispatch dev-a T-5108 >/dev/null 2>&1 || true
+check "050b: a dispatch that is refused after its claim closes it with its reason" test "$(n50 ' dev-a T-5108 DISPATCH_FAILED could not reach dev-a \(stopped\)\. id=[0-9-]+ sent=0$')" = 1
+# the seat's own task again, after its DISPATCH: it goes out (a claim ends with its send)
+check "050b: the holder gets its task again" sh -c "true; $(declare -f d50); A50='$A50' P50='$P50' squad='$squad'; h=\$(grep -oE ' dev-. T-5001 DISPATCH ' '$l50' | cut -d' ' -f2); d50 \$h T-5001"
+# killed before the send: the watch ends the claim, the lead is told, the task is free
+kill50='kill -9 "$(sed -n "s/.* owner=\([0-9]*\):.*/\1/p" .team/events.log | tail -1)"'
+c50 T-5101; MOCK_ON_PROMPT="case \"\$4\" in /clear) $kill50 ;; esac" d50 dev-a T-5101 >/dev/null 2>&1 || true
+check "050b: a dispatch killed before its send leaves an open claim" test "$(n50 ' T-5101 DISPATCH_SENDING ')$(n50 ' T-5101 DISPATCH round')$(n50 ' T-5101 DISPATCH_FAILED')" = 100
+reset_log; MOCK_AGENTS=$A50 MOCK_PANE_TEXT='❯ ' "$squad" watch --once >/dev/null 2>&1 || true
+check "050b: the watch ends it with DISPATCH_FAILED, once, and says that nothing was sent" test "$(n50 ' dev-a T-5101 DISPATCH_FAILED its process stopped before the send id=.* sent=0$')" = 1
+check "050b: the lead is told what to do" grep -q 'agent prompt lead .*dispatch of T-5101 to dev-a stopped halfway.*squad dispatch dev-a T-5101' "$MOCK_LOG"
+reset_log; MOCK_AGENTS=$A50 MOCK_PANE_TEXT='❯ ' "$squad" watch --once >/dev/null 2>&1 || true
+check "050b: and only once" sh -c "! grep -q 'T-5101' '$MOCK_LOG' && test \"\$(grep -c ' T-5101 DISPATCH_FAILED' $l50)\" = 1"
+check "050b: the task is as it was before, and free" sh -c "'$squad' state T-5101 | grep -qx 'state new' && '$squad' state T-5101 | grep -qx 'holders'"
+check "050b: squad sent nothing again by itself" test "$(n50 ' T-5101 DISPATCH round')" = 0
+check "050b: another dev can get it now" d50 dev-b T-5101
+# killed between the DISPATCH line and the end of the send
+c50 T-5102; MOCK_ON_PROMPT="case \"\$4\" in /*) ;; *) $kill50 ;; esac" d50 dev-a T-5102 >/dev/null 2>&1 || true
+check "050b: a dispatch killed at its send has its DISPATCH line and no DISPATCH_SENT" test "$(n50 ' T-5102 DISPATCH round')$(n50 ' T-5102 DISPATCH_SENT')" = 10
+cp "$l50" "$tmp/l50"; reset_log; MOCK_AGENTS=$A50 MOCK_PANE_TEXT='❯ ' "$squad" watch --once >/dev/null 2>&1 || true
+check "050b: the watch ends it as a failed send, and the lead is told to look at the seat" sh -c "grep -qE ' dev-a T-5102 DISPATCH_FAILED its process stopped at the send id=[0-9-]+\$' $l50 && grep -q 'agent prompt lead .*T-5102 to dev-a stopped halfway.*Check the seat first' '$MOCK_LOG'"
+cp "$tmp/l50" "$l50"; reset_log; MOCK_AGENTS=${A50/\"dev-a\",\"agent_status\":\"idle\"/\"dev-a\",\"agent_status\":\"working\"} "$squad" watch --once >/dev/null 2>&1 || true
+check "050b: but a seat that works on it keeps it: the claim is closed as sent" sh -c "grep -q ' dev-a T-5102 DISPATCH_SENT repaired=1 id=' $l50 && ! grep -q ' T-5102 DISPATCH_FAILED' $l50 && ! grep -q 'stopped halfway' '$MOCK_LOG'"
+# a send that fails before DISPATCH never ends the dispatch that the same seat has
+c50 T-5103; d50 dev-a T-5103 >/dev/null 2>&1; MOCK_ON_PROMPT="case \"\$4\" in /clear) $kill50 ;; esac" d50 dev-a T-5103 >/dev/null 2>&1 || true
+MOCK_AGENTS=$A50 MOCK_PANE_TEXT='❯ ' "$squad" watch --once >/dev/null 2>&1 || true
+check "050b: a second dispatch that died before its send leaves the first one as it was" sh -c "grep -q ' dev-a T-5103 DISPATCH_FAILED .* sent=0\$' $l50 && '$squad' state T-5103 | grep -qx 'state open' && '$squad' state T-5103 | grep -qx 'holders dev-a' && '$squad' state T-5103 | grep -qx 'open 1'"
+# a live claim holds; a claim of a process on another machine is never ended
+c50 T-5104; printf '%s dev-a T-5104 DISPATCH_SENDING intent=dispatch owner=%s:%s id=1-1\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$$" "$("$squad" _machine | tr ' ' ':')" >>"$l50"
+check "050b: a live claim refuses another dev, with its process" sh -c "$(declare -f d50); A50='$A50' P50='$P50' squad='$squad'; d50 dev-b T-5104 2>&1 | grep -q 'a dispatch of it to dev-a is under way (process $$)'"
+MOCK_AGENTS=$A50 "$squad" watch --once >/dev/null 2>&1 || true
+check "050b: and the watch leaves it" test "$(n50 ' T-5104 DISPATCH_FAILED')" = 0
+c50 T-5105; printf '%s dev-a T-5105 DISPATCH_SENDING intent=dispatch owner=99999999:other-machine:1 id=1-2\n' "$(date '+%Y-%m-%d %H:%M:%S')" >>"$l50"
+MOCK_AGENTS=$A50 "$squad" watch --once >/dev/null 2>&1 || true
+check "050b: a claim of another machine is left" test "$(n50 ' T-5105 DISPATCH_FAILED')" = 0
+# the lock is never held during a call of herdr: another task moves while a send takes 5 s
+c50 T-5106; ( MOCK_PROMPT_SLEEP=5 d50 dev-a T-5106 >/dev/null 2>&1 ) & s50=$!
+k=0; until grep -q ' T-5106 DISPATCH_SENDING' "$l50" || [ "$k" -ge 40 ]; do k=$((k + 1)); sleep 0.25; done; sleep 1; t0=$(date +%s)
+"$squad" "done" lead T-5107 WITHDRAWN >/dev/null 2>&1 || true; t1=$(date +%s)
+check "050b: a slow send (5 s a call) does not delay another task's move ($((t1 - t0)) s)" test $((t1 - t0)) -lt 4 -a "$(n50 ' lead T-5107 WITHDRAWN')" = 1
+wait "$s50" || true
+# a claim is no hand-out: the contract still comes first
+printf '%s dev-a T-5109 DISPATCH_SENDING intent=dispatch owner=1:x:1 id=1-3\n%s dev-a T-5109 DISPATCH_FAILED x id=1-3 sent=0\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(date '+%Y-%m-%d %H:%M:%S')" >>"$l50"
+check "050b: a claim that sent nothing is no hand-out: a dev still needs the contract" sh -c "$(declare -f d50); A50='$A50' P50='$P50' squad='$squad'; d50 dev-a T-5109 2>&1 | grep -q 'no contract for T-5109 yet'"
+# a queued delivery that is withdrawn after its claim closes it
+c50 T-5110; MOCK_ON_PROMPT="case \"\$4\" in /clear) '$squad' done lead T-5110 WITHDRAWN ;; esac" SQUAD_DISPATCH_QUEUED=1 d50 dev-a T-5110 >/dev/null 2>&1 || true
+check "050b: a withdrawn queued delivery closes its claim" test "$(n50 ' dev-a T-5110 DISPATCH_DROPPED withdrawn id=')" = 1
+check "050b: no claim stays open but the two that the test wrote" test "$(awk '{ id = ""; for (i = 6; i <= NF; i++) if ($i ~ /^id=/) id = $i } $5 == "DISPATCH_SENDING" { o[id] = 1 } $5 ~ /^DISPATCH_(SENT|FAILED|QUEUED|DROPPED)$/ { delete o[id] } END { for (x in o) print x }' "$l50" | sort | tr '\n' ' ')" = "id=1-1 id=1-2 "
+# the closing lines are no event of the seat: what did not start is still closed by its DISPATCH_NOT_STARTED
+c50 T-5111; MOCK_AGENTS=$A50 MOCK_PANE_TEXT='❯ ' SQUAD_MODEL_WAIT=0 SQUAD_DISPATCH_WAIT=2 "$squad" dispatch dev-a T-5111 >/dev/null 2>&1 || true
+check "050b: a dispatch that did not start leaves nothing open" sh -c "grep -q ' dev-a T-5111 DISPATCH_NOT_STARTED' $l50 && '$squad' state T-5111 | grep -qx 'open 0' && '$squad' state T-5111 | grep -qx 'state new'"
+sed '/^cmd=\${1:-help}/,$d' "$here/../bin/squad" >"$tmp/lib50"; mkdir -p "$tmp/w50"; grep ' T-5111 ' "$l50" >"$tmp/w50/events.log"
+lib50() { bash -c 'set -euo pipefail; . "$1"; find_repo; load_conf; HEAVY_DIR=/nonexistent; TEAM_DIR=$2; "${@:3}"' _ "$tmp/lib50" "$@"; }   # <team folder> <function> [args...]
+check "050b: and the observer sees no work in it" refuses lib50 "$tmp/w50" team_has_work
+check "050b: a claim that is closed already is not closed again" refuses lib50 "$tmp/w50" transact T-5111 claim_end_decide dev-a "$(sed -n 's/.* DISPATCH_SENT id=//p' "$tmp/w50/events.log")" 1 0
+check "050b: and nothing is written" test "$(grep -c DISPATCH_FAILED "$tmp/w50/events.log")" = 0
+# a decision that refuses, and a process that dies in it, leave no lock that stays
+check "050b: after all of it the lock is free" test ! -e .team/.withdraw.lock
+
+# ---- 050b (review) ----
+n50b() { printf '%s ' "$(date '+%Y-%m-%d %H:%M:%S')" >>"$l50"; printf '%s\n' "$*" >>"$l50"; }   # <event line without its date>
+w50() { MOCK_AGENTS=${1:-$A50} MOCK_PANE_TEXT='❯ ' "$squad" watch --once >/dev/null 2>&1 || true; }   # [<agents>]: one tick
+B50=${A50/\"dev-a\",\"agent_status\":\"idle\"/\"dev-a\",\"agent_status\":\"working\"}
+term50=${kill50/-9/-TERM}
+st50() { "$squad" state "$1" | grep -qx "$2"; }   # <task> <line>
+# a signal leaves the claim for the watch, as kill -9 does
+c50 T-5201; MOCK_ON_PROMPT="case \"\$4\" in /clear) $term50; sleep 1 ;; esac" d50 dev-a T-5201 >/dev/null 2>&1 || true
+c50 T-5202; MOCK_ON_PROMPT="case \"\$4\" in /*) ;; *) $term50; sleep 1 ;; esac" d50 dev-b T-5202 >/dev/null 2>&1 || true
+check "050b (review): a dispatch stopped by TERM leaves its claim open" test "$(n50 ' T-520[12] DISPATCH_SENDING')$(n50 ' T-520[12] DISPATCH_(FAILED|SENT)')" = 20
+reset_log; w50
+check "050b (review): the watch ends both and tells the lead" test "$(n50 ' T-5201 DISPATCH_FAILED .* sent=0$')$(n50 ' T-5202 DISPATCH_FAILED its process stopped at the send')$(grep -c 'agent prompt lead .*stopped halfway' "$MOCK_LOG")" = 112
+# the end of an old claim never touches what came after it
+c50 T-5203; MOCK_ON_PROMPT="case \"\$4\" in /*) ;; *) $kill50 ;; esac" d50 dev-a T-5203 >/dev/null 2>&1 || true
+d50 dev-a T-5203 >/dev/null 2>&1; reset_log; w50
+check "050b (review): an old claim's end leaves the newer dispatch of the same seat" sh -c "grep -q ' T-5203 DISPATCH_SENT repaired=1 id=' $l50 && ! grep -q ' T-5203 DISPATCH_FAILED' $l50 && ! grep -q 'T-5203 to dev-a stopped' '$MOCK_LOG'"
+check "050b (review): and its holder" st50 T-5203 'holders dev-a'
+c50 T-5204; MOCK_ON_PROMPT="case \"\$4\" in /*) ;; *) $kill50 ;; esac" d50 dev-a T-5204 >/dev/null 2>&1 || true
+n50b dev-a T-5204 DONE x; reset_log; w50
+check "050b (review): nor a claim whose seat has answered meanwhile" sh -c "! grep -q ' T-5204 DISPATCH_FAILED' $l50 && ! grep -q 'T-5204' '$MOCK_LOG' && '$squad' state T-5204 | grep -qx 'state built'"
+c50 T-5205; c50 T-5206; MOCK_ON_PROMPT="case \"\$4\" in /*) ;; *) $kill50 ;; esac" d50 dev-a T-5205 >/dev/null 2>&1 || true
+d50 dev-a T-5206 >/dev/null 2>&1; reset_log; w50 "$B50"
+check "050b (review): a seat that works on another task, sent later, is no proof" sh -c "grep -q ' T-5205 DISPATCH_FAILED its process stopped at the send' $l50 && grep -q 'T-5205 to dev-a stopped halfway' '$MOCK_LOG'"
+# a delivery that goes back, withdrawn at that moment: no new QUEUED line, so no holder
+mkdir -p "$tmp/sd50/bin"; cp -R "$here/../templates" "$here/../presets" "$tmp/sd50/"
+sed "s/dialog:1|limit:1|busy:1|unknown:1) /&'$(printf '%s' "$squad" | sed 's/[&|\/]/\\&/g')' done lead T-5207 WITHDRAWN >\/dev\/null 2>\&1; /" "$here/../bin/squad" >"$tmp/sd50/bin/squad"; chmod +x "$tmp/sd50/bin/squad"
+c50 T-5207; n50b dev-a T-5207 DISPATCH_QUEUED waits for dev-a to be free '(busy)'; rm -f "$tmp/pane50"; r50=0
+MOCK_AGENTS=$A50 MOCK_PANE_FILE="$tmp/pane50" MOCK_PANE_TEXT='❯ ' MOCK_ON_PROMPT="printf '%s\n' 'Where?' '❯ 1. Here' '  2. There' >'$tmp/pane50'" SQUAD_MODEL_WAIT=0 SQUAD_DISPATCH_WAIT=2 SQUAD_DISPATCH_QUEUED=1 "$tmp/sd50/bin/squad" dispatch dev-a T-5207 >/dev/null 2>&1 || r50=$?; rm -f "$tmp/pane50"
+check "050b (review): a withdrawal while a delivery goes back leaves no holder ($r50)" sh -c "grep -q ' lead T-5207 WITHDRAWN' $l50 && ! grep -q ' T-5207 DISPATCH_QUEUED waits again' $l50 && grep -q ' T-5207 DISPATCH_DROPPED withdrawn id=' $l50 && '$squad' state T-5207 | grep -qx holders"
+# a queued delivery that fails before its DISPATCH frees the queue's copy, and only that
+c50 T-5208; n50b dev-a T-5208 DISPATCH_QUEUED waits for dev-a to be free '(busy)'
+MOCK_AGENTS='{"result":{"agents":[]}}' MOCK_FAIL_PROMPT=dev-a SQUAD_MODEL_WAIT=0 SQUAD_DISPATCH_QUEUED=1 "$squad" dispatch dev-a T-5208 >/dev/null 2>&1 || true
+check "050b (review): a queued delivery that fails says so in the form that an older waiter reads" sh -c "grep -qE ' dev-a T-5208 DISPATCH_FAILED could not reach .* id=[0-9-]+\$' $l50 && '$squad' state T-5208 | grep -qx holders"
+# a deferred contract that was sent by hand meanwhile: no second one, and the lead is not told to send it
+f50=$(wc -l <"$l50" | tr -d ' '); n50b tester T-5209 DISPATCH contract=1 round=1; reset_log
+MOCK_AGENTS=${A50/\"tester\",\"agent_status\":\"idle\"/\"tester\",\"agent_status\":\"working\"} MOCK_PANE_TEXT=$P50 SQUAD_MODEL_WAIT=0 SQUAD_DISPATCH_WAIT=3 SQUAD_DISPATCH_SINCE=$f50 "$squad" dispatch dev-a T-5209 >"$tmp/o50" 2>&1 || true
+check "050b (review): a contract sent by hand meanwhile is not asked for again" sh -c "grep -q ' dev-a T-5209 CONTRACT_DEFERRED' $l50 && ! grep -q 'contract for T-5209' '$MOCK_LOG' && ! grep -q 'could not be sent' '$tmp/o50' && ! grep -q ' tester T-5209 DISPATCH_QUEUED' $l50"
+# the queue takes one request: 8 at once, for 2 seats and for 1
+q50() { local p="" k f; f=$(wc -l <"$l50" | tr -d ' '); for k in 1 2 3 4 5 6 7 8; do ( MOCK_AGENTS='{"result":{"agents":[{"name":"dev-a","agent_status":"working"},{"name":"dev-b","agent_status":"working"},{"name":"lead","agent_status":"idle"}]}}' SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_QUEUE_WAIT=120 SQUAD_DISPATCH_SINCE=$f "$squad" dispatch "$([ "$2" = 2 ] && [ $((k % 2)) = 0 ] && echo dev-b || echo dev-a)" "$1" >>"$tmp/o50" 2>&1 ) & p="$p $!"; done; for k in $p; do wait "$k" || true; done; }
+: >"$tmp/o50"; c50 T-5210; q50 T-5210 2; c50 T-5211; q50 T-5211 1; "$squad" "done" lead T-5210 WITHDRAWN >/dev/null 2>&1 || true; "$squad" "done" lead T-5211 WITHDRAWN >/dev/null 2>&1 || true   # ends the waiters
+check "050b (review): 8 requests for 2 busy seats at once: one waits" test "$(n50 ' T-5210 DISPATCH_QUEUED')" = 1
+check "050b (review): 8 requests for 1 busy seat at once: one waits, and the others say so" test "$(n50 ' T-5211 DISPATCH_QUEUED')$(grep -c 'not sent: T-5211, it waits for dev-a already' "$tmp/o50")" = 17
+f50=$(wc -l <"$l50" | tr -d ' '); c50 T-5212; n50b dev-a T-5212 DISPATCH_QUEUED x; n50b dev-a T-5212 DISPATCH_LOST x
+( MOCK_AGENTS=$B50 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_QUEUE_WAIT=1 SQUAD_DISPATCH_SINCE=$f50 "$squad" dispatch dev-a T-5212 >/dev/null 2>&1 ) || true
+check "050b (review): a request that was lost does not count as waiting" test "$(n50 ' T-5212 DISPATCH_QUEUED')" = 2
+# a tester: the contract and the test of one task are two things; the same one twice is refused
+own50="$$:$("$squad" _machine | tr ' ' ':')"; n50b tester T-5213 DISPATCH_SENDING contract=1 intent=dispatch owner="$own50" id=1-4
+check "050b (review): a live claim of the contract refuses a second contract request" sh -c "$(declare -f d50); A50='$A50' P50='$P50' squad='$squad'; d50 tester T-5213 --contract 2>&1 | grep -q 'a dispatch of it to tester is under way'"
+check "050b (review): and not the test" d50 tester T-5213
+# a queued delivery against a live claim waits on; after the DISPATCH it is dropped
+n50b dev-a T-5214 DISPATCH_SENDING intent=dispatch owner="$own50" id=1-5; c50 T-5214; r50=0; SQUAD_DISPATCH_QUEUED=1 d50 dev-a T-5214 >/dev/null 2>&1 || r50=$?
+check "050b (review): a queued delivery against a live claim goes back to its waiter, and types nothing" test "$r50$(n50 ' T-5214 DISPATCH( |_FAILED|_QUEUED)')" = 750
+c50 T-5215; f50=$(wc -l <"$l50" | tr -d ' '); n50b dev-a T-5215 DISPATCH round=1; r50=0; SQUAD_DISPATCH_SINCE=$f50 SQUAD_DISPATCH_QUEUED=1 d50 dev-a T-5215 >/dev/null 2>&1 || r50=$?
+check "050b (review): a queued delivery of what was sent meanwhile is dropped" test "$r50$(n50 ' dev-a T-5215 DISPATCH_DROPPED already sent or done')$(n50 ' T-5215 DISPATCH_FAILED')" = 010
+# two moves at once
+c50 T-5216; n50b dev-a T-5216 DISPATCH round=1; f50=$(wc -l <"$l50" | tr -d ' '); p50=""
+for k in 1 2 3 4; do ( SQUAD_DISPATCH_SINCE=$f50 d50 dev-b T-5216 --reassign >/dev/null 2>&1 ) & p50="$p50 $!"; done; for k in $p50; do wait "$k" || true; done
+check "050b (review): 4 moves of one task at once: one REASSIGNED and one DISPATCH" test "$(n50 ' lead T-5216 REASSIGNED dev-a -> dev-b')$(n50 ' dev-b T-5216 DISPATCH ')" = 11
+check "050b (review): no lock stays after all of it" test ! -e .team/.withdraw.lock
 
 # ---- 050a: bin/squad is the join of src/ ----
 check "050a: bin/squad is the join of src/" "$here/../build.sh" --check
