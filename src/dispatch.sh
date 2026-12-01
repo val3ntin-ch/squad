@@ -61,7 +61,7 @@ cmd_dispatch() {
   i=$(seat_index "$seat") || die "no seat named '$seat' in this team."
   role=${S_ROLE[$i]}; kind=${S_KIND[$i]}
   [ "$seat" != "$LEAD" ] || die "the lead does not dispatch to itself."
-  dispatch_free "$seat" "$task" "$(events_count)" 0 "$reassign" || dispatch_refused   # a first look, for the message: dispatch_accept and dispatch_line decide
+  dispatch_free "$seat" "$task" 999999999 0 "$reassign" || dispatch_refused   # a first look (no event is after that line), for the message: dispatch_accept and dispatch_line decide
   # the gate holds a task's first start; a task already under way (its test, review, a fix) goes on
   # (started = real work on it: a run, a report, a verdict; a dispatch that failed does not count)
   awk -v t="$task" "$LEDGER_AWK"'K == t && E ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|HEAVY_START|HEAVY_END|BLOCKED|CONTRACT|DONE-FOR-SWITCH)$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null && started=1

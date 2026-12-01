@@ -112,8 +112,9 @@ kill_tree() { # <pid> [signal]: the process and everything it started
 proc_start() { [ -n "${1:-}" ] || return 0; { ps -o lstart= -p "$1" 2>/dev/null || true; } | tr -s ' ' | sed 's/^ //; s/ $//'; }
 proc_id() { printf '%s-%s\n' "$1" "$(LC_ALL=C TZ=UTC0 proc_start "$1" | cksum | cut -d' ' -f1)"; }   # <pid>: its number and its start, for a number that is used again
 proc_runs() { # <proc_id>; with no start in one of the two (a sandbox has no ps: the checksum of nothing), the number decides
-  local now; now=$(proc_id "${1%%-*}")
-  case "$1 $now" in *-4294967295*) kill -0 "${1%%-*}" 2>/dev/null ;; *) [ "$1" = "$now" ] ;; esac
+  local now e; now=$(proc_id "${1%%-*}")
+  case "$1 $now" in *-4294967295*) ;; *) [ "$1" = "$now" ]; return ;; esac
+  e=$(LC_ALL=C kill -0 "${1%%-*}" 2>&1) || case "$e" in *"No such process"*) return 1 ;; esac
 }
 
 # The lock is a symbolic link whose target is "<seat>:<pid>:<epoch>": ln -s
@@ -1016,7 +1017,7 @@ log_event() { # <seat> <task> <EVENT> [detail...]
   local line v; line="$(date '+%Y-%m-%d %H:%M:%S') $seat ${task:--} $ev${d:+ $d}"
   printf '%s\n' "$line" >>"$TEAM_DIR/events.log" || return 1   # set -e is off in a condition
   # after the append: the event is judged at its own place in the log, whatever another seat writes at the same moment
-  case "$task:$ev" in T-*:ILLEGAL_TRANSITION) ;; T-*:*) v=$(task_warn "$task" "$line"); [ -z "$v" ] || printf '%s\n' "$v" >>"$TEAM_DIR/events.log" ;; esac
+  case "$task:$ev" in T-*:ILLEGAL_TRANSITION) ;; T-*:*) v=$(task_warn "$task" "$line"); [ -z "$v" ] || printf '%s\n' "$v" >>"$TEAM_DIR/events.log" || true ;; esac   # the event is in the log: a lost warning is no failure of it
 }
 
 usage_tag() { # "u=<Claude 5h %>/<7d %> c=<Codex 5h %>/<7d %>" for cost lines (each only when known)
@@ -2644,7 +2645,7 @@ cmd_dispatch() {
   i=$(seat_index "$seat") || die "no seat named '$seat' in this team."
   role=${S_ROLE[$i]}; kind=${S_KIND[$i]}
   [ "$seat" != "$LEAD" ] || die "the lead does not dispatch to itself."
-  dispatch_free "$seat" "$task" "$(events_count)" 0 "$reassign" || dispatch_refused   # a first look, for the message: dispatch_accept and dispatch_line decide
+  dispatch_free "$seat" "$task" 999999999 0 "$reassign" || dispatch_refused   # a first look (no event is after that line), for the message: dispatch_accept and dispatch_line decide
   # the gate holds a task's first start; a task already under way (its test, review, a fix) goes on
   # (started = real work on it: a run, a report, a verdict; a dispatch that failed does not count)
   awk -v t="$task" "$LEDGER_AWK"'K == t && E ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|HEAVY_START|HEAVY_END|BLOCKED|CONTRACT|DONE-FOR-SWITCH)$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null && started=1
@@ -3953,7 +3954,7 @@ lead_lines_tick() { # the kept lines, oldest first; the first that is not sent e
 intents_tick() { # a dispatch whose process died between its intent and its send: the intent ends and the lead is told; squad sends nothing again
   local seat task id
   while read -r id seat task; do   # in a subshell: a lock that stays ends this look, not the watch
-    [ -z "$id" ] || proc_runs "$id" || ( SQUAD_MUTEX_TRIES=${SQUAD_MUTEX_TRIES:-25}; transact intent_end "$id" "$seat" "$task" ) || true
+    [ -z "$id" ] || proc_runs "$id" || ( SQUAD_MUTEX_TRIES=${SQUAD_MUTEX_TRIES:-25}; transact intent_end "$id" "$seat" "$task" ) || break   # the next look goes on
   done <<<"$(open_intents)"
 }
 intent_end() { # <id> <seat> <task>: in transact: another watch, or a new dispatch, can have ended it meanwhile

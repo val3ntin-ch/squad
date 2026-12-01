@@ -32,6 +32,8 @@ Read: the code has the described order or condition. None was reproduced, and no
 | 17 | read `cmd_statusline` | all seats write one temporary file: a sample can be lost or cut | the usage display |
 | 18 | read `task_stats_raw` | a task with one undated and one dated event has a wrong duration | logs before 13 Nov 2026 |
 | 19 | read `usage_codex` | a session file with no rate limits ends `squad usage` | the usage display |
+| 20 | dispatch `DISPATCH_FAILED` after a send | found in the review of 050b: a send that fails late has no id and frees a newer dispatch of the same task and seat | two dispatches of one task to one seat; 048 ends an attempt by its id |
+| 21 | dispatch `dispatch_free` | found in the review of 050b: a log that cannot be read gives an empty answer, and the dispatch goes on | a log that can be written and not read |
 
 ## Assumptions & open questions
 - **Open decision for val3ntin-ch:** (a, recommended) 1 with 050c; 3 and 10 in bash, after 050d, each with its test: two heavy runs at once and an

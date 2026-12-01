@@ -17,7 +17,7 @@ log_event() { # <seat> <task> <EVENT> [detail...]
   local line v; line="$(date '+%Y-%m-%d %H:%M:%S') $seat ${task:--} $ev${d:+ $d}"
   printf '%s\n' "$line" >>"$TEAM_DIR/events.log" || return 1   # set -e is off in a condition
   # after the append: the event is judged at its own place in the log, whatever another seat writes at the same moment
-  case "$task:$ev" in T-*:ILLEGAL_TRANSITION) ;; T-*:*) v=$(task_warn "$task" "$line"); [ -z "$v" ] || printf '%s\n' "$v" >>"$TEAM_DIR/events.log" ;; esac
+  case "$task:$ev" in T-*:ILLEGAL_TRANSITION) ;; T-*:*) v=$(task_warn "$task" "$line"); [ -z "$v" ] || printf '%s\n' "$v" >>"$TEAM_DIR/events.log" || true ;; esac   # the event is in the log: a lost warning is no failure of it
 }
 
 usage_tag() { # "u=<Claude 5h %>/<7d %> c=<Codex 5h %>/<7d %>" for cost lines (each only when known)
