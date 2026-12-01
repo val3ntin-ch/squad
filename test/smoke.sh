@@ -4107,7 +4107,7 @@ race50() { # <task>: 8 processes dispatch it to 2 seats at once
   [ "$(cat "$tmp"/r50/rc.* | sort -n | tr '\n' ' ')" = "0 1 1 1 1 1 1 1 " ] && [ "$(grep -ciE 'not sent' "$tmp"/r50/out.* | grep -c ':1$')" = 7 ] \
     && [ "$(n50 "$1 DISPATCH round")" = 1 ] && [ "$(grep -c "agent prompt dev-. Task $1 is yours" "$MOCK_LOG")" = 1 ]
 }
-good50=0; for k in $(seq 1 25); do race50 "T-50$((k + 10))" || break; good50=$k; done
+good50=0; for k in $(seq 1 25); do race50 "T-51$((k + 10))" || break; good50=$k; done
 check "050b: 8 processes dispatch one task to 2 seats at once, 25 times: one DISPATCH, one prompt, the others refused ($good50)" test "$good50" = 25
 # a dispatch that looked before the other one was sent, and goes on after it
 : >"$H50/list"; HOLD50=1 sq50 dispatch dev-a T-5001 >"$tmp/o50" 2>&1 & p50=$!
@@ -4138,8 +4138,13 @@ sq50 watch --once >/dev/null 2>&1 || true; sq50 watch --once >/dev/null 2>&1 || 
 check "050b: the lead is told once, also when it could not be reached at first, and squad sends nothing again" sh -c "[ \$(grep -c 'agent prompt lead .*T-5005.*squad dispatch dev-a T-5005' '$MOCK_LOG') = 1 ] && ! grep -q 'agent prompt dev-a' '$MOCK_LOG' && [ \$(grep -c ' T-5005 DISPATCH_FAILED' .team/events.log) = 1 ]"
 check "050b: then the task is free" sh -c "'$squad' state T-5005 | grep -qx 'holders' && ! '$squad' state --check | grep -q T-5005"
 check "050b: for another dev too" sq50 dispatch dev-b T-5005
+sed '/^cmd=\${1:-help}/,$d' "$here/../bin/squad" >"$tmp/lib50"; id50=$(grep -oE ' dev-a T-5005 .* id=[0-9-]+' .team/events.log | sed 's/.*id=//')
+check "050b: an intent that another watch ended is not ended again" bash -c '. "$1"; find_repo; load_conf; ! transact intent_end dev-a T-5005 "$2" && [ "$(grep -c " T-5005 DISPATCH_FAILED" .team/events.log)" = 1 ]' _ "$tmp/lib50" "$id50"
 kill50 dev-a T-5010; e50 lead T-5010 WITHDRAWN; reset_log; sq50 watch --once >/dev/null 2>&1 || true
 check "050b: the intent of a killed dispatch ends with a withdrawal: the lead hears nothing of it" sh -c "! grep -q ' T-5010 DISPATCH_FAILED' .team/events.log && ! grep -q 'T-5010 to dev-a stopped' '$MOCK_LOG'"
+check "050b: squad state of a withdrawn task is as before too" sh -c "! '$squad' state T-5010 | grep -q '^gone'"
+kill50 dev-a T-5012
+check "050b: the intent of a dead process does not hold its own seat: the lead sends the task again before the watch looks" sq50 dispatch dev-a T-5012
 # the same for a task that the seat has already: the copy ends, the dispatch that runs does not
 e50 dev-c T-5006 DISPATCH round=1; kill50 dev-c T-5006; sq50 watch --once >/dev/null 2>&1 || true; reset_log
 sq50 notify a b >/dev/null 2>&1 || true
@@ -4148,6 +4153,9 @@ check "050b: a killed copy leaves the dispatch that runs open" sh -c "grep -q ' 
 e50 dev-c T-5006 DONE x; e50 dev-a T-5007 DONE x; mkdir -p .team/observer/.notices; printf '%s %s dev-a DONE T-5007\nthe report\n' "$(date +%s)" "$(wc -l <.team/events.log | tr -d ' ')" >.team/observer/.notices/T-5007.dev-a
 MOCK_FAIL_PROMPT=dev-c sq50 dispatch dev-c T-5007 >"$tmp/o50" 2>&1 || true; sq50 watch --once >/dev/null 2>&1 || true
 check "050b: a dispatch that cannot reach its seat ends its own intent: the task is free, and the watch has nothing to end" sh -c "grep -q 'could not reach dev-c' '$tmp/o50' && grep -q ' dev-c T-5007 .* intent=dispatch\$' .team/events.log && ! grep -q ' T-5007 DISPATCH_FAILED' .team/events.log && '$squad' state T-5007 | grep -qx 'holders'"
+MOCK_ON_PROMPT='case "$4" in Task*) exit 1 ;; esac' sq50 dispatch dev-c T-5013 >/dev/null 2>&1 || true
+PATH="$tmp/b50:$PATH" MOCK_AGENTS=$ag50 MOCK_PANE_TEXT=Loading SQUAD_MODEL_WAIT=0 SQUAD_DISPATCH_WAIT=1 "$squad" dispatch dev-c T-5014 >/dev/null 2>&1 || true
+check "050b: a dispatch that logs its failure itself logs it once" sh -c "[ \$(grep -c ' dev-c T-501[34] DISPATCH_FAILED' .team/events.log) = 2 ] && ! grep -q ' T-501[34] DISPATCH_LOST' .team/events.log"
 e50 dev-b T-5011 DISPATCH round=1; MOCK_FAIL_PROMPT=dev-c sq50 dispatch dev-c T-5011 --reassign >/dev/null 2>&1 || true
 check "050b: a --reassign that cannot reach its seat moves nothing" sh -c "'$squad' state T-5011 | grep -qx 'holders dev-b' && ! grep -q ' T-5011 REASSIGNED' .team/events.log"
 check "050b: and the report it followed still waits for the lead" test -e .team/observer/.notices/T-5007.dev-a
