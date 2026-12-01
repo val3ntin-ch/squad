@@ -50,7 +50,7 @@ default_task_line() { # <role> <task> <round> [<seat>]
 REASSIGN_FROM=""
 
 # ---- the claim of a dispatch (050b): written before the first key, so a dispatch that comes second types nothing ----
-CLAIM="" CLAIM_SEAT="" CLAIM_TASK="" CLAIM_LOGGED=0 CLAIM_MOVED=0 CLAIM_KIND=""   # this process's open claim; 1: its DISPATCH line is written
+CLAIM="" CLAIM_SEAT="" CLAIM_TASK="" CLAIM_LOGGED=0 CLAIM_MOVED=0 CLAIM_LOST=0 CLAIM_KIND=""   # this process's open claim; 1: its DISPATCH line is written
 REFUSED_WHY="" QUEUE_SINCE=0 QUEUE_REQ=""
 
 claims_open() { # [<task>] -> "<id> <seat> <task> <1: a contract> <1: its DISPATCH is written> <owner>" for each claim that is not closed
@@ -294,6 +294,8 @@ cmd_dispatch() {
   dispatch_line() { transact "$task" dispatch_decide; }
   dispatch_decide() {   # the last look at a withdrawal and the DISPATCH line are one step (cmd_done takes the same lock): a withdrawal is before it, and stops it, or after it
     if request_withdrawn "$task" "$since" "$seat" "$contract"; then return 1; fi
+    # the claim must still be open: whatever ended it (a watch that took this process for gone), another dispatch may have the task now
+    if ! claims_open "$task" | awk -v id="$CLAIM" '$1 == id { f = 1 } END { exit !f }'; then CLAIM=""; CLAIM_LOST=1; return 1; fi
     [ -z "$REASSIGN_FROM" ] || CLAIM_MOVED=1   # a failure after the move is logged in the plain form: it gives the task back to the old holder
     reassign_commit "$seat" "$task" || return 1; rm -f "$TEAM_DIR/seats/$seat.note"
     [ "$role" != reviewer ] || put "$TEAM_DIR/seats/$seat.review" "$task $rfile"   # its verdict reads this report
@@ -304,6 +306,7 @@ cmd_dispatch() {
   while :; do
     rc=0; SEAT_SENDING=dispatch_line seat_send task "$seat" "$text" || rc=$?
     case "$rc" in 2|3) stop_withdrawn ;; esac
+    [ "$CLAIM_LOST" = 0 ] || die "not sent: $task, the claim of this dispatch was ended meanwhile (see events.log)."
     case "$rc:$SEAT_NOW" in 2:starting|2:unknown) [ "$tries" -gt 0 ] || break; tries=$((tries - 1)); sleep 1 ;; *) break ;; esac
   done
   if [ "$rc" = 2 ]; then
@@ -446,8 +449,9 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
     log_event "$seat" "$task" DISPATCH_FAILED "still busy after $((DISPATCH_QUEUE_WAIT / 60)) min in the queue (${st:-$SEAT_NOW}${held_by:+: $held_by})$kind"
     tell_lead "[squad] $task waited $((DISPATCH_QUEUE_WAIT / 60)) min for $seat (${st:-$SEAT_NOW}${held_by:+: $held_by}) and was not sent." || keep=1
   ) >>"$log" 2>&1 </dev/null &
-  disown $! 2>/dev/null || true
-  for a in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do ls "$TEAM_DIR/seats/$seat.pending"/*-$$-"$task" >/dev/null 2>&1 || break; sleep 0.1; done   # the waiter has taken the request over: until then this process owns it
+  local waiter=$!; disown "$waiter" 2>/dev/null || true
+  # while the waiter has not taken it over
+  for ((a = 0; a < 300; a++)); do { ls "$TEAM_DIR/seats/$seat.pending"/*-$$-"$task" >/dev/null 2>&1 && kill -0 "$waiter" 2>/dev/null; } || break; sleep 0.1; done   # the waiter has taken the request over: until then this process owns it
   case "$SEAT_NOW" in
     dialog) say "$seat shows a dialog or a question: $task waits and is sent when it is answered (queued; log: ${log#"$REPO"/})." ;;
     limit) say "$seat is at its usage limit: $task waits and is sent when the limit is over (queued; log: ${log#"$REPO"/})." ;;

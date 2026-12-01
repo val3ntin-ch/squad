@@ -55,6 +55,8 @@ is found and repaired from the log. This removes most of the race class (10 of 7
   - The decision reads the claim from the log under the lock. The line for the lead is on disk before the claim is closed. The watch does
     this first in its tick, before a restarted seat can get an open task typed.
   - A queued request is on disk before its `DISPATCH_QUEUED` line. A dispatch whose line cannot be written types nothing.
+  - Right before its `DISPATCH` line a dispatch checks under the lock that its own claim is still open, so a wrong "gone" (a clock step on Linux) never
+    sends a task twice.
   - A process number that was given to a later process (more than 60 s younger than the claim) is no owner.
   - Known limit: a claim of another machine is never ended (one log lives on one machine, ADR 0001).
   - Not changed (review): a deferred contract is not asked for while a contract for the task is being sent by someone else: when that send

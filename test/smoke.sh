@@ -4345,6 +4345,32 @@ check "050b (bots 2): a restarted seat does not get a task whose send is not con
 n50b dev-a T-5411 DISPATCH_SENT id="$i50-41"; rs50 T-5411
 check "050b (bots 2): and gets one that is" grep -q 'agent prompt dev-a .*Your open task: .*T-5411' "$MOCK_LOG"
 
+# ---- 050b (verifier, second round) ----
+# a live dispatch whose claim was ended meanwhile (a clock step): it sends nothing
+c50 T-5501; end50='id=$(sed -n "s/.* T-5501 DISPATCH_SENDING .* id=//p" .team/events.log); printf "%s dev-a T-5501 DISPATCH_FAILED its process stopped before the send id=%s sent=0\\n" "$(date "+%Y-%m-%d %H:%M:%S")" "$id" >>.team/events.log'
+reset_log; r50=0; MOCK_ON_PROMPT="case \"\$4\" in /clear) $end50 ;; esac" d50 dev-a T-5501 >"$tmp/o50" 2>&1 || r50=$?
+check "050b (verifier 2): a dispatch whose claim was ended meanwhile sends nothing and says so" sh -c "[ $r50 != 0 ] && grep -q 'the claim of this dispatch was ended meanwhile' '$tmp/o50' && ! grep -q 'agent prompt dev-a Task' '$MOCK_LOG' && ! grep -q ' T-5501 DISPATCH round' $l50"
+check "050b (verifier 2): and adds no second end" test "$(n50 ' T-5501 DISPATCH_FAILED')" = 1
+# moved away, merged
+e51() { : >"$tmp/w50/events.log"; rm -rf "$tmp/w50/observer"; local x; for x in "$@"; do printf '2026-12-01 09:00:00 %s\n' "$x" >>"$tmp/w50/events.log"; done; lib50 "$tmp/w50" transact T-5502 claim_end_decide dev-a 1-9 0 >/dev/null 2>&1 || true; tail -1 "$tmp/w50/events.log"; [ ! -e "$tmp/w50/observer" ] || echo told; }
+v50='dev-a T-5502 DISPATCH_SENDING intent=dispatch owner=1:x:1 id=1-9'
+check "050b (verifier 2): a claim of a task moved away ends with no effect and no line" test "$(e51 "$v50" 'dev-a T-5502 DISPATCH round=1 id=1-9' 'lead T-5502 REASSIGNED dev-a -> dev-b' | cut -d' ' -f3-)" = "dev-a T-5502 DISPATCH_SENT repaired=1 id=1-9"
+check "050b (verifier 2): so does one of a merged task" test "$(e51 "$v50" 'dev-a T-5502 DISPATCH round=1 id=1-9' 'lead T-5502 MERGE abc' | cut -d' ' -f3-)" = "dev-a T-5502 DISPATCH_SENT repaired=1 id=1-9"
+# a DISPATCH line that cannot be written: the task is not typed
+sed 's/^    log_event "$seat" "$task" DISPATCH "/    chmod 444 "$TEAM_DIR\/events.log"\n&/' "$here/../bin/squad" >"$tmp/sd50/bin/squad"; c50 T-5503; reset_log; r50=0
+( MOCK_AGENTS=$A50 MOCK_PANE_TEXT=$P50 SQUAD_MODEL_WAIT=0 SQUAD_DISPATCH_WAIT=2 "$tmp/sd50/bin/squad" dispatch dev-a T-5503 >/dev/null 2>&1 ) || r50=$?; chmod 644 "$l50"
+[ "$(id -u)" = 0 ] || check "050b (verifier 2): a DISPATCH line that cannot be written: the task is not typed" sh -c "[ $r50 != 0 ] && ! grep -q 'agent prompt dev-a Task' '$MOCK_LOG' && ! grep -q ' T-5503 DISPATCH round' $l50"
+w50; check "050b (verifier 2): and its claim is ended by the watch" test "$(n50 ' T-5503 DISPATCH_FAILED .* sent=0$')" = 1
+# a withdrawn task: a later failure of its old dispatch takes nothing from the new one
+printf '2026-12-01 09:00:00 %s\n' 'dev-a T-5504 DISPATCH round=1 id=1-51' 'lead T-5504 WITHDRAWN' 'dev-b T-5504 DISPATCH round=1 id=1-52' 'dev-a T-5504 DISPATCH_FAILED x id=1-51' >"$tmp/w50/events.log"
+check "050b (verifier 2): an old dispatch of a withdrawn task takes nothing from the new one" sh -c "$(declare -f lib50); tmp='$tmp'; lib50 '$tmp/w50' task_state T-5504 | grep -qx 'open 1' && lib50 '$tmp/w50' team_has_work"
+# a waiter that starts late: the command waits for it, and the watch tells nothing
+sed 's/^    for a in 1 2 3 4 5; do   # .squad queue. can have moved/    [ -z "${SLOW50:-}" ] || sleep 5\n&/' "$here/../bin/squad" >"$tmp/sd50/bin/squad"; c50 T-5505; reset_log
+( SLOW50=1 MOCK_AGENTS=$B50 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_QUEUE_WAIT=60 "$tmp/sd50/bin/squad" dispatch dev-a T-5505 >/dev/null 2>&1 ) & s50=$!
+k=0; until grep -q ' T-5505 DISPATCH_QUEUED' "$l50" || [ "$k" -ge 40 ]; do k=$((k + 1)); sleep 0.25; done; sleep 3; w50 "$B50"; wait "$s50" || true; sleep 1
+check "050b (verifier 2): a waiter that starts late keeps its request" sh -c "! grep -q ' T-5505 DISPATCH_LOST' $l50 && ! grep -q 'T-5505 waited' '$MOCK_LOG' && ls .team/seats/dev-a.pending | grep -q T-5505"
+"$squad" "done" lead T-5505 WITHDRAWN >/dev/null 2>&1 || true
+
 # ---- 050a: bin/squad is the join of src/ ----
 check "050a: bin/squad is the join of src/" "$here/../build.sh" --check
 mkdir -p "$tmp/j50/bin"; cp -R "$here/../src" "$here/../build.sh" "$tmp/j50/"; cp "$here/../bin/squad" "$tmp/j50/bin/"
