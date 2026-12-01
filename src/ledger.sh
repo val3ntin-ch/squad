@@ -15,7 +15,7 @@ log_event() { # <seat> <task> <EVENT> [detail...]
   mkdir -p "$TEAM_DIR"
   local d="$*"; d=${d//$'\n'/ }; d=${d//$'\r'/ }   # one event is one line: a text cannot add a forged event
   local line v; line="$(date '+%Y-%m-%d %H:%M:%S') $seat ${task:--} $ev${d:+ $d}"
-  printf '%s\n' "$line" >>"$TEAM_DIR/events.log"
+  printf '%s\n' "$line" >>"$TEAM_DIR/events.log" || return 1   # set -e is off in a condition
   # after the append: the event is judged at its own place in the log, whatever another seat writes at the same moment
   case "$task:$ev" in T-*:ILLEGAL_TRANSITION) ;; T-*:*) v=$(task_warn "$task" "$line"); [ -z "$v" ] || printf '%s\n' "$v" >>"$TEAM_DIR/events.log" ;; esac
 }
@@ -42,14 +42,15 @@ transact() { # <decide> [args]: one move of a task: the lock, the decision, its 
 # A line is "<date> <time> <seat> <task> <EVENT> [k=v...]", or, before 13 Nov 2026, the same with no date.
 # LEDGER_AWK is the only code that knows that: every reader runs it first and uses S, K, E and arg().
 LEDGER_AWK='
-function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = $4 ""; E = $5; A = 6 } else { D = $1; S = $2; K = $3 ""; E = $4; A = 5 } }
+function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = $4 ""; E = $5; A = 6 } else { D = $1; S = $2; K = $3 ""; E = $4; A = 5 }
+  if (E ~ /^DISPATCH_(QUEUED|FAILED)$/ && arg("intent") != "") { IK = K; K = "-"; E = "INTENT" } }
 function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
-{ lp() }'
-# The open intents, for LEDGER_AWK readers: sending["<seat> <task>"] = the id (<process>-<number>) of a DISPATCH_QUEUED line
-# with intent=dispatch, and the option of its dispatch. The seat's next DISPATCH event for the task ends it.
+{ lp() }
+E == "INTENT" { if (arg("intent") == "dispatch") sending[arg("id")] = S " " IK; else delete sending[arg("id")]; next }'
+# An intent (a dispatch that has not sent yet) is no event of its task: LEDGER_AWK skips it, and keeps sending[<id>] = "<seat> <task>".
+# This ends it at its DISPATCH, and at a withdrawal by the lead (-v l).
 LEDGER_INTENTS='
-E == "WITHDRAWN" || E == "MERGE" { for (x in sending) if (substr(x, index(x, " ") + 1) == K) delete sending[x] }
-E == "REASSIGNED" { delete sending[$A " " K] }
-E ~ /^DISPATCH/ && E != "DISPATCH_DROPPED" { if (arg("intent") == "dispatch") sending[S " " K] = arg("id") (arg("contract") == 1 ? " --contract" : ""); else delete sending[S " " K] }'
+E == "WITHDRAWN" && S == l { for (x in sending) if (substr(sending[x], index(sending[x], " ") + 1) == K) delete sending[x] }
+E == "DISPATCH" { delete sending[arg("id")] }'
 
 events_count() { if [ -f "$TEAM_DIR/events.log" ]; then wc -l <"$TEAM_DIR/events.log" | tr -d ' '; else echo 0; fi; }

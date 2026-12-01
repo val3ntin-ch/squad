@@ -61,7 +61,7 @@ cmd_dispatch() {
   i=$(seat_index "$seat") || die "no seat named '$seat' in this team."
   role=${S_ROLE[$i]}; kind=${S_KIND[$i]}
   [ "$seat" != "$LEAD" ] || die "the lead does not dispatch to itself."
-  dispatch_free "$seat" "$task" "$(events_count)" 0 "$reassign" || die "$MOVE_WHY"   # a first look, for the message: dispatch_accept decides
+  dispatch_free "$seat" "$task" "$(events_count)" 0 "$reassign" || dispatch_refused   # a first look, for the message: dispatch_accept and dispatch_line decide
   # the gate holds a task's first start; a task already under way (its test, review, a fix) goes on
   # (started = real work on it: a run, a report, a verdict; a dispatch that failed does not count)
   awk -v t="$task" "$LEDGER_AWK"'K == t && E ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|HEAVY_START|HEAVY_END|BLOCKED|CONTRACT|DONE-FOR-SWITCH)$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null && started=1
@@ -118,8 +118,9 @@ cmd_dispatch() {
     SQUAD_CONTRACT_DEFERRED=$deferred dispatch_queue "$seat" "$task" "${orig[@]}"
   }
   if [ "${SQUAD_DISPATCH_QUEUED:-0}" != 1 ]; then   # a queued delivery has its DISPATCH_QUEUED line
-    transact dispatch_accept "$seat" "$task" "$since" "$contract" "$reassign" "$$-$RANDOM" || die "$MOVE_WHY"
-    intent_lost() { log_event "$seat" "$task" DISPATCH_LOST "$1"; }   # DISPATCH_FAILED would end an earlier dispatch to the seat that runs
+    INTENT=$(proc_id $$)
+    transact dispatch_accept "$seat" "$task" "$since" "$contract" "$reassign" send || dispatch_refused
+    intent_lost() { log_event "$seat" "$task" DISPATCH_FAILED "id=$INTENT intent=ended $1"; }
     ON_DIE=intent_lost
   fi
   clear=$(clear_cmd "$kind")
@@ -154,21 +155,22 @@ cmd_dispatch() {
   [ "$started" = 1 ] || task_guards "$role" DISPATCH "$task"   # again: the plan may have changed during the waits above
   local tag rc tries=$((DISPATCH_WAIT < 5 ? DISPATCH_WAIT : 5)); tag=$(usage_tag)
   dispatch_line() {   # in transact: a withdrawal (cmd_done) is before it, and stops it, or after it
-    ! request_withdrawn "$task" "$since" "$seat" "$contract" || return 1
+    dispatch_free "$seat" "$task" "$since" "$contract" "$reassign" || return 1
     reassign_commit "$seat" "$task"; rm -f "$TEAM_DIR/seats/$seat.note"
     [ "$role" != reviewer ] || put "$TEAM_DIR/seats/$seat.review" "$task $rfile"   # its verdict reads this report
-    log_event "$seat" "$task" DISPATCH "$([ "$contract" = 1 ] && printf 'contract=1 ')round=$round${model:+ model=$model} $tag"
+    log_event "$seat" "$task" DISPATCH "$([ "$contract" = 1 ] && printf 'contract=1 ')round=$round${model:+ model=$model} $tag${INTENT:+ id=$INTENT}" || return 1
     ON_DIE=""
   }
   # one look decides, logs and sends; a screen that is being drawn, or one failed answer of herdr, is asked again, 5 times at most
   while :; do
     rc=0; SEAT_SENDING="transact dispatch_line" seat_send task "$seat" "$text" || rc=$?
     case "$rc" in 2|3) stop_withdrawn ;; esac
+    [ "$rc" != 3 ] || dispatch_refused
     case "$rc:$SEAT_NOW" in 2:starting|2:unknown) [ "$tries" -gt 0 ] || break; tries=$((tries - 1)); sleep 1 ;; *) break ;; esac
   done
   if [ "$rc" = 2 ]; then
     if held; then return 0; fi
-    ON_DIE=""; log_event "$seat" "$task" DISPATCH_FAILED "not at its prompt ($SEAT_NOW)"; die "$seat is not at its prompt (a menu, a dialog or its start screen). Read its pane: squad herdr agent read $seat --source visible"
+    log_event "$seat" "$task" DISPATCH_FAILED "not at its prompt ($SEAT_NOW)"; die "$seat is not at its prompt (a menu, a dialog or its start screen). Read its pane: squad herdr agent read $seat --source visible"
   fi
   [ "$rc" = 0 ] || { log_event "$seat" "$task" DISPATCH_FAILED "could not send ($SEAT_NOW)"; die "could not send the task to $seat ($SEAT_NOW)."; }
   # started = the pane shows a running turn, or the task left the input line (Gas Town: submit_verify.go)
@@ -215,29 +217,35 @@ request_kind() { # <dispatch arguments...> -> 1 for a contract request (the opti
   if [ "${1:-}" = --contract ]; then echo 1; else echo 0; fi
 }
 
-MOVE_WHY=""
+MOVE_WHY=""; MOVE_RUNS=0
+INTENT=""   # the id of this process's own intent
+dispatch_refused() { # ends a dispatch that may not go on; a queued delivery waits while another dispatch of its task is being sent
+  [ "${SQUAD_DISPATCH_QUEUED:-0}:$MOVE_RUNS" != 1:1 ] || exit 75
+  die "${MOVE_WHY:-not sent: cannot write $TEAM_DIR/events.log.}"
+}
 dispatch_free() { # <seat> <task> <line of events.log> <1: a contract> <1: --reassign>: may this dispatch go on? False: MOVE_WHY
   # sets REASSIGN_FROM: the dev that a move takes the task from
-  local k a b h dev=0; MOVE_WHY=""; REASSIGN_FROM=""
+  local k a b h dev=0; MOVE_WHY=""; MOVE_RUNS=0; REASSIGN_FROM=""
   case " $(dev_seats) " in *" $1 "*) dev=1 ;; esac
   while read -r k a b; do
     case "$k" in
       holders)   # one dev per task (ticket 033)
         for h in $a $b; do [ "$dev" = 0 ] || [ "$h" = "$1" ] || [ -n "$REASSIGN_FROM" ] || REASSIGN_FROM=$h; done
         [ -z "$REASSIGN_FROM" ] || [ "$5" = 1 ] || MOVE_WHY="$2 is with $REASSIGN_FROM (its dispatch has no DONE or BLOCKED yet): one dev per task. Not sent. To move the task: squad dispatch $1 $2 --reassign, and tell $REASSIGN_FROM to stop." ;;
-      sending) [ "${b%%-*}" = $$ ] || ! kill -0 "${b%%-*}" 2>/dev/null || MOVE_WHY="${MOVE_WHY:-a dispatch of $2 to $a runs now. Not sent.}" ;;
+      sending) if [ "$b" != "$INTENT" ] && [ "$(proc_id "${b%%-*}")" = "$b" ]; then MOVE_RUNS=1; MOVE_WHY="${MOVE_WHY:-a dispatch of $2 to $a runs now. Not sent. If it hangs: squad done $LEAD $2 WITHDRAWN.}"; fi ;;
       gone) MOVE_WHY="not sent: $2, $a${b:+ $b} meanwhile." ;;
       sent) MOVE_WHY="not sent: $2, sent to $1 by another dispatch meanwhile." ;;
     esac
   done <<<"$(task_state "$2" "$1" "$3" "$4")"
   [ -z "$MOVE_WHY" ]
 }
-dispatch_accept() { # <the arguments of dispatch_free> <the intent's id, or empty: it waits in the queue>: in transact: gives the task to this dispatch
+dispatch_accept() { # <the arguments of dispatch_free> <send or queue>: in transact: gives the task to this dispatch
   local how="waits for $1 to be free ($SEAT_NOW)"
-  dispatch_free "${@:1:5}" || return 1
+  dispatch_free "$@" || return 1
   # a direct move is logged with its DISPATCH: one that fails before it moves nothing
-  if [ -n "$6" ]; then how="sending id=$6 intent=dispatch"; else reassign_commit "$1" "$2"; fi
-  log_event "$1" "$2" DISPATCH_QUEUED "$([ "$4" = 1 ] && printf 'contract=1 ')$how"
+  if [ "$6" = send ]; then how="sending id=$INTENT intent=dispatch"; else reassign_commit "$1" "$2"; fi
+  log_event "$1" "$2" DISPATCH_QUEUED "$([ "$4" = 1 ] && printf 'contract=1 ')$how" || return 1
+  [ "$6:${INTENT:+1}" != queue:1 ] || log_event "$1" "$2" DISPATCH_QUEUED "id=$INTENT intent=ended it waits in the queue"
 }
 
 WITHDRAWN_WHY=""
@@ -252,7 +260,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
   contract=$(request_kind "$@")
   mkdir -p "$TEAM_DIR/seats/$seat.pending"
   since=$(events_count)   # before the QUEUED line: a DISPATCH right after it still counts
-  transact dispatch_accept "$seat" "$task" "${asked:-$since}" "$contract" "$reassign" "" || die "$MOVE_WHY"
+  transact dispatch_accept "$seat" "$task" "${asked:-$since}" "$contract" "$reassign" queue || dispatch_refused
   (
     set +e
     case "$task" in CANDIDATE-*) rank=0 ;; *) rank=2 ;; esac   # a candidate goes before task tests and contracts (ticket 047a); 1<time> is the file of an older squad

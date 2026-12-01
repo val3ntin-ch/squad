@@ -170,7 +170,7 @@ task_state() { # <task> [<seat> <line of events.log> <1: a contract>] -> one "ke
       print "task " t; print "state " ((t in st) ? st[t] : "new"); print "last " last; print "last_at " lastd; print "open " (open > 0 ? open : 0)
       print "holders" hs; print "lead " lv; for (s in rv) print "reviewer " s " " rv[s]
       if (me != "") {
-        for (x in sending) { split(x, sx, " "); if (sx[2] == t && (sx[1] == me || index(devs, " " sx[1] " ") && index(devs, " " me " "))) print "sending " sx[1], sending[x] }
+        for (x in sending) { split(sending[x], sx, " "); if (sx[2] == t && (sx[1] == me || index(devs, " " sx[1] " ") && index(devs, " " me " "))) print "sending " sx[1], x }
         if (gone != "") print "gone " gone; if (sent) print "sent" }
       print "round " round; print "batch " batch; print "sent_back " (sb != "" ? sb " " sbn : ""); print "merged " merged }' "$log"
 }
@@ -194,13 +194,12 @@ reviewer_approved() { # <task> <commit> <line>: the newest reviewer verdict on t
       f = 0; if (E == "APPROVE") for (i = A; i <= NF; i++) if ($i == h) f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null
 }
 
-open_intents() { # -> "<seat> <task> <id> [--contract]" for each intent with no end
-  awk "$LEDGER_AWK$LEDGER_INTENTS"'END { for (x in sending) print x, sending[x] }' "$TEAM_DIR/events.log" 2>/dev/null || true
+open_intents() { # -> "<id> <seat> <task>" for each intent with no end
+  awk -v l="$LEAD" "$LEDGER_AWK$LEDGER_INTENTS"'END { for (x in sending) print x, sending[x] }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 
 open_tasks() { # -> "seat task" for each seat whose last dispatch has no answer yet
   awk -v l="$LEAD" "$LEDGER_AWK"'
-         E == "DISPATCH_FAILED" && arg("id") != "" { next }   # an intent that ended: the dispatch that runs stays
          E == "DISPATCH" { open[S] = K }
          E ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && open[S] == K { delete open[S] }
          E == "WITHDRAWN" && S == l { for (s in open) if (open[s] == K) delete open[s] }   # the lead ended it: no seat has it any more

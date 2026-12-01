@@ -20,15 +20,15 @@ lead_lines_tick() { # the kept lines, oldest first; the first that is not sent e
 
 intents_tick() { # a dispatch whose process died between its intent and its send: the intent ends and the lead is told; squad sends nothing again
   local seat task id
-  while read -r seat task id; do
-    [ -z "$id" ] || kill -0 "${id%%-*}" 2>/dev/null || transact intent_end "$seat" "$task" "$id" || true
+  while read -r id seat task; do   # in a subshell: a lock that stays ends this look, not the watch
+    [ -z "$id" ] || [ "$(proc_id "${id%%-*}")" = "$id" ] || ( SQUAD_MUTEX_TRIES=${SQUAD_MUTEX_TRIES:-25}; transact intent_end "$id" "$seat" "$task" ) || true
   done <<<"$(open_intents)"
 }
-intent_end() { # <seat> <task> <id>: in transact: another watch, or a new dispatch, can have ended it meanwhile
+intent_end() { # <id> <seat> <task>: in transact: another watch, or a new dispatch, can have ended it meanwhile
   # the line for the lead is kept before the event: a watch that stops here tells it twice, never not at all
-  grep -qxF -- "$*" <<<"$(open_intents)" \
-    && lead_keep "[squad] the dispatch of $2 to $1 stopped before it was sent (its process is gone). Check the seat first; if it does not have the task, send it again: squad dispatch $1 $2${3#"${3%% *}"}. (Notification: first finish what you were doing.)" \
-    && log_event "$1" "$2" DISPATCH_FAILED "id=${3%% *} its process ended before the send"
+  [ -w "$TEAM_DIR/events.log" ] && grep -qxF -- "$*" <<<"$(open_intents)" \
+    && lead_keep "[squad] the dispatch of $3 to $2 stopped before it was sent (its process is gone). Look at squad state $3 first; when no seat has it, send it again with the options and the text you gave it. (Notification: first finish what you were doing.)" \
+    && log_event "$2" "$3" DISPATCH_FAILED "id=$1 intent=ended its process ended before the send"
 }
 
 # squad watch — the live board in the team tab, refreshed every 20 s:
@@ -337,7 +337,7 @@ notices_tick_1() {
          D !~ / / { next }
          K == t && E == "CANDIDATE" { mine = $0; sub(/.*tasks=/, "", mine); mine = " " mine " " }   # a candidate: its tasks
          NR <= n { next }
-         { disp = (E == "DISPATCH" || (E == "DISPATCH_QUEUED" && arg("intent") == "")) }   # an intent is no dispatch yet
+         { disp = (E == "DISPATCH" || E == "DISPATCH_QUEUED") }
          S == l && K == t && E != "ILLEGAL_TRANSITION" && E != "QUEUE_FIRST" { f = 1 }   # a warning, or a move in a queue, is no action
          t ~ /^CANDIDATE-/ {
            if (S == l && E == "CANDIDATE") f = 1
@@ -503,7 +503,7 @@ watchdog_tick() {
       wait=$(awk "$LEDGER_AWK"'D ~ / / {
           if (K ~ /^CANDIDATE-/ && E == "DISPATCH") { open[K] = NR }
           if (K ~ /^CANDIDATE-/ && (E == "PASS" || E == "FAIL")) { delete open[K]; ended = NR }
-          if (K ~ /^T-/ && arg("intent") == "" && E ~ /^(DISPATCH|DISPATCH_QUEUED|DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK|MERGE|BLOCKED)$/) { e[K] = E; at[K] = NR } }
+          if (K ~ /^T-/ && E ~ /^(DISPATCH|DISPATCH_QUEUED|DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK|MERGE|BLOCKED)$/) { e[K] = E; at[K] = NR } }
         END { held = 0; for (c in open) if (open[c] > held) held = open[c]
           for (t in e) if (e[t] ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK)$/ && !(e[t] == "APPROVE" && held > at[t])) printf "%s %s ", t, e[t] }' "$TEAM_DIR/events.log" 2>/dev/null)
       key="$mk/stall-$last"

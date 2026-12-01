@@ -35,10 +35,10 @@ is found and repaired from the log. This removes most of the race class (10 of 7
 - Modules (files of `src/`, joined in this order): `base`, `config`, `herdr`, `git`, `ledger`, `task`, `seat`, `agents`,
   `gates`, `dispatch`, `heavy`, `candidate`, `plan`, `watch`, `read`, `release`, `main`.
 - 050a only moves text (the proof: the sorted function bodies of the old and the new file are equal).
-- 050b: `transact <task> <decide> [args]`: the lock of 031 (`mutex`), the log read once, the decision, the append. It
-  takes the place of `.withdraw.lock`. `DISPATCH` stays the line it is; before it the log gets an intent as extra
-  fields at the end of an event line (`id=`, `intent=`), and the state `sending` stays inside the program: `squad
-  state` prints as today. Old lines stay valid.
+- 050b: `transact <decide> [args]`: the lock of 031 (`mutex`, one for the team, at its path `.withdraw.lock`), the decision
+  on the log as it is then, the append. `DISPATCH` gets `id=` at its end; before it the log gets an intent (`DISPATCH_QUEUED
+  sending id=… intent=dispatch`), which `LEDGER_AWK` hides from every reader: `squad state` prints as today. An intent
+  ends by its own id, or when the lead withdraws the task. Old lines stay valid.
 - 050c: `squad merge` writes its intent (candidate, commit) before it moves the branch.
 - 050d: what crosses a seam becomes text records; the nested functions `held`, `sent` and `kv` move out first.
 - Each part: test first, one dual review, one fix round, one verifier (val3ntin-ch, 30 Nov 2026). Each part is its
@@ -62,6 +62,8 @@ is found and repaired from the log. This removes most of the race class (10 of 7
 - 1 Dec 2026, evening ("all approved"): pull request 44 (the first 050b, +243 source lines) is closed and 050b comes from a new, smaller
   branch; a dispatch killed between its `DISPATCH` line and its prompt stays as on main (the task looks sent until the stall alarm),
   so the second item of "Done when" says "before its `DISPATCH` line"; it said "before its send".
+- 1 Dec 2026, late evening ("allapproved"): 050c and 050d are not built in bash; they are built in TypeScript (048), which starts
+  after 050b merges. Until then a `squad merge` killed halfway is repaired by hand, as on main.
 
 ## Assumptions & open questions
 - Assumed: `bin/squad` stays in the repository as the joined file, because a linked install runs it from a checkout.

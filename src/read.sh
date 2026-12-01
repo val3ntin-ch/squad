@@ -129,7 +129,7 @@ token_stats_raw() {
       s = S; now = D
       if (E == "DISPATCH") { if (s in ot) shut(s, now); ot[s] = K; os[s] = now }
       else if (!(s in ot)) next
-      else if (K == ot[s] && arg("id") == "" && (E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED")) delete ot[s]   # not another task that failed in the queue
+      else if (K == ot[s] && (E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED")) delete ot[s]   # not another task that failed in the queue
       else if (K == ot[s] && E ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT)$/) shut(s, now)
       next }
     !opened { opened = 1; for (s in ot) shut(s, "9999") }   # a task still open: until now
@@ -491,7 +491,7 @@ task_title() { awk -F'|' -v id="$1" '{ t = $2; gsub(/^ +| +$/, "", t) } t == id 
 
 seat_phase() { # <seat> <role> -> "TASK|PHASE|EPOCH" from its newest event, the phase in plain words
   awk -v s="$1" -v r="$2" "$LEDGER_AWK"'{ a = S; k = K; v = E; ww = (D ~ / / ? D : "") }   # an older log has no date
-    a == s && k != "-" && v ~ /^(DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && arg("id") == "" && k == t && e == "DISPATCH" { e = v; d = $0; w = ww; at = NR; next }   # only the attempt it ends: a queued task that times out leaves the running one
+    a == s && k != "-" && v ~ /^(DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && k == t && e == "DISPATCH" { e = v; d = $0; w = ww; at = NR; next }   # only the attempt it ends: a queued task that times out leaves the running one
     a == s && k != "-" && v ~ /^(DISPATCH|DONE|PASS|FAIL|APPROVE|CHANGES|BLOCKED|HEAVY_START|HEAVY_END|MERGE|CONTRACT)$/ { t = k; e = v; d = $0; w = ww; at = NR }
     END { if (t == "") { print "|||"; exit }
       if (e == "DISPATCH") {
