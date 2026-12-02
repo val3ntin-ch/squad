@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b in review.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b done (verifier READY on f82957a), merges with PR 47; 048c next.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -21,7 +21,7 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
       bytes and exit codes as `bin/squad` on `test/fixtures/*.log`, an edge log and 200 generated logs, and refuse a
       wrong call or `team.conf` with the same message (a differential test in CI: 0 differences). Where bash prints
       in awk's hash order (holders, reviewer lines, `COUNT` lines), the lines are compared as sets.
-- [ ] 048b: 8 processes x 200 dispatches of the same tasks to 2 seats: 0 double `DISPATCH`, 0 lost lines;
+- [x] 048b: 8 processes x 200 dispatches of the same tasks to 2 seats: 0 double `DISPATCH`, 0 lost lines;
       a dispatch killed with -9 at each of its steps leaves an attempt that the watch ends or shows, 0 lost; a
       property test feeds each refusal's next command back and it is accepted.
 - [ ] 048c: a `squad-ts merge` killed with -9 at each step is repaired: the missing `MERGE` (`repaired=1`)
@@ -124,3 +124,22 @@ trial, judged by the seats' transcripts.
 
 Note (not a FAIL): `state --check /nonexistent` exits 2 in both, but bash prints awk's message and squad-ts prints
 `squad: cannot read /nonexistent.`. The test compares stderr only on exit 1. This is a sixth known limit of 048a.
+
+## Verification (048b, fresh verifier, commit f82957a, 2 Dec 2026)
+| Item | Result | Evidence |
+|---|---|---|
+| In: branch `typescript`, PR 47 into it | PASS | 29 files, only `ts/`, this ticket and `.github/workflows/ci.yml` |
+| In: `ts/` source, tests, bundle | PASS | `npm ci --ignore-scripts`: 0 vulnerabilities; build clean |
+| In: CI for `ts/` | PASS | the `ts` job runs `race.sh 200 8` and `kill.sh` on Ubuntu and macOS; jq for the bash oracle |
+| 048b: 8 x 200, 0 doubles, 0 lost | PASS | local: lines=200 tasks=200 doubles=0 open_intents=0 torn=0 typed=200, 36 s; CI: Ubuntu 55 s, macOS 106 s, same counts |
+| 048b: kill -9 at each step | PASS | 11 kill points (before the intent, after it, the clear, the waits, the task prompt, the start); failures=0 locally and in CI |
+| 048b: property test of refusals | PASS | 40 random states, 4 kinds of refusal; each named step is followed until the dispatch is accepted |
+| Same as bash, end to end | PASS | `dispatch.e2e.test.ts`: 29 of 29 scenarios against `bin/squad` |
+| Verifier's take-out | PASS | without "one dev per task" in the core: the race fails (doubles=13) and 2 e2e scenarios fail |
+| CI | PASS | run 46908405501 on f82957a: all jobs green; unit and differential tests 57 of 57 |
+| Out: no bash change, no rule beyond parity | PASS | no diff in `bin`, `src`, `install.sh`, `test`, `templates`, `presets`; each difference is a known limit above |
+| Hard rules | PASS | no secrets, personal data, real team names, or "V!" |
+
+Notes (not FAILs): the refusal test catches a wrong next step, and the race and e2e tests catch a missing refusal. The
+kill test kills at herdr calls; a kill inside the lock is the prototype's `kill.sh`. The watch in the kill test is
+bash's `intents_tick` until the TypeScript watch (048d).
