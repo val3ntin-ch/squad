@@ -4203,8 +4203,8 @@ check "050b (audit): the DISPATCH line is decided on the log as it is then" sh -
 e50 lead - X; chmod 444 .team/events.log; r50=0; sq50 "done" lead T-5104 WITHDRAWN >/dev/null 2>&1 || r50=$?
 reset_log; q50=0; sq50 dispatch dev-a T-5105 >"$tmp/o50" 2>&1 || q50=$?
 check "050b (audit): a move that cannot be written fails" sh -c "[ '$(id -u)' = 0 ] || { [ $r50 != 0 ] && [ $q50 != 0 ] && grep -q 'cannot write' '$tmp/o50' && ! grep -q 'agent prompt dev-a' '$MOCK_LOG'; }"
-chmod 644 .team/events.log; reset_log; MOCK_ON_PROMPT='case "$4" in /clear) chmod 444 .team/events.log ;; esac' sq50 dispatch dev-a T-5111 >/dev/null 2>&1 || true; chmod 644 .team/events.log
-check "050b (take-out): a DISPATCH line that cannot be written: the task is not typed" sh -c "[ '$(id -u)' = 0 ] || { grep -q 'agent prompt dev-a /clear' '$MOCK_LOG' && grep -q ' dev-a T-5111 .*intent=dispatch' .team/events.log && ! grep -q ' dev-a T-5111 DISPATCH round' .team/events.log && ! grep -q 'agent prompt dev-a Task T-5111' '$MOCK_LOG'; }"
+chmod 644 .team/events.log; reset_log; rm -f "$H50/ro"; r50=0; MOCK_ON_PROMPT='case "$4" in /clear) chmod 444 .team/events.log && : >"$H50/ro" ;; esac' sq50 dispatch dev-a T-5111 >"$tmp/o50" 2>&1 || r50=$?; chmod 644 .team/events.log
+check "050b (take-out): a DISPATCH line that cannot be written: the task is not typed" sh -c "[ '$(id -u)' = 0 ] || { [ -e '$H50/ro' ] && [ $r50 != 0 ] && grep -q 'cannot write' '$tmp/o50' && grep -q ' dev-a T-5111 .*intent=dispatch' .team/events.log && ! grep -q ' dev-a T-5111 DISPATCH round' .team/events.log && ! grep -q 'agent prompt dev-a Task T-5111' '$MOCK_LOG'; }"
 kill50 dev-a T-5106; chmod 444 .team/events.log; reset_log
 for k in 1 2; do sq50 watch --once >/dev/null 2>&1 || true; done; chmod 644 .team/events.log
 check "050b (audit): nor is the lead told at each tick" sh -c "[ '$(id -u)' = 0 ] || ! grep -q 'the dispatch of T-5106' '$MOCK_LOG'"
