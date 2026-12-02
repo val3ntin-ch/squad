@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a done (verifier READY on 8d809d6), merges with PR 46; 048b next.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b done (verifier READY on 4999499), merges with PR 47; 048c next.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -21,7 +21,7 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
       bytes and exit codes as `bin/squad` on `test/fixtures/*.log`, an edge log and 200 generated logs, and refuse a
       wrong call or `team.conf` with the same message (a differential test in CI: 0 differences). Where bash prints
       in awk's hash order (holders, reviewer lines, `COUNT` lines), the lines are compared as sets.
-- [ ] 048b: 8 processes x 200 dispatches of the same tasks to 2 seats: 0 double `DISPATCH`, 0 lost lines;
+- [x] 048b: 8 processes x 200 dispatches of the same tasks to 2 seats: 0 double `DISPATCH`, 0 lost lines;
       a dispatch killed with -9 at each of its steps leaves an attempt that the watch ends or shows, 0 lost; a
       property test feeds each refusal's next command back and it is accepted.
 - [ ] 048c: a `squad-ts merge` killed with -9 at each step is repaired: the missing `MERGE` (`repaired=1`)
@@ -81,6 +81,30 @@ trial, judged by the seats' transcripts.
   with the other commands (048e). An unreadable team.conf: both exit 1, with different text (bash's names its script
   line). In a UTF-8 locale, BWK awk (macOS) stops with exit 2 at a log byte that is not UTF-8, so bash's `squad state`
   fails on such a log there; `squad-ts` reads it (Claude review, 2 Dec 2026).
+- Known limit of 048b: when two other dev seats hold a task (a team with three devs or more), bash's refusal names
+  the first holder in awk's hash order, which differs between BWK awk, mawk and gawk; `squad-ts` names the first in
+  the log's order. The same holds when two dispatches of the task run at once: bash names one process in hash order.
+  The refusal itself is the same.
+- Known limits of 048b (seat rules): squad-ts reads a screen as bytes (the C locale); bash in a UTF-8 locale matches
+  whole characters in `input_line`, so a stray byte before the prompt mark can give a different input line. An epoch
+  with a leading 0 in a seat's `.limit`, `.owner-wait`, `.free` or `.background` file is octal in bash and decimal in
+  squad-ts (hooks write `date +%s`, which has none). jq edge cases that herdr never sends (several JSON documents in
+  one answer, `nan`, a lone surrogate escape) end as "no status" in squad-ts.
+- Known limits of 048b (guards and texts): the usage tag reads one JSON value per line, as `usage_claude` and
+  `usage_codex` print it, and writes numbers as jq 1.8 does; another jq version can write a number another way. Briefs
+  and review files with NUL bytes are not modelled.
+- Known limit of 048b: `squad-ts dispatch` does not run `ui_sync` after the start (the seat's herdr sidebar entry);
+  the watch does it at its next tick, and the TypeScript watch with `ui_sync` is 048d.
+- Known limit of 048b: where bash prints a shell error of its own (its script name and line, e.g. a failed write of
+  `seats/<seat>.review`) or the error of a tool it runs (`rm`, `grep` on a folder or an unreadable file, worded by BSD
+  or GNU), squad-ts prints nothing; the outcome (lines, prompts, exit code) is the same.
+- Known limit of 048b: one team uses one squad for all its moves. squad-ts dispatch takes the SQLite lock, and bash's
+  moves (`squad done ... WITHDRAWN`, the watch) take `.withdraw.lock`, so a team that mixes the two can interleave a
+  withdrawal with a dispatch (CodeRabbit, PR 47). Every move is in squad-ts by 048e; open decision 3 is the guard.
+- Bash defects found while porting 048b (with CodeRabbit's parity findings on PR 47: review_file chosen before the lock, review_file called twice (once for the task text, once for the .review file, so the two can name different reports), the stale queue-lock cleanup, the contract-queued check, seat_busy with an empty task, request_kind with a doubled --escalate, a queued copy's failure in open_tasks, a waiter killed with SIGKILL while its delivery runs: the delivery goes on, the lock names a dead process and the next waiter can send too, a queue log that cannot be opened: DISPATCH_QUEUED stays with no waiter and no pending file, so report_lost_requests never tells the lead) (squad-ts keeps them for parity; for ticket 051, val3ntin-ch decides):
+  `squad dispatch <dev> <task> --contract` is refused with "--contract goes to the tester", which names no seat (and
+  in a team with no tester there is none); a dev sent back from a candidate with several failed step logs gets a line that names the
+  candidate twice ("its candidate C-1 failed. Read the logs of the steps that failed, C-1 /a/1.log, /b/2.log").
 - **Open decision for val3ntin-ch 1:** a confirmation line after the prompt in `squad-ts`, so that a kill between
   `DISPATCH` and the prompt is found (bash keeps the decision of 1 Dec). Recommended: yes.
 - **Open decision for val3ntin-ch 2:** the new flow rules after parity (test dispatched before DONE; batch size by
@@ -104,3 +128,24 @@ trial, judged by the seats' transcripts.
 
 Note (not a FAIL): `state --check /nonexistent` exits 2 in both, but bash prints awk's message and squad-ts prints
 `squad: cannot read /nonexistent.`. The test compares stderr only on exit 1. This is a sixth known limit of 048a.
+
+## Verification (048b, fresh verifier, commit 4999499, 2 Dec 2026)
+| Item | Result | Evidence |
+|---|---|---|
+| In: branch `typescript`, PR 47 into it | PASS | 30 files, only `ts/`, this ticket and `.github/workflows/ci.yml` |
+| In: `ts/` source, tests, bundle | PASS | `npm ci --ignore-scripts`: 0 vulnerabilities; `npm audit signatures`: verified; typecheck and build clean |
+| In: CI for `ts/` | PASS | the `ts` job runs `race.sh 200 8` and `kill.sh` on Ubuntu and macOS; jq for the bash oracle |
+| 048b: 8 x 200, 0 doubles, 0 lost | PASS | local: lines=200 tasks=200 doubles=0 open_intents=0 torn=0 typed=200 unmatched_pairs=0, 38 s; CI: same counts on Ubuntu and macOS |
+| 048b: kill -9 at each step | PASS | 11 kill points (agent list, read, clear, task prompt, start wait); lost=0 and open_intents=0 at each; the run with no kill dispatches once; failures=0 locally and in CI |
+| 048b: property test of refusals | PASS | `refusals.test.ts`, 40 random states; two refusals name no next step by design: "sent meanwhile", and the bash defect "--contract goes to the tester" (ticket 051) |
+| Tests | PASS | local (macOS): 68 tests, 67 pass, 1 skipped (a folder name that is not UTF-8: APFS refuses it); CI Ubuntu: 68 of 68, that test included |
+| CI | PASS | run 46939632925 on 4999499: all jobs green |
+| Review threads | PASS | 12 of 12 resolved, each with an answer; each claimed fix has a named test; each "same as bash" answer matches `src/*.sh`; the 14 findings in CodeRabbit's review body are answered in one PR comment |
+| Known limits and bash defects written | PASS | every point deferred in an answer is in the lists above |
+| Dual review of the final diff | PASS | GPT (Codex) and Claude Opus on `origin/typescript...4999499`, with the fix commits after 3abc09c: no findings |
+| Out: no bash change, no rule beyond parity | PASS | no diff in `bin`, `src`, `install.sh`, `test`, `templates`, `presets`, `docs` |
+| Hard rules | PASS | no secrets, personal data or real team names; the owner is named val3ntin-ch |
+
+Notes (not FAILs): the verifier on f82957a made a take-out (without "one dev per task" in the core the race gives
+doubles=13 and 2 e2e scenarios fail); the verifier on 4999499 made none. The kill test kills at herdr calls; the watch in
+it is bash's `intents_tick` until the TypeScript watch (048d). Not verified: a trial with real herdr and agents (048f).

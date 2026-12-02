@@ -39,8 +39,11 @@ export function check(lines: readonly Line[], team: Team): string {
 
 const ATTEMPT_KEEPS = /^(SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/;
 
+// For a dispatch to a seat (dispatch_free, request_withdrawn): since: a line number of the log; contract: 1 for a contract
+export interface Asker { readonly seat: string; readonly since: number; readonly contract: 0 | 1 }
+
 // The task folded from the log: one "key value" line per field.
-export function taskState(lines: readonly Line[], team: Team, t: string): string {
+export function taskState(lines: readonly Line[], team: Team, t: string, me?: Asker): string {
   const devs = ` ${team.seats.filter((s) => s.role === 'dev').map((s) => s.name).join(' ')} `;
   const revs = `${team.seats.filter((s) => s.role === 'reviewer').map((s) => ` ${s.name}`).join('')} `;
   const isDev = (s: string): boolean => devs.includes(` ${s} `);
@@ -53,9 +56,20 @@ export function taskState(lines: readonly Line[], team: Team, t: string): string
   const rv = new Map<string, string>();
   let sb = '', sbn = 0, batch = '', last = '', lastd = '', round = '', merged = '', lv = '', rf = '', rt = '';
   let open = 0;
+  const sending = new Map<string, string>(); // an open intent: its id -> "<seat> <task>"
+  let gone = '', sent = false, sc = false;
   for (const l of lines) {
-    if (l.intent) continue;
+    if (l.intent) {
+      const id = arg(l, 'id');
+      if (arg(l, 'intent') === 'dispatch') sending.set(id, `${l.seat} ${field(l, l.argStart - 2)}`);
+      else sending.delete(id);
+      continue;
+    }
     const { seat: S, task: K, event: E } = l;
+    if (E === 'WITHDRAWN' && S === team.lead) {
+      for (const [x, v] of sending) if (v.slice(v.indexOf(' ') + 1) === K) sending.delete(x);
+    }
+    if (E === 'DISPATCH') sending.delete(arg(l, 'id'));
     if (E === 'CANDIDATE_FAIL' && arg(l, 'task') === t) { sb = K; sbn = l.nr; }
     if (E === 'CANDIDATE') {
       const at = l.raw.lastIndexOf('tasks='); // sub(/.*tasks=/, ""): from the last one; no "tasks=": the whole line
@@ -66,6 +80,15 @@ export function taskState(lines: readonly Line[], team: Team, t: string): string
     const a = att.get(S);
     if (!ATTEMPT_KEEPS.test(E)) att.set(S, '');
     if (K !== t) continue;
+    if (me && l.nr > me.since && l.date.includes(' ')) {
+      if (S === team.lead && E === 'WITHDRAWN') gone = 'withdrawn';
+      else if (S === team.lead && E === 'REASSIGNED' && field(l, l.argStart) === me.seat) gone = `moved to ${field(l, l.argStart + 2)}`;
+      else if (me.contract === 1 && E === 'DONE' && isDev(S)) gone = 'its dev reported DONE';
+      if (S === me.seat && /^DISPATCH(_FAILED|_NOT_STARTED)?$/.test(E)) {
+        if (E === 'DISPATCH') sc = arg(l, 'contract') === '1';
+        if (Number(sc) === me.contract) sent = E === 'DISPATCH';
+      }
+    }
     if (E !== 'ILLEGAL_TRANSITION') { last = E; lastd = l.date; }
     if (E === 'DISPATCH' && arg(l, 'round') !== '') round = arg(l, 'round');
     if (E === 'REASSIGNED') { // <from> -> <to>; a copy that only waited is dropped
@@ -103,8 +126,36 @@ export function taskState(lines: readonly Line[], team: Team, t: string): string
     `task ${t}`, `state ${fold.state.get(t) ?? 'new'}`, `last ${last}`, `last_at ${lastd}`, `open ${open > 0 ? open : 0}`,
     `holders${holders.map((s) => ` ${s}`).join('')}`, `lead ${lv}`,
     ...[...rv].map(([s, v]) => `reviewer ${s} ${v}`),
+    ...(me ? asked(me) : []),
     `round ${round}`, `batch ${batch}`, `sent_back ${sb !== '' ? `${sb} ${sbn}` : ''}`, `merged ${merged}`,
   ];
   return out.map((l) => `${l}\n`).join('');
+
+  function asked(m: Asker): string[] {
+    const r: string[] = [];
+    for (const [x, v] of sending) {
+      const [s = '', k = ''] = v.split(' ');
+      if (k === t && (s === m.seat || (isDev(s) && isDev(m.seat)))) r.push(`sending ${s} ${x}`);
+    }
+    if (gone !== '') r.push(`gone ${gone}`);
+    if (sent) r.push('sent');
+    return r;
+  }
 }
 
+
+const ANSWERS = /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/;
+
+// open_tasks: seat -> task, for each seat whose last dispatch has no answer yet. As in bash's awk, an answer of a seat
+// with no open dispatch leaves the seat in the list with an empty task (reading open[S] creates it).
+export function openTasks(lines: readonly Line[], lead: string): Map<string, string> {
+  const open = new Map<string, string>();
+  for (const l of lines) {
+    if (l.intent) continue;
+    const { seat: S, task: K, event: E } = l;
+    if (E === 'DISPATCH') open.set(S, K);
+    if (ANSWERS.test(E)) { if (!open.has(S)) open.set(S, ''); if (open.get(S) === K) open.delete(S); }
+    if (E === 'WITHDRAWN' && S === lead) for (const [s, t] of open) if (t === K) open.delete(s);
+  }
+  return open;
+}

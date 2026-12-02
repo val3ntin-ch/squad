@@ -1,0 +1,126 @@
+// A seat as squad sees it now: herdr's state, its screen and the records its hooks keep in .team/seats (bash's
+// seat_now, seat_may_type, seat_send and the waits). The rules are in core/seat.ts; this file reads and writes.
+import { spawnSync } from 'node:child_process';
+import { existsSync, linkSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import type { Line } from '../core/codec.ts';
+import type { Conf } from '../core/conf.ts';
+import { hasMenu, inputLine, lookReady, screenLook, seatMayType, seatNow, seatState, waitEnd, type LocalClock, type SeatFiles } from '../core/seat.ts';
+import { agentList, herdr, paneText } from './herdr.ts';
+import { readLines } from './ledger.ts';
+
+const B = (s: string): Buffer => Buffer.from(s, 'latin1');
+const readOr = (p: string): string | undefined => { try { return readFileSync(B(p)).toString('latin1'); } catch { return undefined; } };
+const rm = (p: string): void => rmSync(B(p), { force: true });
+export const nowS = (): number => Math.floor(Date.now() / 1000);
+export const sleep = (s: number): void => { if (s > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, s * 1000); };
+
+// the local clock of `date`, as the bash rules read it
+const date = (bsd: string[], gnu: string[]): string | undefined => {
+  for (const a of [bsd, gnu]) { const r = spawnSync('date', a, { encoding: 'latin1' }); if (r.status === 0) return r.stdout.trim(); }
+  return undefined;
+};
+export const CLOCK: LocalClock = {
+  day: (e) => date(['-r', String(e), '+%Y-%m-%d'], ['-d', `@${e}`, '+%Y-%m-%d']),
+  epoch: (s) => { const x = date(['-j', '-f', '%Y-%m-%d %H:%M:%S', s, '+%s'], ['-d', s, '+%s']); return x === undefined ? undefined : Number(x); },
+};
+
+export interface Team { readonly teamDir: string; readonly conf: Conf }
+
+const kindOf = (t: Team, seat: string): string | undefined => t.conf.seats.find((s) => s.name === seat)?.kind;
+
+// seat_now: <seat> [<agents json> [<its screen text>]] -> its state, one word
+export function seatNowIO(t: Team, seat: string, agents?: string, text?: string, log?: readonly Line[]): string {
+  const a = agents !== undefined && agents !== '' ? agents : agentList(t.teamDir, '');
+  const st = seatState(a, seat);
+  if (st === undefined || st === '') return 'unknown';
+  if (st === 'blocked') return 'dialog';
+  const screen = text ?? paneText(t.teamDir, seat);
+  const w = `${t.teamDir}/seats/${seat}.owner-wait`;
+  const files: SeatFiles = {};
+  for (const [k, f] of [['ownerWait', w], ['free', `${w}.free`], ['background', `${t.teamDir}/seats/${seat}.background`], ['limit', `${t.teamDir}/seats/${seat}.limit`]] as const) {
+    const v = readOr(f);
+    if (v !== undefined) files[k] = v;
+  }
+  const r = seatNow({ name: seat, kind: kindOf(t, seat), agents: a, text: screen, now: nowS(), files, log: log ?? readLines(t.teamDir), clock: CLOCK });
+  if (r.step.kind === 'mark') writeFileSync(B(`${w}.free`), B(r.step.free));
+  else if (r.step.kind === 'unmark') rm(`${w}.free`);
+  else if (r.step.kind === 'end') {
+    const first = (files.ownerWait ?? '').split('\n')[0]!;
+    if (endWait(w, first)) rm(`${t.teamDir}/observer/.watchdog/held-wait-${seat}`);
+    else if (existsSync(B(w))) return 'dialog'; // a new dialog's record took its place: it counts
+  }
+  if (r.dropLimit) rm(`${t.teamDir}/seats/${seat}.limit`);
+  return r.state;
+}
+
+// wait_end: remove the hook's record, but only the one with that first line; a newer record goes back
+function endWait(w: string, first: string): boolean {
+  const c = `${w}.claim.${process.pid}`;
+  try { renameSync(B(w), B(c)); } catch { return false; }
+  if (waitEnd(readOr(c), first)) { rm(c); rm(`${w}.free`); return true; }
+  try { linkSync(B(c), B(w)); } catch { /* a newer one is there */ }
+  rm(c);
+  return false;
+}
+
+export let SEAT_NOW = ''; // the state that the last seatMayType found: for the caller's message
+
+export function seatMayTypeIO(t: Team, purpose: string, seat: string, agents?: string, text?: string): boolean {
+  SEAT_NOW = seatNowIO(t, seat, agents, text);
+  return seatMayType(purpose, SEAT_NOW);
+}
+
+// seat_send: the only prompt that squad types. 3: the caller's line says no; 2: SEAT_TABLE does not allow it now
+// (SEAT_NOW); 1: herdr refused it. before: the caller's line in the log, after the look and before the prompt.
+export function seatSend(t: Team, purpose: string, seat: string, text: string, before?: () => boolean): 0 | 1 | 2 | 3 {
+  if (!seatMayTypeIO(t, purpose, seat)) return 2;
+  if (before && !before()) return 3;
+  return herdr(t.teamDir, ['agent', 'prompt', seat, text]).ok ? 0 : 1;
+}
+export function seatPress(t: Team, purpose: string, seat: string, key: string): 0 | 1 | 2 {
+  if (!seatMayTypeIO(t, purpose, seat)) return 2;
+  return herdr(t.teamDir, ['agent', 'send-keys', seat, key]).ok ? 0 : 1;
+}
+
+// seat_state of a fresh agent list; a list that cannot be read is no state
+export const stateNow = (t: Team, seat: string, otherwise = '{"result":{"agents":[]}}'): string => seatState(agentList(t.teamDir, otherwise), seat) ?? 'unknown';
+
+// wait_for_state: true once herdr shows one of the states
+export function waitForState(t: Team, seat: string, secs: number, states: readonly string[]): boolean {
+  const end = nowS() + secs;
+  for (;;) {
+    if (states.includes(stateNow(t, seat, 'unreadable'))) return true;
+    if (nowS() >= end) return false;
+    sleep(1);
+  }
+}
+
+// wait_ready: the pane shows the agent's ready prompt and no menu
+export function waitReady(t: Team, seat: string, kind: string, secs: number): boolean {
+  const end = nowS() + secs;
+  for (;;) {
+    if (lookReady(kind, screenLook(paneText(t.teamDir, seat)))) return true;
+    if (nowS() >= end) return false;
+    sleep(1);
+  }
+}
+
+// wait_started: the pane shows a running turn, or the task left the input line (Gas Town: submit_verify.go)
+export function waitStarted(t: Team, seat: string, task: string, secs: number): boolean {
+  const key = (task.split('\n').find((l) => /[^ \t\n\r\f\v]/.test(l)) ?? '').slice(0, 40) || '(empty)';
+  const start = nowS(), end = start + secs, half = start + Math.trunc(secs / 2);
+  let nudged = false;
+  for (;;) {
+    let text = paneText(t.teamDir, seat);
+    if (hasMenu(text)) return true; // it started and now asks: never press Enter on a menu
+    text = text.split('\n').slice(-15).join('\n');
+    if (/esc to interrupt/i.test(text)) return true;
+    const cur = inputLine(text);
+    if (!cur.includes(key) && text.includes(key)) return true; // submitted: in the transcript, not in the input line
+    if (stateNow(t, seat) === 'working' && !cur.includes(key)) return true;
+    // still in the input line halfway: press Enter once, never into a dialog (seatPress asks)
+    if (!nudged && nowS() >= half && cur.includes(key) && seatPress(t, 'enter', seat, 'enter') !== 2) nudged = true;
+    if (nowS() >= end) return false;
+    sleep(1);
+  }
+}
