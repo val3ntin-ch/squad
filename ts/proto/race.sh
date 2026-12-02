@@ -10,3 +10,4 @@ dup=$(awk '{print $2}' "$d/disp" | sort | uniq -d | wc -l)
 echo "lines=$lines tasks=$tasks doubles=$dup (want $N $N 0)"
 cat "$d"/w* | sort -n | awk '{a[NR]=$1; if ($1 > 1) c++} END {printf "lock waits ms: n=%d p50=%.1f p95=%.1f max=%.1f waited>1ms=%d\n", NR, a[int(NR*.5)], a[int(NR*.95)], a[NR], c}'
 rm -r "$d"
+[ "$lines" -eq "$N" ] && [ "$tasks" -eq "$N" ] && [ "$dup" -eq 0 ]

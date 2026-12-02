@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, typescript]
 
 permissions:
   contents: read
@@ -42,14 +42,40 @@ jobs:
           test "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" = "$TEST_VERSION"
           bash test/smoke.sh
 
-  # the branch protection asks for this name: it is green only when both macOS runs are
+  # squad-ts (ticket 048): typecheck, bundle, unit and differential tests against bin/squad, the lock prototype
+  ts:
+    name: ts (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: install (no package scripts) and check the signatures
+        run: npm ci --ignore-scripts && npm audit signatures
+      - name: typecheck, bundle, tests
+        run: npm run verify
+      - name: lock prototype (races, kill -9)
+        working-directory: ts/proto
+        run: npm ci --ignore-scripts && ./race.sh 200 20000 && ./kill.sh 50   # each exits non-zero when a count is wrong
+
+  # the branch protection asks for this name: it is green only when both macOS runs are, and the ts jobs
   macos:
     name: test (macos-latest)
-    needs: test
+    needs: [test, ts]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: both macOS runs passed
+      - name: both macOS runs and the ts jobs passed
         env:
           RESULT: ${{ needs.test.result }}
-        run: test "$RESULT" = success
+          TS: ${{ needs.ts.result }}
+        run: test "$RESULT" = success && test "$TS" = success
