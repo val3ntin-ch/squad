@@ -110,7 +110,7 @@ test('no log yet, and refusals: usage, task id, config, repository', () => {
       'stall_alert_minutes 0', 'notice_redeliver_minutes x', 'notice_owner_minutes 1000', 'owner_reminder_hours',
       'plan maybe', 'done_check', "done_check yarn 'x'", 'done_check a;b', 'done_check a | b', 'seat_mcp some', 'seat_mcp none Dev',
       'nightly_workflow a/b.yml', 'consult', 'session a b', 'round_limit 100', 'escalate_model x', 'seat_mcp none dev-a',
-      'seat_mcp inherit', 'seat_mcp none', 'done_check  yarn   knip', 'heavy_silent_minutes 0', 'name x', 'step 1'].map(
+      'seat rev2 claude reviewer dev-a,', 'seat rev2 claude reviewer dev-a,,dev-b', 'seat_mcp inherit', 'seat_mcp none', 'done_check  yarn   knip', 'heavy_silent_minutes 0', 'name x', 'step 1'].map(
       (line): [string, string] => [line, CONF + line + '\n']),
   ];
   for (const [label, conf] of bad) {
