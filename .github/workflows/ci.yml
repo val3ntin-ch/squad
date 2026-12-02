@@ -67,14 +67,15 @@ jobs:
         working-directory: ts/proto
         run: npm ci --ignore-scripts && ./race.sh 200 20000 && ./kill.sh 50   # each exits non-zero when a count is wrong
 
-  # the branch protection asks for this name: it is green only when both macOS runs are
+  # the branch protection asks for this name: it is green only when both macOS runs are, and the ts jobs
   macos:
     name: test (macos-latest)
-    needs: test
+    needs: [test, ts]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: both macOS runs passed
+      - name: both macOS runs and the ts jobs passed
         env:
           RESULT: ${{ needs.test.result }}
-        run: test "$RESULT" = success
+          TS: ${{ needs.ts.result }}
+        run: test "$RESULT" = success && test "$TS" = success

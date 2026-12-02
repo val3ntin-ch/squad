@@ -9,7 +9,8 @@ import { parseConf } from './core/conf.ts';
 import { check, taskState, type Team } from './core/project.ts';
 import { diagram } from './core/table.ts';
 
-class Die extends Data.TaggedError('Die')<{ readonly message: string; readonly code: number }> {}
+// out: what the command printed before it stopped (bash prints as it goes)
+class Die extends Data.TaggedError('Die')<{ readonly message: string; readonly code: number; readonly out?: string }> {}
 const die = (message: string, code = 1) => Effect.fail(new Die({ message, code }));
 
 const USAGE = 'usage: squad state <task> | squad state --check [log] | squad state --diagram | squad state --seats';
@@ -48,8 +49,9 @@ const readLog = (path: string | null, code: number) =>
   });
 
 // squad state --seats: each seat's state as the watch last saw it, and for how long
-function seatList(teamDir: string, team: Team, now: number): string {
-  return team.seats.map(({ name }) => {
+function seatList(teamDir: string, team: Team, now: number): { out: string; error: string } {
+  let out = '';
+  for (const { name } of team.seats) {
     let st = '', at = '';
     try {
       const first = read(`${teamDir}/seats/${name}.state`).split('\n')[0]!.replace(/^[ \t]+/, '');
@@ -60,12 +62,13 @@ function seatList(teamDir: string, team: Team, now: number): string {
     if (!/^[0-9]+$/.test(at)) { st = '-'; s = '-'; }
     else {
       // bash arithmetic: a leading 0 is octal, and 8 or 9 in it is an error that ends the command
-      if (/^0[0-9]*[89]/.test(at)) throw new Die({ message: `${at}: value too great for base (error token is "${at}")`, code: 1 });
+      if (/^0[0-9]*[89]/.test(at)) return { out, error: `${at}: value too great for base (error token is "${at}")` };
       const d = now - (at.length > 1 && at.startsWith('0') ? parseInt(at, 8) : Number(at));
       s = d < 60 ? `${d} s` : d < 3600 ? `${Math.trunc(d / 60)} min` : `${Math.trunc(d / 3600)} h ${Math.trunc((d % 3600) / 60)} min`;
     }
-    return `${name.padEnd(16)} ${st.padEnd(9)} ${s}\n`;
-  }).join('');
+    out += `${name.padEnd(16)} ${st.padEnd(9)} ${s}\n`;
+  }
+  return { out, error: '' };
 }
 
 const state = (args: readonly string[]) => Effect.gen(function* () {
@@ -80,7 +83,10 @@ const state = (args: readonly string[]) => Effect.gen(function* () {
     return check(parseLog(yield* readLog(stdin ? null : path, 2)), team);
   }
   if (a === '--diagram') return diagram();
-  if (a === '--seats') return yield* Effect.try({ try: () => seatList(teamDir, team, Math.floor(Date.now() / 1000)), catch: (e) => e as Die });
+  if (a === '--seats') {
+    const r = seatList(teamDir, team, Math.floor(Date.now() / 1000));
+    return r.error === '' ? r.out : yield* Effect.fail(new Die({ message: r.error, code: 1, out: r.out }));
+  }
   if (args.length !== 1) return yield* die(USAGE);
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(a)) return yield* die(`task id '${a}' must be letters, digits, '.', '_' or '-' (for example T-001).`);
   const log = `${teamDir}/events.log`;
@@ -97,6 +103,6 @@ const program = (argv: readonly string[]) => {
 
 const argv = process.argv.slice(2).map((a) => Buffer.from(a, 'utf8').toString('latin1'));
 process.exitCode = Effect.runSync(program(argv).pipe(Effect.match({
-  onFailure: (e) => { process.stderr.write(bytes(`squad: ${e.message}\n`)); return e.code; },
+  onFailure: (e) => { if (e.out) process.stdout.write(bytes(e.out)); process.stderr.write(bytes(`squad: ${e.message}\n`)); return e.code; },
   onSuccess: (out) => { process.stdout.write(bytes(out)); return 0; },
 })));

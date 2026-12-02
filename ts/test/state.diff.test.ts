@@ -155,6 +155,9 @@ test('bytes, standard input and seat states', () => {
   for (const [s, v] of Object.entries(states)) writeFileSync(join(dir, `.team/seats/${s}.state`), v);
   same(dir, ['--seats'], 'seats');
   writeFileSync(join(dir, '.team/seats/dev-b.state'), 'idle 08\n');
-  assert.equal(run([process.execPath, TS, 'state', '--seats'], dir).code, run([BASH, 'state', '--seats'], dir).code, '--seats with 08: exit code');
+  // bash prints the seats before it, then stops (its message names its script line: stderr is not compared)
+  const bad = run([BASH, 'state', '--seats'], dir), badTs = run([process.execPath, TS, 'state', '--seats'], dir);
+  assert.equal(badTs.code, bad.code, '--seats with 08: exit code');
+  assert.equal(badTs.out, bad.out, '--seats with 08: the rows before it');
   rmSync(dir, { recursive: true });
 });
