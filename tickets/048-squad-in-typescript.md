@@ -101,7 +101,7 @@ trial, judged by the seats' transcripts.
 - Known limit of 048b: one team uses one squad for all its moves. squad-ts dispatch takes the SQLite lock, and bash's
   moves (`squad done ... WITHDRAWN`, the watch) take `.withdraw.lock`, so a team that mixes the two can interleave a
   withdrawal with a dispatch (CodeRabbit, PR 47). Every move is in squad-ts by 048e; open decision 3 is the guard.
-- Bash defects found while porting 048b (squad-ts keeps them for parity; for ticket 051, val3ntin-ch decides):
+- Bash defects found while porting 048b (with CodeRabbit's parity findings on PR 47: review_file chosen before the lock, the stale queue-lock cleanup, the contract-queued check, seat_busy with an empty task, request_kind with a doubled --escalate, a queued copy's failure in open_tasks) (squad-ts keeps them for parity; for ticket 051, val3ntin-ch decides):
   `squad dispatch <dev> <task> --contract` is refused with "--contract goes to the tester", which names no seat (and
   in a team with no tester there is none); a dev sent back from a candidate with several failed step logs gets a line that names the
   candidate twice ("its candidate C-1 failed. Read the logs of the steps that failed, C-1 /a/1.log, /b/2.log").
