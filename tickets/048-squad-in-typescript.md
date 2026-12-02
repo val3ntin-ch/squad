@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a in work
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a in review
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
 ## Goal
@@ -16,11 +16,13 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
   one); herdr; a UI; the seat sandbox (044); a change to bash on `main` other than open decision 3.
 
 ## Done when  ← val3ntin-ch approved the direction; this list makes it testable
-- [ ] 048a: `squad-ts state`, `state <task>`, `state --check` and `state --diagram` print the same bytes and
-      exit codes as `bin/squad` on `test/fixtures/*.log` and on 200 generated logs (a differential test in CI:
-      0 differences); a property test feeds each refusal's next command back and it is accepted.
+- [ ] 048a: `squad-ts state <task>`, `state --check [log]`, `state --diagram` and `state --seats` print the same
+      bytes and exit codes as `bin/squad` on `test/fixtures/*.log`, an edge log and 200 generated logs, and refuse a
+      wrong call or `team.conf` with the same message (a differential test in CI: 0 differences). Where bash prints
+      in awk's hash order (holders, reviewer lines, `COUNT` lines), the lines are compared as sets.
 - [ ] 048b: 8 processes x 200 dispatches of the same tasks to 2 seats: 0 double `DISPATCH`, 0 lost lines;
-      a dispatch killed with -9 at each of its steps leaves an attempt that the watch ends or shows, 0 lost.
+      a dispatch killed with -9 at each of its steps leaves an attempt that the watch ends or shows, 0 lost; a
+      property test feeds each refusal's next command back and it is accepted.
 - [ ] 048c: a `squad-ts merge` killed with -9 at each step is repaired: the missing `MERGE` (`repaired=1`)
       when the branch is at the candidate, else the intent ends and the lead is told.
 - [ ] 048d: a seat hook takes at most 100 ms, median of 50 runs on a 20,000-line log on the owner's Mac;

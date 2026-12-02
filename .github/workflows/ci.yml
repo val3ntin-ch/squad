@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, typescript]
 
 permissions:
   contents: read
@@ -41,6 +41,31 @@ jobs:
           # the run is the proof for this version: until 1 Dec 2026 the macOS run "with bash 5" ran on 3.2
           test "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" = "$TEST_VERSION"
           bash test/smoke.sh
+
+  # squad-ts (ticket 048): typecheck, bundle, unit and differential tests against bin/squad, the lock prototype
+  ts:
+    name: ts (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: install (no package scripts) and check the signatures
+        run: npm ci --ignore-scripts && npm audit signatures
+      - name: typecheck, bundle, tests
+        run: npm run verify
+      - name: lock prototype (races, kill -9)
+        working-directory: ts/proto
+        run: npm ci --ignore-scripts && ./race.sh 200 20000 | tee /dev/stderr | grep -Eq 'doubles= *0 ' && ./kill.sh 50 | tee /dev/stderr | grep -q 'stuck=0'
 
   # the branch protection asks for this name: it is green only when both macOS runs are
   macos:

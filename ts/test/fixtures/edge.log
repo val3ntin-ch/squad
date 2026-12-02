@@ -1,0 +1,21 @@
+2026-11-20 10:00:00 dev-a T-1 DISPATCH round=1
+2026-11-20 10:00:01 dev-a T-9 DISPATCH_QUEUED sending id=5-77 intent=dispatch
+2026-11-20 10:00:02 dev-a T-1 DISPATCH_FAILED could not send
+2026-11-20 10:00:03 dev-a T-9 DISPATCH_QUEUED id=5-77 intent=ended it waits in the queue
+2026-11-20 10:01:00 dev-b T-1 DISPATCH round=2
+2026-11-20 10:01:01 dev-b - SEAT_STALLED
+2026-11-20 10:01:02 dev-b T-1 DISPATCH_NOT_STARTED
+2026-11-20 10:02:00 lead C-1 CANDIDATE tasks=T-2 note=x tasks=T-1
+2026-11-20 10:02:01 lead C-2 CANDIDATE first=T-1 only
+2026-11-20 10:02:02 lead C-3 CANDIDATE tasks=T-1 note=x tasks=T-2
+2026-11-20 10:03:00 tester C-3 CANDIDATE_FAIL task=T-1
+12345 dev-a T-1 DONE
+2026 dev-a T-1 DONE
+10:04:00 dev-a T-3 DONE
+2026-11-20 10:05:00 lead T-1 REASSIGNED dev-b -> dev-a
+2026-11-20 10:05:01 dev-a T-1 DISPATCH_LOST
+2026-11-20 10:06:00 rev T-1 APPROVE head=aaa
+2026-11-20 10:06:01 lead T-1 APPROVE
+2026-11-20 10:06:02 lead T-1 ILLEGAL_TRANSITION illegal from=new event=lead:APPROVE
+
+2026-11-20 10:07:00 dev-a T-1 DONE

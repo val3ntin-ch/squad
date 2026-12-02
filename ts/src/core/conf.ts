@@ -1,0 +1,121 @@
+// team.conf, checked as bash's load_conf checks it: the same rules, the same messages, in the same order.
+// Only the seats and the lead are kept: the other settings belong to the commands that use them.
+import type { Team } from './project.ts';
+
+export type ConfResult = { readonly ok: true; readonly team: Team } | { readonly ok: false; readonly message: string };
+
+const ROLES = ['lead', 'dev', 'reviewer', 'tester', 'observer', 'planner', 'critic'];
+const MINUTES = /^[1-9][0-9]{0,2}$/;
+
+// bash's `read -r a b ... rest <<<"$line"`: words on blanks, tabs, newlines; the last variable keeps the rest, trimmed.
+function readWords(line: string, n: number): string[] {
+  const out: string[] = [];
+  let s = line.replace(/^[ \t\n]+/, '');
+  for (let i = 1; i < n; i++) {
+    const m = /^[^ \t\n]*/.exec(s)![0];
+    out.push(m);
+    s = s.slice(m.length).replace(/^[ \t\n]+/, '');
+  }
+  out.push(s.replace(/[ \t\n]+$/, ''));
+  return out;
+}
+
+export function parseConf(text: string): ConfResult {
+  const seats: { name: string; kind: string; role: string; reviews: string }[] = [];
+  let seatMcp = '';
+  const lines = text.split('\n');
+  if (lines[lines.length - 1] === '') lines.pop();
+  const fail = (message: string): ConfResult => ({ ok: false, message });
+  for (const [i, full] of lines.entries()) {
+    const at = `team.conf line ${i + 1}: `;
+    const [kw = '', rest = ''] = readWords(full.split('#')[0]!, 2);
+    switch (kw) {
+      case '': case 'base': case 'setup': case 'name': case 'notify': case 'step': case 'escalate_model':
+      case 'observer_deep_model': case 'limit_fallback':
+        break;
+      case 'rounds': case 'round_limit':
+        if (!/^[1-9][0-9]?$/.test(rest)) return fail(`${at}'${kw}' needs a number from 1 to 99.`);
+        break;
+      case 'heavy_silent_minutes': case 'idle_minutes':
+        if (!/^[0-9]{1,3}$/.test(rest)) return fail(`${at}'${kw}' needs a number of minutes (0 to 999; 0 turns it off).`);
+        break;
+      case 'heavy_timeout': case 'heavy_timeout_dev': case 'stall_minutes': case 'observe_minutes':
+        if (!MINUTES.test(rest)) return fail(`${at}'${kw}' needs a number of minutes (1 to 999).`);
+        break;
+      case 'flake_rerun':
+        if (rest !== '0' && rest !== '1') return fail(`${at}'flake_rerun' is 0 or 1.`);
+        break;
+      case 'verify_hook': case 'upgrade': case 'notify_os': case 'seat_restart':
+        if (rest !== 'on' && rest !== 'off') return fail(`${at}'${kw}' is on or off.`);
+        break;
+      case 'owner':
+        if (rest !== 'visual' && rest !== 'all') return fail(`${at}'owner' is visual or all.`);
+        break;
+      case 'sample_percent':
+        if (!/^[1-9][0-9]?$/.test(rest)) return fail(`${at}'sample_percent' is a number from 1 to 99.`);
+        break;
+      case 'owner_name':
+        if (rest === '') return fail(`${at}'owner_name' needs a name.`);
+        break;
+      case 'stall_alert_minutes':
+        if (!MINUTES.test(rest)) return fail(`${at}'stall_alert_minutes' needs minutes (1 to 999).`);
+        break;
+      case 'notice_redeliver_minutes': case 'notice_owner_minutes': case 'owner_reminder_hours':
+        if (!MINUTES.test(rest)) return fail(`${at}'${kw}' needs a number (1 to 999).`);
+        break;
+      case 'plan':
+        if (rest !== 'required' && rest !== 'optional') return fail(`${at}'plan' is required or optional.`);
+        break;
+      case 'done_check': {
+        if (rest === '') return fail(`${at}'done_check' needs the text of a check command, e.g. done_check yarn knip`);
+        const cmd = rest.replace(/[ \t]+/g, ' ');
+        if (/['"]|&&|;|\|/.test(cmd)) {
+          return fail(`${at}a 'done_check' command has no quote, &&, ; or |: its run is logged without quotes and could never match. Put the command in a script or a package script, and name that (e.g. done_check yarn check:unit).`);
+        }
+        break;
+      }
+      case 'seat_mcp':
+        if (rest === 'inherit') seatMcp = '';
+        else if (rest === 'none') seatMcp = '*';
+        else if (/^none([ \t\n\r\f\v]+[a-z][a-z0-9_-]*)+$/.test(rest)) seatMcp = rest.slice(4);
+        else return fail(`${at}'seat_mcp' is inherit, none, or none <seat> [<seat>...].`);
+        break;
+      case 'nightly_workflow':
+        if (!/^[A-Za-z0-9._-]*$/.test(rest)) return fail(`${at}'nightly_workflow' is the file name of a workflow, e.g. nightly.yml.`);
+        break;
+      case 'consult':
+        if (rest === '') return fail(`${at}'consult' needs a command, e.g. consult codex --search exec -m gpt-6.1-sol`);
+        break;
+      case 'session':
+        if (!/^[A-Za-z0-9._-]+$/.test(rest)) return fail(`${at}'session' is a herdr session name (letters, digits, . _ -).`);
+        break;
+      case 'seat': {
+        const [name = '', kind = '', role = '', reviews = ''] = readWords(rest, 5);
+        if (role === '') return fail(`${at}expected 'seat <name> <agent> <role> <reviews> [args]'.`);
+        if (!/^[a-z][a-z0-9_-]{0,31}$/.test(name)) return fail(`${at}seat name '${name}' must be lowercase letters, digits, - or _.`);
+        if (!ROLES.includes(role)) return fail(`${at}role '${role}' must be lead, dev, reviewer, tester, observer, planner or critic.`);
+        if (seats.some((s) => s.name === name)) return fail(`${at}seat '${name}' is defined twice.`);
+        seats.push({ name, kind, role, reviews: reviews === '' ? '-' : reviews });
+        break;
+      }
+      default:
+        return fail(`${at}unknown keyword '${kw}'.`);
+    }
+  }
+  const leads = seats.filter((s) => s.role === 'lead');
+  if (leads.length !== 1) return fail(`team.conf must define exactly one seat with the role 'lead' (found ${leads.length}).`);
+  if (seatMcp !== '*') {
+    for (const m of seatMcp.split(/[ \t\n\r\f\v]+/).filter(Boolean)) {
+      if (!seats.some((s) => s.name === m)) return fail(`team.conf: 'seat_mcp none' names '${m}', which is not a seat.`);
+    }
+  }
+  for (const r of seats.filter((s) => s.role === 'reviewer')) {
+    if (r.reviews === '-') return fail(`team.conf: reviewer '${r.name}' must name the dev(s) it reviews.`);
+    const targets = r.reviews.split(',');
+    if (targets[targets.length - 1] === '') targets.pop();
+    for (const t of targets) {
+      if (!seats.some((s) => s.name === t && s.role === 'dev')) return fail(`team.conf: reviewer '${r.name}' reviews '${t}', which is not a dev seat.`);
+    }
+  }
+  return { ok: true, team: { lead: leads[0]!.name, seats: seats.map((s) => ({ name: s.name, role: s.role })) } };
+}
