@@ -110,6 +110,12 @@ kill_tree() { # <pid> [signal]: the process and everything it started
 }
 
 proc_start() { [ -n "${1:-}" ] || return 0; { ps -o lstart= -p "$1" 2>/dev/null || true; } | tr -s ' ' | sed 's/^ //; s/ $//'; }
+proc_id() { printf '%s-%s\n' "$1" "$(LC_ALL=C TZ=UTC0 proc_start "$1" | cksum | cut -d' ' -f1)"; }   # <pid>: its number and its start, for a number that is used again
+proc_runs() { # <proc_id>; with no start in one of the two (a sandbox has no ps: the checksum of nothing), the number decides
+  local now e; now=$(proc_id "${1%%-*}")
+  case "$1 $now" in *-4294967295*) ;; *) [ "$1" = "$now" ]; return ;; esac
+  e=$(LC_ALL=C kill -0 "${1%%-*}" 2>&1) || case "$e" in *"No such process"*) return 1 ;; esac
+}
 
 # The lock is a symbolic link whose target is "<seat>:<pid>:<epoch>": ln -s
 # creates it and names its owner in one atomic step, and fails if it exists.

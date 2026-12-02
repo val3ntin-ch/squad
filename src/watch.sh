@@ -18,6 +18,19 @@ lead_lines_tick() { # the kept lines, oldest first; the first that is not sent e
   done
 }
 
+intents_tick() { # a dispatch whose process died between its intent and its send: the intent ends and the lead is told; squad sends nothing again
+  local seat task id
+  while read -r id seat task; do   # in a subshell: a lock that stays ends this look, not the watch
+    [ -z "$id" ] || proc_runs "$id" || ( SQUAD_MUTEX_TRIES=${SQUAD_MUTEX_TRIES:-25}; transact intent_end "$id" "$seat" "$task" ) || break   # the next look goes on
+  done <<<"$(open_intents)"
+}
+intent_end() { # <id> <seat> <task>: in transact: another watch, or a new dispatch, can have ended it meanwhile
+  # the line for the lead is kept before the event: a watch that stops here tells it twice, never not at all
+  [ -w "$TEAM_DIR/events.log" ] && grep -qxF -- "$*" <<<"$(open_intents)" \
+    && lead_keep "[squad] the dispatch of $3 to $2 stopped before it was sent (its process is gone). Look at squad state $3 first; when no seat has it, send it again with the options and the text you gave it. (Notification: first finish what you were doing.)" \
+    && log_event "$2" "$3" DISPATCH_FAILED "id=$1 intent=ended its process ended before the send"
+}
+
 # squad watch — the live board in the team tab, refreshed every 20 s:
 #   plan usage · progress of the whole goal · every task with its state and
 #   owner · every seat's state and the last event.
@@ -696,7 +709,7 @@ cmd_watch() {
   [ "$observe" = 1 ] || [ "$once" = 1 ] || ui_reset   # a new strip (squad up, a herdr restart): send herdr everything again; one check (--once) leaves the running strip's folder
   while :; do
     watch_once
-    [ "$observe" = 1 ] || { watchdog_tick || true; ui_sync || true; report_lost_requests || true; }
+    [ "$observe" = 1 ] || { intents_tick || true; watchdog_tick || true; ui_sync || true; report_lost_requests || true; }
     [ "$observe" = 0 ] || observe_tick
     [ "$once" = 1 ] && return 0
     sleep "${SQUAD_WATCH_POLL:-20}"

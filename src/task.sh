@@ -128,20 +128,26 @@ task_check() { # [log]: replay the log through TASK_TABLE; one line per illegal 
     END { for (x in c) print "COUNT", c[x], x }' "${1:-$TEAM_DIR/events.log}"
 }
 
-task_state() { # <task> -> one "key value" line per field: the task folded from events.log in one pass
+task_state() { # <task> [<seat> <line of events.log> <1: a contract>] -> one "key value" line per field: the task folded from events.log in one pass
   local log="$TEAM_DIR/events.log"; [ -e "$log" ] || log=/dev/null   # no event yet: the task is new
   if [ "$log" != /dev/null ] && { [ ! -f "$log" ] || [ ! -r "$log" ]; }; then die "cannot read $log."; fi
   # holders: dev seats whose dispatch of the task (sent, or queued) has no DONE or BLOCKED after it
   # lead / reviewer: the newest verdict of the lead / of each reviewer seat, with the commit it covers
   # sent_back: the newest failed candidate that names the task, while no MERGE came after it, and its line
   # open: dispatches with no merge or withdrawal after them; last: the newest event of the task
+  # for a dispatch to <seat>: sending: an open intent that excludes it (its own seat, or dev and dev). After <line>: gone: the lead
+  # withdrew the task or moved it from the seat, or a dev reported it DONE (a contract: the test comes next, 047a); sent: the seat got it
   local i n revs=""; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
-  TASK_TABLE=$TASK_TABLE awk -v t="$1" -v devs=" $(dev_seats) " -v revs="$revs " -v l="$LEAD" -v roles="$(task_roles)" "$LEDGER_AWK$LEDGER_FOLD"'
+  TASK_TABLE=$TASK_TABLE awk -v t="$1" -v devs=" $(dev_seats) " -v revs="$revs " -v l="$LEAD" -v roles="$(task_roles)" -v me="${2:-}" -v n0="${3:-0}" -v con="${4:-0}" "$LEDGER_AWK$LEDGER_INTENTS$LEDGER_FOLD"'
     E == "CANDIDATE_FAIL" && arg("task") == t { sb = K; sbn = NR }
     E == "CANDIDATE" { x = $0; sub(/.*tasks=/, "", x); if (index(" " x " ", " " t " ")) batch = K }
     K == t { step(t, (S in role) ? role[S] : "?") }
     {   a = att[S]; if (E !~ /^(SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/) att[S] = "" }
     K != t { next }
+    NR > n0 && D ~ / / {
+      if (S == l && E == "WITHDRAWN") gone = "withdrawn"; else if (S == l && E == "REASSIGNED" && $A == me) gone = "moved to " $(A + 2)
+      else if (con == 1 && E == "DONE" && index(devs, " " S " ")) gone = "its dev reported DONE"
+      if (S == me && E ~ /^DISPATCH(_FAILED|_NOT_STARTED)?$/) { if (E == "DISPATCH") sc = (arg("contract") == 1); if (sc == con) sent = (E == "DISPATCH") } }
     E != "ILLEGAL_TRANSITION" { last = E; lastd = D }
     E == "DISPATCH" && arg("round") != "" { round = arg("round") }
     E == "REASSIGNED" { rf = (($A in w) && w[$A]) ? $A : ""; split("", w); split("", q); rt = $(A + 2); next }   # <from> -> <to>; a copy that only waited is dropped
@@ -163,26 +169,10 @@ task_state() { # <task> -> one "key value" line per field: the task folded from 
       hs = ""; for (s in w) if (w[s]) hs = hs " " s; for (s in q) if (q[s] && !w[s]) hs = hs " " s
       print "task " t; print "state " ((t in st) ? st[t] : "new"); print "last " last; print "last_at " lastd; print "open " (open > 0 ? open : 0)
       print "holders" hs; print "lead " lv; for (s in rv) print "reviewer " s " " rv[s]
+      if (me != "") {
+        for (x in sending) { split(sending[x], sx, " "); if ((sx[2] "") == (t "") && ((sx[1] "") == (me "") || index(devs, " " sx[1] " ") && index(devs, " " me " "))) print "sending " sx[1], x }
+        if (gone != "") print "gone " gone; if (sent) print "sent" }
       print "round " round; print "batch " batch; print "sent_back " (sb != "" ? sb " " sbn : ""); print "merged " merged }' "$log"
-}
-
-task_holder() { # <task> <seat> -> another dev seat that holds the task: its dispatch (sent, or waiting in its queue) has no DONE or BLOCKED after it
-  # a dispatch that failed frees what waited in the queue, one that did not start frees what was sent; a dropped second
-  # copy frees nothing (the dev works on the first). MERGE, WITHDRAWN and REASSIGNED free the task for every seat.
-  awk -v t="$1" -v me="$2" -v devs=" $(dev_seats) " "$LEDGER_AWK"'{ s = S; id = K; e = E }
-    (id "") == (t "") {
-      # a move (REASSIGNED <from> -> <to>) frees the old holder; when the send to the new dev then fails, the task goes back to the old holder
-      # (only what was sent to it: a copy that waited in its queue is dropped by the move)
-      if (e == "REASSIGNED") { rf = (($A in w) && w[$A]) ? $A : ""; split("", w); split("", q); rt = $(A + 2); next }   # <from> -> <to>
-      if (e == "MERGE" || e == "WITHDRAWN") { split("", w); split("", q); rf = ""; next }
-      if (!index(devs, " " s " ")) next
-      if (e == "DISPATCH") { w[s] = 1; q[s] = 0 } else if (e == "DISPATCH_QUEUED") q[s] = 1
-      else if (e == "DISPATCH_FAILED") { if (q[s]) q[s] = 0; else w[s] = 0 }   # a queued copy failed, or the direct send did
-      else if (e == "DISPATCH_NOT_STARTED") w[s] = 0
-      else if (e == "DISPATCH_LOST") q[s] = 0
-      else if (e == "DONE" || e == "BLOCKED") { w[s] = 0; q[s] = 0; if (s == rf) rf = "" }
-      if (rf != "" && s == rt) { if (e == "DONE" || e == "BLOCKED") rf = ""; else if (!w[s] && !q[s] && e ~ /^DISPATCH_(FAILED|NOT_STARTED|LOST)$/) { w[rf] = 1; rf = "" } } }
-    END { for (s in w) if (w[s] && s != me) { print s; exit } for (s in q) if (q[s] && s != me) { print s; exit } }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 
 lead_verdict() { # <task> -> "APPROVE <head>" or "CHANGES <head>": the lead's newest verdict and the commit it covers
@@ -202,6 +192,10 @@ reviewer_approved() { # <task> <commit> <line>: the newest reviewer verdict on t
   local i n revs=""; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
   awk -v t="$1" -v h="head=$2" -v after="${3:-0}" -v revs="$revs " "$LEDGER_AWK"'NR > after && D ~ / / && K == t && (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") {
       f = 0; if (E == "APPROVE") for (i = A; i <= NF; i++) if ($i == h) f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null
+}
+
+open_intents() { # -> "<id> <seat> <task>" for each intent with no end
+  awk -v l="$LEAD" "$LEDGER_AWK$LEDGER_INTENTS"'END { for (x in sending) print x, sending[x] }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 
 open_tasks() { # -> "seat task" for each seat whose last dispatch has no answer yet
