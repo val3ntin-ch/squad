@@ -1,0 +1,79 @@
+# 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a in work
+Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
+
+## Goal
+The same commands as `bin/squad`, as a typed program: a pure core that decides on the event log, and an
+Effect shell for herdr, git, files and time. A task and a seat change state only through two total tables,
+and a call to herdr or git for a dispatch or a merge needs a permit that only its own log line makes. The
+new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team on each and compare them.
+
+## Scope
+- In: the branch `typescript`; `ts/` (source, unit tests, esbuild bundle); `squad-ts` with the commands,
+  options, files, events, exit codes and messages of `bin/squad`; the merge intent and repair (050c, moved
+  here); the pure core (050d, moved here); CI for `ts/`; `install.sh` for `squad-ts`.
+- Out (not in this ticket): a new rule or feature (the rules of open decision 2 come after parity, one by
+  one); herdr; a UI; the seat sandbox (044); a change to bash on `main` other than open decision 3.
+
+## Done when  ← val3ntin-ch approved the direction; this list makes it testable
+- [ ] 048a: `squad-ts state`, `state <task>`, `state --check` and `state --diagram` print the same bytes and
+      exit codes as `bin/squad` on `test/fixtures/*.log` and on 200 generated logs (a differential test in CI:
+      0 differences); a property test feeds each refusal's next command back and it is accepted.
+- [ ] 048b: 8 processes x 200 dispatches of the same tasks to 2 seats: 0 double `DISPATCH`, 0 lost lines;
+      a dispatch killed with -9 at each of its steps leaves an attempt that the watch ends or shows, 0 lost.
+- [ ] 048c: a `squad-ts merge` killed with -9 at each step is repaired: the missing `MERGE` (`repaired=1`)
+      when the branch is at the candidate, else the intent ends and the lead is told.
+- [ ] 048d: a seat hook takes at most 100 ms, median of 50 runs on a 20,000-line log on the owner's Mac;
+      CI fails when a file of the core imports `effect`, `node:fs`, `node:child_process` or reads the clock.
+- [ ] 048f: a throwaway team on `squad-ts` (one Claude and one Codex seat) runs a whole task (contract,
+      build, test, review, candidate, merge, restart); its log passes `squad state --check` of bash and of
+      `squad-ts`, and a bash team runs next to it on the same Mac with no lock or file conflict.
+- [ ] CI is green for `ts/` (unit, differential, race and kill tests) and for `test/smoke.sh` on bash.
+
+## Plan
+- Architecture: `reports/048-architecture-2026-12-01.md` (ADR 0001 stays). `move(request)` for each
+  write, `view(question)` for each read. Core: codec, `evolve`, `decide`, gates, seat `classify` and `may`,
+  projections; synchronous and pure. Shell: Effect services for the log, the lock, herdr, git, the clock.
+- Lock: a SQLite write transaction (`node:sqlite`, `BEGIN IMMEDIATE`) on `.team/.lock.db`; the kernel frees
+  it when a process dies. Prototype numbers below. The heavy lock keeps bash's form.
+- State machine: a total table of 8 task states x each event, and one for an attempt (queued, sending,
+  sent, started, ended); a missing pair is a type error. A seat reading that failed is `unknown`, and
+  `unknown` permits nothing.
+- Order: 048a (oracle: bash on the same logs), then 048b, 048c, 048d, 048e, 048f. Each part: tests first,
+  one dual review, one fix round, one verifier, its own pull request to `typescript`.
+- Runtime: Node (measured below), run by a recorded absolute path; effect and esbuild pinned exactly,
+  installed with scripts blocked, signatures checked.
+
+## Tests
+048a: differential and property tests. 048b and 048c: the race and kill scripts in CI on Ubuntu and macOS.
+048d: the hook timing script, and the import check with one wrong import put in to see it fail. 048f: the
+trial, judged by the seats' transcripts.
+
+## Prototype (2 Dec 2026, this Mac, Node v24.21.0, load about 4.5, swap about 93 % used)
+| Question | Pass mark | Result |
+|---|---|---|
+| Lock: races | 8 x 200, 0 doubles | 0 doubles in 3 runs on a 20,000-line log; with the lock taken out, 198 doubles |
+| Lock: wait | p95 <= 200 ms, 9 seats and 2 watches | 11 processes x 50 moves with gaps of 0-200 ms: p95 1.3-3.6 ms, max 42 ms. With no gaps: few waits, but up to 1.1 s each (SQLite's back-off) |
+| Lock: kill -9 | 0 stuck | 50 rounds, 0 stuck, next take p95 0.3 ms; a live holder blocks (control) |
+| Lock: Codex sandbox | works | Free lock, blocked by an outside holder, freed by kill -9 of a holder inside; a write outside the workspace is denied (control) |
+| Hook | median <= 100 ms | Effect bundle (92 KB): median 49.3, p95 53.4 ms; without Effect 45.3; bash `squad version` 26.3 |
+| Runtime | Node unless it fails the hook | Node passes; Bun and Deno are not needed |
+
+## Decided (val3ntin-ch)
+- 23 Nov 2026: TypeScript with Effect; step A (modules) before step C.
+- 29 Nov 2026: the TypeScript work gets its own branch.
+- 30 Nov 2026 ("yes to all", "yes all"): architecture 1 (ADR 0001); extra `k=v` fields; merge intent and repair
+  by the watch; an internal `sending` state; hand-written events found by `--check` only.
+- 1 Dec 2026: 050c and 050d move here (no bash version); no Go prototype; Node, measured against Bun and Deno;
+  installed side by side, so two squads can be compared; the architecture of the report.
+- Moved here from 031 (30 Nov 2026): squad types nothing while the lead holds a text it has not sent; a waiting
+  line older than 10 minutes tells the owner; `seat_mcp only <server>[,...] <seat>...`. Each needs a real trial.
+
+## Assumptions & open questions
+- Assumed: the log format of `main` after 050b is the contract; `squad-ts` reads and writes it unchanged.
+- **Open decision for val3ntin-ch 1:** a confirmation line after the prompt in `squad-ts`, so that a kill between
+  `DISPATCH` and the prompt is found (bash keeps the decision of 1 Dec). Recommended: yes.
+- **Open decision for val3ntin-ch 2:** the new flow rules after parity (test dispatched before DONE; batch size by
+  queue; candidate n+1 on n; a limit on dev full runs). Recommended: one by one, each with its measurement.
+- **Open decision for val3ntin-ch 3:** one guard in bash that refuses a team started by `squad-ts`. Recommended: yes,
+  when a test shows that bash does not refuse it today.
