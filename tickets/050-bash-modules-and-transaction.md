@@ -66,7 +66,9 @@ is found and repaired from the log. This removes most of the race class (10 of 7
   after 050b merges. Until then a `squad merge` killed halfway is repaired by hand, as on main.
 - Known limits of 050b: a line that a full disk cuts (the decision says no, the cut line can still hold the task); a killed dispatch that its
   parent has not collected counts as running; a dispatch that fails late can end a newer one of the same task and seat, as on main; a log that cannot be read lets a dispatch go on, as
-  on main; the lead's line is repeated while the log refuses a write that `.lead-lines` (on another disk) takes.
+  on main; the lead's line is repeated while the log refuses a write that `.lead-lines` (on another disk) takes; when the
+  append that ends a direct dispatch's intent fails after its `DISPATCH_QUEUED` line, the task is held with no waiter, as on main after a
+  kill at that place; `REASSIGNED` can be written without the `DISPATCH` after it, as on main (ticket 051, row 22).
 
 ## Assumptions & open questions
 - Assumed: `bin/squad` stays in the repository as the joined file, because a linked install runs it from a checkout.
