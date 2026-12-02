@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b done (verifier READY on f82957a), merges with PR 47; 048c next.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b done (verifier READY on 4999499), merges with PR 47; 048c next.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -129,22 +129,23 @@ trial, judged by the seats' transcripts.
 Note (not a FAIL): `state --check /nonexistent` exits 2 in both, but bash prints awk's message and squad-ts prints
 `squad: cannot read /nonexistent.`. The test compares stderr only on exit 1. This is a sixth known limit of 048a.
 
-## Verification (048b, fresh verifier, commit f82957a, 2 Dec 2026)
+## Verification (048b, fresh verifier, commit 4999499, 2 Dec 2026)
 | Item | Result | Evidence |
 |---|---|---|
-| In: branch `typescript`, PR 47 into it | PASS | 29 files, only `ts/`, this ticket and `.github/workflows/ci.yml` |
-| In: `ts/` source, tests, bundle | PASS | `npm ci --ignore-scripts`: 0 vulnerabilities; build clean |
+| In: branch `typescript`, PR 47 into it | PASS | 30 files, only `ts/`, this ticket and `.github/workflows/ci.yml` |
+| In: `ts/` source, tests, bundle | PASS | `npm ci --ignore-scripts`: 0 vulnerabilities; `npm audit signatures`: verified; typecheck and build clean |
 | In: CI for `ts/` | PASS | the `ts` job runs `race.sh 200 8` and `kill.sh` on Ubuntu and macOS; jq for the bash oracle |
-| 048b: 8 x 200, 0 doubles, 0 lost | PASS | local: lines=200 tasks=200 doubles=0 open_intents=0 torn=0 typed=200, 36 s; CI: Ubuntu 55 s, macOS 106 s, same counts |
-| 048b: kill -9 at each step | PASS | 11 kill points (before the intent, after it, the clear, the waits, the task prompt, the start); failures=0 locally and in CI |
-| 048b: property test of refusals | PASS | 40 random states, 4 kinds of refusal; each named step is followed until the dispatch is accepted |
-| Same as bash, end to end | PASS | `dispatch.e2e.test.ts`: 29 of 29 scenarios against `bin/squad` |
-| Verifier's take-out | PASS | without "one dev per task" in the core: the race fails (doubles=13) and 2 e2e scenarios fail |
-| CI | PASS | run 46908405501 on f82957a: all jobs green; unit and differential tests 57 of 57 |
-| Out: no bash change, no rule beyond parity | PASS | no diff in `bin`, `src`, `install.sh`, `test`, `templates`, `presets`; each difference is a known limit above |
+| 048b: 8 x 200, 0 doubles, 0 lost | PASS | local: lines=200 tasks=200 doubles=0 open_intents=0 torn=0 typed=200 unmatched_pairs=0, 38 s; CI: same counts on Ubuntu and macOS |
+| 048b: kill -9 at each step | PASS | 11 kill points (agent list, read, clear, task prompt, start wait); lost=0 and open_intents=0 at each; the run with no kill dispatches once; failures=0 locally and in CI |
+| 048b: property test of refusals | PASS | `refusals.test.ts`, 40 random states; two refusals name no next step by design: "sent meanwhile", and the bash defect "--contract goes to the tester" (ticket 051) |
+| Tests | PASS | local (macOS): 68 tests, 67 pass, 1 skipped (a folder name that is not UTF-8: APFS refuses it); CI Ubuntu: 68 of 68, that test included |
+| CI | PASS | run 46939632925 on 4999499: all jobs green |
+| Review threads | PASS | 12 of 12 resolved, each with an answer; each claimed fix has a named test; each "same as bash" answer matches `src/*.sh`; the 14 findings in CodeRabbit's review body are answered in one PR comment |
+| Known limits and bash defects written | PASS | every point deferred in an answer is in the lists above |
+| Dual review of the final diff | PASS | GPT (Codex) and Claude Opus on `origin/typescript...4999499`, with the fix commits after 3abc09c: no findings |
+| Out: no bash change, no rule beyond parity | PASS | no diff in `bin`, `src`, `install.sh`, `test`, `templates`, `presets`, `docs` |
 | Hard rules | PASS | no secrets, personal data or real team names; the owner is named val3ntin-ch |
 
-Notes (not FAILs): the refusal test catches a wrong next step, and the race and e2e tests catch a missing refusal. The
-kill test kills at herdr calls. A kill inside the lock leaves one of two states: nothing written (as K=1) or the
-intent written (as K=2); the prototype's `kill.sh` shows that the kernel frees the lock on kill -9. The watch in the kill test is
-bash's `intents_tick` until the TypeScript watch (048d).
+Notes (not FAILs): the verifier on f82957a made a take-out (without "one dev per task" in the core the race gives
+doubles=13 and 2 e2e scenarios fail); the verifier on 4999499 made none. The kill test kills at herdr calls; the watch in
+it is bash's `intents_tick` until the TypeScript watch (048d). Not verified: a trial with real herdr and agents (048f).
