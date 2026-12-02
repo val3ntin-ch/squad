@@ -32,7 +32,7 @@ proc_runs() { case " $RUNNING " in *" $1 "*) return 0 ;; esac; return 1; }
 u() { [ "$1" = - ] || printf '%s' "$1"; }
 while IFS= read -r q; do
   cp "$TEAM_DIR/events.orig" "$TEAM_DIR/events.log"; n=$(events_count)
-  case "$q" in 'log|'*) seat='' task='' ev='' d=''; IFS='|' read -r _ seat task ev d <<<"$q"; d=$(printf '%b' "$d"; echo x); d=${d%x}
+  case "$q" in 'log|'*) seat='' task='' ev='' d=''; IFS='|' read -r _ seat task ev d <<<"$q"; d=$(printf '%b' "$d"; echo x); d=\${d%x}
     log_event "$seat" "$task" "$ev" "$d"; tail -n +"$((n + 1))" "$TEAM_DIR/events.log"; echo "@@END"; continue ;; esac
   set -- $q; seat=$2 task=$3 since=$4 contract=$5 reassign=$6 INTENT=$(u "$7") RUNNING=\${8//,/ }
   if [ "$1" = accept ]; then SEAT_NOW=$(u "$9"); how=queue; [ -n "$SEAT_NOW" ] || how=send
