@@ -42,7 +42,7 @@ jobs:
           test "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" = "$TEST_VERSION"
           bash test/smoke.sh
 
-  # squad-ts (ticket 048): typecheck, bundle, unit and differential tests against bin/squad, the lock prototype
+  # squad-ts (ticket 048): typecheck, bundle, unit and differential tests against bin/squad, dispatch race and kill, the lock prototype
   ts:
     name: ts (${{ matrix.os }})
     strategy:
@@ -50,7 +50,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: ts
@@ -59,10 +59,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: jq (bin/squad, the oracle of the differential tests, needs it)
+        run: command -v jq || { if [ "$RUNNER_OS" = macOS ]; then brew install jq; else sudo apt-get install -y -qq jq; fi; }
       - name: install (no package scripts) and check the signatures
         run: npm ci --ignore-scripts && npm audit signatures
       - name: typecheck, bundle, tests
         run: npm run verify
+      - name: dispatch race (8 x 200) and kill -9 at each step (ticket 048b)
+        run: ./test/race.sh 200 8 && ./test/kill.sh   # each exits non-zero when a count is wrong
       - name: lock prototype (races, kill -9)
         working-directory: ts/proto
         run: npm ci --ignore-scripts && ./race.sh 200 20000 && ./kill.sh 50   # each exits non-zero when a count is wrong
