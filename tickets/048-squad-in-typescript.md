@@ -90,6 +90,13 @@ trial, judged by the seats' transcripts.
   with a leading 0 in a seat's `.limit`, `.owner-wait`, `.free` or `.background` file is octal in bash and decimal in
   squad-ts (hooks write `date +%s`, which has none). jq edge cases that herdr never sends (several JSON documents in
   one answer, `nan`, a lone surrogate escape) end as "no status" in squad-ts.
+- Known limits of 048b (guards and texts): the usage tag reads one JSON value per line, as `usage_claude` and
+  `usage_codex` print it, and writes numbers as jq 1.8 does; another jq version can write a number another way. Briefs
+  and review files with NUL bytes are not modelled.
+- Bash defects found while porting 048b (squad-ts keeps them for parity; for ticket 051, val3ntin-ch decides):
+  `squad dispatch <dev> <task> --contract` in a team with no tester is refused with "--contract goes to the tester",
+  which names no seat; a dev sent back from a candidate with several failed step logs gets a line that names the
+  candidate twice ("its candidate C-1 failed. Read the logs of the steps that failed, C-1 /a/1.log, /b/2.log").
 - **Open decision for val3ntin-ch 1:** a confirmation line after the prompt in `squad-ts`, so that a kill between
   `DISPATCH` and the prompt is found (bash keeps the decision of 1 Dec). Recommended: yes.
 - **Open decision for val3ntin-ch 2:** the new flow rules after parity (test dispatched before DONE; batch size by
