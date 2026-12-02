@@ -4,6 +4,7 @@
 // with its ILLEGAL_TRANSITION lines). Each query starts from the same log.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { generateLog, rng } from './gen.ts';
@@ -31,7 +32,7 @@ proc_runs() { case " $RUNNING " in *" $1 "*) return 0 ;; esac; return 1; }
 u() { [ "$1" = - ] || printf '%s' "$1"; }
 while IFS= read -r q; do
   cp "$TEAM_DIR/events.orig" "$TEAM_DIR/events.log"; n=$(events_count)
-  case "$q" in 'log|'*) IFS='|' read -r _ seat task ev d <<<"$q"; printf -v d '%b' "$d"
+  case "$q" in 'log|'*) seat='' task='' ev='' d=''; IFS='|' read -r _ seat task ev d <<<"$q"; d=$(printf '%b' "$d"; echo x); d=${d%x}
     log_event "$seat" "$task" "$ev" "$d"; tail -n +"$((n + 1))" "$TEAM_DIR/events.log"; echo "@@END"; continue ;; esac
   set -- $q; seat=$2 task=$3 since=$4 contract=$5 reassign=$6 INTENT=$(u "$7") RUNNING=\${8//,/ }
   if [ "$1" = accept ]; then SEAT_NOW=$(u "$9"); how=queue; [ -n "$SEAT_NOW" ] || how=send
@@ -114,5 +115,6 @@ test('log_event: a detail is one line, an empty task is "-", only a T- task is j
     ours.push(ledgerLines(lines, team, [{ seat, task, event, detail: real }], DATE).map((l) => `${l}\n`).join(''));
   }
   const theirs = answers(DRIVE, CONF, log, queries);
-  queries.forEach((q, i) => assert.equal(ours[i], theirs[i], q));
+  const shell = spawnSync('bash', ['-c', 'echo "$BASH_VERSION $(command -v bash)"'], { encoding: 'utf8' }).stdout.trim();
+  queries.forEach((q, i) => assert.equal(ours[i], theirs[i], `${q} (bash ${shell})`));
 });
