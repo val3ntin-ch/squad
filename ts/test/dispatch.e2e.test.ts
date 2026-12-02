@@ -46,6 +46,9 @@ function setup(s: Scenario): string {
   writeFileSync(join(root, 'bin/herdr'), HERDR);
   chmodSync(join(root, 'bin/herdr'), 0o755);
   for (const a of ['claude', 'codex']) { writeFileSync(join(root, 'bin', a), '#!/bin/sh\n'); chmodSync(join(root, 'bin', a), 0o755); }
+  // the operating system's notification (notify_os): a stand-in that records the call, as in the smoke test
+  writeFileSync(join(root, 'bin/osascript'), '#!/bin/sh\necho "osascript $*" >>"$MOCK_LOG"\n');
+  chmodSync(join(root, 'bin/osascript'), 0o755);
   const repo = join(root, 'repo');
   mkdirSync(join(repo, '.team/tasks'), { recursive: true });
   spawnSync('git', ['init', '-q', repo]);
@@ -76,7 +79,7 @@ function run(cmd: readonly string[], s: Scenario): Result {
     .replace(/\bid=[0-9]+-[0-9]+/g, 'id=<id>').replace(/\(process [0-9]+\)/g, '(process <n>)');
   const events = existsSync(join(repo, '.team/events.log')) ? readFileSync(join(repo, '.team/events.log'), 'latin1').slice(before) : '';
   const calls = existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1') : '';
-  const effects = calls.split('\n').filter((l) => /^herdr (agent prompt|agent send-keys|notification show|agent start) /.test(l)).join('\n');
+  const effects = calls.split('\n').filter((l) => /^(herdr (agent prompt|agent send-keys|notification show|agent start) |osascript )/.test(l)).join('\n');
   return { code: r.status, out: norm(r.stdout), err: norm(r.stderr), events: norm(events), herdr: norm(effects) };
 }
 

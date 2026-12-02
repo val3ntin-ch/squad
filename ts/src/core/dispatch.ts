@@ -105,3 +105,15 @@ export function line(log: readonly Line[], team: Team, a: Ask, round: string, mo
   const detail = `${asContract(a)}round=${round}${model === '' ? '' : ` model=${model}`} ${tag}${a.intent === '' ? '' : ` id=${a.intent}`}`;
   return { ok: true, events: [...moved(team, a, f.reassignFrom), { seat: a.seat, task: a.task, event: 'DISPATCH', detail }] };
 }
+
+// The queue's sent(): after line <since>, the seat got this request's purpose (a contract, or the task) in a DISPATCH
+// that did not end in DISPATCH_NOT_STARTED or DISPATCH_FAILED. The contract file, when written, is checked by the caller.
+export function queuedSent(log: readonly Line[], seat: string, task: string, since: number, contract: 0 | 1): boolean {
+  let ok = false, k: number | undefined;
+  for (const l of log) {
+    if (l.nr <= since || l.intent || !l.date.includes(' ') || l.seat !== seat || l.task !== task) continue;
+    if (l.event === 'DISPATCH') { k = l.raw.includes('contract=1') ? 1 : 0; if (k === contract) ok = true; }
+    if ((l.event === 'DISPATCH_NOT_STARTED' || l.event === 'DISPATCH_FAILED') && k === contract) ok = false;
+  }
+  return ok;
+}

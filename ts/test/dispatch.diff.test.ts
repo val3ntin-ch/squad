@@ -10,7 +10,7 @@ import { generateLog, rng } from './gen.ts';
 import { EDGE, FIXTURES, answers, driver } from './bashlib.ts';
 import { parseLog } from '../src/core/codec.ts';
 import { parseConf } from '../src/core/conf.ts';
-import { dispatchFree, taskWarn } from '../src/core/dispatch.ts';
+import { dispatchFree, queuedSent, taskWarn } from '../src/core/dispatch.ts';
 import { openTasks } from '../src/core/project.ts';
 
 const LOGS = Number(process.env.DIFF_LOGS ?? 200);
@@ -25,13 +25,15 @@ seat observer claude observer
 const SEATS = ['dev-a', 'dev-b', 'rev', 'tester', 'observer'];
 const IDS = ['0-77', '1-77', '2-77', '3-77', '4-77'];
 
-const DRIVE = driver(`proc_runs() { case " $RUNNING " in *" $1 "*) return 0 ;; esac; return 1; }
+const DRIVE = driver(`eval "$(sed -n '/^    sent() {/,/^    }/p' "$SQUAD_HOME/bin/squad-lib")"
+proc_runs() { case " $RUNNING " in *" $1 "*) return 0 ;; esac; return 1; }
 while IFS= read -r q; do
   case "$q" in
     free\\ *) set -- $q; INTENT=$7; RUNNING=\${8//,/ }
       if dispatch_free "$2" "$3" "$4" "$5" "$6"; then rc=0; else rc=1; fi
       printf 'rc=%s runs=%s from=%s why=%s\\n' "$rc" "$MOVE_RUNS" "$REASSIGN_FROM" "$MOVE_WHY" ;;
     open) open_tasks | LC_ALL=C sort ;;
+    sent\\ *) set -- $q; seat=$2 task=$3 since=$4 contract=$5; if sent; then echo yes; else echo no; fi ;;
     warn\\ *) set -- $q; t=$2; task_warn "$t" "\${q#warn "$t" }"; echo ;;
   esac
   echo "@@END"
@@ -47,7 +49,9 @@ function compare(log: string, tasks: readonly string[], seed: number, label: str
   const size = lines.length;
   type Free = { kind: 'free'; seat: string; task: string; since: number; contract: 0 | 1; reassign: 0 | 1; intent: string; running: string[] };
   type Warn = { kind: 'warn'; task: string; line: string };
-  const qs: (Free | Warn)[] = [];
+  type Sent = { kind: 'sent'; seat: string; task: string; since: number; contract: 0 | 1 };
+  const qs: (Free | Warn | Sent)[] = [];
+  for (const task of tasks) for (const seat of SEATS) qs.push({ kind: 'sent', seat, task, since: pick([0, Math.floor(r() * size), size]), contract: r() < 0.4 ? 1 : 0 });
   for (const task of tasks) for (const seat of SEATS) {
     const running = IDS.filter(() => r() < 0.4);
     qs.push({ kind: 'free', seat, task, since: pick([0, Math.floor(r() * size), 999999999]), contract: r() < 0.3 ? 1 : 0, reassign: r() < 0.3 ? 1 : 0, intent: pick(['', ...IDS]), running });
@@ -57,7 +61,7 @@ function compare(log: string, tasks: readonly string[], seed: number, label: str
   const opened = [...openTasks(lines, team.lead)].map(([s, t]) => `${s} ${t}\n`).sort().join('');
   const text = qs.map((q) => q.kind === 'free'
     ? `free ${q.seat} ${q.task} ${q.since} ${q.contract} ${q.reassign} ${q.intent || '-'} ${q.running.join(',') || '-'}`
-    : `warn ${q.task} ${q.line}`);
+    : q.kind === 'sent' ? `sent ${q.seat} ${q.task} ${q.since} ${q.contract}` : `warn ${q.task} ${q.line}`);
   const theirs = answers(DRIVE, CONF, log, [...text, 'open']);
   assert.equal(opened, theirs[text.length], `${label}: open_tasks`);
   qs.forEach((q, i) => {
@@ -65,7 +69,8 @@ function compare(log: string, tasks: readonly string[], seed: number, label: str
     if (q.kind === 'free') {
       const d = dispatchFree(lines, team, q.seat, q.task, q.since, q.contract, q.reassign === 1, q.intent || '-', (id) => q.running.includes(id));
       ts = `rc=${d.ok ? 0 : 1} runs=${d.runs ? 1 : 0} from=${d.reassignFrom} why=${d.why}\n`;
-    } else ts = `${taskWarn(lines, team, q.task, q.line)}\n`;
+    } else if (q.kind === 'sent') ts = queuedSent(lines, q.seat, q.task, q.since, q.contract) ? 'yes\n' : 'no\n';
+    else ts = `${taskWarn(lines, team, q.task, q.line)}\n`;
     assert.equal(ts, theirs[i], `${label}: ${text[i]}`);
   });
 }
