@@ -27,23 +27,21 @@ const append = (teamDir: string, lines: readonly string[]): void => {
 };
 
 // One move of a task (bash's transact): the lock, the decision on the log as it is now, its lines. The decision reads
-// no herdr and no git and does not wait. A refusal appends nothing.
+// no herdr and no git and does not wait. A refusal appends nothing. Throws when the lock or the log cannot be used.
+export function transactSync(teamDir: string, team: Team, decide: (log: readonly Line[]) => Decision): Decision {
+  const db = new DatabaseSync(`${teamDir}/.lock.db`, { timeout: LOCK_WAIT_MS });
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const log = readLines(teamDir);
+      const d = decide(log);
+      if (d.ok) append(teamDir, ledgerLines(log, team, d.events, stamp()));
+      return d;
+    } finally { db.exec('COMMIT'); }
+  } finally { db.close(); }
+}
 export const transact = (teamDir: string, team: Team, decide: (log: readonly Line[]) => Decision) =>
-  Effect.try({
-    try: () => {
-      const db = new DatabaseSync(`${teamDir}/.lock.db`, { timeout: LOCK_WAIT_MS });
-      try {
-        db.exec('BEGIN IMMEDIATE');
-        try {
-          const log = readLines(teamDir);
-          const d = decide(log);
-          if (d.ok) append(teamDir, ledgerLines(log, team, d.events, stamp()));
-          return d;
-        } finally { db.exec('COMMIT'); }
-      } finally { db.close(); }
-    },
-    catch: (e) => new Die({ message: `not sent: cannot write ${teamDir}/events.log (${String(e)}).`, code: 1 }),
-  });
+  Effect.try({ try: () => transactSync(teamDir, team, decide), catch: () => new Die({ message: `not sent: cannot write ${teamDir}/events.log.`, code: 1 }) });
 
 // log_event outside a move: one event and its warning line
 export const logEvent = (teamDir: string, team: Team, seat: string, task: string, event: string, detail = '') =>

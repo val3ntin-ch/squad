@@ -1,7 +1,7 @@
 // squad-ts: the commands of bin/squad as a typed program. The core decides; this shell reads files, runs git, prints.
 // Every string here is bytes held as latin1, as bash and awk see them: arguments, git's output and the files come in
 // unchanged, and go out unchanged (a log line that is not UTF-8 prints as it is in the log).
-import { Data, Effect } from 'effect';
+import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync, accessSync, constants } from 'node:fs';
 import { parseLog } from './core/codec.ts';
@@ -9,9 +9,9 @@ import { parseConf } from './core/conf.ts';
 import { check, taskState, type Team } from './core/project.ts';
 import { diagram } from './core/table.ts';
 
-// out: what the command printed before it stopped (bash prints as it goes)
-class Die extends Data.TaggedError('Die')<{ readonly message: string; readonly code: number; readonly out?: string }> {}
-const die = (message: string, code = 1) => Effect.fail(new Die({ message, code }));
+import { Die, die } from './shell/die.ts';
+import { dispatch } from './shell/dispatch.ts';
+import { queueWaiter } from './shell/queue.ts';
 
 const USAGE = 'usage: squad state <task> | squad state --check [log] | squad state --diagram | squad state --seats';
 
@@ -26,7 +26,7 @@ const findRepo = Effect.gen(function* () {
   const first = list.split('\n')[0] ?? '';
   const repo = first.startsWith('worktree ') ? first.slice('worktree '.length) : '';
   if (repo === '') return yield* die('could not find the repository root.');
-  return `${repo}/.team`;
+  return repo;
 });
 
 const isFile = (p: string): boolean => { try { return statSync(bytes(p)).isFile(); } catch { return false; } };
@@ -73,7 +73,7 @@ function seatList(teamDir: string, team: Team, now: number): { out: string; erro
 
 const state = (args: readonly string[]) => Effect.gen(function* () {
   if (args.length < 1 || args.length > 2) return yield* die(USAGE);
-  const teamDir = yield* findRepo;
+  const teamDir = `${yield* findRepo}/.team`;
   const team = yield* loadConf(teamDir);
   const [a, b] = args as [string, string | undefined];
   if (a === '--check') {
@@ -95,14 +95,25 @@ const state = (args: readonly string[]) => Effect.gen(function* () {
   return taskState(parseLog(yield* readLog(log, 1)), team, a);
 });
 
+// how this program runs itself again (the queue's waiter, a queued delivery, a deferred contract)
+const self = [process.execPath, process.argv[1]!];
+
+const team = Effect.gen(function* () {
+  const repo = yield* findRepo;
+  const teamDir = `${repo}/.team`;
+  return { repo, t: { teamDir, conf: yield* loadConf(teamDir) } };
+});
+
 const program = (argv: readonly string[]) => {
   const [cmd = 'help', ...rest] = argv;
   if (cmd === 'state') return state(rest);
+  if (cmd === 'dispatch') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* dispatch(t, repo, rest, self); });
+  if (cmd === '_queue') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* Effect.fail(new Die({ message: '', code: queueWaiter(t, repo, rest, self) })); });
   return die(`'${cmd}' is not in squad-ts yet; run it with squad.`);
 };
 
 const argv = process.argv.slice(2).map((a) => Buffer.from(a, 'utf8').toString('latin1'));
 process.exitCode = Effect.runSync(program(argv).pipe(Effect.match({
-  onFailure: (e) => { if (e.out) process.stdout.write(bytes(e.out)); process.stderr.write(bytes(`squad: ${e.message}\n`)); return e.code; },
+  onFailure: (e) => { if (e.out) process.stdout.write(bytes(e.out)); if (e.message !== '') process.stderr.write(bytes(`squad: ${e.message}\n`)); return e.code; },
   onSuccess: (out) => { process.stdout.write(bytes(out)); return 0; },
 })));
