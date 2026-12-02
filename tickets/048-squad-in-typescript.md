@@ -85,6 +85,11 @@ trial, judged by the seats' transcripts.
   the first holder in awk's hash order, which differs between BWK awk, mawk and gawk; `squad-ts` names the first in
   the log's order. The same holds when two dispatches of the task run at once: bash names one process in hash order.
   The refusal itself is the same.
+- Known limits of 048b (seat rules): squad-ts reads a screen as bytes (the C locale); bash in a UTF-8 locale matches
+  whole characters in `input_line`, so a stray byte before the prompt mark can give a different input line. An epoch
+  with a leading 0 in a seat's `.limit`, `.owner-wait`, `.free` or `.background` file is octal in bash and decimal in
+  squad-ts (hooks write `date +%s`, which has none). jq edge cases that herdr never sends (several JSON documents in
+  one answer, `nan`, a lone surrogate escape) end as "no status" in squad-ts.
 - **Open decision for val3ntin-ch 1:** a confirmation line after the prompt in `squad-ts`, so that a kill between
   `DISPATCH` and the prompt is found (bash keeps the decision of 1 Dec). Recommended: yes.
 - **Open decision for val3ntin-ch 2:** the new flow rules after parity (test dispatched before DONE; batch size by
