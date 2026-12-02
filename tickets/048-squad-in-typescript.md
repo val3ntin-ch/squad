@@ -93,6 +93,10 @@ trial, judged by the seats' transcripts.
 - Known limits of 048b (guards and texts): the usage tag reads one JSON value per line, as `usage_claude` and
   `usage_codex` print it, and writes numbers as jq 1.8 does; another jq version can write a number another way. Briefs
   and review files with NUL bytes are not modelled.
+- Known limit of 048b: `squad-ts dispatch` does not run `ui_sync` after the start (the seat's herdr sidebar entry);
+  the watch does it at its next tick, and the TypeScript watch with `ui_sync` is 048d.
+- Known limit of 048b: where bash prints a shell error of its own (its script name and line, e.g. a failed write of
+  `seats/<seat>.review`), squad-ts prints nothing; the outcome (lines, prompts, exit code) is the same.
 - Bash defects found while porting 048b (squad-ts keeps them for parity; for ticket 051, val3ntin-ch decides):
   `squad dispatch <dev> <task> --contract` in a team with no tester is refused with "--contract goes to the tester",
   which names no seat; a dev sent back from a candidate with several failed step logs gets a line that names the

@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +32,7 @@ interface Scenario {
   readonly args: readonly string[];
   // changes after the call, at these seconds, in both copies (paths under the root): a seat that becomes free, a
   // dialog that closes, a withdrawal; then the test waits for the queue's waiter to end
-  readonly later?: readonly { readonly at: number; readonly write?: readonly [string, string]; readonly append?: readonly [string, string]; readonly remove?: string }[];
+  readonly later?: readonly { readonly at: number; readonly write?: readonly [string, string]; readonly append?: readonly [string, string]; readonly remove?: string; readonly empty?: string; readonly signal?: NodeJS.Signals }[];
   readonly root?: Readonly<Record<string, string>>; // files under the root before the call (the stand-in's state)
 }
 
@@ -59,14 +59,14 @@ function setup(s: Scenario): string {
   writeFileSync(join(repo, '.team/team.conf'), s.conf);
   if (s.log !== undefined) writeFileSync(join(repo, '.team/events.log'), s.log);
   for (const [p, text] of Object.entries(s.root ?? {})) writeFileSync(join(root, p), text);
-  for (const [p, text] of Object.entries(s.files ?? {})) {
+  for (const [p, text] of Object.entries(s.files ?? {})) { // <team>: the team folder as find_repo names it
     mkdirSync(dirname(join(repo, '.team', p)), { recursive: true });
-    writeFileSync(join(repo, '.team', p), text);
+    writeFileSync(join(repo, '.team', p), text.replaceAll('<team>', realpathSync(join(repo, '.team'))));
   }
   return root;
 }
 
-interface Result { code: number | null; out: string; err: string; events: string; herdr: string; queue: string }
+interface Result { code: number | null; out: string; err: string; events: string; herdr: string; queue: string; pending: string }
 
 function run(cmd: readonly string[], s: Scenario): Result {
   const root = setup(s);
@@ -90,6 +90,8 @@ function run(cmd: readonly string[], s: Scenario): Result {
     if (step.write) writeFileSync(join(root, step.write[0]), step.write[1]);
     if (step.append) appendFileSync(join(root, step.append[0]), step.append[1]);
     if (step.remove) rmSync(join(root, step.remove), { force: true });
+    if (step.empty) for (const n of existsSync(join(root, step.empty)) ? readdirSync(join(root, step.empty)) : []) rmSync(join(root, step.empty, n));
+    if (step.signal) for (const pid of waiters(join(repo, '.team/seats'))) { process.kill(pid, step.signal); gone(pid); }
   }
   if (s.later) waitQueue(join(repo, '.team/seats'));
   const queueLog = join(repo, '.team/seats', `${s.args[0]}.queue.log`);
@@ -97,20 +99,35 @@ function run(cmd: readonly string[], s: Scenario): Result {
   const calls = existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1') : '';
   const effects = calls.split('\n').filter((l) => /^(herdr (agent prompt|agent send-keys|notification show|agent start) |osascript )/.test(l)).join('\n');
   const queue = existsSync(queueLog) ? readFileSync(queueLog, 'latin1') : '';
-  return { code: r.status, out: norm(r.stdout), err: norm(r.stderr), events: norm(events), herdr: norm(effects), queue: norm(queue) };
+  const pend = join(repo, '.team/seats', `${s.args[0]}.pending`);
+  const pending = existsSync(pend) ? readdirSync(pend).map((n) => n.replace(/^[0-9]+-[0-9]+-/, '<n>-<pid>-')).join(' ') : '';
+  // bash's own shell errors name its script and line (a failed redirect): squad-ts has no such line (a known limit)
+  const err = r.stderr.split('\n').filter((l) => !/bin\/squad: line [0-9]+: /.test(l)).join('\n');
+  return { pending, code: r.status, out: norm(r.stdout), err: norm(err), events: norm(events), herdr: norm(effects), queue: norm(queue) };
 }
 
-// the queue's waiters are done: no pending file and no delivery lock (at most 60 s)
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const gone = (pid: number): void => { for (let i = 0; i < 250 && alive(pid); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); };
+// the live waiters: the pid in the name of each pending file whose process runs
+function waiters(seats: string): number[] {
+  if (!existsSync(seats)) return [];
+  return readdirSync(seats).filter((n) => n.endsWith('.pending')).flatMap((d) => readdirSync(join(seats, d)))
+    .map((n) => Number(n.split('-')[1])).filter((pid) => pid > 0 && alive(pid));
+}
+
+// the queue's waiters are done: no live waiter and no delivery lock (at most 60 s)
 function waitQueue(seats: string): void {
   const end = Date.now() + 60_000;
   for (;;) {
-    const busy = existsSync(seats) && readdirSync(seats).some((n) => (n.endsWith('.pending') && readdirSync(join(seats, n)).length > 0) || n.endsWith('.dispatching'));
+    const busy = waiters(seats).length > 0 || (existsSync(seats) && readdirSync(seats).some((n) => n.endsWith('.dispatching')));
     if (!busy) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); return; }
     assert.ok(Date.now() < end, 'the queue ended within 60 s');
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
   }
 }
 
+const AGENTS_IDLE = '{"result":{"agents":[{"name":"dev-a","agent_status":"idle"},{"name":"rev","agent_status":"idle"},{"name":"lead","agent_status":"idle"}]}}';
+const WORKING = '✻ Working… (esc to interrupt)\n❯ ';
 const MENU = 'Do you want to proceed?\n❯ 1. Yes\n  2. No\n\nEsc to cancel\n';
 const WITHDRAW = '2026-12-01 10:00:00 lead T-1 WITHDRAWN\n';
 
@@ -156,6 +173,35 @@ const SCENARIOS: readonly Scenario[] = [
     name: 'a queued task withdrawn by the lead', conf: TEAM, env: { MOCK_DYNAMIC: '1' }, root: { state: 'working' },
     later: [{ at: 2, append: ['repo/.team/events.log', WITHDRAW] }, { at: 4, write: ['state', 'idle'] }], args: ['dev-a', 'T-1'],
   },
+  { name: 'own text that is not ASCII', conf: TEAM, env: { MOCK_DYNAMIC: '1' }, args: ['dev-a', 'T-1', 'Fix', 'ș', 'and', 'é.'] },
+  {
+    name: 'own text that is not ASCII, through the queue', conf: TEAM, env: { MOCK_DYNAMIC: '1' }, root: { state: 'working' },
+    later: [{ at: 2, write: ['state', 'idle'] }], args: ['dev-a', 'T-1', 'Fix', 'ș.'],
+  },
+  {
+    name: 'a queued waiter stopped by SIGTERM keeps its request and sends nothing', conf: TEAM, env: { MOCK_DYNAMIC: '1' }, root: { state: 'working' },
+    later: [{ at: 2, signal: 'SIGTERM' }, { at: 3, write: ['state', 'idle'] }, { at: 5 }], args: ['dev-a', 'T-1'],
+  },
+  {
+    name: 'a reviewer, with no seats folder yet', conf: `${TEAM}seat rev claude reviewer dev-a\n`, args: ['rev', 'T-1'],
+    env: { MOCK_AGENTS: AGENTS_IDLE, MOCK_PANE_TEXT: WORKING },
+  },
+  {
+    name: 'a reviewer, and the .review of a seat that left team.conf', conf: `${TEAM}seat rev claude reviewer dev-a\n`, args: ['rev', 'T-1'],
+    env: { MOCK_AGENTS: AGENTS_IDLE, MOCK_PANE_TEXT: WORKING }, files: { 'seats/old-rev.review': 'T-1 <team>/reports/T-1-review-1.md\n' },
+  },
+  {
+    name: 'a queued task refused when it is delivered (another dev took it)', conf: TEAM, env: { MOCK_DYNAMIC: '1' }, root: { state: 'working' },
+    later: [{ at: 2, append: ['repo/.team/events.log', '2026-12-01 10:00:00 dev-b T-1 DISPATCH round=1\n'] }, { at: 3, write: ['state', 'idle'] }], args: ['dev-a', 'T-1'],
+  },
+  {
+    name: 'a queued task that waits too long', conf: TEAM, env: { MOCK_DYNAMIC: '1', SQUAD_DISPATCH_QUEUE_WAIT: '3' }, root: { state: 'working' },
+    later: [{ at: 1 }], args: ['dev-a', 'T-1'],
+  },
+  {
+    name: 'a queued task whose place in the queue is removed', conf: TEAM, env: { MOCK_DYNAMIC: '1' }, root: { state: 'working' },
+    later: [{ at: 2, empty: 'repo/.team/seats/dev-a.pending' }], args: ['dev-a', 'T-1'],
+  },
   { name: 'a seat herdr does not list', conf: TEAM, env: { MOCK_AGENTS: '{"result":{"agents":[]}}' }, args: ['dev-b', 'T-1'] },
 ];
 
@@ -169,5 +215,6 @@ for (const s of SCENARIOS) {
     assert.equal(t.events, b.events, 'events.log');
     assert.equal(t.herdr, b.herdr, 'herdr calls');
     assert.equal(t.queue, b.queue, 'the queue log');
+    assert.equal(t.pending, b.pending, 'the requests left in the queue');
   });
 }

@@ -7,6 +7,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readlinkSync, rmSync, statS
 import { queuedSent, accept, type Ask } from '../core/dispatch.ts';
 import { taskState } from '../core/project.ts';
 import { seatState } from '../core/seat.ts';
+import { allToOs } from './bytes.ts';
 import { die, Die } from './die.ts';
 import { agentList } from './herdr.ts';
 import { logEvent, readLines, transact } from './ledger.ts';
@@ -62,7 +63,7 @@ export const dispatchQueue = (t: Team, repo: string, q: QueueAsk, self: readonly
   if (!d.ok) return yield* refused(d.why, d.runs);
   const log = `${t.teamDir}/seats/${q.seat}.queue.log`;
   const fd = openSync(B(log), 'a');
-  spawn(self[0]!, [...self.slice(1), '_queue', q.seat, q.task, from, String(since), String(contract), ...q.args], { detached: true, stdio: ['ignore', fd, fd] }).unref();
+  spawn(self[0]!, [...self.slice(1), ...allToOs(['_queue', q.seat, q.task, from, String(since), String(contract), ...q.args])], { stdio: ['ignore', fd, fd] }).unref(); // in the caller's process group, as bash's ( ... ) & disown
   closeSync(fd);
   const shown = log.startsWith(`${repo}/`) ? log.slice(repo.length + 1) : log;
   if (q.why === 'dialog') return `${q.seat} shows a dialog or a question: ${q.task} waits and is sent when it is answered (queued; log: ${shown}).\n`;
@@ -97,14 +98,16 @@ export function queueWaiter(t: Team, repo: string, argv: readonly string[], self
     }
     return false;
   };
-  // a waiter stopped by a signal (a restart) keeps its file, so report_lost_requests can tell the lead
+  // A waiter stopped by a signal (a restart) keeps its file, so report_lost_requests can tell the lead. Node's default
+  // action for SIGHUP, SIGTERM and SIGINT ends this process at once (the loop below is synchronous, so a JS handler
+  // would never run, and installing one would cancel that default): the file stays, and a delivery lock it held is
+  // cleared by the next look (queue_lock_held: its owner is gone).
   let keep = false;
   const end = (code: number): never => {
     if (!keep && place()) rmSync(B(mine), { force: true });
     if (linked() === me) rmSync(B(lockd), { force: true });
     process.exit(code);
   };
-  for (const [sig, code] of [['SIGHUP', 129], ['SIGTERM', 143], ['SIGINT', 130]] as const) process.on(sig, () => { keep = true; end(code); });
   const log = (ev: string, detail: string): void => { Effect.runSync(Effect.ignore(logEvent(t.teamDir, t.conf, seat, task, ev, detail))); };
   const sent = (): boolean => (contract === 1 && existsSync(B(`${t.teamDir}/reports/${task}-contract.md`))) || queuedSent(readLines(t.teamDir), seat, task, since, contract);
   const withdrawn = (): string => withdrawnWhy(t, task, asked !== '' ? Number(asked) : since, seat, contract);
@@ -136,7 +139,7 @@ export function queueWaiter(t: Team, repo: string, argv: readonly string[], self
       if (why !== '') { log('DISPATCH_DROPPED', why); end(0); }
       if (sent()) { log('DISPATCH_DROPPED', 'already sent or done'); end(0); }
       if (st !== 'idle' && st !== 'done') { rmSync(B(lockd), { force: true }); sleep(POLL()); continue; }
-      const r = spawnSync(self[0]!, [...self.slice(1), 'dispatch', ...args], { stdio: 'inherit', env: { ...process.env, SQUAD_DISPATCH_QUEUED: '1', SQUAD_DISPATCH_SINCE: asked !== '' ? asked : String(since) } });
+      const r = spawnSync(self[0]!, [...self.slice(1), ...allToOs(['dispatch', ...args])], { stdio: 'inherit', env: { ...process.env, SQUAD_DISPATCH_QUEUED: '1', SQUAD_DISPATCH_SINCE: asked !== '' ? asked : String(since) } });
       const rc = r.status ?? 1;
       if (rc === 0) end(0);
       if (rc === 75) { rmSync(B(lockd), { force: true }); sleep(POLL()); continue; } // the seat cannot take it now: the task waits on

@@ -3,17 +3,18 @@
 import { Effect } from 'effect';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { arg, type Line } from '../core/codec.ts';
 import { dispatchFree, line as dispatchLine, accept, type Ask } from '../core/dispatch.ts';
 import { clearCmd, defaultTaskLine, leadVerdict, reviewFile, reviewRound, seatModelArg, taskGuards, usageTag, type GuardInput, type Reports } from '../core/guards.ts';
+import { allToOs, toOs } from './bytes.ts';
 import { Die, die } from './die.ts';
 import { agentList, notify } from './herdr.ts';
 import { logEvent, readLines, transact, transactSync } from './ledger.ts';
 import { procId, procRuns } from './proc.ts';
 import { usageClaude, usageCodex } from './usage.ts';
-import { queueLockHeld, queuePending, seatBusy } from './busy.ts';
+import { entries, queueLockHeld, queuePending, seatBusy } from './busy.ts';
 import { dispatchQueue, eventsCount, leadLine, refused, withdrawnWhy } from './queue.ts';
 import { SEAT_NOW, seatMayTypeIO, seatNowIO, seatSend, sleep, stateNow, waitForState, waitReady, waitStarted, type Team } from './seat.ts';
 import { seatState } from '../core/seat.ts';
@@ -54,7 +55,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
   let lines = readLines(teamDir);
   // the gate holds a task's first start; a task already under way (its test, review, a fix) goes on
   const started = lines.some((l) => !l.intent && l.task === task && STARTED.test(l.event));
-  const head = (spawnSync('git', ['-C', repo, 'rev-parse', '-q', '--verify', `refs/heads/task/${task}`], { encoding: 'latin1' }).stdout ?? '').trim();
+  const head = (spawnSync('git', allToOs(['-C', repo, 'rev-parse', '-q', '--verify', `refs/heads/task/${task}`]), { encoding: 'latin1' }).stdout ?? '').trim();
   const session = setting('session', basename(repo).replace(/[^A-Za-z0-9._\n-]/g, '-'));
   const guardInput = (): GuardInput => ({
     lines: readLines(teamDir), team: conf, teamDir, planMode: setting('plan', 'optional'), ownerName: setting('owner_name', 'the owner'), taskHead: head,
@@ -93,7 +94,9 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
   let text: string, contract: 0 | 1 = 0, rfile = '';
   const reports: Reports = {
     exists: (p) => existsSync(B(p)), isFile,
-    reviews: new Map(conf.seats.map((s) => [s.name, readOr(`${teamDir}/seats/${s.name}.review`)] as const).filter((x): x is [string, string] => x[1] !== undefined && isFile(`${teamDir}/seats/${x[0]}.review`))),
+    // every seats/*.review, also of a seat that left team.conf while it reviews (bash's glob)
+    reviews: new Map(entries(`${teamDir}/seats`).filter((n) => n.endsWith('.review') && isFile(`${teamDir}/seats/${n}`))
+      .map((n) => [n.slice(0, -'.review'.length), readOr(`${teamDir}/seats/${n}`) ?? ''] as const)),
   };
   if (rest[0] === '--contract') {
     if (role !== 'tester') return yield* die('--contract goes to the tester.');
@@ -180,7 +183,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
         catch { why = `not sent: cannot write ${teamDir}/events.log.`; return false; }
         if (!d.ok) { why = d.why; runs = d.runs; return false; }
         rmSync(B(`${teamDir}/seats/${seat}.note`), { force: true });
-        if (role === 'reviewer') writeFileSync(B(`${teamDir}/seats/${seat}.review`), B(`${task} ${rfile}\n`)); // its verdict reads this report
+        if (role === 'reviewer') put(`${teamDir}/seats/${seat}.review`, `${task} ${rfile}`); // its verdict reads this report
         onDie = false;
         return true;
       });
@@ -207,7 +210,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     if (deferred === 1) { // the contract follows: queued for the tester, sent when its run ends
       yield* logEvent(teamDir, conf, seat, task, 'CONTRACT_DEFERRED', 'the tester was in a run');
       if (!existsSync(B(`${teamDir}/reports/${task}-contract.md`)) && !contractAsked(readLines(teamDir), lead, tester, task, since)) {
-        const r = spawnSync(self[0]!, [...self.slice(1), 'dispatch', tester, task, '--contract'], { stdio: 'ignore', env: { ...process.env, SQUAD_DISPATCH_SINCE: String(since), SQUAD_DISPATCH_QUEUED: '0', SQUAD_CONTRACT_DEFERRED: '0' } });
+        const r = spawnSync(self[0]!, [...self.slice(1), ...allToOs(['dispatch', tester, task, '--contract'])], { stdio: 'ignore', env: { ...process.env, SQUAD_DISPATCH_SINCE: String(since), SQUAD_DISPATCH_QUEUED: '0', SQUAD_CONTRACT_DEFERRED: '0' } });
         if (r.status !== 0 && withdrawnWhy(t, task, since, tester, 1) === '') {
           say(`squad dispatch: the contract for ${task} could not be sent to ${tester}; send it: squad dispatch ${tester} ${task} --contract`);
           leadLine(t, `[squad] the contract for ${task} was not sent to ${tester}: send it again (squad dispatch ${tester} ${task} --contract).`);
@@ -221,10 +224,16 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     : Effect.void)));
 });
 
+// bash's put: the file by a rename, in one step; a failure is ignored, as in dispatch_line
+function put(f: string, text: string): void {
+  const tmp = `${f.slice(0, f.lastIndexOf('/'))}/.tmp.${process.pid}.${f.slice(f.lastIndexOf('/') + 1)}`;
+  try { writeFileSync(B(tmp), B(`${text}\n`)); renameSync(B(tmp), B(f)); } catch { rmSync(B(tmp), { force: true }); }
+}
+
 // $(cd reports && echo <task>-review-*.md): the review files, or the pattern itself when there is none
 function reviewList(teamDir: string, task: string): string {
   let names: string[] = [];
-  try { names = spawnSync('sh', ['-c', 'cd "$1" && echo "$2"-review-*.md', 'sh', `${teamDir}/reports`, task], { encoding: 'latin1' }).stdout.replace(/\n$/, '').split(' '); } catch { /* none */ }
+  try { names = spawnSync('sh', ['-c', 'cd "$1" && echo "$2"-review-*.md', 'sh', toOs(`${teamDir}/reports`), toOs(task)], { encoding: 'latin1' }).stdout.replace(/\n$/, '').split(' '); } catch { /* none */ }
   return names.join(' ');
 }
 
