@@ -1,5 +1,5 @@
 # 050 · Step A: modules in the shape of step C, and one transaction for each task move
-Status: Approved (val3ntin-ch, 1 Dec 2026, "yes to all"); 050a merged, 050b in review; 050c and 050d move to 048
+Status: Approved (val3ntin-ch, 1 Dec 2026, "yes to all"); 050a merged; 050b done, merges with PR 45; 050c and 050d move to 048
 Size: L — split: 050a modules (M); 050b transaction and dispatch (M); 050c merge repair (S); 050d pure core (M)
 
 ## Goal
@@ -16,18 +16,18 @@ is found and repaired from the log. This removes most of the race class (10 of 7
   a change of a lock's form (a seat or another team may still run the bash lock); seat states (045); heavy lock.
 
 ## Done when  ← the owner approves exactly this list
-- [ ] 050a: the source is in `src/*.sh`, one file per module below; `bin/squad` is the joined file, in the
+- [x] 050a: the source is in `src/*.sh`, one file per module below; `bin/squad` is the joined file, in the
       repository as today; CI fails when it is not the join of `src/`. No function changes its text in this part.
-- [ ] 050b: 8 processes that dispatch the same task to 2 seats at the same moment, 25 times: each time one
+- [x] 050b: 8 processes that dispatch the same task to 2 seats at the same moment, 25 times: each time one
       `DISPATCH` and the others refused; a dispatch process killed after its intent and before its `DISPATCH` line leaves an
       open intent that the watch ends with `DISPATCH_FAILED`, and the lead is told.
-- [ ] 050b: the lock of a task move is never held during a call of herdr or git, or a sleep (a test with a
+- [x] 050b: the lock of a task move is never held during a call of herdr or git, or a sleep (a test with a
       stand-in that takes 5 s: another task's move is not delayed by it).
 - [ ] 050c: a `squad merge` killed between the branch move and `MERGE` is repaired: the watch writes the missing
       `MERGE` (`repaired=1`) when the branch is at the candidate, and ends the intent when it is not.
 - [ ] 050d: the files of the core (`ledger`, `task`, `seat`, `gates`) call no herdr, git, date or file write; CI
       checks it; each has its fact records (`key value` lines) described at its head.
-- [ ] `test/smoke.sh` passes in CI (Ubuntu; macOS bash 5 and 3.2), each new item with a test that fails before the
+- [x] `test/smoke.sh` passes in CI (Ubuntu; macOS bash 5 and 3.2), each new item with a test that fails before the
       change; CI takes at most 10 % longer than on main; `squad state --check` gives the same answer on the
       synthetic logs before and after.
 
@@ -79,3 +79,24 @@ READY apart from CI; CI on that commit: 1494 of 1494 on Ubuntu (bash 5.3), macOS
 Ubuntu -4 %, macOS bash 5 -3 %, macOS bash 3.2 +9 % (one run each). `declare -f` of the 269 functions is equal before and after the move; after it only
 `release_fetch` and `release_install` differ (Q22). `squad state --check` gives the same answer on both synthetic logs. Each piece taken out
 makes its check fail. After b728acb only a test (a handshake in place of a `sleep`) and tickets changed. Not shown: a red CI run, an install by a person.
+
+## Verification (050b, fresh verifier, commit c932397, 2 Dec 2026)
+READY apart from one item for val3ntin-ch, which val3ntin-ch decided on 2 Dec 2026: the CI measure for 050b is the block's share of each job.
+
+| # | item | verdict | evidence |
+|---|---|---|---|
+| 1 | Race: 8 processes, 2 seats, 25 times | PASS | One `DISPATCH`, 7 refused, 1 prompt, each round; on all 3 CI jobs and locally. Main's program: 0 of 25. |
+| 2 | Kill after the intent, before `DISPATCH` | PASS | The watch writes `DISPATCH_FAILED`, the lead is told once, nothing is sent again, the task is then free. Each check fails on main's program. |
+| 3 | No lock during herdr, git or a sleep | PASS | `transact` wraps only awk, ps, kill -0 and appends. The stand-in holds `/clear` and the prompt; another task's move gets the lock at once (`SQUAD_MUTEX_TRIES=1`). |
+| 4 | Smoke in CI | PASS | Run 46775730261: 1548 of 1548 on Ubuntu, macOS bash 5 and macOS bash 3.2; 53 of 53 050b checks on each. |
+| 5 | Each new item has a test that fails before the change | PASS | The block with main's `bin/squad`: 27 passed, 26 failed, including the race, the kill and the lock checks. |
+| 6 | CI at most 10 % longer than main | PASS (val3ntin-ch, 2 Dec 2026: the block's share is the measure) | Raw smoke step against run 46616100813: Ubuntu +8.9 %, macOS bash 5 +12.4 %, macOS bash 3.2 −5.1 %. The 050b block: 8.5 %, 9.0 %, 8.1 % of each job; the other checks −0.5 %, +2.3 %, −12.8 %. |
+| 7 | `squad state --check` the same before and after | PASS | Equal byte for byte on `test/fixtures/ledger.log` and `metrics.log`. |
+| 8 | Scope In and Out | PASS | Only README, `bin/squad`, `src/{base,dispatch,ledger,task,watch}.sh`, `test/smoke.sh`, tickets 050 and 051. Same lock form; `transact` replaces main's three `.withdraw.lock` blocks. |
+| 9 | Known limits against the code | PASS | Each limit in "Decided" matches the code; main's older defects are rows 20 to 22 of ticket 051. |
+| 10 | Review threads | PASS | 8 threads, all answered and resolved; the CodeRabbit body remarks answered in the PR. |
+| 11 | AGENTS.md, secrets, owner name | PASS | shellcheck clean, `build.sh --check` passes, bash 3.2 rules kept; no secret, no personal data, owner only as val3ntin-ch. |
+| 12 | The newest test fails with its rule taken out | PASS | Without `\|\| return 1` after the `DISPATCH` append: 52 passed, 1 failed, that check. |
+| 13 | Real-agent trial (41dc4c5) | PASS | By the seats' transcripts each task reached the expected seat once. The changes after 41dc4c5 touch only paths the trial did not take. The script's 2 pane-look FAIL lines come from a look whose control also fails. |
+
+Not shown: a real Linux clock step, a full disk, the full smoke test on this Mac. Open, doc only: the Reach of ticket 051 row 1 still says "050c builds it".
