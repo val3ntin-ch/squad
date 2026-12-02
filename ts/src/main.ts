@@ -108,12 +108,18 @@ const program = (argv: readonly string[]) => {
   const [cmd = 'help', ...rest] = argv;
   if (cmd === 'state') return state(rest);
   if (cmd === 'dispatch') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* dispatch(t, repo, rest, self); });
-  if (cmd === '_queue') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* Effect.fail(new Die({ message: '', code: queueWaiter(t, repo, rest, self) })); });
   return die(`'${cmd}' is not in squad-ts yet; run it with squad.`);
 };
 
 const argv = process.argv.slice(2).map((a) => Buffer.from(a, 'utf8').toString('latin1'));
-process.exitCode = Effect.runSync(program(argv).pipe(Effect.match({
-  onFailure: (e) => { if (e.out) process.stdout.write(bytes(e.out)); if (e.message !== '') process.stderr.write(bytes(`squad: ${e.message}\n`)); return e.code; },
-  onSuccess: (out) => { process.stdout.write(bytes(out)); return 0; },
-})));
+// the queue's waiter (squad-ts _queue ...): a long, async loop, outside the synchronous run of the commands
+if (argv[0] === '_queue') {
+  const ctx = Effect.runSync(Effect.result(team));
+  if (ctx._tag === 'Success') process.exitCode = await queueWaiter(ctx.success.t, ctx.success.repo, argv.slice(1), self);
+  else process.exitCode = 1;
+} else {
+  process.exitCode = Effect.runSync(program(argv).pipe(Effect.match({
+    onFailure: (e) => { if (e.out) process.stdout.write(bytes(e.out)); if (e.message !== '') process.stderr.write(bytes(`squad: ${e.message}\n`)); return e.code; },
+    onSuccess: (out) => { process.stdout.write(bytes(out)); return 0; },
+  })));
+}

@@ -33,7 +33,9 @@ export function usageCodex(): string {
   };
   walk(dir);
   if (best === undefined) return '';
-  const last = readFileSync(best.f, 'utf8').split('\n').filter((l) => l.includes('"rate_limits"')).at(-1);
+  let text: string;
+  try { text = readFileSync(best.f, 'utf8'); } catch { return ''; } // unreadable, or gone meanwhile: no usage
+  const last = text.split('\n').filter((l) => l.includes('"rate_limits"')).at(-1);
   if (last === undefined) return '';
   let rl: J | undefined;
   const find = (v: unknown): void => { // jq's `..`: the value, then its children, in order

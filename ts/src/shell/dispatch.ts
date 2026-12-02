@@ -85,7 +85,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
   const devs = conf.seats.filter((s) => s.role === 'dev').map((s) => s.name);
   const tester = conf.seats.find((s) => s.role === 'tester')?.name ?? '';
   let deferred = 0;
-  if (role === 'dev' && tester !== '' && !existsSync(B(`${teamDir}/reports/${task}-contract.md`))
+  if (role === 'dev' && tester !== '' && !isFile(`${teamDir}/reports/${task}-contract.md`)
       && !lines.some((l) => !l.intent && l.task === task && devs.includes(l.seat) && !NOT_A_START.test(l.event))) {
     // the tester busy in a run: the dev starts on the brief, the contract follows (observer S-47)
     if (process.env.SQUAD_CONTRACT_DEFERRED === '1' || seatState(agentList(teamDir), tester) === 'working') deferred = 1;
@@ -182,7 +182,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
         try { d = transactSync(teamDir, conf, (log) => dispatchLine(log, conf, ask, String(round), model, tag, procRuns)); }
         catch { why = `not sent: cannot write ${teamDir}/events.log.`; return false; }
         if (!d.ok) { why = d.why; runs = d.runs; return false; }
-        rmSync(B(`${teamDir}/seats/${seat}.note`), { force: true });
+        try { rmSync(B(`${teamDir}/seats/${seat}.note`), { force: true }); } catch { /* rm -f: a folder there stays, the dispatch goes on */ }
         if (role === 'reviewer') put(`${teamDir}/seats/${seat}.review`, `${task} ${rfile}`); // its verdict reads this report
         onDie = false;
         return true;
@@ -209,7 +209,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     say(`${seat} started on ${task} (round ${round}${model !== '' ? `, ${model}` : ''}).`);
     if (deferred === 1) { // the contract follows: queued for the tester, sent when its run ends
       yield* logEvent(teamDir, conf, seat, task, 'CONTRACT_DEFERRED', 'the tester was in a run');
-      if (!existsSync(B(`${teamDir}/reports/${task}-contract.md`)) && !contractAsked(readLines(teamDir), lead, tester, task, since)) {
+      if (!isFile(`${teamDir}/reports/${task}-contract.md`) && !contractAsked(readLines(teamDir), lead, tester, task, since)) {
         const r = spawnSync(self[0]!, [...self.slice(1), ...allToOs(['dispatch', tester, task, '--contract'])], { stdio: 'ignore', env: { ...process.env, SQUAD_DISPATCH_SINCE: String(since), SQUAD_DISPATCH_QUEUED: '0', SQUAD_CONTRACT_DEFERRED: '0' } });
         if (r.status !== 0 && withdrawnWhy(t, task, since, tester, 1) === '') {
           say(`squad dispatch: the contract for ${task} could not be sent to ${tester}; send it: squad dispatch ${tester} ${task} --contract`);

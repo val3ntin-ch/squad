@@ -62,9 +62,13 @@ export const dispatchQueue = (t: Team, repo: string, q: QueueAsk, self: readonly
   const d = yield* transact(t.teamDir, t.conf, (log) => accept(log, t.conf, ask, { send: false, why: q.why }, procRuns));
   if (!d.ok) return yield* refused(d.why, d.runs);
   const log = `${t.teamDir}/seats/${q.seat}.queue.log`;
-  const fd = openSync(B(log), 'a');
-  spawn(self[0]!, [...self.slice(1), ...allToOs(['_queue', q.seat, q.task, from, String(since), String(contract), ...q.args])], { stdio: ['ignore', fd, fd] }).unref(); // in the caller's process group, as bash's ( ... ) & disown
-  closeSync(fd);
+  // as bash's ( ... ) >>"$log" 2>&1 &: a log that cannot be opened starts no waiter, and the call goes on
+  let fd: number | undefined;
+  try { fd = openSync(B(log), 'a'); } catch { /* no waiter */ }
+  if (fd !== undefined) {
+    spawn(self[0]!, [...self.slice(1), ...allToOs(['_queue', q.seat, q.task, from, String(since), String(contract), ...q.args])], { stdio: ['ignore', fd, fd] }).unref(); // in the caller's process group, as bash's ( ... ) & disown
+    closeSync(fd);
+  }
   const shown = log.startsWith(`${repo}/`) ? log.slice(repo.length + 1) : log;
   if (q.why === 'dialog') return `${q.seat} shows a dialog or a question: ${q.task} waits and is sent when it is answered (queued; log: ${shown}).\n`;
   if (q.why === 'limit') return `${q.seat} is at its usage limit: ${q.task} waits and is sent when the limit is over (queued; log: ${shown}).\n`;
@@ -76,7 +80,7 @@ export const refused = (why: string, runs: boolean) =>
   process.env.SQUAD_DISPATCH_QUEUED === '1' && runs ? Effect.fail(new Die({ message: '', code: 75 })) : die(why);
 
 // The waiter: squad-ts _queue <seat> <task> <asked> <since> <contract> <dispatch arguments...>
-export function queueWaiter(t: Team, repo: string, argv: readonly string[], self: readonly string[]): number {
+export async function queueWaiter(t: Team, repo: string, argv: readonly string[], self: readonly string[]): Promise<number> {
   const [seat = '', task = '', asked = '', sinceS = '0', con = '0', ...args] = argv;
   const since = Number(sinceS), contract: 0 | 1 = con === '1' ? 1 : 0;
   const me = String(process.pid);
@@ -98,18 +102,19 @@ export function queueWaiter(t: Team, repo: string, argv: readonly string[], self
     }
     return false;
   };
-  // A waiter stopped by a signal (a restart) keeps its file, so report_lost_requests can tell the lead. Node's default
-  // action for SIGHUP, SIGTERM and SIGINT ends this process at once (the loop below is synchronous, so a JS handler
-  // would never run, and installing one would cancel that default): the file stays, and a delivery lock it held is
-  // cleared by the next look (queue_lock_held: its owner is gone).
+  // A waiter stopped by a signal (a restart) keeps its file, so report_lost_requests can tell the lead. The handlers
+  // run while the loop waits (an async timer); a signal during a delivery is handled when the delivery has ended,
+  // as bash runs its trap after the foreground command.
   let keep = false;
   const end = (code: number): never => {
     if (!keep && place()) rmSync(B(mine), { force: true });
     if (linked() === me) rmSync(B(lockd), { force: true });
     process.exit(code);
   };
+  for (const [sig, code] of [['SIGHUP', 129], ['SIGTERM', 143], ['SIGINT', 130]] as const) process.on(sig, () => { keep = true; end(code); });
+  const wait = (secs: number): Promise<void> => new Promise((r) => setTimeout(r, secs * 1000));
   const log = (ev: string, detail: string): void => { Effect.runSync(Effect.ignore(logEvent(t.teamDir, t.conf, seat, task, ev, detail))); };
-  const sent = (): boolean => (contract === 1 && existsSync(B(`${t.teamDir}/reports/${task}-contract.md`))) || queuedSent(readLines(t.teamDir), seat, task, since, contract);
+  const sent = (): boolean => (contract === 1 && isFile(`${t.teamDir}/reports/${task}-contract.md`)) || queuedSent(readLines(t.teamDir), seat, task, since, contract);
   const withdrawn = (): string => withdrawnWhy(t, task, asked !== '' ? Number(asked) : since, seat, contract);
   let deadline = nowS() + QUEUE_WAIT(), st = '', heldBy = '', t0 = nowS();
   for (;;) {
@@ -138,11 +143,12 @@ export function queueWaiter(t: Team, repo: string, argv: readonly string[], self
       why = withdrawn();
       if (why !== '') { log('DISPATCH_DROPPED', why); end(0); }
       if (sent()) { log('DISPATCH_DROPPED', 'already sent or done'); end(0); }
-      if (st !== 'idle' && st !== 'done') { rmSync(B(lockd), { force: true }); sleep(POLL()); continue; }
+      if (st !== 'idle' && st !== 'done') { rmSync(B(lockd), { force: true }); await wait(POLL()); continue; }
       const r = spawnSync(self[0]!, [...self.slice(1), ...allToOs(['dispatch', ...args])], { stdio: 'inherit', env: { ...process.env, SQUAD_DISPATCH_QUEUED: '1', SQUAD_DISPATCH_SINCE: asked !== '' ? asked : String(since) } });
+      await new Promise((r) => setImmediate(r)); // a signal that came during the delivery is handled now
       const rc = r.status ?? 1;
       if (rc === 0) end(0);
-      if (rc === 75) { rmSync(B(lockd), { force: true }); sleep(POLL()); continue; } // the seat cannot take it now: the task waits on
+      if (rc === 75) { rmSync(B(lockd), { force: true }); await wait(POLL()); continue; } // the seat cannot take it now: the task waits on
       // refused before it was sent (a gate, the round limit): the queued copy ends here, so it holds the task no longer (ticket 033)
       if (!readLines(t.teamDir).some((l) => l.nr > since && !l.intent && l.date.includes(' ') && l.seat === seat && l.task === task && /^DISPATCH(_FAILED|_NOT_STARTED|_DROPPED)?$/.test(l.event))) {
         log('DISPATCH_FAILED', `queued dispatch refused (exit ${rc})`);
@@ -150,13 +156,15 @@ export function queueWaiter(t: Team, repo: string, argv: readonly string[], self
       if (!tellLead(t, `[squad] the queued dispatch of ${task} to ${seat} failed: ${t.teamDir}/seats/${seat}.queue.log`)) keep = true; // the watch tells the lead
       end(1);
     }
-    sleep(POLL()); // working, a dialog, a usage limit, off: wait
+    await wait(POLL()); // working, a dialog, a usage limit, off: wait
   }
   const mins = Math.trunc(QUEUE_WAIT() / 60), held = `${st !== '' ? st : SEAT_NOW}${heldBy !== '' ? `: ${heldBy}` : ''}`;
   log('DISPATCH_FAILED', `still busy after ${mins} min in the queue (${held})`);
   if (!tellLead(t, `[squad] ${task} waited ${mins} min for ${seat} (${held}) and was not sent.`)) keep = true;
   return end(0);
 }
+
+const isFile = (p: string): boolean => { try { return statSync(B(p)).isFile(); } catch { return false; } };
 
 // ln -s <me> <lock>: made in one step, or a failure
 function link(me: string, lockd: string): boolean {

@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,8 +32,10 @@ interface Scenario {
   readonly args: readonly string[];
   // changes after the call, at these seconds, in both copies (paths under the root): a seat that becomes free, a
   // dialog that closes, a withdrawal; then the test waits for the queue's waiter to end
-  readonly later?: readonly { readonly at: number; readonly write?: readonly [string, string]; readonly append?: readonly [string, string]; readonly remove?: string; readonly empty?: string; readonly signal?: NodeJS.Signals }[];
+  readonly later?: readonly { readonly at: number; readonly write?: readonly [string, string]; readonly append?: readonly [string, string]; readonly remove?: string; readonly empty?: string; readonly mkdir?: string; readonly signal?: NodeJS.Signals }[];
   readonly root?: Readonly<Record<string, string>>; // files under the root before the call (the stand-in's state)
+  readonly modes?: Readonly<Record<string, number>>; // file modes under the root, set before the call
+  readonly repo?: string; // the repository folder's name (default: repo)
 }
 
 const TEAM = `seat lead claude lead
@@ -53,16 +55,17 @@ function setup(s: Scenario): string {
   // the operating system's notification (notify_os): a stand-in that records the call, as in the smoke test
   writeFileSync(join(root, 'bin/osascript'), '#!/bin/sh\necho "osascript $*" >>"$MOCK_LOG"\n');
   chmodSync(join(root, 'bin/osascript'), 0o755);
-  const repo = join(root, 'repo');
+  const repo = join(root, s.repo ?? 'repo');
   mkdirSync(join(repo, '.team/tasks'), { recursive: true });
   spawnSync('git', ['init', '-q', repo]);
   writeFileSync(join(repo, '.team/team.conf'), s.conf);
   if (s.log !== undefined) writeFileSync(join(repo, '.team/events.log'), s.log);
-  for (const [p, text] of Object.entries(s.root ?? {})) writeFileSync(join(root, p), text);
+  for (const [p, text] of Object.entries(s.root ?? {})) { mkdirSync(dirname(join(root, p)), { recursive: true }); writeFileSync(join(root, p), text); }
   for (const [p, text] of Object.entries(s.files ?? {})) { // <team>: the team folder as find_repo names it
     mkdirSync(dirname(join(repo, '.team', p)), { recursive: true });
     writeFileSync(join(repo, '.team', p), text.replaceAll('<team>', realpathSync(join(repo, '.team'))));
   }
+  for (const [p, mode] of Object.entries(s.modes ?? {})) chmodSync(join(root, p), mode);
   return root;
 }
 
@@ -70,7 +73,7 @@ interface Result { code: number | null; out: string; err: string; events: string
 
 function run(cmd: readonly string[], s: Scenario): Result {
   const root = setup(s);
-  const repo = join(root, 'repo');
+  const repo = join(root, s.repo ?? 'repo');
   const before = existsSync(join(repo, '.team/events.log')) ? readFileSync(join(repo, '.team/events.log'), 'latin1').length : 0;
   const r = spawnSync(cmd[0]!, [...cmd.slice(1), 'dispatch', ...s.args], {
     cwd: repo, encoding: 'latin1', timeout: 60_000,
@@ -92,6 +95,7 @@ function run(cmd: readonly string[], s: Scenario): Result {
     if (step.write) writeFileSync(join(root, step.write[0]), step.write[1]);
     if (step.append) appendFileSync(join(root, step.append[0]), step.append[1]);
     if (step.remove) rmSync(join(root, step.remove), { force: true });
+    if (step.mkdir) mkdirSync(join(root, step.mkdir), { recursive: true });
     if (step.empty) for (const n of existsSync(join(root, step.empty)) ? readdirSync(join(root, step.empty)) : []) rmSync(join(root, step.empty, n));
     if (step.signal) for (const pid of waiters(join(repo, '.team/seats'))) { process.kill(pid, step.signal); gone(pid); }
   }
@@ -100,11 +104,12 @@ function run(cmd: readonly string[], s: Scenario): Result {
   const events = existsSync(join(repo, '.team/events.log')) ? readFileSync(join(repo, '.team/events.log'), 'latin1').slice(before) : '';
   const calls = existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1') : '';
   const effects = calls.split('\n').filter((l) => /^(herdr (agent prompt|agent send-keys|notification show|agent start) |osascript )/.test(l)).join('\n');
-  const queue = existsSync(queueLog) ? readFileSync(queueLog, 'latin1') : '';
+  const queue = existsSync(queueLog) && statSync(queueLog).isFile() ? readFileSync(queueLog, 'latin1') : '';
   const pend = join(repo, '.team/seats', `${s.args[0]}.pending`);
   const pending = existsSync(pend) ? readdirSync(pend).map((n) => n.replace(/^[0-9]+-[0-9]+-/, '<n>-<pid>-')).join(' ') : '';
-  // bash's own shell errors name its script and line (a failed redirect): squad-ts has no such line (a known limit)
-  const err = r.stderr.split('\n').filter((l) => !/bin\/squad: line [0-9]+: /.test(l)).join('\n');
+  // bash's own shell errors (its script and line) and the errors of the tools it runs (rm, grep: worded by BSD or
+  // GNU) on a broken file: squad-ts prints no such line (a known limit); the outcome is compared
+  const err = r.stderr.split('\n').filter((l) => !/bin\/squad: line [0-9]+: |^(rm|grep|mv|ln|cat|mkdir|cut): /.test(l)).join('\n');
   return { pending, code: r.status, out: norm(r.stdout), err: norm(err), events: norm(events), herdr: norm(effects), queue: norm(queue) };
 }
 
@@ -203,6 +208,28 @@ const SCENARIOS: readonly Scenario[] = [
   {
     name: 'a queued task whose place in the queue is removed', conf: TEAM, env: { MOCK_DYNAMIC: '1' }, root: { state: 'working' },
     later: [{ at: 2, empty: 'repo/.team/seats/dev-a.pending' }], args: ['dev-a', 'T-1'],
+  },
+  // CodeRabbit's review of PR 47
+  { name: 'a folder where the contract is', conf: `${TEAM}seat tester claude tester\n`, env: { MOCK_DYNAMIC: '1' }, files: { 'reports/T-1-contract.md/x': '' }, args: ['dev-a', 'T-1'] },
+  { name: "a folder where the seat's note is", conf: TEAM, env: { MOCK_DYNAMIC: '1' }, files: { 'seats/dev-a.note/x': '' }, args: ['dev-a', 'T-1'] },
+  { name: 'a repository path that is not ASCII', conf: TEAM, env: { MOCK_DYNAMIC: '1' }, repo: 'repo-ș', args: ['dev-a', 'T-1'] },
+  {
+    name: 'a folder where the queue log is', conf: TEAM, env: { MOCK_DYNAMIC: '1' }, root: { state: 'working' }, files: { 'seats/dev-a.queue.log/x': '' },
+    later: [{ at: 1 }], args: ['dev-a', 'T-1'],
+  },
+  {
+    name: 'a queued contract request, and a folder appears where the contract goes', conf: `${TEAM}seat tester claude tester\n`,
+    env: { MOCK_DYNAMIC: '1', MOCK_TESTER: 'working', SQUAD_DISPATCH_QUEUE_WAIT: '5' },
+    later: [{ at: 1, mkdir: 'repo/.team/reports/T-1-contract.md' }], args: ['tester', 'T-1', '--contract'],
+  },
+  {
+    name: 'a waiter stopped by SIGTERM while it delivers', conf: TEAM, env: { MOCK_DYNAMIC: '1', MOCK_PROMPT_SLEEP: '3' }, root: { state: 'working' },
+    later: [{ at: 2, write: ['state', 'idle'] }, { at: 4, signal: 'SIGTERM' }], args: ['dev-a', 'T-1'],
+  },
+  {
+    name: 'a Codex usage file that cannot be read', conf: TEAM, env: { MOCK_DYNAMIC: '1' },
+    root: { 'home/.codex/sessions/rollout-1.jsonl': '{"rate_limits":{"primary":{"used_percent":5}}}\n' }, modes: { 'home/.codex/sessions/rollout-1.jsonl': 0 },
+    args: ['dev-a', 'T-1'],
   },
   { name: 'a seat herdr does not list', conf: TEAM, env: { MOCK_AGENTS: '{"result":{"agents":[]}}' }, args: ['dev-b', 'T-1'] },
 ];

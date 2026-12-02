@@ -96,7 +96,11 @@ trial, judged by the seats' transcripts.
 - Known limit of 048b: `squad-ts dispatch` does not run `ui_sync` after the start (the seat's herdr sidebar entry);
   the watch does it at its next tick, and the TypeScript watch with `ui_sync` is 048d.
 - Known limit of 048b: where bash prints a shell error of its own (its script name and line, e.g. a failed write of
-  `seats/<seat>.review`), squad-ts prints nothing; the outcome (lines, prompts, exit code) is the same.
+  `seats/<seat>.review`) or the error of a tool it runs (`rm`, `grep` on a folder or an unreadable file, worded by BSD
+  or GNU), squad-ts prints nothing; the outcome (lines, prompts, exit code) is the same.
+- Known limit of 048b: one team uses one squad for all its moves. squad-ts dispatch takes the SQLite lock, and bash's
+  moves (`squad done ... WITHDRAWN`, the watch) take `.withdraw.lock`, so a team that mixes the two can interleave a
+  withdrawal with a dispatch (CodeRabbit, PR 47). Every move is in squad-ts by 048e; open decision 3 is the guard.
 - Bash defects found while porting 048b (squad-ts keeps them for parity; for ticket 051, val3ntin-ch decides):
   `squad dispatch <dev> <task> --contract` in a team with no tester is refused with "--contract goes to the tester",
   which names no seat; a dev sent back from a candidate with several failed step logs gets a line that names the
