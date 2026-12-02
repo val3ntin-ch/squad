@@ -1,0 +1,6 @@
+# CodeRabbit reviews pull requests into the default branch (main). The TypeScript rewrite (ticket 048) merges its
+# parts into the branch `typescript` first: review those pull requests too.
+reviews:
+  auto_review:
+    base_branches:
+      - "^typescript$"
