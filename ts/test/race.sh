@@ -2,7 +2,7 @@
 # The race of ticket 048b, through the real `squad-ts dispatch`: 8 processes dispatch the same N tasks to 2 dev seats at
 # the same time, against the smoke test's stand-in for herdr. Every call sees the log from line 0 (SQUAD_DISPATCH_SINCE=0),
 # so a task sent to one dev is refused to the other ("one dev per task") and to its own dev again ("sent meanwhile").
-# Pass: N DISPATCH lines, one per task (0 doubles); every intent ends (0 lost); every line whole.
+# Pass: N DISPATCH lines, one per task (0 doubles); every intent ends (0 lost); every line whole; N task prompts typed.
 # usage: test/race.sh [N] [processes]; RACE_CMD=<command> runs another squad (bash: RACE_CMD=bin/squad)
 set -euo pipefail
 N=${1:-200}; P=${2:-8}
@@ -34,6 +34,7 @@ doubles=$(awk '$5 == "DISPATCH" { print $4 }' "$log" | sort | uniq -d | wc -l | 
 open=$(awk '$5 == "DISPATCH_QUEUED" && / intent=dispatch/ { for (i = 6; i <= NF; i++) if ($i ~ /^id=/) o[$i] = 1 }
             ($5 == "DISPATCH" || ($5 == "DISPATCH_FAILED" && / intent=ended/)) { for (i = 6; i <= NF; i++) if ($i ~ /^id=/) delete o[$i] }
             END { n = 0; for (x in o) n++; print n }' "$log")
+typed=$(grep -c "^herdr agent prompt dev-[ab] Task T-" "$root/log" || true)
 torn=$(awk '!/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} [^ ]+ [^ ]+ [A-Z_]+( |$)/' "$log" | wc -l | tr -d ' ')
-echo "lines=$lines tasks=$tasks doubles=$doubles open_intents=$open torn=$torn calls=$((N * P)) seconds=$((t1 - t0)) (want $N $N 0 0 0)"
-[ "$lines" -eq "$N" ] && [ "$tasks" -eq "$N" ] && [ "$doubles" -eq 0 ] && [ "$open" -eq 0 ] && [ "$torn" -eq 0 ]
+echo "lines=$lines tasks=$tasks doubles=$doubles open_intents=$open torn=$torn typed=$typed calls=$((N * P)) seconds=$((t1 - t0)) (want $N $N 0 0 0 $N)"
+[ "$lines" -eq "$N" ] && [ "$tasks" -eq "$N" ] && [ "$doubles" -eq 0 ] && [ "$open" -eq 0 ] && [ "$torn" -eq 0 ] && [ "$typed" -eq "$N" ]

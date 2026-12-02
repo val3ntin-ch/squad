@@ -84,16 +84,18 @@ function run(cmd: readonly string[], s: Scenario): Result {
     .replace(/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}/g, '<date>')
     .replace(/\bid=[0-9]+-[0-9]+/g, 'id=<id>').replace(/\(process [0-9]+\)/g, '(process <n>)');
   const t0 = Date.now();
+  const seen = new Set(waiters(join(repo, '.team/seats'))); // every waiter seen: a step can remove its request file
   for (const step of s.later ?? []) {
     const wait = t0 + step.at * 1000 - Date.now();
     if (wait > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+    for (const pid of waiters(join(repo, '.team/seats'))) seen.add(pid);
     if (step.write) writeFileSync(join(root, step.write[0]), step.write[1]);
     if (step.append) appendFileSync(join(root, step.append[0]), step.append[1]);
     if (step.remove) rmSync(join(root, step.remove), { force: true });
     if (step.empty) for (const n of existsSync(join(root, step.empty)) ? readdirSync(join(root, step.empty)) : []) rmSync(join(root, step.empty, n));
     if (step.signal) for (const pid of waiters(join(repo, '.team/seats'))) { process.kill(pid, step.signal); gone(pid); }
   }
-  if (s.later) waitQueue(join(repo, '.team/seats'));
+  if (s.later) waitQueue(join(repo, '.team/seats'), seen);
   const queueLog = join(repo, '.team/seats', `${s.args[0]}.queue.log`);
   const events = existsSync(join(repo, '.team/events.log')) ? readFileSync(join(repo, '.team/events.log'), 'latin1').slice(before) : '';
   const calls = existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1') : '';
@@ -115,11 +117,11 @@ function waiters(seats: string): number[] {
     .map((n) => Number(n.split('-')[1])).filter((pid) => pid > 0 && alive(pid));
 }
 
-// the queue's waiters are done: no live waiter and no delivery lock (at most 60 s)
-function waitQueue(seats: string): void {
+// the queue's waiters are done: none of the waiters seen runs, no live waiter has a request, no delivery lock (60 s)
+function waitQueue(seats: string, seen: ReadonlySet<number>): void {
   const end = Date.now() + 60_000;
   for (;;) {
-    const busy = waiters(seats).length > 0 || (existsSync(seats) && readdirSync(seats).some((n) => n.endsWith('.dispatching')));
+    const busy = [...seen].some(alive) || waiters(seats).length > 0 || (existsSync(seats) && readdirSync(seats).some((n) => n.endsWith('.dispatching')));
     if (!busy) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); return; }
     assert.ok(Date.now() < end, 'the queue ended within 60 s');
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
