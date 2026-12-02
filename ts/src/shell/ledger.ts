@@ -6,7 +6,6 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { parseLog, type Line } from '../core/codec.ts';
 import { ledgerLines, type Decision } from '../core/dispatch.ts';
 import type { Team } from '../core/project.ts';
-import { toOs } from './bytes.ts';
 import { Die } from './die.ts';
 
 const bytes = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -31,7 +30,7 @@ const append = (teamDir: string, lines: readonly string[]): void => {
 // no herdr and no git and does not wait. A refusal appends nothing. Throws when the lock or the log cannot be used.
 // before: the decision's own file steps, in the lock and before its lines (bash's dispatch_line: the note, the .review)
 export function transactSync(teamDir: string, team: Team, decide: (log: readonly Line[]) => Decision, before?: () => void): Decision {
-  const db = new DatabaseSync(toOs(`${teamDir}/.lock.db`), { timeout: LOCK_WAIT_MS });
+  const db = new DatabaseSync(bytes(`${teamDir}/.lock.db`), { timeout: LOCK_WAIT_MS }); // the path's own bytes, as every file of the team
   try {
     db.exec('BEGIN IMMEDIATE');
     try {

@@ -98,8 +98,6 @@ trial, judged by the seats' transcripts.
 - Known limit of 048b: where bash prints a shell error of its own (its script name and line, e.g. a failed write of
   `seats/<seat>.review`) or the error of a tool it runs (`rm`, `grep` on a folder or an unreadable file, worded by BSD
   or GNU), squad-ts prints nothing; the outcome (lines, prompts, exit code) is the same.
-- Known limit of 048b: a repository path whose bytes are not UTF-8 reaches SQLite with U+FFFD in place of those
-  bytes (a Node path is UTF-8), so the lock file of such a team has another name than its folder suggests.
 - Known limit of 048b: one team uses one squad for all its moves. squad-ts dispatch takes the SQLite lock, and bash's
   moves (`squad done ... WITHDRAWN`, the watch) take `.withdraw.lock`, so a team that mixes the two can interleave a
   withdrawal with a dispatch (CodeRabbit, PR 47). Every move is in squad-ts by 048e; open decision 3 is the guard.

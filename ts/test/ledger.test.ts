@@ -2,7 +2,7 @@
 // says yes (bash's dispatch_line removes the note and names the review before it logs DISPATCH).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { transactSync } from '../src/shell/ledger.ts';
@@ -27,4 +27,16 @@ test('a no runs no step and appends nothing', () => {
   assert.equal(d.ok, false);
   assert.equal(ran, false);
   assert.equal(readFileSync(join(dir, 'events.log'), 'latin1'), '');
+});
+
+test('a team folder whose path is not UTF-8: the lock is in that folder', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'sqts-ledger-'));
+  const raw = Buffer.concat([Buffer.from(`${base}/team-`), Buffer.from([0xff, 0xfe])]);
+  try { mkdirSync(raw); } catch { t.skip('this file system refuses a name that is not UTF-8 (APFS)'); return; }
+  writeFileSync(Buffer.concat([raw, Buffer.from('/events.log')]), '');
+  const teamDir = raw.toString('latin1'); // the shell holds a path as its bytes in a latin1 string
+  const d = transactSync(teamDir, team, () => ({ ok: true, events: [event] }));
+  assert.equal(d.ok, true);
+  assert.ok(existsSync(Buffer.concat([raw, Buffer.from('/.lock.db')])), 'the lock file is in the team folder');
+  assert.equal(readdirSync(base).length, 1, 'no second folder with U+FFFD in its name');
 });
