@@ -11,6 +11,7 @@ import { EDGE, FIXTURES, answers, driver } from './bashlib.ts';
 import { parseLog } from '../src/core/codec.ts';
 import { parseConf } from '../src/core/conf.ts';
 import { dispatchFree, taskWarn } from '../src/core/dispatch.ts';
+import { openTasks } from '../src/core/project.ts';
 
 const LOGS = Number(process.env.DIFF_LOGS ?? 200);
 
@@ -30,6 +31,7 @@ while IFS= read -r q; do
     free\\ *) set -- $q; INTENT=$7; RUNNING=\${8//,/ }
       if dispatch_free "$2" "$3" "$4" "$5" "$6"; then rc=0; else rc=1; fi
       printf 'rc=%s runs=%s from=%s why=%s\\n' "$rc" "$MOVE_RUNS" "$REASSIGN_FROM" "$MOVE_WHY" ;;
+    open) open_tasks | LC_ALL=C sort ;;
     warn\\ *) set -- $q; t=$2; task_warn "$t" "\${q#warn "$t" }"; echo ;;
   esac
   echo "@@END"
@@ -52,10 +54,12 @@ function compare(log: string, tasks: readonly string[], seed: number, label: str
   }
   // every dated line of a T- task, judged at its own place, as log_event judges the line it just appended
   for (const l of lines) if (l.task.startsWith('T-') && !l.intent && (everyLine || r() < 0.5)) qs.push({ kind: 'warn', task: l.task, line: l.raw });
+  const opened = [...openTasks(lines, team.lead)].map(([s, t]) => `${s} ${t}\n`).sort().join('');
   const text = qs.map((q) => q.kind === 'free'
     ? `free ${q.seat} ${q.task} ${q.since} ${q.contract} ${q.reassign} ${q.intent || '-'} ${q.running.join(',') || '-'}`
     : `warn ${q.task} ${q.line}`);
-  const theirs = answers(DRIVE, CONF, log, text);
+  const theirs = answers(DRIVE, CONF, log, [...text, 'open']);
+  assert.equal(opened, theirs[text.length], `${label}: open_tasks`);
   qs.forEach((q, i) => {
     let ts: string;
     if (q.kind === 'free') {

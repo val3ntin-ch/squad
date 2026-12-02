@@ -1,8 +1,13 @@
 // team.conf, checked as bash's load_conf checks it: the same rules, the same messages, in the same order.
-// Only the seats and the lead are kept: the other settings belong to the commands that use them.
+// The commands read the settings they use from `settings` (the last line of each keyword, as bash's load_conf sets it).
 import type { Team } from './project.ts';
 
-export type ConfResult = { readonly ok: true; readonly team: Team } | { readonly ok: false; readonly message: string };
+export interface Seat { readonly name: string; readonly kind: string; readonly role: string; readonly reviews: string; readonly args: string }
+export interface Conf extends Team {
+  readonly seats: readonly Seat[];
+  readonly settings: ReadonlyMap<string, string>;
+}
+export type ConfResult = { readonly ok: true; readonly team: Conf } | { readonly ok: false; readonly message: string };
 
 const ROLES = ['lead', 'dev', 'reviewer', 'tester', 'observer', 'planner', 'critic'];
 const MINUTES = /^[1-9][0-9]{0,2}$/;
@@ -21,7 +26,8 @@ function readWords(line: string, n: number): string[] {
 }
 
 export function parseConf(text: string): ConfResult {
-  const seats: { name: string; kind: string; role: string; reviews: string }[] = [];
+  const seats: Seat[] = [];
+  const settings = new Map<string, string>();
   let seatMcp = '';
   const lines = text.replace(/\0/g, '').split('\n'); // bash's read drops NUL bytes
   if (lines[lines.length - 1] === '') lines.pop();
@@ -29,6 +35,7 @@ export function parseConf(text: string): ConfResult {
   for (const [i, full] of lines.entries()) {
     const at = `team.conf line ${i + 1}: `;
     const [kw = '', rest = ''] = readWords(full.split('#')[0]!, 2);
+    if (kw !== '' && kw !== 'seat') settings.set(kw === 'rounds' ? 'round_limit' : kw, rest);
     switch (kw) {
       case '': case 'base': case 'setup': case 'name': case 'notify': case 'step': case 'escalate_model':
       case 'observer_deep_model': case 'limit_fallback':
@@ -90,12 +97,12 @@ export function parseConf(text: string): ConfResult {
         if (!/^[A-Za-z0-9._-]+$/.test(rest)) return fail(`${at}'session' is a herdr session name (letters, digits, . _ -).`);
         break;
       case 'seat': {
-        const [name = '', kind = '', role = '', reviews = ''] = readWords(rest, 5);
+        const [name = '', kind = '', role = '', reviews = '', args = ''] = readWords(rest, 5);
         if (role === '') return fail(`${at}expected 'seat <name> <agent> <role> <reviews> [args]'.`);
         if (!/^[a-z][a-z0-9_-]{0,31}$/.test(name)) return fail(`${at}seat name '${name}' must be lowercase letters, digits, - or _.`);
         if (!ROLES.includes(role)) return fail(`${at}role '${role}' must be lead, dev, reviewer, tester, observer, planner or critic.`);
         if (seats.some((s) => s.name === name)) return fail(`${at}seat '${name}' is defined twice.`);
-        seats.push({ name, kind, role, reviews: reviews === '' ? '-' : reviews });
+        seats.push({ name, kind, role, reviews: reviews === '' ? '-' : reviews, args });
         break;
       }
       default:
@@ -117,5 +124,5 @@ export function parseConf(text: string): ConfResult {
       if (!seats.some((s) => s.name === t && s.role === 'dev')) return fail(`team.conf: reviewer '${r.name}' reviews '${t}', which is not a dev seat.`);
     }
   }
-  return { ok: true, team: { lead: leads[0]!.name, seats: seats.map((s) => ({ name: s.name, role: s.role })) } };
+  return { ok: true, team: { lead: leads[0]!.name, seats, settings } };
 }

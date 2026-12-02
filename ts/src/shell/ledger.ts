@@ -1,0 +1,53 @@
+// events.log and the team lock. The lock is a SQLite write transaction on .team/.lock.db: one holder at a time, and
+// the kernel frees it when its process ends, also on kill -9 (report 048, prototype: 0 stuck in 50 rounds).
+import { Effect } from 'effect';
+import { DatabaseSync } from 'node:sqlite';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { parseLog, type Line } from '../core/codec.ts';
+import { ledgerLines, type Decision } from '../core/dispatch.ts';
+import type { Team } from '../core/project.ts';
+import { Die } from './die.ts';
+
+const bytes = (s: string): Buffer => Buffer.from(s, 'latin1');
+const LOCK_WAIT_MS = 120_000; // bash's mutex gives up after about 2 min
+
+// log_event's date: local time, as `date '+%Y-%m-%d %H:%M:%S'`
+export function stamp(d = new Date()): string {
+  const p = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+export function readLines(teamDir: string): Line[] {
+  const log = `${teamDir}/events.log`;
+  return existsSync(bytes(log)) ? parseLog(readFileSync(bytes(log)).toString('latin1')) : [];
+}
+
+const append = (teamDir: string, lines: readonly string[]): void => {
+  if (lines.length > 0) appendFileSync(bytes(`${teamDir}/events.log`), bytes(lines.map((l) => `${l}\n`).join('')));
+};
+
+// One move of a task (bash's transact): the lock, the decision on the log as it is now, its lines. The decision reads
+// no herdr and no git and does not wait. A refusal appends nothing.
+export const transact = (teamDir: string, team: Team, decide: (log: readonly Line[]) => Decision) =>
+  Effect.try({
+    try: () => {
+      const db = new DatabaseSync(`${teamDir}/.lock.db`, { timeout: LOCK_WAIT_MS });
+      try {
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const log = readLines(teamDir);
+          const d = decide(log);
+          if (d.ok) append(teamDir, ledgerLines(log, team, d.events, stamp()));
+          return d;
+        } finally { db.exec('COMMIT'); }
+      } finally { db.close(); }
+    },
+    catch: (e) => new Die({ message: `not sent: cannot write ${teamDir}/events.log (${String(e)}).`, code: 1 }),
+  });
+
+// log_event outside a move: one event and its warning line
+export const logEvent = (teamDir: string, team: Team, seat: string, task: string, event: string, detail = '') =>
+  Effect.try({
+    try: () => append(teamDir, ledgerLines(readLines(teamDir), team, [{ seat, task, event, detail }], stamp())),
+    catch: () => new Die({ message: `cannot write ${teamDir}/events.log.`, code: 1 }),
+  });

@@ -143,3 +143,19 @@ export function taskState(lines: readonly Line[], team: Team, t: string, me?: As
   }
 }
 
+
+const ANSWERS = /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/;
+
+// open_tasks: seat -> task, for each seat whose last dispatch has no answer yet. As in bash's awk, an answer of a seat
+// with no open dispatch leaves the seat in the list with an empty task (reading open[S] creates it).
+export function openTasks(lines: readonly Line[], lead: string): Map<string, string> {
+  const open = new Map<string, string>();
+  for (const l of lines) {
+    if (l.intent) continue;
+    const { seat: S, task: K, event: E } = l;
+    if (E === 'DISPATCH') open.set(S, K);
+    if (ANSWERS.test(E)) { if (!open.has(S)) open.set(S, ''); if (open.get(S) === K) open.delete(S); }
+    if (E === 'WITHDRAWN' && S === lead) for (const [s, t] of open) if (t === K) open.delete(s);
+  }
+  return open;
+}
