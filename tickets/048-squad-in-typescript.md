@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a in review.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a done (verifier READY on 8d809d6), merges with PR 46; 048b next.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -17,7 +17,7 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
   one); herdr; a UI; the seat sandbox (044); a change to bash on `main` other than open decision 3.
 
 ## Done when  ← val3ntin-ch approved the direction; this list makes it testable
-- [ ] 048a: `squad-ts state <task>`, `state --check [log]`, `state --diagram` and `state --seats` print the same
+- [x] 048a: `squad-ts state <task>`, `state --check [log]`, `state --diagram` and `state --seats` print the same
       bytes and exit codes as `bin/squad` on `test/fixtures/*.log`, an edge log and 200 generated logs, and refuse a
       wrong call or `team.conf` with the same message (a differential test in CI: 0 differences). Where bash prints
       in awk's hash order (holders, reviewer lines, `COUNT` lines), the lines are compared as sets.
@@ -87,3 +87,20 @@ trial, judged by the seats' transcripts.
   queue; candidate n+1 on n; a limit on dev full runs). Recommended: one by one, each with its measurement.
 - **Open decision for val3ntin-ch 3:** one guard in bash that refuses a team started by `squad-ts`. Recommended: yes,
   when a test shows that bash does not refuse it today.
+
+## Verification (048a, fresh verifier, commit 8d809d6, 2 Dec 2026)
+| Item | Result | Evidence |
+|---|---|---|
+| In: branch `typescript`, PR 46 into it | PASS | 17 files changed, all under `ts/`, plus this ticket and `.github/workflows/ci.yml` |
+| In: `ts/` source, unit tests, esbuild bundle | PASS | exact pins (effect 4.1.4, esbuild 0.28.2, typescript 7.0.2); 51 lockfile entries from registry.npmjs.org |
+| In: CI for `ts/` | PASS | job `ts` on Ubuntu and macOS: `npm ci --ignore-scripts`, `npm audit signatures`, `npm run verify`, race and kill prototypes with strict counts; the required gate needs `ts` |
+| Out: no new rule, no herdr, UI or sandbox, no bash change | PASS | the core copies `task_check`, `task_state`, `task_diagram`, `seat_list`, `load_conf`; `TASK_TABLE` equals `src/task.sh` row for row; no diff in `bin`, `src`, `install.sh`, `test`, `templates`, `presets` |
+| Done when 048a | PASS | `npm run verify`: 5 of 5 tests (200 generated logs in 146 s); the verifier's own team (7 seats, 28 lines) gives the same exit code, stdout and stderr for `<task>`, `--diagram`, `--seats` and 14 refusals; `--check` differs only in the order of the COUNT lines |
+| Verifier's take-out | PASS | without the `history` rule in `project.ts`, the fixture and generated-log tests fail (`ILLEGAL` against bash's `HISTORY`) |
+| Known limits written | PASS | 5 limits in "Assumptions" |
+| Done-when list: 2-6 testable items | PASS | 6 items, each with a measured pass mark; wording approved by val3ntin-ch on 2 Dec 2026 |
+| Hard rules | PASS | no secrets, no personal data, no real team, `val3ntin-ch` only |
+| CI | PASS | run 46836734988 on 148f6d9 (same code) green; `ts` jobs green on 8d809d6 |
+
+Note (not a FAIL): `state --check /nonexistent` exits 2 in both, but bash prints awk's message and squad-ts prints
+`squad: cannot read /nonexistent.`. The test compares stderr only on exit 1. This is a sixth known limit of 048a.
