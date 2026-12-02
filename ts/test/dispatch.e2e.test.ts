@@ -97,7 +97,13 @@ function run(cmd: readonly string[], s: Scenario): Result {
     if (step.remove) rmSync(join(root, step.remove), { force: true });
     if (step.mkdir) mkdirSync(join(root, step.mkdir), { recursive: true });
     if (step.empty) for (const n of existsSync(join(root, step.empty)) ? readdirSync(join(root, step.empty)) : []) rmSync(join(root, step.empty, n));
-    if (step.signal) for (const pid of waiters(join(repo, '.team/seats'))) { process.kill(pid, step.signal); gone(pid); }
+    if (step.signal) { // a live waiter must be there to stop (at most 10 s)
+      const until = Date.now() + 10_000;
+      while (waiters(join(repo, '.team/seats')).length === 0 && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      const live = waiters(join(repo, '.team/seats'));
+      assert.ok(live.length > 0, `${cmd[0]}: a live waiter to stop at ${step.at} s`);
+      for (const pid of live) { process.kill(pid, step.signal); gone(pid); }
+    }
   }
   if (s.later) waitQueue(join(repo, '.team/seats'), seen);
   const queueLog = join(repo, '.team/seats', `${s.args[0]}.queue.log`);
@@ -210,6 +216,11 @@ const SCENARIOS: readonly Scenario[] = [
     later: [{ at: 2, empty: 'repo/.team/seats/dev-a.pending' }], args: ['dev-a', 'T-1'],
   },
   // CodeRabbit's review of PR 47
+  {
+    name: 'a log with CRLF line ends', conf: TEAM, env: { MOCK_DYNAMIC: '1' },
+    log: '2026-11-20 10:00:00 dev-a T-1 DISPATCH round=1\r\n2026-11-20 10:10:00 dev-a T-1 DONE\r\n2026-11-20 10:20:00 lead T-1 APPROVE head=abc\r\n',
+    args: ['dev-a', 'T-1'],
+  },
   { name: 'a folder where the contract is', conf: `${TEAM}seat tester claude tester\n`, env: { MOCK_DYNAMIC: '1' }, files: { 'reports/T-1-contract.md/x': '' }, args: ['dev-a', 'T-1'] },
   { name: "a folder where the seat's note is", conf: TEAM, env: { MOCK_DYNAMIC: '1' }, files: { 'seats/dev-a.note/x': '' }, args: ['dev-a', 'T-1'] },
   { name: 'a repository path that is not ASCII', conf: TEAM, env: { MOCK_DYNAMIC: '1' }, repo: 'repo-ș', args: ['dev-a', 'T-1'] },

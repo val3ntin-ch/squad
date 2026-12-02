@@ -179,11 +179,14 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
       rc = seatSend(t, 'task', seat, text, () => {
         const ask: Ask = { seat, task, since, contract, reassign, intent: INTENT };
         let d;
-        try { d = transactSync(teamDir, conf, (log) => dispatchLine(log, conf, ask, String(round), model, tag, procRuns)); }
+        // in the lock, before the DISPATCH line, as bash's dispatch_line: the seat's note goes, a reviewer's report is named
+        const steps = (): void => {
+          try { rmSync(B(`${teamDir}/seats/${seat}.note`), { force: true }); } catch { /* rm -f: a folder there stays, the dispatch goes on */ }
+          if (role === 'reviewer') put(`${teamDir}/seats/${seat}.review`, `${task} ${rfile}`); // its verdict reads this report
+        };
+        try { d = transactSync(teamDir, conf, (log) => dispatchLine(log, conf, ask, String(round), model, tag, procRuns), steps); }
         catch { why = `not sent: cannot write ${teamDir}/events.log.`; return false; }
         if (!d.ok) { why = d.why; runs = d.runs; return false; }
-        try { rmSync(B(`${teamDir}/seats/${seat}.note`), { force: true }); } catch { /* rm -f: a folder there stays, the dispatch goes on */ }
-        if (role === 'reviewer') put(`${teamDir}/seats/${seat}.review`, `${task} ${rfile}`); // its verdict reads this report
         onDie = false;
         return true;
       });

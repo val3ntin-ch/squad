@@ -98,12 +98,14 @@ trial, judged by the seats' transcripts.
 - Known limit of 048b: where bash prints a shell error of its own (its script name and line, e.g. a failed write of
   `seats/<seat>.review`) or the error of a tool it runs (`rm`, `grep` on a folder or an unreadable file, worded by BSD
   or GNU), squad-ts prints nothing; the outcome (lines, prompts, exit code) is the same.
+- Known limit of 048b: a repository path whose bytes are not UTF-8 reaches SQLite with U+FFFD in place of those
+  bytes (a Node path is UTF-8), so the lock file of such a team has another name than its folder suggests.
 - Known limit of 048b: one team uses one squad for all its moves. squad-ts dispatch takes the SQLite lock, and bash's
   moves (`squad done ... WITHDRAWN`, the watch) take `.withdraw.lock`, so a team that mixes the two can interleave a
   withdrawal with a dispatch (CodeRabbit, PR 47). Every move is in squad-ts by 048e; open decision 3 is the guard.
 - Bash defects found while porting 048b (squad-ts keeps them for parity; for ticket 051, val3ntin-ch decides):
-  `squad dispatch <dev> <task> --contract` in a team with no tester is refused with "--contract goes to the tester",
-  which names no seat; a dev sent back from a candidate with several failed step logs gets a line that names the
+  `squad dispatch <dev> <task> --contract` is refused with "--contract goes to the tester", which names no seat (and
+  in a team with no tester there is none); a dev sent back from a candidate with several failed step logs gets a line that names the
   candidate twice ("its candidate C-1 failed. Read the logs of the steps that failed, C-1 /a/1.log, /b/2.log").
 - **Open decision for val3ntin-ch 1:** a confirmation line after the prompt in `squad-ts`, so that a kill between
   `DISPATCH` and the prompt is found (bash keeps the decision of 1 Dec). Recommended: yes.
@@ -142,8 +144,9 @@ Note (not a FAIL): `state --check /nonexistent` exits 2 in both, but bash prints
 | Verifier's take-out | PASS | without "one dev per task" in the core: the race fails (doubles=13) and 2 e2e scenarios fail |
 | CI | PASS | run 46908405501 on f82957a: all jobs green; unit and differential tests 57 of 57 |
 | Out: no bash change, no rule beyond parity | PASS | no diff in `bin`, `src`, `install.sh`, `test`, `templates`, `presets`; each difference is a known limit above |
-| Hard rules | PASS | no secrets, personal data, real team names, or "V!" |
+| Hard rules | PASS | no secrets, personal data or real team names; the owner is named val3ntin-ch |
 
 Notes (not FAILs): the refusal test catches a wrong next step, and the race and e2e tests catch a missing refusal. The
-kill test kills at herdr calls; a kill inside the lock is the prototype's `kill.sh`. The watch in the kill test is
+kill test kills at herdr calls. A kill inside the lock leaves one of two states: nothing written (as K=1) or the
+intent written (as K=2); the prototype's `kill.sh` shows that the kernel frees the lock on kill -9. The watch in the kill test is
 bash's `intents_tick` until the TypeScript watch (048d).

@@ -41,7 +41,10 @@ EOF
   lost=0; [ "$typed" = 0 ] || [ "$dispatched" -gt 0 ] || lost=1
   printf 'K=%-2s %-42s exit=%-3s lost=%s open_intents=%s log: %s\n' "$k" "${at:-(not killed)}" "$rc" "$lost" "$open" "${left:-nothing}"
   [ "$lost" = 0 ] && [ "$open" = 0 ] || fails=$((fails + 1))
-  [ "$killed" != 0 ] || break   # this dispatch ended by itself: every step before it was a kill point
+  if [ "$killed" = 0 ]; then   # this dispatch ended by itself: every step before it was a kill point, and it must have worked
+    [ "$rc" = 0 ] && [ "$typed" = 1 ] && [ "$dispatched" = 1 ] || { echo "the run with no kill did not dispatch: exit=$rc typed=$typed dispatched=$dispatched"; fails=$((fails + 1)); }
+    break
+  fi
 done
 echo "kill points=$((k - 1)) failures=$fails (want 0)"
 [ "$fails" = 0 ] && [ "$k" -gt 3 ]

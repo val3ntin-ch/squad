@@ -33,7 +33,7 @@ export function dispatchFree(
 
 // bash's `read -r k a b`: two words, then the rest, trimmed
 function readWords(row: string): [string, string, string] {
-  const m = /^[ \t]*([^ \t]*)[ \t]*([^ \t]*)[ \t]*(.*?)[ \t]*$/.exec(row)!;
+  const m = /^[ \t]*([^ \t]*)[ \t]*([^ \t]*)[ \t]*([\s\S]*?)[ \t]*$/.exec(row)!; // a CR is a character of the rest, as in read
   return [m[1]!, m[2]!, m[3]!];
 }
 

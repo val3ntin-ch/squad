@@ -30,13 +30,13 @@ usage_codex() { printf '%s' "$UX"; }
 seal() { local p s; while IFS= read -r p; do [ -n "$p" ] || continue; s=$(plan_seal "$TEAM_DIR/$p"); mkdir -p "\${s%/*}"
   if [ "$2" = ok ]; then plan_hash "$TEAM_DIR/$p" >"$s"; else echo 0 >"$s"; fi; done <"$1"; }
 use() { local f; rm -rf "$TEAM_DIR/tasks" "$TEAM_DIR/reports" "$TEAM_DIR/seats" "$TEAM_DIR/plan" "$TEAM_DIR/PLAN.md"
-  cp -R "$1/team/." "$TEAM_DIR/"
+  cp -R "$1/team/." "$TEAM_DIR/" || return 1
   for f in "$TEAM_DIR"/seats/*.review "$TEAM_DIR"/seats/.*.review; do [ ! -f "$f" ] || { sed -i.bak "s|@TD|$TEAM_DIR|g" "$f"; rm -f "$f.bak"; }; done
   HOME=$1/home; seal "$1/approve" ok; seal "$1/stale" bad; }
 while IFS= read -r q; do
   set -f; set -- $q; set +f; out="" rc=0
   case "$1" in
-    use) use "$2" ;;
+    use) use "\${q#* }"; rc=$? ;;   # a path: the rest of the query, spaces and all
     g) out=$( ( set -e; TASK_HEAD=$(u "$5"); task_guards "$2" "$3" "$4" ) 2>&1 ); rc=$? ;;
     rr) out=$(review_round "$2"); rc=$? ;;
     lv) out=$(lead_verdict "$2"); rc=$? ;;
@@ -44,10 +44,10 @@ while IFS= read -r q; do
     ra) reviewer_approved "$2" "$(u "$3")" "$4"; rc=$? ;;
     dl) out=$(default_task_line "$2" "$3" "$4" "$(u "$5")"); rc=$? ;;
     rf) out=$(review_file "$2" "$3" "$(u "$4")"); rc=$? ;;
-    rk) args=(); while IFS= read -r -d '' a; do args+=("$a"); done <"$2"; out=$(request_kind \${args[@]+"\${args[@]}"}); rc=$? ;;
-    cc) rd k "$2"; out=$(clear_cmd "$k"); rc=$? ;;
-    ma) rd k "$2"; S_ARGS[0]=$k; out=$(seat_model_arg 0); rc=$? ;;
-    ut) rd UC "$2/claude"; rd UX "$2/codex"; out=$(usage_tag); rc=$? ;;
+    rk) args=(); while IFS= read -r -d '' a; do args+=("$a"); done <"\${q#* }"; out=$(request_kind \${args[@]+"\${args[@]}"}); rc=$? ;;
+    cc) rd k "\${q#* }"; out=$(clear_cmd "$k"); rc=$? ;;
+    ma) rd k "\${q#* }"; S_ARGS[0]=$k; out=$(seat_model_arg 0); rc=$? ;;
+    ut) rd UC "\${q#* }/claude"; rd UX "\${q#* }/codex"; out=$(usage_tag); rc=$? ;;
   esac
   printf '%s\\n#%s\\n@@END\\n' "\${out//"$TEAM_DIR"/@TD}" "$rc"
 done

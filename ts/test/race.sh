@@ -8,7 +8,8 @@ set -euo pipefail
 N=${1:-200}; P=${2:-8}
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ts="$here/../dist/squad-ts.mjs"
-cmd=${RACE_CMD:-node $ts}
+# the command under test, as words; a relative path is taken from where the script was started (the racers cd)
+if [ -n "${RACE_CMD:-}" ]; then case "$RACE_CMD" in /*) cmd=("$RACE_CMD") ;; *) cmd=("$PWD/$RACE_CMD") ;; esac; else cmd=(node "$ts"); fi
 root=$(cd -P "$(mktemp -d)" && pwd); trap 'rm -rf "$root"' EXIT
 mkdir -p "$root/bin" "$root/home" "$root/repo/.team"
 sed -n "/^cat >\"\$tmp\/bin\/herdr\" <<'EOF'\$/,/^EOF\$/p" "$here/../../test/smoke.sh" | sed '1d;$d' >"$root/bin/herdr"
@@ -23,7 +24,7 @@ export MOCK_PANE_TEXT='✻ Working… (esc to interrupt)
 cd "$root/repo"
 racer() { # <seat>: waits for the start, then dispatches every task
   while [ ! -e "$root/go" ]; do sleep 0.05; done
-  local i; for ((i = 1; i <= N; i++)); do $cmd dispatch "$1" "T-$i" >/dev/null 2>&1 || true; done
+  local i; for ((i = 1; i <= N; i++)); do "${cmd[@]}" dispatch "$1" "T-$i" >/dev/null 2>&1 || true; done
 }
 for ((p = 1; p <= P; p++)); do if [ $((p % 2)) = 1 ]; then racer dev-a & else racer dev-b & fi; done
 sleep 1; t0=$(date +%s); : >"$root/go"; wait; t1=$(date +%s)

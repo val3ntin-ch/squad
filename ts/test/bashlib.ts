@@ -1,7 +1,7 @@
 // The oracle for the core: bash's own functions, sourced from bin/squad without its command switch, in a team folder.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +39,10 @@ export function teamRepo(conf: string, log: string): string {
 
 // Runs the driver in a team with this log; one query per input line; the answers are split at "@@END" lines.
 export function answers(drive: string, conf: string, log: string, queries: readonly string[]): string[] {
-  const r = spawnSync('bash', [drive], { cwd: teamRepo(conf, log), encoding: 'latin1', env: { ...process.env, LC_ALL: 'C' }, input: queries.join('\n') + '\n' });
+  const repo = teamRepo(conf, log);
+  let r;
+  try { r = spawnSync('bash', [drive], { cwd: repo, encoding: 'latin1', env: { ...process.env, LC_ALL: 'C' }, input: queries.join('\n') + '\n' }); }
+  finally { rmSync(repo, { recursive: true, force: true }); }
   assert.equal(r.status, 0, `bash driver: ${r.stderr}`);
   const parts = r.stdout.split('@@END\n');
   parts.pop();

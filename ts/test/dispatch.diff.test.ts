@@ -26,6 +26,7 @@ const SEATS = ['dev-a', 'dev-b', 'rev', 'tester', 'observer'];
 const IDS = ['0-77', '1-77', '2-77', '3-77', '4-77'];
 
 const DRIVE = driver(`eval "$(sed -n '/^    sent() {/,/^    }/p' "$SQUAD_HOME/bin/squad-lib")"
+declare -F sent >/dev/null || { echo 'the driver could not take sent() from bin/squad' >&2; exit 3; }
 proc_runs() { case " $RUNNING " in *" $1 "*) return 0 ;; esac; return 1; }
 while IFS= read -r q; do
   case "$q" in
