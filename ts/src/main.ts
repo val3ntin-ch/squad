@@ -40,8 +40,12 @@ const loadConf = (teamDir: string) => Effect.gen(function* () {
   return r.team;
 });
 
-const readLog = (path: string, code: number) =>
-  Effect.try({ try: () => read(path), catch: () => new Die({ message: `cannot read ${path}.`, code }) });
+// path null: standard input, read as fd 0 (on Linux it can be a socket, which /dev/stdin cannot open)
+const readLog = (path: string | null, code: number) =>
+  Effect.try({
+    try: () => (path === null ? readFileSync(0).toString('latin1') : read(path)),
+    catch: () => new Die({ message: `cannot read ${path ?? 'standard input'}.`, code }),
+  });
 
 // squad state --seats: each seat's state as the watch last saw it, and for how long
 function seatList(teamDir: string, team: Team, now: number): string {
@@ -73,7 +77,7 @@ const state = (args: readonly string[]) => Effect.gen(function* () {
     const path = b && b !== '' ? b : `${teamDir}/events.log`;
     // awk's operand: "-", or a variable assignment (name=value), reads standard input
     const stdin = path === '-' || /^[A-Za-z_][A-Za-z0-9_]*=/.test(path);
-    return check(parseLog(yield* readLog(stdin ? '/dev/stdin' : path, 2)), team);
+    return check(parseLog(yield* readLog(stdin ? null : path, 2)), team);
   }
   if (a === '--diagram') return diagram();
   if (a === '--seats') return yield* Effect.try({ try: () => seatList(teamDir, team, Math.floor(Date.now() / 1000)), catch: (e) => e as Die });
