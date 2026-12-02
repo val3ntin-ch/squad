@@ -81,6 +81,9 @@ trial, judged by the seats' transcripts.
   with the other commands (048e). An unreadable team.conf: both exit 1, with different text (bash's names its script
   line). In a UTF-8 locale, BWK awk (macOS) stops with exit 2 at a log byte that is not UTF-8, so bash's `squad state`
   fails on such a log there; `squad-ts` reads it (Claude review, 2 Dec 2026).
+- Known limit of 048b: when two other dev seats hold a task (a team with three devs or more), bash's refusal names
+  the first holder in awk's hash order, which differs between BWK awk, mawk and gawk; `squad-ts` names the first in
+  the log's order. The refusal itself is the same.
 - **Open decision for val3ntin-ch 1:** a confirmation line after the prompt in `squad-ts`, so that a kill between
   `DISPATCH` and the prompt is found (bash keeps the decision of 1 Dec). Recommended: yes.
 - **Open decision for val3ntin-ch 2:** the new flow rules after parity (test dispatched before DONE; batch size by
