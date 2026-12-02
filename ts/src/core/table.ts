@@ -2,6 +2,8 @@
 // A row: the states it applies to ('*': any), the role and event, the state it leads to ('=': unchanged), a guard.
 // An event that is in no row is unknown; one whose row does not list the task's state is illegal.
 
+import { awkEq } from './codec.ts';
+
 export const TASK_STATES = ['new', 'open', 'blocked', 'changes', 'objected', 'built', 'approved', 'merged'] as const;
 export type TaskState = (typeof TASK_STATES)[number];
 export type Role = 'lead' | 'dev' | 'reviewer' | 'tester' | 'observer' | 'planner' | 'critic';
@@ -78,8 +80,8 @@ export class Fold {
   private readonly was = new Map<string, string>();
   private readonly by = new Map<string, string>();
 
-  constructor(table: readonly Row[] = TASK_TABLE) {
-    for (const r of table) {
+  constructor() {
+    for (const r of TASK_TABLE) {
       const k = `${r.role}:${r.event}`;
       this.known.add(r.event);
       this.rows.set(k, [...(this.rows.get(k) ?? []), r]);
@@ -96,7 +98,7 @@ export class Fold {
       this.queued.set(key, false);
       if (role === 'dev') { this.was.set(task, cur); this.by.set(task, seat); }
     } else if ((event === 'DISPATCH_FAILED' || event === 'DISPATCH_LOST') && this.queued.get(key)) this.queued.set(key, false);
-    else if ((event === 'DISPATCH_FAILED' || event === 'DISPATCH_NOT_STARTED') && (this.by.get(task) ?? '') === seat) {
+    else if ((event === 'DISPATCH_FAILED' || event === 'DISPATCH_NOT_STARTED') && awkEq(this.by.get(task), seat)) {
       this.state.set(task, this.was.get(task) ?? '');
       this.by.set(task, '');
     }
@@ -123,9 +125,9 @@ export class Fold {
 }
 
 // The moves of the table as a Mermaid diagram (README).
-export function diagram(table: readonly Row[] = TASK_TABLE): string {
+export function diagram(): string {
   const out = ['stateDiagram-v2', '  [*] --> new'];
-  for (const r of table) {
+  for (const r of TASK_TABLE) {
     if (r.to === '=') continue;
     const label = r.role === '*' ? `any ${r.event}` : `${r.role} ${r.event}`;
     const froms = r.from === '*' ? ['*'] : r.from;

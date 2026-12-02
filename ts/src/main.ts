@@ -1,4 +1,6 @@
 // squad-ts: the commands of bin/squad as a typed program. The core decides; this shell reads files, runs git, prints.
+// Every string here is bytes held as latin1, as bash and awk see them: arguments, git's output and the files come in
+// unchanged, and go out unchanged (a log line that is not UTF-8 prints as it is in the log).
 import { Data, Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync, accessSync, constants } from 'node:fs';
@@ -12,45 +14,50 @@ const die = (message: string, code = 1) => Effect.fail(new Die({ message, code }
 
 const USAGE = 'usage: squad state <task> | squad state --check [log] | squad state --diagram | squad state --seats';
 
+const bytes = (s: string): Buffer => Buffer.from(s, 'latin1');
+const read = (path: string): string => readFileSync(bytes(path)).toString('latin1');
+
 const findRepo = Effect.gen(function* () {
-  const probe = spawnSync('git', ['rev-parse', '--git-dir'], { encoding: 'utf8' });
+  const probe = spawnSync('git', ['rev-parse', '--git-dir'], { encoding: 'latin1' });
   if (probe.error) return yield* die('git is required but not installed. ');
   if (probe.status !== 0) return yield* die("not inside a git repository. Use 'squad new <dir>' to start a project.");
-  const list = spawnSync('git', ['worktree', 'list', '--porcelain'], { encoding: 'utf8' }).stdout ?? '';
+  const list = spawnSync('git', ['worktree', 'list', '--porcelain'], { encoding: 'latin1' }).stdout ?? '';
   const first = list.split('\n')[0] ?? '';
   const repo = first.startsWith('worktree ') ? first.slice('worktree '.length) : '';
   if (repo === '') return yield* die('could not find the repository root.');
   return `${repo}/.team`;
 });
 
-const isFile = (p: string): boolean => { try { return statSync(p).isFile(); } catch { return false; } };
-const exists = (p: string): boolean => { try { statSync(p); return true; } catch { return false; } };
-const readable = (p: string): boolean => { try { accessSync(p, constants.R_OK); return true; } catch { return false; } };
+const isFile = (p: string): boolean => { try { return statSync(bytes(p)).isFile(); } catch { return false; } };
+const exists = (p: string): boolean => { try { statSync(bytes(p)); return true; } catch { return false; } };
+const readable = (p: string): boolean => { try { accessSync(bytes(p), constants.R_OK); return true; } catch { return false; } };
 
 const loadConf = (teamDir: string) => Effect.gen(function* () {
   const conf = `${teamDir}/team.conf`;
   if (!isFile(conf)) return yield* die(`${conf} not found. Run 'squad init' first.`);
-  const r = parseConf(readFileSync(conf, 'utf8'));
+  const r = parseConf(yield* Effect.try({ try: () => read(conf), catch: () => new Die({ message: `cannot read ${conf}.`, code: 1 }) }));
   if (!r.ok) return yield* die(r.message);
   return r.team;
 });
 
 const readLog = (path: string, code: number) =>
-  Effect.try({ try: () => readFileSync(path, 'utf8'), catch: () => new Die({ message: `cannot read ${path}.`, code }) });
+  Effect.try({ try: () => read(path), catch: () => new Die({ message: `cannot read ${path}.`, code }) });
 
 // squad state --seats: each seat's state as the watch last saw it, and for how long
 function seatList(teamDir: string, team: Team, now: number): string {
   return team.seats.map(({ name }) => {
     let st = '', at = '';
     try {
-      const first = readFileSync(`${teamDir}/seats/${name}.state`, 'utf8').split('\n')[0]!.replace(/^[ \t]+/, '');
+      const first = read(`${teamDir}/seats/${name}.state`).split('\n')[0]!.replace(/^[ \t]+/, '');
       const m = /^([^ \t]*)[ \t]*(.*?)[ \t]*$/.exec(first)!;
       st = m[1]!; at = m[2]!;
     } catch { /* no state yet */ }
     let s: string;
     if (!/^[0-9]+$/.test(at)) { st = '-'; s = '-'; }
     else {
-      const d = now - Number(at);
+      // bash arithmetic: a leading 0 is octal, and 8 or 9 in it is an error that ends the command
+      if (/^0[0-9]*[89]/.test(at)) throw new Die({ message: `${at}: value too great for base (error token is "${at}")`, code: 1 });
+      const d = now - (at.length > 1 && at.startsWith('0') ? parseInt(at, 8) : Number(at));
       s = d < 60 ? `${d} s` : d < 3600 ? `${Math.trunc(d / 60)} min` : `${Math.trunc(d / 3600)} h ${Math.trunc((d % 3600) / 60)} min`;
     }
     return `${name.padEnd(16)} ${st.padEnd(9)} ${s}\n`;
@@ -64,10 +71,12 @@ const state = (args: readonly string[]) => Effect.gen(function* () {
   const [a, b] = args as [string, string | undefined];
   if (a === '--check') {
     const path = b && b !== '' ? b : `${teamDir}/events.log`;
-    return check(parseLog(yield* readLog(path, 2)), team);
+    // awk's operand: "-", or a variable assignment (name=value), reads standard input
+    const stdin = path === '-' || /^[A-Za-z_][A-Za-z0-9_]*=/.test(path);
+    return check(parseLog(yield* readLog(stdin ? '/dev/stdin' : path, 2)), team);
   }
   if (a === '--diagram') return diagram();
-  if (a === '--seats') return seatList(teamDir, team, Math.floor(Date.now() / 1000));
+  if (a === '--seats') return yield* Effect.try({ try: () => seatList(teamDir, team, Math.floor(Date.now() / 1000)), catch: (e) => e as Die });
   if (args.length !== 1) return yield* die(USAGE);
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(a)) return yield* die(`task id '${a}' must be letters, digits, '.', '_' or '-' (for example T-001).`);
   const log = `${teamDir}/events.log`;
@@ -82,7 +91,8 @@ const program = (argv: readonly string[]) => {
   return die(`'${cmd}' is not in squad-ts yet; run it with squad.`);
 };
 
-process.exitCode = Effect.runSync(program(process.argv.slice(2)).pipe(Effect.match({
-  onFailure: (e) => { process.stderr.write(`squad: ${e.message}\n`); return e.code; },
-  onSuccess: (out) => { process.stdout.write(out); return 0; },
+const argv = process.argv.slice(2).map((a) => Buffer.from(a, 'utf8').toString('latin1'));
+process.exitCode = Effect.runSync(program(argv).pipe(Effect.match({
+  onFailure: (e) => { process.stderr.write(bytes(`squad: ${e.message}\n`)); return e.code; },
+  onSuccess: (out) => { process.stdout.write(bytes(out)); return 0; },
 })));

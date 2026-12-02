@@ -23,7 +23,7 @@ function readWords(line: string, n: number): string[] {
 export function parseConf(text: string): ConfResult {
   const seats: { name: string; kind: string; role: string; reviews: string }[] = [];
   let seatMcp = '';
-  const lines = text.split('\n');
+  const lines = text.replace(/\0/g, '').split('\n'); // bash's read drops NUL bytes
   if (lines[lines.length - 1] === '') lines.pop();
   const fail = (message: string): ConfResult => ({ ok: false, message });
   for (const [i, full] of lines.entries()) {

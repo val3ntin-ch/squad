@@ -65,7 +65,7 @@ jobs:
         run: npm run verify
       - name: lock prototype (races, kill -9)
         working-directory: ts/proto
-        run: npm ci --ignore-scripts && ./race.sh 200 20000 | tee /dev/stderr | grep -Eq 'doubles= *0 ' && ./kill.sh 50 | tee /dev/stderr | grep -q 'stuck=0'
+        run: npm ci --ignore-scripts && ./race.sh 200 20000 && ./kill.sh 50   # each exits non-zero when a count is wrong
 
   # the branch protection asks for this name: it is green only when both macOS runs are
   macos:

@@ -1,5 +1,6 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a in review
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a in review.
+The wording of the Done-when list below is from 2 Dec 2026 and waits for val3ntin-ch's ok.
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
 ## Goal
@@ -47,7 +48,8 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
   installed with scripts blocked, signatures checked.
 
 ## Tests
-048a: differential and property tests. 048b and 048c: the race and kill scripts in CI on Ubuntu and macOS.
+048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:
+the property test of refusals. 048b and 048c: the race and kill scripts in CI on Ubuntu and macOS.
 048d: the hook timing script, and the import check with one wrong import put in to see it fail. 048f: the
 trial, judged by the seats' transcripts.
 
@@ -73,6 +75,12 @@ trial, judged by the seats' transcripts.
 
 ## Assumptions & open questions
 - Assumed: the log format of `main` after 050b is the contract; `squad-ts` reads and writes it unchanged.
+- Known limits of 048a (GPT review, 2 Dec 2026): a NUL byte inside a log line has no one answer in bash (BWK awk ends
+  the line there, mawk keeps it); `squad-ts` keeps it, as mawk does. `state --check name=value` reads standard input as
+  awk does, but does not set the awk variable. `squad state -h` prints the usage in bash; `squad-ts` gets the usage text
+  with the other commands (048e). An unreadable team.conf: both exit 1, with different text (bash's names its script
+  line). In a UTF-8 locale, BWK awk (macOS) stops with exit 2 at a log byte that is not UTF-8, so bash's `squad state`
+  fails on such a log there; `squad-ts` reads it (Claude review, 2 Dec 2026).
 - **Open decision for val3ntin-ch 1:** a confirmation line after the prompt in `squad-ts`, so that a kill between
   `DISPATCH` and the prompt is found (bash keeps the decision of 1 Dec). Recommended: yes.
 - **Open decision for val3ntin-ch 2:** the new flow rules after parity (test dispatched before DONE; batch size by

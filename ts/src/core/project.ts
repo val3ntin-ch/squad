@@ -1,5 +1,5 @@
 // Projections of the log: `squad state --check` and `squad state <task>`, as bash's task_check and task_state.
-import { arg, field, type Line } from './codec.ts';
+import { arg, awkEq, field, type Line } from './codec.ts';
 import { Fold } from './table.ts';
 
 export interface Team {
@@ -63,7 +63,7 @@ export function taskState(lines: readonly Line[], team: Team, t: string): string
       if (` ${x} `.includes(` ${t} `)) batch = K;
     }
     if (K === t) fold.step(t, role.get(S) ?? '?', S, E);
-    const a = att.get(S) ?? '';
+    const a = att.get(S);
     if (!ATTEMPT_KEEPS.test(E)) att.set(S, '');
     if (K !== t) continue;
     if (E !== 'ILLEGAL_TRANSITION') { last = E; lastd = l.date; }
@@ -79,7 +79,7 @@ export function taskState(lines: readonly Line[], team: Team, t: string): string
     if (E === 'MERGE' || E === 'WITHDRAWN') { w = new Map(); q = new Map(); rf = ''; open = 0; continue; }
     if (E === 'SENT_BACK') { sb = arg(l, 'from'); sbn = l.nr; }
     if (E === 'DISPATCH') { open++; att.set(S, t); }
-    if ((E === 'DISPATCH_FAILED' || E === 'DISPATCH_NOT_STARTED') && a === t && open > 0) open--;
+    if ((E === 'DISPATCH_FAILED' || E === 'DISPATCH_NOT_STARTED') && awkEq(a, t) && open > 0) open--;
     if ((E === 'APPROVE' || E === 'CHANGES') && l.date.includes(' ')) {
       const h = arg(l, 'head');
       if (S === team.lead) lv = `${E} ${h}`;
@@ -92,7 +92,7 @@ export function taskState(lines: readonly Line[], team: Team, t: string): string
       else if (E === 'DISPATCH_NOT_STARTED') w.set(S, false);
       else if (E === 'DISPATCH_LOST') q.set(S, false);
       else if (E === 'DONE' || E === 'BLOCKED') { w.set(S, false); q.set(S, false); if (S === rf) rf = ''; }
-      if (rf !== '' && S === rt) {
+      if (rf !== '' && awkEq(rt, S)) {
         if (E === 'DONE' || E === 'BLOCKED') rf = '';
         else if (!w.get(S) && !q.get(S) && /^DISPATCH_(FAILED|NOT_STARTED|LOST)$/.test(E)) { w.set(rf, true); rf = ''; }
       }

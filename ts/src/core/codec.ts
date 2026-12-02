@@ -10,16 +10,7 @@ export interface Line {
   readonly task: string; // K; "-" for an intent
   readonly event: string; // E; "-" for an intent
   readonly argStart: number; // A: the 1-based field where the details begin
-  readonly intent: Intent | null;
-}
-
-// A dispatch that has not sent yet (ticket 050b): no event of its task, so every reader skips it.
-export interface Intent {
-  readonly id: string;
-  readonly kind: string; // "dispatch" opens it; any other value ends it
-  readonly seat: string;
-  readonly task: string;
-  readonly contract: boolean;
+  readonly intent: boolean; // a dispatch that has not sent yet (ticket 050b): no event of its task, so every reader skips it
 }
 
 export function field(line: Line, i: number): string {
@@ -42,10 +33,17 @@ export function parseLine(raw: string, nr: number): Line {
   const dated = /^[0-9]{4}-/.test(f(1));
   const o = dated ? 1 : 0;
   const base = { nr, raw, fields, date: dated ? `${f(1)} ${f(2)}` : f(1), seat: f(2 + o), argStart: 5 + o };
-  const line: Line = { ...base, task: f(3 + o), event: f(4 + o), intent: null };
+  const line: Line = { ...base, task: f(3 + o), event: f(4 + o), intent: false };
   if (!/^DISPATCH_(QUEUED|FAILED)$/.test(line.event) || arg(line, 'intent') === '') return line;
-  const intent: Intent = { id: arg(line, 'id'), kind: arg(line, 'intent'), seat: line.seat, task: line.task, contract: arg(line, 'contract') === '1' };
-  return { ...base, task: '-', event: '-', intent };
+  return { ...base, task: '-', event: '-', intent: true };
+}
+
+// awk's == between a value that may be unset (undefined) and a value read from the log or the command line: an
+// unset value is "" and 0 at once, so it equals "" and any value that reads as the number 0 ("0", "00", "0e1").
+const NUMERIC = /^[ \t]*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?[ \t]*$/;
+export function awkEq(a: string | undefined, b: string): boolean {
+  if (a === undefined) return b === '' || (NUMERIC.test(b) && Number(b) === 0);
+  return a === b;
 }
 
 // awk's records: one per newline; a last line with no newline is a record too.

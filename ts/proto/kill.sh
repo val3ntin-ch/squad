@@ -11,3 +11,4 @@ done
 echo "rounds=$R stuck=$stuck"
 sort -n "$d/w" | awk '{a[NR]=$1} END {printf "wait after kill ms: p50=%.1f p95=%.1f max=%.1f\n", a[int(NR*.5)], a[int(NR*.95)], a[NR]}'
 rm -r "$d"
+[ "$stuck" -eq 0 ]
