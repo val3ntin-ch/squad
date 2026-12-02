@@ -148,10 +148,11 @@ test('bytes, standard input and seat states', () => {
     assert.equal(t.status, b.status, `--check ${op}: exit code`);
     assert.equal(normalize(['--check'], t.stdout), normalize(['--check'], b.stdout), `--check ${op}: stdout`);
   }
-  // seat states: a time, a time in octal (bash reads a leading 0 so), no time, a bad line
+  // seat states: a time, a time in octal (bash reads a leading 0 so), no time, a bad line. Each age is at least 20 s
+  // from the next minute, so the second or two between the two runs cannot change a row
   const now = Math.floor(Date.now() / 1000);
   mkdirSync(join(dir, '.team/seats'));
-  const states: Record<string, string> = { 'dev-a': `working ${now - 7300}\n`, 'dev-b': `idle 0${(now - 30).toString(8)}\n`, rev: `  blocked\t${now - 1800}  \n`, tester: 'idle\n', observer: 'garbage x y\n' };
+  const states: Record<string, string> = { 'dev-a': `working ${now - 7300}\n`, 'dev-b': `idle 0${(now - 1830).toString(8)}\n`, rev: `  blocked\t${now - 1800}  \n`, tester: 'idle\n', observer: 'garbage x y\n' };
   for (const [s, v] of Object.entries(states)) writeFileSync(join(dir, `.team/seats/${s}.state`), v);
   same(dir, ['--seats'], 'seats');
   writeFileSync(join(dir, '.team/seats/dev-b.state'), 'idle 08\n');
