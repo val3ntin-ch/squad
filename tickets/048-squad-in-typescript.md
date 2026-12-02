@@ -83,7 +83,8 @@ trial, judged by the seats' transcripts.
   fails on such a log there; `squad-ts` reads it (Claude review, 2 Dec 2026).
 - Known limit of 048b: when two other dev seats hold a task (a team with three devs or more), bash's refusal names
   the first holder in awk's hash order, which differs between BWK awk, mawk and gawk; `squad-ts` names the first in
-  the log's order. The refusal itself is the same.
+  the log's order. The same holds when two dispatches of the task run at once: bash names one process in hash order.
+  The refusal itself is the same.
 - **Open decision for val3ntin-ch 1:** a confirmation line after the prompt in `squad-ts`, so that a kill between
   `DISPATCH` and the prompt is found (bash keeps the decision of 1 Dec). Recommended: yes.
 - **Open decision for val3ntin-ch 2:** the new flow rules after parity (test dispatched before DONE; batch size by

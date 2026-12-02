@@ -3,18 +3,14 @@
 // bash has no command that prints it, so the test sources bin/squad without its command switch and calls the function.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { generateLog, rng } from './gen.ts';
+import { EDGE, FIXTURES, answers, driver } from './bashlib.ts';
 import { parseLog } from '../src/core/codec.ts';
 import { parseConf } from '../src/core/conf.ts';
 import { taskState } from '../src/core/project.ts';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const FIXTURES = join(here, '../../test/fixtures');
 const LOGS = Number(process.env.DIFF_LOGS ?? 200);
 
 const CONF = `seat lead claude lead
@@ -26,39 +22,9 @@ seat observer claude observer
 `;
 const SEATS = ['dev-a', 'dev-b', 'rev', 'tester', 'lead', 'ghost'];
 
-// bin/squad up to its command switch: the functions, and nothing run
-function library(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'sqts-lib-'));
-  mkdirSync(join(dir, 'bin'));
-  const src = readFileSync(join(here, '../../bin/squad'), 'latin1');
-  const cut = src.search(/^cmd=\$\{1:-help\}/m);
-  assert.ok(cut > 0, 'bin/squad has its command switch');
-  writeFileSync(join(dir, 'bin/squad-lib'), src.slice(0, cut), 'latin1');
-  writeFileSync(join(dir, 'drive.sh'), `. "${dir}/bin/squad-lib"
-find_repo; load_conf
-while read -r t s n c; do task_state "$t" "$s" "$n" "$c"; echo "@@END"; done
-`);
-  return join(dir, 'drive.sh');
-}
-const DRIVE = library();
+const DRIVE = driver('while read -r t s n c; do task_state "$t" "$s" "$n" "$c"; echo "@@END"; done\n');
 
 type Query = readonly [task: string, seat: string, n0: number, con: 0 | 1];
-
-function bashAnswers(log: string, queries: readonly Query[]): string[] {
-  const dir = mkdtempSync(join(tmpdir(), 'sqts-'));
-  spawnSync('git', ['init', '-q', dir]);
-  mkdirSync(join(dir, '.team'));
-  writeFileSync(join(dir, '.team/team.conf'), CONF);
-  writeFileSync(join(dir, '.team/events.log'), log, 'latin1');
-  const r = spawnSync('bash', [DRIVE], {
-    cwd: dir, encoding: 'latin1', env: { ...process.env, LC_ALL: 'C' },
-    input: queries.map((q) => q.join(' ')).join('\n') + '\n',
-  });
-  assert.equal(r.status, 0, `bash driver: ${r.stderr}`);
-  const parts = r.stdout.split('@@END\n');
-  parts.pop();
-  return parts;
-}
 
 // awk prints holders, reviewer and sending lines in hash order: compared as sets
 function normalize(out: string): string {
@@ -71,8 +37,7 @@ function compare(log: string, queries: readonly Query[], label: string): void {
   const team = parseConf(CONF);
   assert.ok(team.ok);
   const lines = parseLog(log);
-  const bash = bashAnswers(log, queries);
-  assert.equal(bash.length, queries.length, `${label}: one answer per query`);
+  const bash = answers(DRIVE, CONF, log, queries.map((q) => q.join(' ')));
   queries.forEach((q, i) => {
     const ts = taskState(lines, team.team, q[0], { seat: q[1], since: q[2], contract: q[3] });
     assert.equal(normalize(ts), normalize(bash[i]!), `${label}: task_state ${q.join(' ')}`);
@@ -89,7 +54,7 @@ function queriesFor(tasks: readonly string[], size: number, seed: number): Query
 }
 
 test('the fixtures and the edge log: task_state with a seat answers as bash', () => {
-  const files = [...readdirSync(FIXTURES).filter((f) => f.endsWith('.log')).map((f) => join(FIXTURES, f)), join(here, 'fixtures/edge.log')];
+  const files = [...readdirSync(FIXTURES).filter((f) => f.endsWith('.log')).map((f) => join(FIXTURES, f)), EDGE];
   for (const f of files) {
     const log = readFileSync(f, 'latin1');
     const tasks = [...new Set(parseLog(log).map((l) => l.task).filter((t) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(t)))].slice(0, 8);
