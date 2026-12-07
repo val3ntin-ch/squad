@@ -247,7 +247,7 @@ test("merge: a stale git lock on the branch: the repair tells the lead once, nam
   } finally { rmSync(t.root, { recursive: true, force: true }); }
 });
 
-test('merge: SQUAD_GIT_LOCK_WAIT that is no number: the repair waits the default 10 s, not for ever', () => {
+test('merge: SQUAD_GIT_LOCK_WAIT that is no number, or empty: the repair waits the default 10 s, not for ever, not 0', () => {
   const t = team();
   try {
     writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh\ncase "$*" in *"update-ref --stdin"*) kill -9 "$PPID"; exit 1 ;; esac\nexec "${realGit}" "$@"\n`);
@@ -255,7 +255,12 @@ test('merge: SQUAD_GIT_LOCK_WAIT that is no number: the repair waits the default
     node(t, 'merge', 'CANDIDATE-1');
     rmSync(join(t.root, 'bin/git'));
     writeFileSync(join(t.repo, '.git/refs/heads/team/integration.lock'), '');
-    const r = spawnSync('node', [TS, '_repair'], { cwd: t.repo, env: { ...t.env, SQUAD_GIT_LOCK_WAIT: 'abc' }, encoding: 'latin1', timeout: 30_000 });
-    assert.equal(r.status, 0, 'the repair ended within 30 s');
+    for (const v of ['abc', '', ' ']) {
+      const t0 = Date.now();
+      const r = spawnSync('node', [TS, '_repair'], { cwd: t.repo, env: { ...t.env, SQUAD_GIT_LOCK_WAIT: v }, encoding: 'latin1', timeout: 30_000 });
+      const s = (Date.now() - t0) / 1000;
+      assert.equal(r.status, 0, `'${v}': the repair ended within 30 s`);
+      assert.ok(s >= 9.5, `'${v}': the repair waited the default 10 s for git's lock (waited ${s} s)`);
+    }
   } finally { rmSync(t.root, { recursive: true, force: true }); }
 });

@@ -135,8 +135,8 @@ function staleLockNotice(t: Team, cand: string, id: string, gitLock: string, tb:
   try { writeFileSync(B(mark), B('')); } catch { /* told again at the next tick */ }
 }
 
-// SQUAD_GIT_LOCK_WAIT: seconds the repair waits for git's lock (0 or more); anything else is the default, 10
-const lockWait = (): number => { const n = Number(process.env.SQUAD_GIT_LOCK_WAIT ?? 10); return Number.isFinite(n) && n >= 0 ? n : 10; };
+// SQUAD_GIT_LOCK_WAIT: seconds the repair waits for git's lock (0 or more); empty or anything else is the default, 10
+const lockWait = (): number => { const v = (process.env.SQUAD_GIT_LOCK_WAIT ?? '').trim(); const n = Number(v); return v !== '' && Number.isFinite(n) && n >= 0 ? n : 10; };
 
 // true once git's lock file is gone, within ms
 const lockGone = (p: string, ms: number): boolean => {

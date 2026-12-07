@@ -24,8 +24,9 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
 - [x] 048b: 8 processes x 200 dispatches of the same tasks to 2 seats: 0 double `DISPATCH`, 0 lost lines;
       a dispatch killed with -9 at each of its steps leaves an attempt that the watch ends or shows, 0 lost; a
       property test feeds each refusal's next command back and it is accepted.
-- [ ] 048c: a `squad-ts merge` killed with -9 at each step is repaired: the missing `MERGE` (`repaired=1`)
-      when the branch is at the candidate, else the intent ends and the lead is told.
+- [x] 048c: a `squad-ts merge` killed with -9 at each step is repaired: the missing `MERGE` (`repaired=1`)
+      when the branch is at the candidate, else the intent ends and the lead is told. (`ts/test/merge.kill.test.ts`: kill -9 at each of 12 git calls, then
+      `squad-ts _repair`: 0 open intents; a full merge, or no move and a line kept for the lead; CI on Ubuntu and macOS.)
 - [ ] 048d: a seat hook takes at most 100 ms, median of 50 runs on a 20,000-line log on the owner's Mac;
       CI fails when a file of the core imports `effect`, `node:fs`, `node:child_process` or reads the clock.
 - [ ] 048f: a throwaway team on `squad-ts` (one Claude and one Codex seat) runs a whole task (contract,
@@ -69,7 +70,7 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
   and stay read from the task's events. An id on those lines is a change of the log format: after parity, with the courier
   of the flow (architecture point 7).
 - Tests: `merge.e2e.test.ts` against `bin/squad` (a team with a candidate built by bash's `squad candidate`, fixed git
-  dates, the receipt written by the test: no `squad heavy`, whose lock is machine-wide); `test/merge-kill.sh`: a git
+  dates, the receipt written by the test: no `squad heavy`, whose lock is machine-wide); `ts/test/merge.kill.test.ts`: a git
   stand-in kills `squad-ts merge` at its call K, then `_repair` runs; pass: the branch is at the candidate with every
   `MERGE`, or it did not move and the lead was told, and no intent is open.
 
