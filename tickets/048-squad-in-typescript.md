@@ -73,7 +73,7 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
 - Tests: `merge.e2e.test.ts` against `bin/squad` (a team with a candidate built by bash's `squad candidate`, fixed git
   dates, the receipt written by the test: no `squad heavy`, whose lock is machine-wide); `ts/test/merge.kill.test.ts`: a git
   stand-in kills `squad-ts merge` at its call K, then `_repair` runs; pass: the branch is at the candidate with every
-  `MERGE`, or it did not move and the lead was told, and no intent is open.
+  `MERGE`, or it did not move and, when its intent was written, the lead was told, and no intent is open.
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:

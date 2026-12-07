@@ -48,7 +48,7 @@ exec "${realGit}" "$@"
       }
       const told = keptLines(t) !== '';
       const killedAt = killed ? readFileSync(join(t.root, 'killed'), 'latin1').trim() : '(not killed)';
-      rows.push(`K=${k} ${killedAt} exit=${r.status} open=${open} at=${at === sha ? 'candidate' : 'base'} files=${files} ${merged ? 'merged' : none ? 'none' : 'PARTIAL'} ${again}${at !== sha && killed && !told ? ' lead NOT told' : ''}`);
+      rows.push(`K=${k} ${killedAt} exit=${r.status} open=${open} at=${at === sha ? 'candidate' : 'base'} files=${files} ${merged ? 'merged' : none ? 'none' : 'PARTIAL'} ${again}${at !== sha && killed && ids.length > 0 && !told ? ' lead NOT told' : ''}`);
       assert.equal(open, 0, rows.at(-1));
       if (at === sha) {
         assert.ok(merged, rows.at(-1));
