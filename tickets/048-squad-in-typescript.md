@@ -47,6 +47,25 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
 - Runtime: Node (measured below), run by a recorded absolute path; effect and esbuild pinned exactly,
   installed with scripts blocked, signatures checked.
 
+## Plan of 048c (7 Dec 2026)
+- Port `cmd_merge` (src/candidate.sh) and `candidate_check` (src/gates.sh) as bash runs them: the same refusals, texts,
+  exit codes, lines and git moves. The decisions go into the core (pure: the record, the receipt, the log and the git
+  answers in, a refusal or a plan out); the shell runs git through Effect.
+- The intent (decided 30 Nov): before `git update-ref`, a line on the candidate's key, `lead CANDIDATE-<n> MERGE_INTENT
+  id=<id> base=<b> sha=<s>`, in the lock. Only that line makes the `Permit` that the update-ref call needs (the
+  architecture's keyed effect). `CANDIDATE_MERGED ... id=<id>` ends it; so does `MERGE_INTENT_ENDED id=<id> why=...`.
+  `state --check` of bash replays only `T-` keys, so a candidate key's line is no event of a task for it.
+- The repair (`squad-ts _repair`, called by the TypeScript watch in 048d; the kill test calls it): an intent with no end
+  whose process is gone: when the team branch is at its `sha`, the missing `MERGE` lines and `CANDIDATE_MERGED` with
+  `repaired=1`, after the worktree's files follow (`read-tree -m -u`; when they cannot, the lead is told and nothing
+  is logged as merged, as bash); else the intent ends and the lead is told. This is 051 row 1.
+- Dispatch gets the same `Permit` (its herdr prompt needs the permit of its `DISPATCH` line) and the table of an attempt
+  (queued, sending, sent, started, ended), so the architecture's points 4 and 5 hold for both moves.
+- Tests: `merge.e2e.test.ts` against `bin/squad` (a team with a candidate built by bash's `squad candidate`, fixed git
+  dates, the receipt written by the test: no `squad heavy`, whose lock is machine-wide); `test/merge-kill.sh`: a git
+  stand-in kills `squad-ts merge` at its call K, then `_repair` runs; pass: the branch is at the candidate with every
+  `MERGE`, or it did not move and the lead was told, and no intent is open.
+
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:
 the property test of refusals. 048b and 048c: the race and kill scripts in CI on Ubuntu and macOS.
