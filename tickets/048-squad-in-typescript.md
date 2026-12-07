@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b done (verifier READY on 4999499), merges with PR 47; 048c next.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c in work.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -70,6 +70,10 @@ trial, judged by the seats' transcripts.
   by the watch; an internal `sending` state; hand-written events found by `--check` only.
 - 1 Dec 2026: 050c and 050d move here (no bash version); no Go prototype; Node, measured against Bun and Deno;
   installed side by side, so two squads can be compared; the architecture of the report.
+- 3 Dec 2026: commits carry the author name val3ntin-ch; PR 46 merged without a CodeRabbit review, so when all of 048 is
+  done CodeRabbit reviews the whole `typescript` branch once, before it goes to `main`.
+- 7 Dec 2026 (ticket 051, "a and c"): 051 row 1 is fixed in 048c; every 051 row and every bash defect listed below is
+  fixed in `squad-ts` after parity, one by one, each with a test.
 - Moved here from 031 (30 Nov 2026): squad types nothing while the lead holds a text it has not sent; a waiting
   line older than 10 minutes tells the owner; `seat_mcp only <server>[,...] <seat>...`. Each needs a real trial.
 

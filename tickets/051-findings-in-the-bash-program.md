@@ -1,5 +1,5 @@
 # 051 · Findings of the review of 050a in code that it only moved
-Status: Draft — waiting for a decision (which of these are fixed in bash)
+Status: Decided (val3ntin-ch, 7 Dec 2026, "a and c")
 Size: L if all in bash (split by module)
 
 ## Goal
@@ -37,6 +37,9 @@ Read: the code has the described order or condition. None was reproduced, and no
 | 22 | dispatch `dispatch_line` | found in the review of 050b: `REASSIGNED` is written and the `DISPATCH` after it fails to append: the task moved with nothing sent | a full disk between two lines |
 
 ## Assumptions & open questions
-- **Open decision for val3ntin-ch:** (a, recommended) 1 with 048 (050c moved there); 3 and 10 in bash, after 050d, each with its test: two heavy runs at once and an
-  approval that counts for another checkout lose the most of the rest (a judgement); the others become acceptance checks of their module in step C;
-  (b) 1 with 050c and the other 18 in bash, after 050d; (c) all in step C.
+- Decided (val3ntin-ch, 7 Dec 2026, "a and c"): 1 is fixed in 048c (the merge with its intent). 3 and 10 are fixed in
+  bash, each with its test (two heavy runs at once; an approval that counts for another checkout), as a ticket of its own
+  on `main`. Every row, and every bash defect listed in ticket 048 for 051, is fixed in `squad-ts` (step C) with a test
+  that fails without the fix, after parity of its command, one by one.
+- Earlier options, for the record: (a) 1 with 048, 3 and 10 in bash, the others acceptance checks in step C; (b) 1 with
+  050c and the other 18 in bash; (c) all in step C.
