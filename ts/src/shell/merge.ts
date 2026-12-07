@@ -135,6 +135,9 @@ function staleLockNotice(t: Team, cand: string, id: string, gitLock: string, tb:
   try { writeFileSync(B(mark), B('')); } catch { /* told again at the next tick */ }
 }
 
+// SQUAD_GIT_LOCK_WAIT: seconds the repair waits for git's lock (0 or more); anything else is the default, 10
+const lockWait = (): number => { const n = Number(process.env.SQUAD_GIT_LOCK_WAIT ?? 10); return Number.isFinite(n) && n >= 0 ? n : 10; };
+
 // true once git's lock file is gone, within ms
 const lockGone = (p: string, ms: number): boolean => {
   const end = Date.now() + ms;
@@ -163,7 +166,7 @@ export function repairMerges(t: Team, repo: string): number {
     for (const i of openMergeIntents(readLines(teamDir))) {
       if (procRuns(i.id)) continue;
       const gitLock = refLock === '' ? '' : refLock.startsWith('/') ? refLock : `${I}/${refLock}`;
-      if (gitLock !== '' && !lockGone(gitLock, Number(process.env.SQUAD_GIT_LOCK_WAIT ?? 10) * 1000)) { // git still moves it: the next tick
+      if (gitLock !== '' && !lockGone(gitLock, lockWait() * 1000)) { // git still moves it: the next tick
         staleLockNotice(t, i.cand, i.id, gitLock, tb);
         continue;
       }

@@ -246,3 +246,16 @@ test("merge: a stale git lock on the branch: the repair tells the lead once, nam
     assert.doesNotMatch(logOf(t), /MERGE_INTENT_ENDED/, 'the intent waits for the lock');
   } finally { rmSync(t.root, { recursive: true, force: true }); }
 });
+
+test('merge: SQUAD_GIT_LOCK_WAIT that is no number: the repair waits the default 10 s, not for ever', () => {
+  const t = team();
+  try {
+    writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh\ncase "$*" in *"update-ref --stdin"*) kill -9 "$PPID"; exit 1 ;; esac\nexec "${realGit}" "$@"\n`);
+    chmodSync(join(t.root, 'bin/git'), 0o755);
+    node(t, 'merge', 'CANDIDATE-1');
+    rmSync(join(t.root, 'bin/git'));
+    writeFileSync(join(t.repo, '.git/refs/heads/team/integration.lock'), '');
+    const r = spawnSync('node', [TS, '_repair'], { cwd: t.repo, env: { ...t.env, SQUAD_GIT_LOCK_WAIT: 'abc' }, encoding: 'latin1', timeout: 30_000 });
+    assert.equal(r.status, 0, 'the repair ended within 30 s');
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
