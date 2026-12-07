@@ -26,7 +26,8 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
       property test feeds each refusal's next command back and it is accepted.
 - [x] 048c: a `squad-ts merge` killed with -9 at each step is repaired: the missing `MERGE` (`repaired=1`)
       when the branch is at the candidate, else the intent ends and the lead is told. (`ts/test/merge.kill.test.ts`: kill -9 at each of 12 git calls, then
-      `squad-ts _repair`: 0 open intents; a full merge, or no move and a line kept for the lead; CI on Ubuntu and macOS.)
+      `squad-ts _repair`: 0 open intents; a full merge, or no move (a kill before the intent line leaves nothing to
+      repair; after it, the intent ends and a line is kept for the lead); CI on Ubuntu and macOS.)
 - [ ] 048d: a seat hook takes at most 100 ms, median of 50 runs on a 20,000-line log on the owner's Mac;
       CI fails when a file of the core imports `effect`, `node:fs`, `node:child_process` or reads the clock.
 - [ ] 048f: a throwaway team on `squad-ts` (one Claude and one Codex seat) runs a whole task (contract,
