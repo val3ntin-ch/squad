@@ -79,8 +79,12 @@ const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.
   if (!git(I, ['read-tree', '-n', '-m', '-u', base, sha]).ok) return yield* die(`merge refused: the integration worktree (${I}) has changes in the way (above); nothing moved.`);
   // the intent, in the team lock: its commit is the permit to move the branch
   const id = procId(process.pid);
-  const p = permitSync(teamDir, conf, id, () => ({ ok: true, events: [intentEvent(conf.lead, c, id, kv(record, 'base'), kv(record, 'sha'))] }));
-  if (!isPermit(p)) return yield* die(`merge refused: cannot write ${teamDir}/events.log; nothing moved.`);
+  let p: Permit | undefined;
+  try {
+    const q = permitSync(teamDir, conf, id, () => ({ ok: true, events: [intentEvent(conf.lead, c, id, kv(record, 'base'), kv(record, 'sha'))] }));
+    if (isPermit(q)) p = q;
+  } catch { /* the lock or the log cannot be used */ }
+  if (p === undefined) return yield* die(`merge refused: cannot write ${teamDir}/events.log; nothing moved.`);
   if (!(yield* Effect.promise(() => moveBranch(p, I, teamBase0, base, sha, record)))) {
     endIntent(t, c, id, 'the_branch_or_a_task_branch_moved');
     return yield* die(`merge refused: ${teamBase0} or a task branch moved since ${c} was built: build a new candidate.`);
@@ -88,7 +92,8 @@ const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.
   if (!git(I, ['read-tree', '-m', '-u', base, sha]).ok) { // the intent stays: the watch's repair logs the merge (051 row 1)
     return yield* die(`${teamBase0} is now ${sha.slice(0, 12)}, but the integration worktree files could not follow (above): fix that worktree by hand; nothing is logged as merged.`);
   }
-  transactSync(teamDir, conf, () => ({ ok: true, events: mergedEvents(conf.lead, c, sha, tasks, id, false) }));
+  try { transactSync(teamDir, conf, () => ({ ok: true, events: mergedEvents(conf.lead, c, sha, tasks, id, false) })); }
+  catch { return yield* die(`${teamBase0} is now ${c} (${sha.slice(0, 12)}), but cannot write ${teamDir}/events.log: nothing is logged as merged yet; squad-ts _repair logs it.`); }
   return `${teamBase0} is now ${c} (${sha.slice(0, 12)}), the commit the tester passed.\n`;
 });
 
@@ -118,12 +123,20 @@ const endIntent = (t: Team, c: string, id: string, why: string): void => {
   try { transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat: t.conf.lead, task: c, event: 'MERGE_INTENT_ENDED', detail: `id=${id} why=${why}` }] })); } catch { /* the watch's repair ends it */ }
 };
 
+// true once git's lock file is gone, within ms
+const lockGone = (p: string, ms: number): boolean => {
+  const end = Date.now() + ms;
+  while (existsSync(B(p))) { if (Date.now() > end) return false; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); }
+  return true;
+};
+
 // The repair (the watch's tick): each merge intent with no end whose process is gone. When the team branch contains its
 // candidate (at it, or moved on after it), the worktree's files follow and the lines it did not write are written
 // (repaired=1), and the lead is told when the files cannot follow; a candidate merged again meanwhile ends the intent;
-// else it ends and the lead is told. It holds the candidate lock (no merge or candidate build runs meanwhile), waits
-// while git holds the branch's lock (a move of a dead merge that git still finishes), and decides again in the team
-// lock. The line for the lead is kept before the event (bash's lead_keep): told twice at worst, never not at all.
+// else it ends and the lead is told. It holds the candidate lock (no merge or candidate build runs meanwhile), does not
+// decide while git holds the branch's lock (a move of a dead merge that git still finishes), and decides again in the team
+// lock. It waits up to 10 s for git's lock, then leaves the intent to the next tick. The line for the lead is kept
+// before the event (bash's lead_keep): told twice at worst, never not at all.
 export function repairMerges(t: Team, repo: string): number {
   const { teamDir, conf } = t;
   if (openMergeIntents(readLines(teamDir)).every((i) => procRuns(i.id))) return 0;
@@ -136,7 +149,7 @@ export function repairMerges(t: Team, repo: string): number {
     let n = 0;
     for (const i of openMergeIntents(readLines(teamDir))) {
       if (procRuns(i.id)) continue;
-      if (refLock !== '' && existsSync(B(refLock.startsWith('/') ? refLock : `${I}/${refLock}`))) continue; // git still moves it
+      if (refLock !== '' && !lockGone(refLock.startsWith('/') ? refLock : `${I}/${refLock}`, 10_000)) continue; // git still moves it: the next tick
       const at = git(I, ['rev-parse', '-q', '--verify', `refs/heads/${tb}`], { quiet: true }).out;
       const contains = at !== '' && (at === i.sha || git(I, ['merge-base', '--is-ancestor', i.sha, at], { quiet: true }).ok);
       const again = mergedAfter(readLines(teamDir), i);

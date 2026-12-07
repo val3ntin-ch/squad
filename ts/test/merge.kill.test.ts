@@ -11,11 +11,12 @@ import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import { TS, sh, team } from './mergeteam.ts';
 
+const keptLines = (t: { repo: string }) => { const d = join(t.repo, '.team/observer/.lead-lines'); return existsSync(d) ? readdirSync(d).map((f) => readFileSync(join(d, f), 'latin1')).join('') : ''; };
 const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'latin1' }).stdout.trim();
 
 test('merge: kill -9 at each step, then the repair', () => {
   const rows: string[] = [];
-  let k = 1;
+  let k = 1, ended = false;
   for (; k < 40; k++) {
     const t = team();
     try {
@@ -45,8 +46,7 @@ exec "${realGit}" "$@"
         const a = spawnSync('node', [TS, 'merge', 'CANDIDATE-1'], { cwd: t.repo, env: t.env, encoding: 'latin1' });
         again = a.status === 0 ? 'merged again' : `merge again failed: ${a.stderr}`;
       }
-      const told = existsSync(join(t.root, 'log')) && /agent prompt lead|message lead|lead/.test(readFileSync(join(t.root, 'log'), 'latin1'))
-        || existsSync(join(t.repo, '.team/observer/.lead-lines'));
+      const told = keptLines(t) !== '';
       const killedAt = killed ? readFileSync(join(t.root, 'killed'), 'latin1').trim() : '(not killed)';
       rows.push(`K=${k} ${killedAt} exit=${r.status} open=${open} at=${at === sha ? 'candidate' : 'base'} files=${files} ${merged ? 'merged' : none ? 'none' : 'PARTIAL'} ${again}${at !== sha && killed && !told ? ' lead NOT told' : ''}`);
       assert.equal(open, 0, rows.at(-1));
@@ -58,11 +58,12 @@ exec "${realGit}" "$@"
         assert.equal(again, 'merged again', rows.at(-1));
         if (killed && ids.length > 0) assert.ok(told, rows.at(-1));
       }
-      if (!killed) { assert.equal(r.status, 0, `the merge with no kill: ${r.stderr}`); break; }
+      if (!killed) { assert.equal(r.status, 0, `the merge with no kill: ${r.stderr}`); ended = true; break; }
     } finally { rmSync(t.root, { recursive: true, force: true }); }
   }
   console.log(rows.join('\n'));
   console.log(`kill points=${k - 1}`);
+  assert.ok(ended, 'the sweep ended with a merge that was not killed');
   assert.ok(k > 5, 'the merge has more than 5 git calls');
 });
 
@@ -104,7 +105,7 @@ trap '' PIPE
 parent=$PPID; fifo="${t.root}/gitout"; mkfifo "$fifo"
 "${realGit}" "$@" 0<&0 >"$fifo" & g=$!
 while IFS= read -r l; do
-  if [ "$l" = "prepare: ok" ]; then kill -STOP $g; kill -9 $parent; : >"${t.root}/paused"; until [ -e "${t.root}/release" ]; do sleep 0.1; done; kill -CONT $g; fi
+  if [ "$l" = "prepare: ok" ]; then kill -STOP $g; kill -9 $parent; : >"${t.root}/paused"; until [ -e "${t.root}/release" ] || [ ! -d "${t.root}" ]; do sleep 0.1; done; kill -CONT $g; fi
   printf '%s\\n' "$l" 2>/dev/null
 done <"$fifo"
 wait $g; : >"${t.root}/gitdone"
@@ -182,5 +183,48 @@ test('merge: an intent ended by the repair: the line for the lead is kept for th
     assert.equal(node(t, '_repair').status, 0);
     assert.match(logOf(t), / MERGE_INTENT_ENDED /);
     assert.match(kept(t), /the merge of CANDIDATE-1 stopped before team\/integration moved/);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
+test('merge: events.log cannot be written: refused before the branch moves, no lock is left', () => {
+  const t = team();
+  try {
+    chmodSync(join(t.repo, '.team/events.log'), 0o444);
+    const r = node(t, 'merge', 'CANDIDATE-1');
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /^squad: merge refused: cannot write \S+events\.log; nothing moved\.\n$/);
+    assert.notEqual(sh(t.repo, t.env, 'git', 'rev-parse', 'team/integration'), shaOf(t));
+    assert.equal(existsSync(join(t.repo, '.team/.candidate.lock')), false);
+  } finally { chmodSync(join(t.repo, '.team/events.log'), 0o644); rmSync(t.root, { recursive: true, force: true }); }
+});
+
+test('merge: events.log cannot be written after the branch moved: the message says so and the repair logs it', () => {
+  const t = team();
+  try {
+    const log = join(t.repo, '.team/events.log');
+    writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh\ncase "$*" in *" read-tree -m -u "*) chmod 444 "${log}" ;; esac\nexec "${realGit}" "$@"\n`);
+    chmodSync(join(t.root, 'bin/git'), 0o755);
+    const r = node(t, 'merge', 'CANDIDATE-1');
+    rmSync(join(t.root, 'bin/git'));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /^squad: team\/integration is now CANDIDATE-1 \(\w{12}\), but cannot write \S+events\.log: nothing is logged as merged yet; squad-ts _repair logs it\.\n$/);
+    chmodSync(log, 0o644);
+    assert.equal(node(t, '_repair').status, 0);
+    assert.match(logOf(t), / lead T-1 MERGE \S+ repaired=1\n/);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
+test("merge: the repair waits while git holds the branch's lock, then repairs in the same call", () => {
+  const t = team();
+  try {
+    writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh\ncase "$*" in *"update-ref --stdin"*) kill -9 "$PPID"; exit 1 ;; esac\nexec "${realGit}" "$@"\n`);
+    chmodSync(join(t.root, 'bin/git'), 0o755);
+    node(t, 'merge', 'CANDIDATE-1');
+    rmSync(join(t.root, 'bin/git'));
+    const lock = join(t.repo, '.git/refs/heads/team/integration.lock');
+    writeFileSync(lock, '');
+    const rep = spawnSync('sh', ['-c', `(sleep 1; rm -f '${lock}') & exec node '${TS}' _repair`], { cwd: t.repo, env: t.env, encoding: 'latin1' });
+    assert.equal(rep.status, 0, rep.stderr);
+    assert.match(logOf(t), / MERGE_INTENT_ENDED id=\S+ why=its_process_ended_before_the_branch_moved\n/);
   } finally { rmSync(t.root, { recursive: true, force: true }); }
 });

@@ -14,5 +14,5 @@ seatSendTask(t, 'dev-a', 'Task T-1', (): Permit | false => false);
 // @ts-expect-error a task through the plain send
 seatSend(t, 'task', 'dev-a', 'Task T-1');
 import { moveBranch } from '../src/shell/merge.ts';
-// @ts-expect-error the team branch moved with no permit
-moveBranch(undefined, '/i', 'team/integration', 'a', 'b', '');
+// @ts-expect-error the team branch moved with a hand-made permit
+moveBranch({ id: 'x' }, '/i', 'team/integration', 'a', 'b', '');
