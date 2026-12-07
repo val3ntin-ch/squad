@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TS, sh, team } from './mergeteam.ts';
 
@@ -226,5 +226,23 @@ test("merge: the repair waits while git holds the branch's lock, then repairs in
     const rep = spawnSync('sh', ['-c', `(sleep 1; rm -f '${lock}') & exec node '${TS}' _repair`], { cwd: t.repo, env: t.env, encoding: 'latin1' });
     assert.equal(rep.status, 0, rep.stderr);
     assert.match(logOf(t), / MERGE_INTENT_ENDED id=\S+ why=its_process_ended_before_the_branch_moved\n/);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
+test("merge: a stale git lock on the branch: the repair tells the lead once, naming the lock file", () => {
+  const t = team();
+  try {
+    writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh\ncase "$*" in *"update-ref --stdin"*) kill -9 "$PPID"; exit 1 ;; esac\nexec "${realGit}" "$@"\n`);
+    chmodSync(join(t.root, 'bin/git'), 0o755);
+    node(t, 'merge', 'CANDIDATE-1');
+    rmSync(join(t.root, 'bin/git'));
+    const lock = join(t.repo, '.git/refs/heads/team/integration.lock');
+    writeFileSync(lock, '');
+    const old = new Date(Date.now() - 3600_000); utimesSync(lock, old, old);
+    const env = { ...t.env, SQUAD_GIT_LOCK_WAIT: '0' };
+    for (let i = 0; i < 2; i++) assert.equal(spawnSync('node', [TS, '_repair'], { cwd: t.repo, env, encoding: 'latin1' }).status, 0);
+    const lines = kept(t).split('\n').filter((l) => l.includes('integration.lock'));
+    assert.equal(lines.length, 1, kept(t));
+    assert.doesNotMatch(logOf(t), /MERGE_INTENT_ENDED/, 'the intent waits for the lock');
   } finally { rmSync(t.root, { recursive: true, force: true }); }
 });

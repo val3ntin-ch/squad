@@ -5,7 +5,7 @@
 import { Effect } from 'effect';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { candidateCheck, intentEvent, mergedAfter, mergedElsewhere, kv, kvAll, leadVerdict, mergeArg, mergedEvents, openMergeIntents, recordTasks, repairIntent, testerPassed, type CandidateFiles } from '../core/merge.ts';
 import { allToOs, toOs } from './bytes.ts';
 import { die } from './die.ts';
@@ -123,6 +123,18 @@ const endIntent = (t: Team, c: string, id: string, why: string): void => {
   try { transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat: t.conf.lead, task: c, event: 'MERGE_INTENT_ENDED', detail: `id=${id} why=${why}` }] })); } catch { /* the watch's repair ends it */ }
 };
 
+// git's lock on the branch older than 10 min is left by a git that died: the merge waits for it with no end, so the lead
+// is told once for this intent (a marker beside the kept lines), with the file to delete
+function staleLockNotice(t: Team, cand: string, id: string, gitLock: string, tb: string): void {
+  let age = 0;
+  try { age = Date.now() - statSync(B(gitLock)).mtimeMs; } catch { return; }
+  if (age < 600_000) return;
+  const mark = `${t.teamDir}/observer/.lead-lines/.told-git-lock-${id}`;
+  if (existsSync(B(mark))) return;
+  leadKeep(t, `[squad] the merge of ${cand} waits: git's lock ${gitLock} is older than 10 minutes, so ${tb} cannot move and the merge cannot be repaired. If no git runs in that repository, delete that file. (Notification: first finish what you were doing.)`);
+  try { writeFileSync(B(mark), B('')); } catch { /* told again at the next tick */ }
+}
+
 // true once git's lock file is gone, within ms
 const lockGone = (p: string, ms: number): boolean => {
   const end = Date.now() + ms;
@@ -135,7 +147,8 @@ const lockGone = (p: string, ms: number): boolean => {
 // (repaired=1), and the lead is told when the files cannot follow; a candidate merged again meanwhile ends the intent;
 // else it ends and the lead is told. It holds the candidate lock (no merge or candidate build runs meanwhile), does not
 // decide while git holds the branch's lock (a move of a dead merge that git still finishes), and decides again in the team
-// lock. It waits up to 10 s for git's lock, then leaves the intent to the next tick. The line for the lead is kept
+// lock. It waits up to 10 s for git's lock (SQUAD_GIT_LOCK_WAIT), then leaves the intent to the next tick; a lock older
+// than 10 min is told to the lead once. The line for the lead is kept
 // before the event (bash's lead_keep): told twice at worst, never not at all.
 export function repairMerges(t: Team, repo: string): number {
   const { teamDir, conf } = t;
@@ -149,7 +162,11 @@ export function repairMerges(t: Team, repo: string): number {
     let n = 0;
     for (const i of openMergeIntents(readLines(teamDir))) {
       if (procRuns(i.id)) continue;
-      if (refLock !== '' && !lockGone(refLock.startsWith('/') ? refLock : `${I}/${refLock}`, 10_000)) continue; // git still moves it: the next tick
+      const gitLock = refLock === '' ? '' : refLock.startsWith('/') ? refLock : `${I}/${refLock}`;
+      if (gitLock !== '' && !lockGone(gitLock, Number(process.env.SQUAD_GIT_LOCK_WAIT ?? 10) * 1000)) { // git still moves it: the next tick
+        staleLockNotice(t, i.cand, i.id, gitLock, tb);
+        continue;
+      }
       const at = git(I, ['rev-parse', '-q', '--verify', `refs/heads/${tb}`], { quiet: true }).out;
       const contains = at !== '' && (at === i.sha || git(I, ['merge-base', '--is-ancestor', i.sha, at], { quiet: true }).ok);
       const again = mergedAfter(readLines(teamDir), i);
