@@ -3,7 +3,7 @@
 // process; it sends the task with `squad-ts dispatch` when the seat is free.
 import { Effect } from 'effect';
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { queuedSent, accept, type Ask } from '../core/dispatch.ts';
 import { taskState } from '../core/project.ts';
 import { seatState } from '../core/seat.ts';
@@ -38,6 +38,14 @@ export function withdrawnWhy(t: Team, task: string, since: number, seat: string,
 
 // tell_lead: squad's own message to the lead; false: not sent now. lead_line: a line not sent is kept for the watch.
 export const tellLead = (t: Team, text: string): boolean => seatSend(t, 'message', t.conf.lead, text) === 0;
+// lead_keep: a line for the lead that the watch sends (written whole: a hidden temp file, then a rename)
+export function leadKeep(t: Team, text: string): void {
+  const d = `${t.teamDir}/observer/.lead-lines`;
+  mkdirSync(B(d), { recursive: true });
+  const f = `${nowS()}-${process.pid}-${Math.floor(Math.random() * 32768)}`;
+  writeFileSync(B(`${d}/.tmp.${process.pid}.${f}`), B(`${text}\n`));
+  renameSync(B(`${d}/.tmp.${process.pid}.${f}`), B(`${d}/${f}`));
+}
 export function leadLine(t: Team, text: string): boolean {
   if (tellLead(t, text)) return true;
   const d = `${t.teamDir}/observer/.lead-lines`;

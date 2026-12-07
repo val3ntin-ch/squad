@@ -6,13 +6,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BASH, D, TS, sh, team, type Team } from './mergeteam.ts';
 
 interface Scenario { readonly name: string; readonly args?: readonly string[]; readonly before?: (t: Team) => void }
 
-interface Result { code: number | null; out: string; err: string; events: string; refs: string; files: string }
+interface Result { code: number | null; out: string; err: string; events: string; refs: string; files: string; lock: boolean }
 
 function run(prog: readonly string[], s: Scenario): Result {
   const t = team();
@@ -28,7 +28,7 @@ function run(prog: readonly string[], s: Scenario): Result {
     const refs = sh(t.repo, t.env, 'git', 'for-each-ref', '--format=%(refname) %(objectname)') + '\n'
       + sh(t.I, t.env, 'git', 'rev-parse', 'HEAD') + ' ' + spawnSync('git', ['symbolic-ref', '-q', 'HEAD'], { cwd: t.I, encoding: 'latin1' }).stdout.trim();
     const files = sh(t.I, t.env, 'git', 'status', '--porcelain', '--untracked-files=all') + '\n' + sh(t.I, t.env, 'git', 'ls-files');
-    return { code: r.status, out: norm(r.stdout), err: norm(r.stderr), events, refs, files };
+    return { code: r.status, out: norm(r.stdout), err: norm(r.stderr), events, refs, files, lock: existsSync(join(t.repo, '.team/.candidate.lock')) };
   } finally { rmSync(t.root, { recursive: true, force: true }); }
 }
 

@@ -3,16 +3,16 @@
 // MERGE_INTENT in the team lock; only that commit gives the Permit that moves the branch. CANDIDATE_MERGED ends it.
 // An intent whose process died is repaired by repairMerges (the watch's tick, 048d).
 import { Effect } from 'effect';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, rmSync, statSync } from 'node:fs';
-import { candidateCheck, intentEvent, kv, kvAll, leadVerdict, mergeArg, mergedEvents, openMergeIntents, recordTasks, repairIntent, testerPassed, type CandidateFiles } from '../core/merge.ts';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { candidateCheck, intentEvent, mergedAfter, mergedElsewhere, kv, kvAll, leadVerdict, mergeArg, mergedEvents, openMergeIntents, recordTasks, repairIntent, testerPassed, type CandidateFiles } from '../core/merge.ts';
 import { allToOs, toOs } from './bytes.ts';
 import { die } from './die.ts';
 import { isPermit, permitSync, readLines, transactSync, type Permit } from './ledger.ts';
 import { mutex } from './mutex.ts';
 import { procId, procRuns } from './proc.ts';
-import { leadLine } from './queue.ts';
+import { leadKeep } from './queue.ts';
 import type { Team } from './seat.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -44,9 +44,8 @@ export const merge = (t: Team, repo: string, args: readonly string[]) => Effect.
   const lock = `${teamDir}/.candidate.lock`;
   const held = mutex(lock);
   if (held !== '') return yield* die(held);
-  try {
-    return yield* promote(t, repo, c, base0);
-  } finally { try { rmSync(B(lock), { force: true }); } catch { /* as bash's trap: || true */ } }
+  // released however promote ends (a refusal is a failed effect: a plain finally in the generator would not run)
+  return yield* Effect.ensuring(promote(t, repo, c, base0), Effect.sync(() => { try { rmSync(B(lock), { force: true }); } catch { /* as bash's trap: || true */ } }));
 });
 
 const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.gen(function* () {
@@ -82,7 +81,7 @@ const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.
   const id = procId(process.pid);
   const p = permitSync(teamDir, conf, id, () => ({ ok: true, events: [intentEvent(conf.lead, c, id, kv(record, 'base'), kv(record, 'sha'))] }));
   if (!isPermit(p)) return yield* die(`merge refused: cannot write ${teamDir}/events.log; nothing moved.`);
-  if (!moveBranch(p, I, teamBase0, base, sha, record)) {
+  if (!(yield* Effect.promise(() => moveBranch(p, I, teamBase0, base, sha, record)))) {
     endIntent(t, c, id, 'the_branch_or_a_task_branch_moved');
     return yield* die(`merge refused: ${teamBase0} or a task branch moved since ${c} was built: build a new candidate.`);
   }
@@ -94,41 +93,64 @@ const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.
 });
 
 // compare and swap, one transaction: the branch moves only if it is still at the base and every task is still at its
-// approved commit. Needs the permit of the merge's intent.
-function moveBranch(_p: Permit, I: string, teamBase0: string, base: string, sha: string, record: string): boolean {
+// approved commit. Needs the permit of the merge's intent. git gets "commit" only after its "prepare: ok", when it holds
+// the branch's lock: a merge that dies before that leaves git at the end of its input, and git aborts (it never moves
+// the branch after its merge is gone, unless it holds the lock, which the repair waits for). git's answers ("start: ok",
+// ...) go to stdout, as in bash.
+export function moveBranch(_p: Permit, I: string, teamBase0: string, base: string, sha: string, record: string): Promise<boolean> {
   const verify = recordTasks(record).map((l) => { const i = l.indexOf(':'); return `verify refs/heads/task/${l.slice(0, i)} ${l.slice(i + 1)}\n`; }).join('');
-  return git(I, ['update-ref', '--stdin'], { quiet: true, stdout: 'inherit', input: `start\n${verify}update refs/heads/${teamBase0} ${sha} ${base}\nprepare\ncommit\n` }).ok;
+  return new Promise((done) => {
+    const g = spawn('git', ['-C', toOs(I), 'update-ref', '--stdin'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    let buf = '', committed = false;
+    g.stdout.on('data', (d: Buffer) => {
+      process.stdout.write(d);
+      buf += d.toString('latin1');
+      if (!committed && /(^|\n)prepare: ok\n/.test(buf)) { committed = true; g.stdin.end(B('commit\n')); }
+    });
+    g.on('error', () => done(false));
+    g.on('close', (code) => done(code === 0 && committed));
+    g.stdin.on('error', () => { /* git ended first: its exit code tells */ });
+    g.stdin.write(B(`start\n${verify}update refs/heads/${teamBase0} ${sha} ${base}\nprepare\n`));
+  });
 }
 
 const endIntent = (t: Team, c: string, id: string, why: string): void => {
   try { transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat: t.conf.lead, task: c, event: 'MERGE_INTENT_ENDED', detail: `id=${id} why=${why}` }] })); } catch { /* the watch's repair ends it */ }
 };
 
-// The repair (the watch's tick): each merge intent with no end whose process is gone. When the team branch is at its
-// candidate, the worktree's files follow and the lines it did not write are written (repaired=1); else it ends and the
-// lead is told. Decided again in the lock, so two repairs (or the merge itself) never write twice.
+// The repair (the watch's tick): each merge intent with no end whose process is gone. When the team branch contains its
+// candidate (at it, or moved on after it), the worktree's files follow and the lines it did not write are written
+// (repaired=1), and the lead is told when the files cannot follow; a candidate merged again meanwhile ends the intent;
+// else it ends and the lead is told. It holds the candidate lock (no merge or candidate build runs meanwhile), waits
+// while git holds the branch's lock (a move of a dead merge that git still finishes), and decides again in the team
+// lock. The line for the lead is kept before the event (bash's lead_keep): told twice at worst, never not at all.
 export function repairMerges(t: Team, repo: string): number {
   const { teamDir, conf } = t;
-  const I = `${repo}-team/integration`;
-  const tb = teamBase(t);
-  let n = 0;
-  for (const i of openMergeIntents(readLines(teamDir))) {
-    if (procRuns(i.id)) continue;
-    const at = git(I, ['rev-parse', '-q', '--verify', `refs/heads/${tb}`], { quiet: true }).out;
-    // merged: the branch is at the candidate, or moved on after it (the candidate's commit is in it)
-    const contains = at !== '' && (at === i.sha || git(I, ['merge-base', '--is-ancestor', i.sha, at], { quiet: true }).ok);
-    // at the candidate, the files follow now (a no-op when they did); a branch that moved on was moved by git with its files
-    const followed = at !== i.sha || (git(I, ['symbolic-ref', '-q', 'HEAD'], { quiet: true }).out === `refs/heads/${tb}` && git(I, ['read-tree', '-m', '-u', i.base, i.sha], { quiet: true }).ok);
-    const record = text(`${teamDir}/candidates/${i.cand}`) ?? '';
-    const r = repairIntent(i, conf.lead, contains, followed, record, tb);
-    let did = false;
-    transactSync(teamDir, conf, (log) => {
-      did = openMergeIntents(log).some((o) => o.id === i.id);
-      return did ? { ok: true, events: r.events } : { ok: false, why: '', runs: false };
-    });
-    if (!did) continue;
-    n++;
-    if (r.lead !== '') leadLine(t, r.lead);
-  }
-  return n;
+  if (openMergeIntents(readLines(teamDir)).every((i) => procRuns(i.id))) return 0;
+  const lock = `${teamDir}/.candidate.lock`;
+  if (mutex(lock, 25) !== '') return 0; // a merge or a build runs: the next tick
+  try {
+    const I = `${repo}-team/integration`;
+    const tb = teamBase(t);
+    const refLock = git(I, ['rev-parse', '--git-path', `refs/heads/${tb}.lock`], { quiet: true }).out;
+    let n = 0;
+    for (const i of openMergeIntents(readLines(teamDir))) {
+      if (procRuns(i.id)) continue;
+      if (refLock !== '' && existsSync(B(refLock.startsWith('/') ? refLock : `${I}/${refLock}`))) continue; // git still moves it
+      const at = git(I, ['rev-parse', '-q', '--verify', `refs/heads/${tb}`], { quiet: true }).out;
+      const contains = at !== '' && (at === i.sha || git(I, ['merge-base', '--is-ancestor', i.sha, at], { quiet: true }).ok);
+      const again = mergedAfter(readLines(teamDir), i);
+      // at the candidate, the files follow now (a no-op when they did); a branch that moved on was moved by git with its files
+      const followed = again || at !== i.sha || (git(I, ['symbolic-ref', '-q', 'HEAD'], { quiet: true }).out === `refs/heads/${tb}` && git(I, ['read-tree', '-m', '-u', i.base, i.sha], { quiet: true }).ok);
+      const record = text(`${teamDir}/candidates/${i.cand}`) ?? '';
+      const r = repairIntent(i, conf.lead, contains, followed, record, tb);
+      transactSync(teamDir, conf, (log) => {
+        if (!openMergeIntents(log).some((o) => o.id === i.id)) return { ok: false, why: '', runs: false };
+        if (mergedAfter(log, i)) return { ok: true, events: [mergedElsewhere(conf.lead, i)] };
+        n++;
+        return { ok: true, events: r.events };
+      }, () => { if (r.lead !== '' && !mergedAfter(readLines(teamDir), i)) leadKeep(t, r.lead); });
+    }
+    return n;
+  } finally { try { rmSync(B(lock), { force: true }); } catch { /* gone */ } }
 }

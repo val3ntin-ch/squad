@@ -47,8 +47,8 @@ function dead(p: string): string | undefined {
 }
 
 // Takes the mutex at <p>: '' when held, else bash's message for die
-export function mutex(p: string): string {
-  const max = Number(process.env.SQUAD_MUTEX_TRIES ?? 600) || 600;
+export function mutex(p: string, tries0?: number): string {
+  const max = tries0 ?? (Number(process.env.SQUAD_MUTEX_TRIES ?? 600) || 600);
   const me = `${process.pid} ${machineId()} ${Math.floor(Math.random() * 32768)}${Math.floor(Math.random() * 32768)}\n`;
   for (let tries = 0; ; ) {
     if (create(p, me)) return '';

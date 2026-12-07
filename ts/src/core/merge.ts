@@ -104,6 +104,14 @@ export function openMergeIntents(log: readonly Line[]): OpenIntent[] {
   return [...open.values()];
 }
 
+// A merge of the same candidate and commit logged after the intent (another squad merge, by squad-ts or by bash): the
+// intent is ended, not repaired, so no task is logged as merged twice
+export const mergedAfter = (log: readonly Line[], i: OpenIntent): boolean =>
+  log.some((l) => l.nr > i.nr && l.task === i.cand && l.event === 'CANDIDATE_MERGED' && l.fields[l.argStart - 1] === i.sha);
+
+export const mergedElsewhere = (lead: string, i: OpenIntent): Event =>
+  ({ seat: lead, task: i.cand, event: INTENT_ENDED, detail: `id=${i.id} why=merged_by_another_merge` });
+
 // The repair of one open intent whose process is gone, from where the team branch is now. A branch that contains the
 // candidate's commit (at it, or moved on after it) is merged, whatever the worktree's files did: its lines are written (repaired=1), and the lead is told to fix the files
 // when they could not follow. A branch elsewhere: nothing moved, the intent ends, the lead is told.

@@ -87,3 +87,100 @@ exec "${realGit}" "$@"
     assert.doesNotMatch(log, /MERGE_INTENT_ENDED/);
   } finally { rmSync(t.root, { recursive: true, force: true }); }
 });
+
+const logOf = (t: { repo: string }) => readFileSync(join(t.repo, '.team/events.log'), 'latin1');
+const shaOf = (t: { repo: string }) => /^sha=(.*)$/m.exec(readFileSync(join(t.repo, '.team/candidates/CANDIDATE-1'), 'latin1'))![1]!;
+const node = (t: { repo: string; env: NodeJS.ProcessEnv }, ...a: string[]) => spawnSync('node', [TS, ...a], { cwd: t.repo, env: t.env, encoding: 'latin1' });
+const kept = (t: { repo: string }) => { const d = join(t.repo, '.team/observer/.lead-lines'); return existsSync(d) ? readdirSync(d).map((f) => readFileSync(join(d, f), 'latin1')).join('') : ''; };
+const until = (p: () => boolean, ms = 20_000) => { const end = Date.now() + ms; while (!p()) { if (Date.now() > end) throw new Error('timed out'); spawnSync('sleep', ['0.1']); } };
+
+test('merge: git paused at its prepare, the merge killed, the repair runs, git goes on: the log matches the branch', () => {
+  const t = team();
+  try {
+    // the stand-in runs the real update-ref; at its "prepare: ok" it stops git, kills the merge, and waits for "release"
+    writeFileSync(join(t.root, 'bin/git'), `#!/bin/bash
+case "$*" in *"update-ref --stdin"*) ;; *) exec "${realGit}" "$@" ;; esac
+trap '' PIPE
+parent=$PPID; fifo="${t.root}/gitout"; mkfifo "$fifo"
+"${realGit}" "$@" 0<&0 >"$fifo" & g=$!
+while IFS= read -r l; do
+  if [ "$l" = "prepare: ok" ]; then kill -STOP $g; kill -9 $parent; : >"${t.root}/paused"; until [ -e "${t.root}/release" ]; do sleep 0.1; done; kill -CONT $g; fi
+  printf '%s\\n' "$l" 2>/dev/null
+done <"$fifo"
+wait $g; : >"${t.root}/gitdone"
+`);
+    chmodSync(join(t.root, 'bin/git'), 0o755);
+    // no pipe for its output: the stopped git's stand-in still holds it, and spawnSync would wait for it
+    spawnSync('node', [TS, 'merge', 'CANDIDATE-1'], { cwd: t.repo, env: t.env, stdio: 'ignore' });
+    until(() => existsSync(join(t.root, 'paused')));
+    rmSync(join(t.root, 'bin/git'));
+    assert.equal(node(t, '_repair').status, 0);
+    writeFileSync(join(t.root, 'release'), '');
+    until(() => existsSync(join(t.root, 'gitdone')));
+    assert.equal(node(t, '_repair').status, 0);
+    const log = logOf(t);
+    const at = sh(t.repo, t.env, 'git', 'rev-parse', 'team/integration');
+    if (at === shaOf(t)) assert.match(log, / lead T-1 MERGE /, 'the branch moved: its merge is logged');
+    else {
+      assert.doesNotMatch(log, / MERGE /, 'the branch did not move: nothing is logged as merged');
+      assert.match(log, / MERGE_INTENT_ENDED id=/);
+    }
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
+test('merge: killed at the branch move, merged again by the lead, then the repair: one MERGE of each task', () => {
+  const t = team();
+  try {
+    writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh\ncase "$*" in *"update-ref --stdin"*) kill -9 "$PPID"; exit 1 ;; esac\nexec "${realGit}" "$@"\n`);
+    chmodSync(join(t.root, 'bin/git'), 0o755);
+    node(t, 'merge', 'CANDIDATE-1');
+    rmSync(join(t.root, 'bin/git'));
+    assert.equal(node(t, 'merge', 'CANDIDATE-1').status, 0);
+    assert.equal(node(t, '_repair').status, 0);
+    const log = logOf(t);
+    assert.equal((log.match(/ lead T-1 MERGE /g) ?? []).length, 1, log);
+    assert.equal((log.match(/ lead T-2 MERGE /g) ?? []).length, 1, log);
+    assert.doesNotMatch(log, /ILLEGAL_TRANSITION/);
+    assert.doesNotMatch(log, /repaired=1/);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
+test('merge: git refuses the branch move: refused, the intent ends, no lock is left', () => {
+  const t = team();
+  try {
+    writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh\ncase "$*" in *"update-ref --stdin"*) exit 1 ;; esac\nexec "${realGit}" "$@"\n`);
+    chmodSync(join(t.root, 'bin/git'), 0o755);
+    const r = node(t, 'merge', 'CANDIDATE-1');
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /^squad: merge refused: team\/integration or a task branch moved since CANDIDATE-1 was built: build a new candidate\.\n$/);
+    assert.match(logOf(t), / lead CANDIDATE-1 MERGE_INTENT_ENDED id=\S+ why=the_branch_or_a_task_branch_moved\n/);
+    assert.equal(existsSync(join(t.repo, '.team/.candidate.lock')), false);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
+test('merge: killed after the branch moved, a file in the way of the repair: the merge is logged and the lead is told', () => {
+  const t = team();
+  try {
+    writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh\ncase "$*" in *" read-tree -m -u "*) kill -9 "$PPID"; exit 1 ;; esac\nexec "${realGit}" "$@"\n`);
+    chmodSync(join(t.root, 'bin/git'), 0o755);
+    node(t, 'merge', 'CANDIDATE-1');
+    rmSync(join(t.root, 'bin/git'));
+    writeFileSync(join(t.I, 'T-2.txt'), 'mine\n');
+    assert.equal(node(t, '_repair').status, 0);
+    assert.match(logOf(t), / lead T-2 MERGE \S+ repaired=1\n/);
+    assert.match(kept(t), /could not follow|cannot follow/);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
+test('merge: an intent ended by the repair: the line for the lead is kept for the watch', () => {
+  const t = team();
+  try {
+    writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh\ncase "$*" in *"update-ref --stdin"*) kill -9 "$PPID"; exit 1 ;; esac\nexec "${realGit}" "$@"\n`);
+    chmodSync(join(t.root, 'bin/git'), 0o755);
+    node(t, 'merge', 'CANDIDATE-1');
+    rmSync(join(t.root, 'bin/git'));
+    assert.equal(node(t, '_repair').status, 0);
+    assert.match(logOf(t), / MERGE_INTENT_ENDED /);
+    assert.match(kept(t), /the merge of CANDIDATE-1 stopped before team\/integration moved/);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});

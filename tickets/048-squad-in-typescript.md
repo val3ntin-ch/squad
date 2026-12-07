@@ -55,10 +55,14 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
   id=<id> base=<b> sha=<s>`, in the lock. Only that line makes the `Permit` that the update-ref call needs (the
   architecture's keyed effect). `CANDIDATE_MERGED ... id=<id>` ends it; so does `MERGE_INTENT_ENDED id=<id> why=...`.
   `state --check` of bash replays only `T-` keys, so a candidate key's line is no event of a task for it.
-- The repair (`squad-ts _repair`, called by the TypeScript watch in 048d; the kill test calls it): an intent with no end
-  whose process is gone: when the team branch is at its `sha`, the missing `MERGE` lines and `CANDIDATE_MERGED` with
-  `repaired=1`, after the worktree's files follow (`read-tree -m -u`; when they cannot, the lead is told and nothing
-  is logged as merged, as bash); else the intent ends and the lead is told. This is 051 row 1.
+- The repair (`squad-ts _repair`, called by the TypeScript watch in 048d; the kill test calls it), for an intent with no
+  end whose process is gone, holding the candidate lock and waiting while git holds the branch's lock: when the team
+  branch contains its `sha` (at it, or moved on after it), the missing `MERGE` lines and `CANDIDATE_MERGED` with
+  `repaired=1` (the log says what git did, as the Done-when list asks), after the worktree's files follow
+  (`read-tree -m -u`); when they cannot, the lead is told to fix that worktree. A candidate merged again meanwhile ends
+  the intent (`why=merged_by_another_merge`). Else the intent ends and the lead is told. The line for the lead is kept
+  before the event (bash's `lead_keep`). This is 051 row 1. git gets `commit` only after its `prepare: ok`, so git
+  never moves the branch after its merge is gone unless it holds the branch's lock.
 - Dispatch gets the same `Permit` (its herdr prompt needs the permit of its `DISPATCH` line) and the table of an attempt,
   so the architecture's points 4 and 5 hold for both moves. Known limit: bash's log names an attempt by id only from its
   intent to its `DISPATCH`, so the table has the states sending, sent and ended; queued and started carry no id in the log
