@@ -45,8 +45,8 @@ export function transactSync(teamDir: string, team: Team, decide: (log: readonly
 // appended the move's own intent line, so a move whose line is not in the log has no permit and cannot be made.
 declare const PERMIT: unique symbol;
 export interface Permit { readonly [PERMIT]: true; readonly id: string }
-export function permitSync(teamDir: string, team: Team, id: string, decide: (log: readonly Line[]) => Decision): Permit | Decision {
-  const d = transactSync(teamDir, team, decide);
+export function permitSync(teamDir: string, team: Team, id: string, decide: (log: readonly Line[]) => Decision, before?: () => void): Permit | Decision {
+  const d = transactSync(teamDir, team, decide, before);
   return d.ok ? ({ id } as Permit) : d;
 }
 export const isPermit = (p: Permit | Decision): p is Permit => !('ok' in p);

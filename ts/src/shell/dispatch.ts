@@ -11,12 +11,12 @@ import { clearCmd, defaultTaskLine, leadVerdict, reviewFile, reviewRound, seatMo
 import { allToOs, toOs } from './bytes.ts';
 import { Die, die } from './die.ts';
 import { agentList, notify } from './herdr.ts';
-import { logEvent, readLines, transact, transactSync } from './ledger.ts';
+import { isPermit, logEvent, permitSync, readLines, transact } from './ledger.ts';
 import { procId, procRuns } from './proc.ts';
 import { usageClaude, usageCodex } from './usage.ts';
 import { entries, queueLockHeld, queuePending, seatBusy } from './busy.ts';
 import { dispatchQueue, eventsCount, leadLine, refused, withdrawnWhy } from './queue.ts';
-import { SEAT_NOW, seatMayTypeIO, seatNowIO, seatSend, sleep, stateNow, waitForState, waitReady, waitStarted, type Team } from './seat.ts';
+import { SEAT_NOW, seatMayTypeIO, seatNowIO, seatSend, seatSendTask, sleep, stateNow, waitForState, waitReady, waitStarted, type Team } from './seat.ts';
 import { seatState } from '../core/seat.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -176,7 +176,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     // one look decides, logs and sends; a screen that is being drawn, or one failed answer of herdr, is asked again
     let rc: number, why = '', runs = false;
     for (;;) {
-      rc = seatSend(t, 'task', seat, text, () => {
+      rc = seatSendTask(t, seat, text, () => {
         const ask: Ask = { seat, task, since, contract, reassign, intent: INTENT };
         let d;
         // in the lock, before the DISPATCH line, as bash's dispatch_line: the seat's note goes, a reviewer's report is named
@@ -184,11 +184,11 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
           try { rmSync(B(`${teamDir}/seats/${seat}.note`), { force: true }); } catch { /* rm -f: a folder there stays, the dispatch goes on */ }
           if (role === 'reviewer') put(`${teamDir}/seats/${seat}.review`, `${task} ${rfile}`); // its verdict reads this report
         };
-        try { d = transactSync(teamDir, conf, (log) => dispatchLine(log, conf, ask, String(round), model, tag, procRuns), steps); }
+        try { d = permitSync(teamDir, conf, INTENT, (log) => dispatchLine(log, conf, ask, String(round), model, tag, procRuns), steps); }
         catch { why = `not sent: cannot write ${teamDir}/events.log.`; return false; }
-        if (!d.ok) { why = d.why; runs = d.runs; return false; }
+        if (!isPermit(d)) { why = d.ok ? '' : d.why; runs = d.ok ? false : d.runs; return false; }
         onDie = false;
-        return true;
+        return d;
       });
       if (rc === 2 || rc === 3) yield* stopWithdrawn();
       if (rc === 3) return yield* refused(why, runs);
