@@ -1,4 +1,5 @@
 // Projections of the log: `squad state --check` and `squad state <task>`, as bash's task_check and task_state.
+import { Attempts } from './attempt.ts';
 import { arg, awkEq, field, type Line } from './codec.ts';
 import { Fold } from './table.ts';
 
@@ -56,20 +57,11 @@ export function taskState(lines: readonly Line[], team: Team, t: string, me?: As
   const rv = new Map<string, string>();
   let sb = '', sbn = 0, batch = '', last = '', lastd = '', round = '', merged = '', lv = '', rf = '', rt = '';
   let open = 0;
-  const sending = new Map<string, string>(); // an open intent: its id -> "<seat> <task>"
+  const attempts = new Attempts(team.lead); // the dispatches being sent: an intent with no DISPATCH or end yet
   let gone = '', sent = false, sc = false;
   for (const l of lines) {
-    if (l.intent) {
-      const id = arg(l, 'id');
-      if (arg(l, 'intent') === 'dispatch') sending.set(id, `${l.seat} ${field(l, l.argStart - 2)}`);
-      else sending.delete(id);
-      continue;
-    }
+    if (attempts.step(l)) continue;
     const { seat: S, task: K, event: E } = l;
-    if (E === 'WITHDRAWN' && S === team.lead) {
-      for (const [x, v] of sending) if (v.slice(v.indexOf(' ') + 1) === K) sending.delete(x);
-    }
-    if (E === 'DISPATCH') sending.delete(arg(l, 'id'));
     if (E === 'CANDIDATE_FAIL' && arg(l, 'task') === t) { sb = K; sbn = l.nr; }
     if (E === 'CANDIDATE') {
       const at = l.raw.lastIndexOf('tasks='); // sub(/.*tasks=/, ""): from the last one; no "tasks=": the whole line
@@ -133,8 +125,7 @@ export function taskState(lines: readonly Line[], team: Team, t: string, me?: As
 
   function asked(m: Asker): string[] {
     const r: string[] = [];
-    for (const [x, v] of sending) {
-      const [s = '', k = ''] = v.split(' ');
+    for (const [x, { seat: s, task: k }] of attempts.sending()) {
       if (k === t && (s === m.seat || (isDev(s) && isDev(m.seat)))) r.push(`sending ${s} ${x}`);
     }
     if (gone !== '') r.push(`gone ${gone}`);

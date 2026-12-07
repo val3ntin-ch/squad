@@ -59,8 +59,11 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
   whose process is gone: when the team branch is at its `sha`, the missing `MERGE` lines and `CANDIDATE_MERGED` with
   `repaired=1`, after the worktree's files follow (`read-tree -m -u`; when they cannot, the lead is told and nothing
   is logged as merged, as bash); else the intent ends and the lead is told. This is 051 row 1.
-- Dispatch gets the same `Permit` (its herdr prompt needs the permit of its `DISPATCH` line) and the table of an attempt
-  (queued, sending, sent, started, ended), so the architecture's points 4 and 5 hold for both moves.
+- Dispatch gets the same `Permit` (its herdr prompt needs the permit of its `DISPATCH` line) and the table of an attempt,
+  so the architecture's points 4 and 5 hold for both moves. Known limit: bash's log names an attempt by id only from its
+  intent to its `DISPATCH`, so the table has the states sending, sent and ended; queued and started carry no id in the log
+  and stay read from the task's events. An id on those lines is a change of the log format: after parity, with the courier
+  of the flow (architecture point 7).
 - Tests: `merge.e2e.test.ts` against `bin/squad` (a team with a candidate built by bash's `squad candidate`, fixed git
   dates, the receipt written by the test: no `squad heavy`, whose lock is machine-wide); `test/merge-kill.sh`: a git
   stand-in kills `squad-ts merge` at its call K, then `_repair` runs; pass: the branch is at the candidate with every

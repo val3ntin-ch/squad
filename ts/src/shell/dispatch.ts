@@ -1,5 +1,6 @@
 // squad dispatch <seat> <task> [--escalate] [--reassign] [text...]: the lead's one command for every hand-out. Clear the
 // seat, give it the task, confirm it started (bash's cmd_dispatch, in the same order, with the same lines and messages).
+import { Attempts } from '../core/attempt.ts';
 import { Effect } from 'effect';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -242,17 +243,11 @@ function reviewList(teamDir: string, task: string): string {
 
 // A contract request already waiting, being sent, or sent since this dispatch began: no second one
 function contractAsked(lines: readonly Line[], lead: string, tester: string, task: string, since: number): boolean {
-  const sending = new Map<string, string>(), asks = new Set<string>();
+  const attempts = new Attempts(lead), asks = new Set<string>();
   let q = false;
   for (const l of lines) {
-    if (l.intent) {
-      const id = arg(l, 'id');
-      if (arg(l, 'contract') === '1') asks.add(id);
-      if (arg(l, 'intent') === 'dispatch') sending.set(id, `${l.seat} ${l.fields[l.argStart - 3] ?? ''}`); else sending.delete(id);
-      continue;
-    }
-    if (l.event === 'WITHDRAWN' && l.seat === lead) for (const [x, v] of sending) if (v.slice(v.indexOf(' ') + 1) === l.task) sending.delete(x);
-    if (l.event === 'DISPATCH') sending.delete(arg(l, 'id'));
+    if (l.intent && arg(l, 'contract') === '1') asks.add(arg(l, 'id'));
+    if (attempts.step(l)) continue;
     if (!l.date.includes(' ') || l.task !== task) continue;
     if (l.seat === lead && l.event === 'WITHDRAWN') q = false;
     if (l.seat === tester) {
@@ -261,6 +256,6 @@ function contractAsked(lines: readonly Line[], lead: string, tester: string, tas
       else if (/^DISPATCH_(DROPPED|FAILED|LOST|NOT_STARTED)$/.test(l.event)) q = false;
     }
   }
-  for (const [x, v] of sending) if (asks.has(x) && v === `${tester} ${task}`) q = true;
+  for (const [x, a] of attempts.sending()) if (asks.has(x) && a.seat === tester && a.task === task) q = true;
   return q;
 }
