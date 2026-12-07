@@ -11,6 +11,7 @@ import { diagram } from './core/table.ts';
 
 import { Die, die } from './shell/die.ts';
 import { dispatch } from './shell/dispatch.ts';
+import { merge, repairMerges } from './shell/merge.ts';
 import { queueWaiter } from './shell/queue.ts';
 
 const USAGE = 'usage: squad state <task> | squad state --check [log] | squad state --diagram | squad state --seats';
@@ -108,6 +109,9 @@ const program = (argv: readonly string[]) => {
   const [cmd = 'help', ...rest] = argv;
   if (cmd === 'state') return state(rest);
   if (cmd === 'dispatch') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* dispatch(t, repo, rest, self); });
+  if (cmd === 'merge') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* merge(t, repo, rest); });
+  // the watch's repair of merge intents whose process is gone (the TypeScript watch calls it, 048d)
+  if (cmd === '_repair') return Effect.gen(function* () { const { repo, t } = yield* team; repairMerges(t, repo); return ''; });
   return die(`'${cmd}' is not in squad-ts yet; run it with squad.`);
 };
 

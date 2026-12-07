@@ -1,0 +1,89 @@
+// The kill test of ticket 048c: `squad-ts merge` killed with -9 at each of its steps. A stand-in in front of git counts
+// the merge's git calls and kills the merge at call K, for K = 1, 2, ... until a merge ends by itself. Each kill falls at
+// a step: the checks, the dry run, after the intent (before the branch moves), after the branch moved (before the
+// worktree's files follow), before the lines. Then the watch's repair (`squad-ts _repair`) runs once.
+// Pass, for every K: no merge intent is left open, and either the team branch is at the candidate with one MERGE of
+// each task and one CANDIDATE_MERGED, or it did not move, nothing is logged as merged, and a new `squad merge` works.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { TS, sh, team } from './mergeteam.ts';
+
+const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'latin1' }).stdout.trim();
+
+test('merge: kill -9 at each step, then the repair', () => {
+  const rows: string[] = [];
+  let k = 1;
+  for (; k < 40; k++) {
+    const t = team();
+    try {
+      // the stand-in: the fixture is built; from here every git call of the merge is counted
+      writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh
+n=$(( $(cat "${t.root}/calls" 2>/dev/null || echo 0) + 1 )); echo "$n" >"${t.root}/calls"
+if [ "$n" = "${k}" ]; then echo "killed at call ${k}: git $*" >>"${t.root}/killed"; kill -9 "$PPID"; exit 1; fi
+exec "${realGit}" "$@"
+`);
+      chmodSync(join(t.root, 'bin/git'), 0o755);
+      const r = spawnSync('node', [TS, 'merge', 'CANDIDATE-1'], { cwd: t.repo, env: t.env, encoding: 'latin1' });
+      const killed = existsSync(join(t.root, 'killed'));
+      rmSync(join(t.root, 'bin/git'));
+      const rep = spawnSync('node', [TS, '_repair'], { cwd: t.repo, env: t.env, encoding: 'latin1' });
+      assert.equal(rep.status, 0, `K=${k} repair: ${rep.stderr}`);
+      const log = readFileSync(join(t.repo, '.team/events.log'), 'latin1');
+      const count = (re: RegExp) => (log.match(re) ?? []).length;
+      const ids = [...log.matchAll(/ MERGE_INTENT id=(\S+)/g)].map((m) => m[1]);
+      const open = ids.filter((id) => !new RegExp(`(CANDIDATE_MERGED|MERGE_INTENT_ENDED) .*id=${id}( |$)`, 'm').test(log)).length;
+      const sha = /^sha=(.*)$/m.exec(readFileSync(join(t.repo, '.team/candidates/CANDIDATE-1'), 'latin1'))![1];
+      const at = sh(t.repo, t.env, 'git', 'rev-parse', 'team/integration');
+      const merged = count(/ lead T-1 MERGE /g) === 1 && count(/ lead T-2 MERGE /g) === 1 && count(/ CANDIDATE_MERGED /g) === 1;
+      const none = count(/ MERGE /g) === 0 && count(/ CANDIDATE_MERGED /g) === 0;
+      const files = readdirSync(t.I).filter((f) => f.endsWith('.txt')).sort().join(',');
+      let again = '';
+      if (at !== sha) { // nothing moved: a new merge works
+        const a = spawnSync('node', [TS, 'merge', 'CANDIDATE-1'], { cwd: t.repo, env: t.env, encoding: 'latin1' });
+        again = a.status === 0 ? 'merged again' : `merge again failed: ${a.stderr}`;
+      }
+      const told = existsSync(join(t.root, 'log')) && /agent prompt lead|message lead|lead/.test(readFileSync(join(t.root, 'log'), 'latin1'))
+        || existsSync(join(t.repo, '.team/observer/.lead-lines'));
+      const killedAt = killed ? readFileSync(join(t.root, 'killed'), 'latin1').trim() : '(not killed)';
+      rows.push(`K=${k} ${killedAt} exit=${r.status} open=${open} at=${at === sha ? 'candidate' : 'base'} files=${files} ${merged ? 'merged' : none ? 'none' : 'PARTIAL'} ${again}${at !== sha && killed && !told ? ' lead NOT told' : ''}`);
+      assert.equal(open, 0, rows.at(-1));
+      if (at === sha) {
+        assert.ok(merged, rows.at(-1));
+        assert.equal(files, 'T-1.txt,T-2.txt,a.txt', rows.at(-1));
+      } else {
+        assert.ok(none, rows.at(-1));
+        assert.equal(again, 'merged again', rows.at(-1));
+        if (killed && ids.length > 0) assert.ok(told, rows.at(-1));
+      }
+      if (!killed) { assert.equal(r.status, 0, `the merge with no kill: ${r.stderr}`); break; }
+    } finally { rmSync(t.root, { recursive: true, force: true }); }
+  }
+  console.log(rows.join('\n'));
+  console.log(`kill points=${k - 1}`);
+  assert.ok(k > 5, 'the merge has more than 5 git calls');
+});
+
+test('merge: killed after the branch moved, the branch moves on before the repair: still merged', () => {
+  const t = team();
+  try {
+    writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh
+case "$*" in *" read-tree -m -u "*) kill -9 "$PPID"; exit 1 ;; esac
+exec "${realGit}" "$@"
+`);
+    chmodSync(join(t.root, 'bin/git'), 0o755);
+    spawnSync('node', [TS, 'merge', 'CANDIDATE-1'], { cwd: t.repo, env: t.env, encoding: 'latin1' });
+    rmSync(join(t.root, 'bin/git'));
+    sh(t.I, t.env, 'git', 'read-tree', '-m', '-u', sh(t.repo, t.env, 'git', 'rev-parse', 'team/integration~0^1'), 'HEAD'); // the files follow by hand
+    sh(t.I, t.env, 'git', 'commit', '-q', '--allow-empty', '-m', 'a later commit on the team branch');
+    const rep = spawnSync('node', [TS, '_repair'], { cwd: t.repo, env: t.env, encoding: 'latin1' });
+    assert.equal(rep.status, 0, rep.stderr);
+    const log = readFileSync(join(t.repo, '.team/events.log'), 'latin1');
+    assert.match(log, / lead T-1 MERGE \S+ repaired=1\n/);
+    assert.match(log, / lead T-2 MERGE \S+ repaired=1\n/);
+    assert.match(log, / lead CANDIDATE-1 CANDIDATE_MERGED \S+ id=\S+ repaired=1\n/);
+    assert.doesNotMatch(log, /MERGE_INTENT_ENDED/);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
