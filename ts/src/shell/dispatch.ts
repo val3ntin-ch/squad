@@ -1,5 +1,6 @@
 // squad dispatch <seat> <task> [--escalate] [--reassign] [text...]: the lead's one command for every hand-out. Clear the
 // seat, give it the task, confirm it started (bash's cmd_dispatch, in the same order, with the same lines and messages).
+import { Attempts } from '../core/attempt.ts';
 import { Effect } from 'effect';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -11,12 +12,12 @@ import { clearCmd, defaultTaskLine, leadVerdict, reviewFile, reviewRound, seatMo
 import { allToOs, toOs } from './bytes.ts';
 import { Die, die } from './die.ts';
 import { agentList, notify } from './herdr.ts';
-import { logEvent, readLines, transact, transactSync } from './ledger.ts';
+import { isPermit, logEvent, permitSync, readLines, transact } from './ledger.ts';
 import { procId, procRuns } from './proc.ts';
 import { usageClaude, usageCodex } from './usage.ts';
 import { entries, queueLockHeld, queuePending, seatBusy } from './busy.ts';
 import { dispatchQueue, eventsCount, leadLine, refused, withdrawnWhy } from './queue.ts';
-import { SEAT_NOW, seatMayTypeIO, seatNowIO, seatSend, sleep, stateNow, waitForState, waitReady, waitStarted, type Team } from './seat.ts';
+import { SEAT_NOW, seatMayTypeIO, seatNowIO, seatSend, seatSendTask, sleep, stateNow, waitForState, waitReady, waitStarted, type Team } from './seat.ts';
 import { seatState } from '../core/seat.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -176,7 +177,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     // one look decides, logs and sends; a screen that is being drawn, or one failed answer of herdr, is asked again
     let rc: number, why = '', runs = false;
     for (;;) {
-      rc = seatSend(t, 'task', seat, text, () => {
+      rc = seatSendTask(t, seat, text, () => {
         const ask: Ask = { seat, task, since, contract, reassign, intent: INTENT };
         let d;
         // in the lock, before the DISPATCH line, as bash's dispatch_line: the seat's note goes, a reviewer's report is named
@@ -184,11 +185,11 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
           try { rmSync(B(`${teamDir}/seats/${seat}.note`), { force: true }); } catch { /* rm -f: a folder there stays, the dispatch goes on */ }
           if (role === 'reviewer') put(`${teamDir}/seats/${seat}.review`, `${task} ${rfile}`); // its verdict reads this report
         };
-        try { d = transactSync(teamDir, conf, (log) => dispatchLine(log, conf, ask, String(round), model, tag, procRuns), steps); }
+        try { d = permitSync(teamDir, conf, INTENT, (log) => dispatchLine(log, conf, ask, String(round), model, tag, procRuns), steps); }
         catch { why = `not sent: cannot write ${teamDir}/events.log.`; return false; }
-        if (!d.ok) { why = d.why; runs = d.runs; return false; }
+        if (!isPermit(d)) { why = d.ok ? '' : d.why; runs = d.ok ? false : d.runs; return false; }
         onDie = false;
-        return true;
+        return d;
       });
       if (rc === 2 || rc === 3) yield* stopWithdrawn();
       if (rc === 3) return yield* refused(why, runs);
@@ -242,17 +243,11 @@ function reviewList(teamDir: string, task: string): string {
 
 // A contract request already waiting, being sent, or sent since this dispatch began: no second one
 function contractAsked(lines: readonly Line[], lead: string, tester: string, task: string, since: number): boolean {
-  const sending = new Map<string, string>(), asks = new Set<string>();
+  const attempts = new Attempts(lead), asks = new Set<string>();
   let q = false;
   for (const l of lines) {
-    if (l.intent) {
-      const id = arg(l, 'id');
-      if (arg(l, 'contract') === '1') asks.add(id);
-      if (arg(l, 'intent') === 'dispatch') sending.set(id, `${l.seat} ${l.fields[l.argStart - 3] ?? ''}`); else sending.delete(id);
-      continue;
-    }
-    if (l.event === 'WITHDRAWN' && l.seat === lead) for (const [x, v] of sending) if (v.slice(v.indexOf(' ') + 1) === l.task) sending.delete(x);
-    if (l.event === 'DISPATCH') sending.delete(arg(l, 'id'));
+    if (l.intent && arg(l, 'contract') === '1') asks.add(arg(l, 'id'));
+    if (attempts.step(l)) continue;
     if (!l.date.includes(' ') || l.task !== task) continue;
     if (l.seat === lead && l.event === 'WITHDRAWN') q = false;
     if (l.seat === tester) {
@@ -261,6 +256,6 @@ function contractAsked(lines: readonly Line[], lead: string, tester: string, tas
       else if (/^DISPATCH_(DROPPED|FAILED|LOST|NOT_STARTED)$/.test(l.event)) q = false;
     }
   }
-  for (const [x, v] of sending) if (asks.has(x) && v === `${tester} ${task}`) q = true;
+  for (const [x, a] of attempts.sending()) if (asks.has(x) && a.seat === tester && a.task === task) q = true;
   return q;
 }

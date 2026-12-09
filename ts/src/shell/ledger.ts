@@ -41,6 +41,16 @@ export function transactSync(teamDir: string, team: Team, decide: (log: readonly
     } finally { db.exec('COMMIT'); }
   } finally { db.close(); }
 }
+// A Permit: the right to make one outside move (architecture point 4). Only permitSync makes one, after the commit that
+// appended the move's own intent line, so a move whose line is not in the log has no permit and cannot be made.
+declare const PERMIT: unique symbol;
+export interface Permit { readonly [PERMIT]: true; readonly id: string }
+export function permitSync(teamDir: string, team: Team, id: string, decide: (log: readonly Line[]) => Decision, before?: () => void): Permit | Decision {
+  const d = transactSync(teamDir, team, decide, before);
+  return d.ok ? ({ id } as Permit) : d;
+}
+export const isPermit = (p: Permit | Decision): p is Permit => !('ok' in p);
+
 export const transact = (teamDir: string, team: Team, decide: (log: readonly Line[]) => Decision) =>
   Effect.try({ try: () => transactSync(teamDir, team, decide), catch: () => new Die({ message: `not sent: cannot write ${teamDir}/events.log.`, code: 1 }) });
 

@@ -11,6 +11,7 @@ import { diagram } from './core/table.ts';
 
 import { Die, die } from './shell/die.ts';
 import { dispatch } from './shell/dispatch.ts';
+import { merge, repairMerges } from './shell/merge.ts';
 import { queueWaiter } from './shell/queue.ts';
 
 const USAGE = 'usage: squad state <task> | squad state --check [log] | squad state --diagram | squad state --seats';
@@ -108,6 +109,9 @@ const program = (argv: readonly string[]) => {
   const [cmd = 'help', ...rest] = argv;
   if (cmd === 'state') return state(rest);
   if (cmd === 'dispatch') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* dispatch(t, repo, rest, self); });
+  if (cmd === 'merge') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* merge(t, repo, rest); });
+  // the watch's repair of merge intents whose process is gone (the TypeScript watch calls it, 048d)
+  if (cmd === '_repair') return Effect.gen(function* () { const { repo, t } = yield* team; repairMerges(t, repo); return ''; });
   return die(`'${cmd}' is not in squad-ts yet; run it with squad.`);
 };
 
@@ -118,7 +122,8 @@ if (argv[0] === '_queue') {
   if (ctx._tag === 'Success') process.exitCode = await queueWaiter(ctx.success.t, ctx.success.repo, argv.slice(1), self);
   else process.exitCode = 1;
 } else {
-  process.exitCode = Effect.runSync(program(argv).pipe(Effect.match({
+  // a promise: the merge's branch move talks with git while it runs (moveBranch); the other commands are synchronous
+  process.exitCode = await Effect.runPromise(program(argv).pipe(Effect.match({
     onFailure: (e) => { if (e.out) process.stdout.write(bytes(e.out)); if (e.message !== '') process.stderr.write(bytes(`squad: ${e.message}\n`)); return e.code; },
     onSuccess: (out) => { process.stdout.write(bytes(out)); return 0; },
   })));

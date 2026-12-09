@@ -1,0 +1,127 @@
+// What `squad merge` decides (ticket 048c), as bash's cmd_merge and candidate_check decide it, and the merge intent:
+// the line before the branch moves, the end of it, and what the repair of an intent whose process is gone does.
+// Pure: the files' texts, their hashes and the log come in; a reason, the events or a plan go out.
+import { arg, type Line } from './codec.ts';
+import type { Event } from './dispatch.ts';
+
+// sed -n 's/^<k>=//p' <file>: every value of key k, one a line (cmd_merge reads base and sha so)
+export const kvAll = (text: string, k: string): string => text.split('\n').filter((l, i, a) => (i < a.length - 1 || l !== '') && l.startsWith(`${k}=`)).map((l) => l.slice(k.length + 1)).join('\n');
+// candidate_check's kv: the first value of key k
+export const kv = (text: string, k: string): string => kvAll(text, k).split('\n')[0]!;
+
+// The argument of squad merge: '' when it is a candidate's name, else bash's message
+export function mergeArg(cand: string | undefined, base: string): string {
+  if (cand === undefined || cand === '') return 'usage: squad merge CANDIDATE-<n>';
+  if (/^CANDIDATE-[0-9]/.test(cand)) return '';
+  return `a task reaches ${base} only in a tested candidate: squad candidate CANDIDATE-<n> ${cand} \xe2\x80\xa6, the tester's PASS, then squad merge CANDIDATE-<n>.`;
+}
+
+// The files candidate_check reads: undefined for a file that is not a regular file (or cannot be read)
+export interface CandidateFiles {
+  readonly record: string | undefined;
+  readonly recordHash: string; // plan_hash of the record
+  readonly receiptIsPlainFile: boolean; // receipts/<c> is a file, from before the receipt was a folder
+  readonly receipt: string | undefined;
+  readonly checks: string | undefined; // tasks/<c>.checks
+  readonly checksHash: string;
+  readonly brief: string | undefined; // tasks/<c>.md
+  readonly briefHash: string;
+}
+
+// check_lines: the commands of a check list, one a line (blank lines and comments are none)
+const checkLines = (text: string): number => text.split('\n').filter((l, i, a) => (i < a.length - 1 || l !== '') && !/^[ \t\n\v\f\r]*(#|$)/.test(l)).length;
+
+// candidate_check: '' when its record, the runner's receipt and today's brief and check list agree, else why not
+export function candidateCheck(c: string, f: CandidateFiles): string {
+  if (f.record === undefined) return `${c} was not built with 'squad candidate' (no record).`;
+  if (f.receiptIsPlainFile) return `the receipt of ${c} is a plain file from before squad kept the receipt in a folder: run the checks of ${c} again.`;
+  if (f.receipt === undefined) return `no receipt for ${c}: the tester's 'squad heavy <tester> ${c} --batch .team/tasks/${c}.checks' writes it.`;
+  if (kv(f.receipt, 'build') !== f.recordHash) return `the receipt is from another build of ${c}: run it again.`;
+  if (kv(f.receipt, 'sha') !== kv(f.record, 'sha')) return `the receipt is for another commit than ${c}.`;
+  if (f.checks === undefined || kv(f.record, 'checks') !== f.checksHash || kv(f.receipt, 'checks') !== kv(f.record, 'checks'))
+    return `the check list of ${c} changed after it was built or run: build a new candidate with the next free number.`;
+  if (f.brief === undefined || kv(f.record, 'brief') !== f.briefHash)
+    return `the brief of ${c} changed after it was built: build a new candidate with the next free number.`;
+  const want = checkLines(f.checks);
+  const n = kv(f.receipt, 'steps');
+  if ((n === '' ? '0' : n) !== String(want)) return `the receipt has ${n === '' ? '0' : n} of ${want} checks: the run did not finish.`;
+  // bash's for ((k = 1; k <= n; k++)): n is a number here, it equals want
+  for (let k = 1; k <= want; k++) {
+    const r = kv(f.receipt, `step${k}`);
+    if (r !== '0') return `check ${k} of ${c} failed (exit ${r === '' ? '?' : r}).`;
+  }
+  return '';
+}
+
+// The tester's newest PASS or FAIL of the candidate is a PASS of this build (awk's index($0, " build=" b) > 0)
+export function testerPassed(log: readonly Line[], cand: string, testers: readonly string[], build: string): boolean {
+  let p = false;
+  for (const l of log) {
+    if (!l.date.includes(' ') || l.task !== cand || !testers.includes(l.seat)) continue;
+    if (l.event === 'PASS') p = l.raw.includes(` build=${build}`);
+    else if (l.event === 'FAIL') p = false;
+  }
+  return p;
+}
+
+// lead_verdict: "APPROVE <head>" or "CHANGES <head>", the lead's newest verdict on the task; '' when none
+export function leadVerdict(log: readonly Line[], lead: string, task: string): string {
+  let v = '';
+  for (const l of log) if (l.date.includes(' ') && l.seat === lead && l.task === task && (l.event === 'APPROVE' || l.event === 'CHANGES')) v = `${l.event} ${arg(l, 'head')}`;
+  return v;
+}
+
+// The record's tasks: "<task>:<commit>" for each task= line
+export const recordTasks = (record: string): string[] => {
+  const v = kvAll(record, 'task');
+  return v === '' ? [] : v.split('\n');
+};
+
+// ---- the intent ----------------------------------------------------------------------------------------------------
+export const INTENT_EVENT = 'MERGE_INTENT';
+export const INTENT_ENDED = 'MERGE_INTENT_ENDED';
+
+export const intentEvent = (lead: string, cand: string, id: string, base: string, sha: string): Event =>
+  ({ seat: lead, task: cand, event: INTENT_EVENT, detail: `id=${id} base=${base} sha=${sha}` });
+
+// The lines of a merge that moved the branch: a MERGE for each task, then CANDIDATE_MERGED, which ends the intent
+export const mergedEvents = (lead: string, cand: string, sha: string, tasks: readonly string[], id: string, repaired: boolean): Event[] => [
+  ...tasks.map((t) => ({ seat: lead, task: t.split(':')[0]!, event: 'MERGE', detail: `${sha}${repaired ? ' repaired=1' : ''}` })),
+  { seat: lead, task: cand, event: 'CANDIDATE_MERGED', detail: `${sha} id=${id}${repaired ? ' repaired=1' : ''}` },
+];
+
+export interface OpenIntent { readonly id: string; readonly cand: string; readonly base: string; readonly sha: string; readonly nr: number }
+
+// The merge intents with no end: no CANDIDATE_MERGED and no MERGE_INTENT_ENDED with their id
+export function openMergeIntents(log: readonly Line[]): OpenIntent[] {
+  const open = new Map<string, OpenIntent>();
+  for (const l of log) {
+    const id = arg(l, 'id');
+    if (id === '') continue;
+    if (l.event === INTENT_EVENT) open.set(id, { id, cand: l.task, base: arg(l, 'base'), sha: arg(l, 'sha'), nr: l.nr });
+    else if (l.event === 'CANDIDATE_MERGED' || l.event === INTENT_ENDED) open.delete(id);
+  }
+  return [...open.values()];
+}
+
+// A merge of the same candidate and commit logged after the intent (another squad merge, by squad-ts or by bash): the
+// intent is ended, not repaired, so no task is logged as merged twice
+export const mergedAfter = (log: readonly Line[], i: OpenIntent): boolean =>
+  log.some((l) => l.nr > i.nr && l.task === i.cand && l.event === 'CANDIDATE_MERGED' && l.fields[l.argStart - 1] === i.sha);
+
+export const mergedElsewhere = (lead: string, i: OpenIntent): Event =>
+  ({ seat: lead, task: i.cand, event: INTENT_ENDED, detail: `id=${i.id} why=merged_by_another_merge` });
+
+// The repair of one open intent whose process is gone, from where the team branch is now. A branch that contains the
+// candidate's commit (at it, or moved on after it) is merged, whatever the worktree's files did: its lines are written (repaired=1), and the lead is told to fix the files
+// when they could not follow. A branch elsewhere: nothing moved, the intent ends, the lead is told.
+export interface Repair { readonly events: readonly Event[]; readonly lead: string }
+
+export function repairIntent(i: OpenIntent, lead: string, contains: boolean, filesFollowed: boolean, record: string, teamBase: string): Repair {
+  if (contains) return {
+    events: mergedEvents(lead, i.cand, i.sha, recordTasks(record), i.id, true),
+    lead: filesFollowed ? '' : `[squad] ${teamBase} is now ${i.cand} (${i.sha.slice(0, 12)}): its merge stopped before the integration worktree files followed, and they still cannot follow: fix that worktree by hand. (Notification: first finish what you were doing.)`,
+  };
+  return { events: [{ seat: lead, task: i.cand, event: INTENT_ENDED, detail: `id=${i.id} why=its_process_ended_before_the_branch_moved` }],
+    lead: `[squad] the merge of ${i.cand} stopped before ${teamBase} moved (its process is gone): nothing was merged. Merge it again: squad merge ${i.cand}. (Notification: first finish what you were doing.)` };
+}

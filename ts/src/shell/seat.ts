@@ -1,5 +1,6 @@
 // A seat as squad sees it now: herdr's state, its screen and the records its hooks keep in .team/seats (bash's
 // seat_now, seat_may_type, seat_send and the waits). The rules are in core/seat.ts; this file reads and writes.
+import type { Permit } from './ledger.ts';
 import { spawnSync } from 'node:child_process';
 import { existsSync, linkSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { Line } from '../core/codec.ts';
@@ -72,9 +73,16 @@ export function seatMayTypeIO(t: Team, purpose: string, seat: string, agents?: s
 
 // seat_send: the only prompt that squad types. 3: the caller's line says no; 2: SEAT_TABLE does not allow it now
 // (SEAT_NOW); 1: herdr refused it. before: the caller's line in the log, after the look and before the prompt.
-export function seatSend(t: Team, purpose: string, seat: string, text: string, before?: () => boolean): 0 | 1 | 2 | 3 {
+// a command or a message; a task goes only through seatSendTask, with its permit
+export function seatSend(t: Team, purpose: 'command' | 'message', seat: string, text: string): 0 | 1 | 2 {
   if (!seatMayTypeIO(t, purpose, seat)) return 2;
-  if (before && !before()) return 3;
+  return herdr(t.teamDir, ['agent', 'prompt', seat, text]).ok ? 0 : 1;
+}
+// The task prompt of a dispatch: typed only with the Permit of its DISPATCH line (architecture point 4); permit() writes
+// that line in the lock and returns the permit, or false when the move is refused
+export function seatSendTask(t: Team, seat: string, text: string, permit: () => Permit | false): 0 | 1 | 2 | 3 {
+  if (!seatMayTypeIO(t, 'task', seat)) return 2;
+  if (permit() === false) return 3;
   return herdr(t.teamDir, ['agent', 'prompt', seat, text]).ok ? 0 : 1;
 }
 export function seatPress(t: Team, purpose: string, seat: string, key: string): 0 | 1 | 2 {
