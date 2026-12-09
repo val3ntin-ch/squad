@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c in work.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c done (verifier READY on 52dc8c1), merges with PR 49; 048d next.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -181,3 +181,19 @@ Note (not a FAIL): `state --check /nonexistent` exits 2 in both, but bash prints
 Notes (not FAILs): the verifier on f82957a made a take-out (without "one dev per task" in the core the race gives
 doubles=13 and 2 e2e scenarios fail); the verifier on 4999499 made none. The kill test kills at herdr calls; the watch in
 it is bash's `intents_tick` until the TypeScript watch (048d). Not verified: a trial with real herdr and agents (048f).
+
+## Verification (048c, fresh verifier, commit 52dc8c1, 9 Dec 2026)
+| Item | Result | Evidence |
+|---|---|---|
+| In: PR 49 into `typescript`; Out: no bash change | PASS | 16 files, only `ts/` and tickets 048, 051; nothing in `bin`, `src`, `install.sh`, `test`, `templates`, `presets`, `.github` |
+| 048c: kill -9 at each step is repaired | PASS | `merge.kill.test.ts` in CI on Ubuntu and macOS: 12 kill points; K=1..10 nothing moved, a new merge works; K=11 (branch move) the intent ends, a line is kept for the lead; K=12 (files) merged by the repair with `repaired=1`; 0 open intents |
+| Plan: intent, Permit, repair, `commit` after `prepare: ok` | PASS | the code matches the plan; 12 kill-file tests (git paused at prepare, a second merge, a refused move, files in the way, a stale git lock, a log that cannot be written) |
+| 051 row 1 | PASS | a failed `read-tree` after the move leaves the intent open; the repair logs the merge |
+| Same as bash | PASS | `merge.e2e.test.ts`: 19 scenarios against `bin/squad` (exit, stdout, stderr, lines, refs, files, the lock) |
+| Architecture points 4 and 5 | PASS | `permit.types.ts` (4 moves that must not compile); `core/attempt.ts` total table: 20,000 random logs, 0 differences from the two old folds (verifier of 763b60f) |
+| Core is pure | PASS | `ts/src/core` imports only core modules; no fs, process, clock |
+| CI | PASS | run 47875799593 on 52dc8c1: all jobs green; tests Ubuntu 100/100, macOS 99 + 1 skipped (non-UTF-8 path, APFS); race 200x8 doubles=0; dispatch kill 11 points, failures=0 |
+| Review | PASS | dual review (GPT, Claude Opus): 7 findings fixed with tests; CodeRabbit: 10 threads, all fixed or answered and resolved |
+| Hard rules | PASS | no secrets, personal data or real team names; author val3ntin-ch |
+
+Not verified: a trial with real herdr and agents (048f); `_repair` runs only when called until the TypeScript watch calls it (048d).
