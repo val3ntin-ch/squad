@@ -4278,12 +4278,20 @@ no48() { # <why: a pattern of the message> <command...>: exit 1 with that messag
   [ "$rc" = 1 ] && grep -q "$why" "$tmp/o48" && [ "$(snap48)" = "$b" ] && [ ! -s "$MOCK_LOG" ]
 }
 ln -s squad-ts "$r48/.team/.runtime"
-for c48 in "dispatch dev-a T-2" "done dev-a T-1 DONE" "done lead T-1 WITHDRAWN" "merge CANDIDATE-1" "candidate CANDIDATE-1 T-1" "queue" "watch --once" "up" "down" "clean" "plan x" "update-conf"; do
+for c48 in "dispatch dev-a T-2" "done dev-a T-1 DONE" "done lead T-1 WITHDRAWN" "merge CANDIDATE-1" "candidate CANDIDATE-1 T-1" "queue" "watch --once" "up" "down" "clean" "plan x" "update-conf" "tokens" "metrics --no-tokens --csv .team/events.log"; do
   # shellcheck disable=SC2086
   check "048 decision 3: bash refuses '$c48' on a team of squad-ts and changes nothing" no48 'this team runs on squad-ts' $c48
 done
-b48=$(snap48); reset_log; (cd "$r48" && HERDR_ENV=1 "$squad" seat-hook dev-a Stop) </dev/null >/dev/null 2>&1 || true
-check "048 decision 3: a seat hook of bash changes nothing on a team of squad-ts (a hook always exits 0)" sh -c "[ '$(snap48)' = '$b48' ] && [ ! -s '$MOCK_LOG' ]"
+hook48() { # <hook json> <command...>: a hook of a seat of this team; it always exits 0, and here changes nothing
+  local j=$1 b; shift; b=$(snap48); reset_log
+  (cd "$r48" && printf '%s' "$j" | HERDR_ENV=1 TEAM_ROLE=dev-a "$squad" "$@") >/dev/null 2>&1 || return 1
+  [ "$(snap48)" = "$b" ] && [ ! -s "$MOCK_LOG" ]
+}
+check "048 decision 3: the Stop hook of bash changes nothing on a team of squad-ts" hook48 '{"background_tasks":[]}' seat-hook Stop
+check "048 decision 3: the session hook of bash changes nothing on a team of squad-ts" hook48 '{"session_id":"s1","source":"startup"}' session-id dev-a
+for c48 in status doctor usage; do
+  check "048 decision 3: bash reads a team of squad-ts ($c48) and changes nothing" sh -c "b=\$(cd '$tmp' && $(declare -f snap48); r48='$r48'; snap48); (cd '$r48' && HERDR_ENV=1 '$squad' $c48) </dev/null >/dev/null 2>&1 && [ \"\$(r48='$r48'; $(declare -f snap48); snap48)\" = \"\$b\" ]"
+done
 check "048 decision 3: bash reads a team of squad-ts (state)" sh -c "cd '$r48' && '$squad' state T-1 | grep -qx 'state open'"
 check "048 decision 3: bash checks the log of a team of squad-ts (state --check)" sh -c "cd '$r48' && '$squad' state --check"
 rm "$r48/.team/.runtime"; ln -s squad-x "$r48/.team/.runtime"
