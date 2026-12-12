@@ -4267,6 +4267,31 @@ MOCK_ON_PROMPT=$(hold50 tester g1) sq50 dispatch tester T-5023 >/dev/null 2>&1 &
 line50 ' tester T-5023 .*intent=dispatch' || true; SQUAD_CONTRACT_DEFERRED=1 sq50 dispatch dev-c T-5023 >"$tmp/o50" 2>&1 || true; : >"$H50/g1"; wait "$p50" || true
 check "050b (audit 2): a test that is being sent is no contract: the lead is told" grep -q 'the contract for T-5023 could not be sent' "$tmp/o50"
 unset H50 WAIT50
+# ---- 048 decision 3: bash changes no team of squad-ts (.team/.runtime -> squad-ts), and none with an unknown mark ----
+r48="$tmp/rt48"; mkdir -p "$r48/.team/tasks"; git -C "$r48" init -q
+printf 'seat lead claude lead\nseat dev-a claude dev\n' >"$r48/.team/team.conf"
+printf '2026-12-01 10:00:00 dev-a T-1 DISPATCH round=1\n' >"$r48/.team/events.log"
+snap48() { (cd "$r48" && find .team -print | LC_ALL=C sort | while IFS= read -r f; do if [ -L "$f" ]; then echo "$f -> $(readlink "$f")"; elif [ -f "$f" ]; then echo "$f $(cksum <"$f")"; else echo "$f"; fi; done; git for-each-ref) }
+no48() { # <why: a pattern of the message> <command...>: exit 1 with that message, the team and git as before, no call to herdr
+  local why=$1 b rc=0; shift; b=$(snap48); reset_log
+  (cd "$r48" && HERDR_ENV=1 "$squad" "$@") </dev/null >"$tmp/o48" 2>&1 || rc=$?
+  [ "$rc" = 1 ] && grep -q "$why" "$tmp/o48" && [ "$(snap48)" = "$b" ] && [ ! -s "$MOCK_LOG" ]
+}
+ln -s squad-ts "$r48/.team/.runtime"
+for c48 in "dispatch dev-a T-2" "done dev-a T-1 DONE" "done lead T-1 WITHDRAWN" "merge CANDIDATE-1" "candidate CANDIDATE-1 T-1" "queue" "watch --once" "up" "down" "clean" "plan x" "update-conf"; do
+  # shellcheck disable=SC2086
+  check "048 decision 3: bash refuses '$c48' on a team of squad-ts and changes nothing" no48 'this team runs on squad-ts' $c48
+done
+b48=$(snap48); reset_log; (cd "$r48" && HERDR_ENV=1 "$squad" seat-hook dev-a Stop) </dev/null >/dev/null 2>&1 || true
+check "048 decision 3: a seat hook of bash changes nothing on a team of squad-ts (a hook always exits 0)" sh -c "[ '$(snap48)' = '$b48' ] && [ ! -s '$MOCK_LOG' ]"
+check "048 decision 3: bash reads a team of squad-ts (state)" sh -c "cd '$r48' && '$squad' state T-1 | grep -qx 'state open'"
+check "048 decision 3: bash checks the log of a team of squad-ts (state --check)" sh -c "cd '$r48' && '$squad' state --check"
+rm "$r48/.team/.runtime"; ln -s squad-x "$r48/.team/.runtime"
+check "048 decision 3: a mark that names another program: bash changes nothing" no48 'names no program that squad knows' dispatch dev-a T-2
+rm "$r48/.team/.runtime"; printf 'squad-ts\n' >"$r48/.team/.runtime"
+check "048 decision 3: a plain file as the mark: bash changes nothing" no48 'names no program that squad knows' 'done' dev-a T-1 DONE
+rm "$r48/.team/.runtime"
+check "048 decision 3: with no mark the team is bash's: done works" sh -c "cd '$r48' && '$squad' done dev-a T-1 DONE >/dev/null 2>&1 && grep -q ' dev-a T-1 DONE' .team/events.log"
 # ---- 050a: bin/squad is the join of src/ ----
 check "050a: bin/squad is the join of src/" "$here/../build.sh" --check
 mkdir -p "$tmp/j50/bin"; cp -R "$here/../src" "$here/../build.sh" "$tmp/j50/"; cp "$here/../bin/squad" "$tmp/j50/bin/"
