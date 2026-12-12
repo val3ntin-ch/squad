@@ -18,12 +18,12 @@ find_repo() {
 }
 
 # The program that runs a team (ticket 048, decision 3): .team/.runtime, a symbolic link whose target names it. No link:
-# a team of bash. squad-ts: a team of squad-ts, which bash reads (state, status, doctor, usage) and never changes
+# a team of bash. squad-ts: a team of squad-ts, which bash reads (state, status, doctor) and never changes
 # (tokens keeps a cache in the team, metrics --csv writes a file). Anything else (another target, a plain file): bash changes nothing either. The link is read, not followed.
 runtime_guard() {
   local m="$TEAM_DIR/.runtime" o
   [ -L "$m" ] || [ -e "$m" ] || return 0
-  case "${cmd:-}" in state|status|doctor|usage) return 0 ;; esac
+  case "${cmd:-}" in state|status|doctor) return 0 ;; esac
   o=$(readlink "$m" 2>/dev/null) || o=""
   [ -L "$m" ] && [ "$o" = squad-ts ] && die "this team runs on squad-ts: run its commands with squad-ts. squad changes only a team that squad started."
   die "this team's mark $m names no program that squad knows: squad changes nothing here."

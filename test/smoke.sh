@@ -4289,7 +4289,7 @@ hook48() { # <hook json> <command...>: a hook of a seat of this team; it always 
 }
 check "048 decision 3: the Stop hook of bash changes nothing on a team of squad-ts" hook48 '{"background_tasks":[]}' seat-hook Stop
 check "048 decision 3: the session hook of bash changes nothing on a team of squad-ts" hook48 '{"session_id":"s1","source":"startup"}' session-id dev-a
-for c48 in status doctor usage; do
+for c48 in status doctor; do
   check "048 decision 3: bash reads a team of squad-ts ($c48) and changes nothing" sh -c "b=\$(cd '$tmp' && $(declare -f snap48); r48='$r48'; snap48); (cd '$r48' && HERDR_ENV=1 '$squad' $c48) </dev/null >/dev/null 2>&1 && [ \"\$(r48='$r48'; $(declare -f snap48); snap48)\" = \"\$b\" ]"
 done
 check "048 decision 3: bash reads a team of squad-ts (state)" sh -c "cd '$r48' && '$squad' state T-1 | grep -qx 'state open'"
