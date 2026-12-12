@@ -118,8 +118,8 @@ const program = (argv: readonly string[]) => {
   // bash is named only for a team of bash: a team of squad-ts is changed by squad-ts alone (decision 3)
   return Effect.gen(function* () {
     const repo = yield* Effect.result(findRepo);
-    const ts = repo._tag === 'Success' && owner(`${repo.success}/.team`) === 'squad-ts';
-    return yield* die(ts ? `'${cmd}' is not in squad-ts yet.` : `'${cmd}' is not in squad-ts yet; run it with squad.`);
+    const bash = repo._tag === 'Success' && owner(`${repo.success}/.team`) === 'bash';
+    return yield* die(bash ? `'${cmd}' is not in squad-ts yet; run it with squad.` : `'${cmd}' is not in squad-ts yet.`);
   });
 };
 

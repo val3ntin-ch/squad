@@ -67,5 +67,11 @@ test("a command that squad-ts does not have names bash only on bash's team", () 
   const r = run(t, 'up');
   assert.equal(r.status, 1);
   assert.doesNotMatch(r.stderr, /run it with squad/);
+  rmSync(join(t.repo, '.team/.runtime'));
+  symlinkSync('squad-x', join(t.repo, '.team/.runtime')); // an unknown mark: neither program changes the team
+  assert.doesNotMatch(run(t, 'up').stderr, /run it with squad/, 'unknown mark');
+  rmSync(join(t.repo, '.team/.runtime'));
+  writeFileSync(join(t.repo, '.team/.runtime'), 'squad-ts\n');
+  assert.doesNotMatch(run(t, 'up').stderr, /run it with squad/, 'a plain file as the mark');
   rmSync(t.root, { recursive: true, force: true });
 });

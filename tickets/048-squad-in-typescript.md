@@ -99,11 +99,15 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
   Target `squad-ts`: a team of `squad-ts`. No link: a team of bash (every team made before). Anything else (another
   target, a plain file, a link that cannot be read): both refuse every change. `squad-ts up` makes it (048e); the
   tests make it by hand until then.
-- `squad-ts`: `dispatch`, `merge`, `_repair`, `_queue` check the mark before any file, lock or call. A command
-  that is not in `squad-ts` yet names bash only on a bash team.
+- `squad-ts`: `dispatch`, `merge`, `_repair`, `_queue` check the mark before any change, lock or herdr call (only the
+  git reads that find the team, and the read of `team.conf`, come first, as in bash). A command that is not in
+  `squad-ts` yet names bash only on a bash team (not on a team of `squad-ts`, nor with an unknown mark).
 - bash (pull request to `main`, then merged into `typescript`): `find_repo` refuses on a `squad-ts` team or a bad
-  mark, except for the reading commands `state`, `status`, `doctor`, `usage` (`tokens` keeps a cache in the team and
-  `metrics --csv` writes a file: the dual review of 12 Dec found both, so they are refused).
+  mark, except for the reading commands `state`, `status`, `doctor` (`tokens` keeps a cache in the team and
+  `metrics --csv` writes a file: the dual review of 12 Dec found both, so they are refused; `usage` reads no team).
+  Known limit (CodeRabbit, PR 50): the guard is no migration barrier. A mark is made only when `squad-ts` starts a
+  team; a mark added to a team that bash runs leaves bash's running watch and waiters writing. Moving a team between
+  the programs is not in 048 (option C was not chosen) and needs its own ticket.
 - The task table: one total map, state x (role, event), built from today's rows; `Fold` reads it. A missing pair
   fails `tsc`. Proof: 0 differences from bash on 20,000 generated logs.
 - Then the watch (it calls `_repair`), the seat hooks (100 ms) and the import check of the core.
