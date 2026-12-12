@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +31,9 @@ export function sh(cwd: string, env: NodeJS.ProcessEnv, cmd: string, ...args: st
   return r.stdout.trim();
 }
 const hash = (p: string) => createHash('sha256').update(readFileSync(p)).digest('hex');
+
+// The mark of a team of squad-ts (decision 3): squad-ts changes only such a team
+export function tsTeam<T extends { repo: string }>(t: T): T { symlinkSync('squad-ts', join(t.repo, '.team/.runtime')); return t; }
 
 // A team whose CANDIDATE-1 (T-1 and T-2, approved by the lead) is built, run (one check, passed) and passed by the tester
 export function team(): Team {

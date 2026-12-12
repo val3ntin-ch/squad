@@ -25,6 +25,7 @@ EOF
   git init -q "$root/repo"
   printf 'seat lead claude lead\nseat dev-a claude dev\n' >"$root/repo/.team/team.conf"
   : >"$root/repo/.team/events.log"
+  ln -s squad-ts "$root/repo/.team/.runtime"   # decision 3: a team of squad-ts
   rc=0; ( cd "$root/repo" && PATH="$root/bin:$PATH" HOME="$root/home" MOCK_LOG="$root/log" MOCK_DYNAMIC=1 SQUAD_MODEL_WAIT=0 SQUAD_DISPATCH_WAIT=3 \
       node "$ts" dispatch dev-a T-1 >/dev/null 2>&1 ) 2>/dev/null || rc=$?
   killed=$(grep -c '^killed at call' "$root/log" 2>/dev/null || true)

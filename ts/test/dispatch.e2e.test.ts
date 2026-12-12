@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,6 +74,7 @@ interface Result { code: number | null; out: string; err: string; events: string
 function run(cmd: readonly string[], s: Scenario): Result {
   const root = setup(s);
   const repo = join(root, s.repo ?? 'repo');
+  if (cmd[0] === process.execPath) symlinkSync('squad-ts', join(repo, '.team/.runtime')); // decision 3: a team of squad-ts
   const before = existsSync(join(repo, '.team/events.log')) ? readFileSync(join(repo, '.team/events.log'), 'latin1').length : 0;
   const r = spawnSync(cmd[0]!, [...cmd.slice(1), 'dispatch', ...s.args], {
     cwd: repo, encoding: 'latin1', timeout: 60_000,

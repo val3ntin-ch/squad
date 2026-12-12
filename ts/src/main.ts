@@ -13,6 +13,7 @@ import { Die, die } from './shell/die.ts';
 import { dispatch } from './shell/dispatch.ts';
 import { merge, repairMerges } from './shell/merge.ts';
 import { queueWaiter } from './shell/queue.ts';
+import { mine, owner } from './shell/runtime.ts';
 
 const USAGE = 'usage: squad state <task> | squad state --check [log] | squad state --diagram | squad state --seats';
 
@@ -102,7 +103,9 @@ const self = [process.execPath, process.argv[1]!];
 const team = Effect.gen(function* () {
   const repo = yield* findRepo;
   const teamDir = `${repo}/.team`;
-  return { repo, t: { teamDir, conf: yield* loadConf(teamDir) } };
+  const conf = yield* loadConf(teamDir);
+  yield* mine(teamDir); // decision 3: before any file, lock, git or herdr call
+  return { repo, t: { teamDir, conf } };
 });
 
 const program = (argv: readonly string[]) => {
@@ -112,7 +115,12 @@ const program = (argv: readonly string[]) => {
   if (cmd === 'merge') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* merge(t, repo, rest); });
   // the watch's repair of merge intents whose process is gone (the TypeScript watch calls it, 048d)
   if (cmd === '_repair') return Effect.gen(function* () { const { repo, t } = yield* team; repairMerges(t, repo); return ''; });
-  return die(`'${cmd}' is not in squad-ts yet; run it with squad.`);
+  // bash is named only for a team of bash: a team of squad-ts is changed by squad-ts alone (decision 3)
+  return Effect.gen(function* () {
+    const repo = yield* Effect.result(findRepo);
+    const ts = repo._tag === 'Success' && owner(`${repo.success}/.team`) === 'squad-ts';
+    return yield* die(ts ? `'${cmd}' is not in squad-ts yet.` : `'${cmd}' is not in squad-ts yet; run it with squad.`);
+  });
 };
 
 const argv = process.argv.slice(2).map((a) => Buffer.from(a, 'utf8').toString('latin1'));
@@ -120,7 +128,7 @@ const argv = process.argv.slice(2).map((a) => Buffer.from(a, 'utf8').toString('l
 if (argv[0] === '_queue') {
   const ctx = Effect.runSync(Effect.result(team));
   if (ctx._tag === 'Success') process.exitCode = await queueWaiter(ctx.success.t, ctx.success.repo, argv.slice(1), self);
-  else process.exitCode = 1;
+  else { process.stderr.write(bytes(`squad: ${ctx.failure.message}\n`)); process.exitCode = 1; }
 } else {
   // a promise: the merge's branch move talks with git while it runs (moveBranch); the other commands are synchronous
   process.exitCode = await Effect.runPromise(program(argv).pipe(Effect.match({

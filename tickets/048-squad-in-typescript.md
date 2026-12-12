@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c done (verifier READY on 52dc8c1), merges with PR 49; 048d next.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d in work.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -30,6 +30,12 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
       repair; after it, the intent ends and a line is kept for the lead); CI on Ubuntu and macOS.)
 - [ ] 048d: a seat hook takes at most 100 ms, median of 50 runs on a 20,000-line log on the owner's Mac;
       CI fails when a file of the core imports `effect`, `node:fs`, `node:child_process` or reads the clock.
+- [ ] 048d (decision 3, 12 Dec 2026): a team names the program that runs it (`.team/.runtime`, a symbolic link to
+      `squad-ts`; no link: bash). `squad-ts dispatch`, `merge`, `_repair` and `_queue` on a team without the `squad-ts`
+      link exit 1 and change nothing (log, lock file, git, herdr calls); bash refuses the same way on a `squad-ts` team
+      (pull request to `main`); `state` reads every team. A test shows each refusal fails with the guard taken out.
+- [ ] 048d: the task table is total: a missing (state, move) pair fails `tsc` (`ts/test/table.types.ts`), and the
+      new table gives the same states as bash on 20,000 generated logs (0 differences).
 - [ ] 048f: a throwaway team on `squad-ts` (one Claude and one Codex seat) runs a whole task (contract,
       build, test, review, candidate, merge, restart); its log passes `squad state --check` of bash and of
       `squad-ts`, and a bash team runs next to it on the same Mac with no lock or file conflict.
@@ -75,6 +81,32 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
   stand-in kills `squad-ts merge` at its call K, then `_repair` runs; pass: the branch is at the candidate with every
   `MERGE`, or it did not move and, when its intent was written, the lead was told, and no intent is open.
 
+## Plan of 048d (12 Dec 2026)
+- Measured first (12 Dec 2026, this Mac, throwaway teams with the smoke test's herdr stand-in; scripts become tests):
+  | Test | Calls | Result |
+  |---|---|---|
+  | bash holds its lock (`.withdraw.lock`), `squad-ts dispatch` runs | 1 | not waited: dispatched in 366 ms |
+  | `squad-ts` holds its lock (`.lock.db`), bash `dispatch` runs | 1 | not waited: dispatched in 896 ms |
+  | race, 8 processes, half bash, half `squad-ts` | 4,800 | 0 tasks sent twice |
+  | one bash and one `squad-ts` dispatch per task, gaps 0 to 1.5 s, logs of 0 and 12,000 lines | 720 | 0 |
+  | bash stopped (SIGSTOP) 0 to 117 ms after it takes its lock, `squad-ts` dispatches the task | 620 | 0 |
+  | a withdrawal while herdr types the task, bash and `squad-ts` | 6 | same order in both: DISPATCH, WITHDRAWN |
+  The two locks do not see each other (proven). The intent line that each program writes in its own lock stopped
+  every double (bash stopped up to 15 ms: `squad-ts` wins and bash refuses; from 19 ms: bash wins and `squad-ts`
+  refuses). By the code, a window of a few ms is left between bash's read and its intent line; no test hit it.
+  The mark enforces architecture point 8 (one program per team from `up` to `down`) and closes that window.
+- The mark: `.team/.runtime`, a symbolic link made in one step (`ln -s`, fails when it exists), read with `readlink`.
+  Target `squad-ts`: a team of `squad-ts`. No link: a team of bash (every team made before). Anything else (another
+  target, a plain file, a link that cannot be read): both refuse every change. `squad-ts up` makes it (048e); the
+  tests make it by hand until then.
+- `squad-ts`: `dispatch`, `merge`, `_repair`, `_queue` check the mark before any file, lock or call. A command
+  that is not in `squad-ts` yet names bash only on a bash team.
+- bash (pull request to `main`, then merged into `typescript`): `find_repo` refuses on a `squad-ts` team or a bad
+  mark, except for the reading commands `state`, `status`, `metrics`, `tokens`, `doctor`, `usage`.
+- The task table: one total map, state x (role, event), built from today's rows; `Fold` reads it. A missing pair
+  fails `tsc`. Proof: 0 differences from bash on 20,000 generated logs.
+- Then the watch (it calls `_repair`), the seat hooks (100 ms) and the import check of the core.
+
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:
 the property test of refusals. 048b and 048c: the race and kill scripts in CI on Ubuntu and macOS.
@@ -102,6 +134,9 @@ trial, judged by the seats' transcripts.
   done CodeRabbit reviews the whole `typescript` branch once, before it goes to `main`.
 - 7 Dec 2026 (ticket 051, "a and c"): 051 row 1 is fixed in 048c; every 051 row and every bash defect listed below is
   fixed in `squad-ts` after parity, one by one, each with a test.
+- 12 Dec 2026 ("A sounds good", "go"): decision 3 is option A: one mark per team names its program; bash and
+  `squad-ts` each refuse to change a team of the other, and refuse an unknown mark; both read every team. A pinned
+  older release has no guard (a known limit). The task table becomes total in 048d. CodeRabbit runs until 31 Dec 2026.
 - Moved here from 031 (30 Nov 2026): squad types nothing while the lead holds a text it has not sent; a waiting
   line older than 10 minutes tells the owner; `seat_mcp only <server>[,...] <seat>...`. Each needs a real trial.
 
@@ -141,8 +176,7 @@ trial, judged by the seats' transcripts.
   `DISPATCH` and the prompt is found (bash keeps the decision of 1 Dec). Recommended: yes.
 - **Open decision for val3ntin-ch 2:** the new flow rules after parity (test dispatched before DONE; batch size by
   queue; candidate n+1 on n; a limit on dev full runs). Recommended: one by one, each with its measurement.
-- **Open decision for val3ntin-ch 3:** one guard in bash that refuses a team started by `squad-ts`. Recommended: yes,
-  when a test shows that bash does not refuse it today.
+- Decision 3: decided 12 Dec 2026 (see Decided).
 
 ## Verification (048a, fresh verifier, commit 8d809d6, 2 Dec 2026)
 | Item | Result | Evidence |
