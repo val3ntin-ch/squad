@@ -102,7 +102,8 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
 - `squad-ts`: `dispatch`, `merge`, `_repair`, `_queue` check the mark before any file, lock or call. A command
   that is not in `squad-ts` yet names bash only on a bash team.
 - bash (pull request to `main`, then merged into `typescript`): `find_repo` refuses on a `squad-ts` team or a bad
-  mark, except for the reading commands `state`, `status`, `metrics`, `tokens`, `doctor`, `usage`.
+  mark, except for the reading commands `state`, `status`, `doctor`, `usage` (`tokens` keeps a cache in the team and
+  `metrics --csv` writes a file: the dual review of 12 Dec found both, so they are refused).
 - The task table: one total map, state x (role, event), built from today's rows; `Fold` reads it. A missing pair
   fails `tsc`. Proof: 0 differences from bash on 20,000 generated logs.
 - Then the watch (it calls `_repair`), the seat hooks (100 ms) and the import check of the core.
