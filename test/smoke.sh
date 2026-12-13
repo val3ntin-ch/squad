@@ -1962,7 +1962,7 @@ sleep 3; rm -f "$tmp/state"
 # the same seat gets no STALLED and no IDLE alarm
 agents_c='{"result":{"agents":[{"name":"dev-c","agent_status":"idle"},{"name":"lead","agent_status":"working"}]}}'
 printf '%s dev-c T-923 DISPATCH round=1\n' "$(now)" >>.team/events.log
-stall24() { rm -rf .team/observer/.alerted; mkdir -p .team/observer/.seen; echo $(( $(date +%s) - 3600 )) >.team/observer/.seen/dev-c; local o; o=$(MOCK_AGENTS="$agents_c" "$squad" watch --once 2>/dev/null) || true; grep -q 'dev-c ○ stalled' <<<"$o"; }   # the watch ends before the next check
+stall24() { rm -rf .team/observer/.alerted; mkdir -p .team/observer/.seen; echo $(( $(date +%s) - 3600 )) >.team/observer/.seen/dev-c; local o; o=$(MOCK_AGENTS="$agents_c" "$squad" watch --once 2>/dev/null) || return 1; grep -q 'dev-c ○ stalled' <<<"$o"; }   # the watch ends before the next check
 : >"$HV/queue/999999999991-$$-dev-c@proj4"
 check "024: a seat that waits in the heavy lock queue is not stalled" refuses stall24
 : >"$HV/queue/999999999992-999999-dev-c@proj4"; rm -f "$HV/queue/999999999991-$$-dev-c@proj4"
