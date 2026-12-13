@@ -30,7 +30,9 @@ EOF
       node "$ts" dispatch dev-a T-1 >/dev/null 2>&1 ) 2>/dev/null || rc=$?
   killed=$(grep -c '^killed at call' "$root/log" 2>/dev/null || true)
   at=$(sed -n 's/^killed at call [0-9]*: herdr //p' "$root/log" 2>/dev/null | cut -c1-40)
-  # the watch's look at the open intents, on this team
+  # the watch's look at the open intents, on this team: bash's, until the squad-ts watch has it (048d2); bash changes no
+  # team of squad-ts (decision 3), so the team is bash's again for this step
+  rm -f "$root/repo/.team/.runtime"
   ( cd "$root/repo" && PATH="$root/bin:$PATH" HOME="$root/home" MOCK_LOG="$root/log" bash -c '. "$1"; find_repo; load_conf; intents_tick' _ "$work/squad-lib" ) >/dev/null 2>&1 || true
   log="$root/repo/.team/events.log"
   typed=$(grep -c '^herdr agent prompt dev-a Task T-1' "$root/log" 2>/dev/null || true)
