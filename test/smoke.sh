@@ -1962,7 +1962,7 @@ sleep 3; rm -f "$tmp/state"
 # the same seat gets no STALLED and no IDLE alarm
 agents_c='{"result":{"agents":[{"name":"dev-c","agent_status":"idle"},{"name":"lead","agent_status":"working"}]}}'
 printf '%s dev-c T-923 DISPATCH round=1\n' "$(now)" >>.team/events.log
-stall24() { rm -rf .team/observer/.alerted; mkdir -p .team/observer/.seen; echo $(( $(date +%s) - 3600 )) >.team/observer/.seen/dev-c; grep -q 'dev-c ○ stalled' < <(MOCK_AGENTS="$agents_c" "$squad" watch --once 2>/dev/null); }
+stall24() { rm -rf .team/observer/.alerted; mkdir -p .team/observer/.seen; echo $(( $(date +%s) - 3600 )) >.team/observer/.seen/dev-c; local o; o=$(MOCK_AGENTS="$agents_c" "$squad" watch --once 2>/dev/null) || true; grep -q 'dev-c ○ stalled' <<<"$o"; }   # the watch ends before the next check
 : >"$HV/queue/999999999991-$$-dev-c@proj4"
 check "024: a seat that waits in the heavy lock queue is not stalled" refuses stall24
 : >"$HV/queue/999999999992-999999-dev-c@proj4"; rm -f "$HV/queue/999999999991-$$-dev-c@proj4"
@@ -2869,11 +2869,11 @@ rm -f "$N30"/T-4.rev "$N30"/.*-T-4.rev
 mcp30() { grep -qF -- " --strict-mcp-config --mcp-config $tmp/t30/.team/seats/no-mcp.json --settings " < <(grep "^herdr agent start $1 " "$MOCK_LOG"); }   # <seat>: it starts with squad's empty MCP list
 up30() { cp "$tmp/conf30" .team/team.conf; printf '%s\n' "$1" >>.team/team.conf; reset_log; "$squad" up >/dev/null 2>&1; }       # <a seat_mcp line>
 up30 'seat_mcp none' || true
-check "030: seat_mcp none: every Claude seat starts with --strict-mcp-config and squad's --mcp-config file" sh -c "$(declare -f mcp30); MOCK_LOG='$MOCK_LOG' tmp='$tmp'; mcp30 lead && mcp30 dev-a && mcp30 dev-b && mcp30 tester"
+check "030: seat_mcp none: every Claude seat starts with --strict-mcp-config and squad's --mcp-config file" bash -c "$(declare -f mcp30); MOCK_LOG='$MOCK_LOG' tmp='$tmp'; mcp30 lead && mcp30 dev-a && mcp30 dev-b && mcp30 tester"
 check "030: the file that --mcp-config names holds an empty server list" jq -e '.mcpServers == {}' .team/seats/no-mcp.json
 check "030: a Codex seat is not changed by seat_mcp" sh -c "grep -q '^herdr agent start rev ' '$MOCK_LOG' && ! grep '^herdr agent start rev ' '$MOCK_LOG' | grep -q -- 'mcp-config'"
 up30 'seat_mcp none tester dev-b' || true
-check "030: seat_mcp none <seats>: only the named seats start with no MCP server" sh -c "$(declare -f mcp30); MOCK_LOG='$MOCK_LOG' tmp='$tmp'; mcp30 tester && mcp30 dev-b && ! mcp30 lead && ! mcp30 dev-a && [ \$(grep -c -- '--strict-mcp-config' '$MOCK_LOG') = 2 ]"
+check "030: seat_mcp none <seats>: only the named seats start with no MCP server" bash -c "$(declare -f mcp30); MOCK_LOG='$MOCK_LOG' tmp='$tmp'; mcp30 tester && mcp30 dev-b && ! mcp30 lead && ! mcp30 dev-a && [ \$(grep -c -- '--strict-mcp-config' '$MOCK_LOG') = 2 ]"
 up30 'seat_mcp inherit' || true
 check "030: seat_mcp inherit starts every seat as before" sh -c "grep -q '^herdr agent start dev-a ' '$MOCK_LOG' && ! grep -q -- 'mcp-config' '$MOCK_LOG'"
 check "030: seat_mcp with another word is refused" refuses up30 'seat_mcp off'
