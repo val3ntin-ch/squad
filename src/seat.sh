@@ -268,23 +268,23 @@ wait_ready() { # <seat> <kind> <seconds>: the pane shows the agent's ready promp
 
 wait_started() { # <seat> <task text> <seconds>
   local seat=$1 key end text half nudged=0 rc
-  key=$(printf '%s\n' "$2" | grep -m1 '[^[:space:]]' | cut -c1-40 || true)
+  key=$(grep -m1 '[^[:space:]]' <<<"$2" | cut -c1-40 || true)
   [ -n "$key" ] || key="(empty)"
   end=$(( $(date +%s) + $3 )); half=$(( $(date +%s) + $3 / 2 ))
   while :; do
     text=$(pane_text "$seat")
     has_menu "$text" && return 0   # it started and now asks: the watcher reports it as blocked; never press Enter on a menu
     text=$(printf '%s\n' "$text" | tail -15)
-    printf '%s\n' "$text" | grep -qi 'esc to interrupt' && return 0
+    grep -qi 'esc to interrupt' <<<"$text" && return 0
     local cur; cur=$(input_line "$text")
     # submitted: the task text is in the transcript, not in the input line (also a turn that already ended)
-    if ! printf '%s' "$cur" | grep -qF -- "$key" && printf '%s\n' "$text" | grep -qF -- "$key"; then return 0; fi
+    if ! grep -qF -- "$key" <<<"$cur" && grep -qF -- "$key" <<<"$text"; then return 0; fi
     if [ "$(seat_state "$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')" "$seat")" = working ] \
-       && ! printf '%s' "$cur" | grep -qF -- "$key"; then return 0; fi
+       && ! grep -qF -- "$key" <<<"$cur"; then return 0; fi
     # still in the input line halfway: press Enter once (Gas Town re-submits a stranded prompt)
     # never into a dialog: herdr or the seat's hook can show one that this screen does not (the Enter would answer it).
     # (seat_press asks). No Enter then, and a dispatch whose text stays in the input line ends as not started.
-    if [ "$nudged" = 0 ] && [ "$(date +%s)" -ge "$half" ] && printf '%s' "$cur" | grep -qF -- "$key"; then
+    if [ "$nudged" = 0 ] && [ "$(date +%s)" -ge "$half" ] && grep -qF -- "$key" <<<"$cur"; then
       rc=0; seat_press enter "$seat" enter 2>/dev/null || rc=$?; [ "$rc" = 2 ] || nudged=1
     fi
     [ "$(date +%s)" -lt "$end" ] || return 1
