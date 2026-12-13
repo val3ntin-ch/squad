@@ -1,5 +1,5 @@
 # 052 · No grep -q at the end of a pipe (shellcheck 0.12, SC2337)
-Status: Approved (val3ntin-ch, 13 Dec 2026: "Fix the 16 lines"; the count was wrong: 15 warnings)
+Status: Done — awaiting PR review (PR 51). Approved by val3ntin-ch, 13 Dec 2026: "Fix the 16 lines"; the count was wrong: 15 warnings
 Size: S
 
 ## Goal
@@ -32,3 +32,16 @@ restart, and the test helpers). CI's shellcheck 0.12.0 is the check of the rule.
 
 ## Assumptions & open questions
 - shellcheck 0.12.0 could not be run on this Mac (0.11.0 is installed); CI runs it.
+
+## Verification (fresh verifier, commit 07fb35d, 13 Dec 2026): READY
+| Item | Result | Evidence |
+|---|---|---|
+| Done when: 3 testable items | PASS | each is a command with a pass/fail result |
+| In: the 15 warnings fixed | PASS | run 49028642707 lines (bin/squad offset 13) all changed; smoke lines 667, 1395, 1653, 1965, 2869, 3348, 3671 |
+| In: the two forms only | PASS | `<<<` and `< <()`; same matches (one added newline, non-empty key) |
+| Out: no other behaviour change | PASS | `bash -c` for the two 030 checks (same assertions); `stall24` keeps the watch's failure |
+| Out: CI workflow, unflagged pipes | PASS | no `.github/` file; other pipes unchanged |
+| shellcheck 0.12.0 on macOS, Ubuntu | PASS | run 49087820310: the step passes on all three jobs |
+| smoke on Ubuntu, macOS bash 5 and 3.2, no check changed | PASS | 1548 passed, 0 failed on all three (same count as main); 1471 check lines on both. The bash 3.2 job failed once on "a run that keeps printing is not hung" (test/smoke.sh:1237, timing; it also failed on 2 Dec in run 46823163344 before this change) and passed on the re-run |
+| `./build.sh --check` | PASS | exit 0 |
+| Hard rules | PASS | synthetic names only |
