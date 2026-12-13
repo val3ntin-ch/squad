@@ -942,6 +942,19 @@ find_repo() {
   WT_ROOT="${REPO}-team"
   GIT_COMMON=$(cd "$REPO" && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
     || GIT_COMMON="$REPO/.git"  # git < 2.31
+  runtime_guard
+}
+
+# The program that runs a team (ticket 048, decision 3): .team/.runtime, a symbolic link whose target names it. No link:
+# a team of bash. squad-ts: a team of squad-ts, which bash reads (state, status, doctor) and never changes
+# (tokens keeps a cache in the team, metrics --csv writes a file). Anything else (another target, a plain file): bash changes nothing either. The link is read, not followed.
+runtime_guard() {
+  local m="$TEAM_DIR/.runtime" o
+  [ -L "$m" ] || [ -e "$m" ] || return 0
+  case "${cmd:-}" in state|status|doctor) return 0 ;; esac
+  o=$(readlink "$m" 2>/dev/null) || o=""
+  [ -L "$m" ] && [ "$o" = squad-ts ] && die "this team runs on squad-ts: run its commands with squad-ts. squad changes only a team that squad started."
+  die "this team's mark $m names no program that squad knows: squad changes nothing here."
 }
 
 reassign_commit() { # <seat> <task>: log the move that --reassign asked for, once, when the dispatch is accepted
@@ -1532,23 +1545,23 @@ wait_ready() { # <seat> <kind> <seconds>: the pane shows the agent's ready promp
 
 wait_started() { # <seat> <task text> <seconds>
   local seat=$1 key end text half nudged=0 rc
-  key=$(printf '%s\n' "$2" | grep -m1 '[^[:space:]]' | cut -c1-40 || true)
+  key=$(grep -m1 '[^[:space:]]' <<<"$2" | cut -c1-40 || true)
   [ -n "$key" ] || key="(empty)"
   end=$(( $(date +%s) + $3 )); half=$(( $(date +%s) + $3 / 2 ))
   while :; do
     text=$(pane_text "$seat")
     has_menu "$text" && return 0   # it started and now asks: the watcher reports it as blocked; never press Enter on a menu
     text=$(printf '%s\n' "$text" | tail -15)
-    printf '%s\n' "$text" | grep -qi 'esc to interrupt' && return 0
+    grep -qi 'esc to interrupt' <<<"$text" && return 0
     local cur; cur=$(input_line "$text")
     # submitted: the task text is in the transcript, not in the input line (also a turn that already ended)
-    if ! printf '%s' "$cur" | grep -qF -- "$key" && printf '%s\n' "$text" | grep -qF -- "$key"; then return 0; fi
+    if ! grep -qF -- "$key" <<<"$cur" && grep -qF -- "$key" <<<"$text"; then return 0; fi
     if [ "$(seat_state "$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')" "$seat")" = working ] \
-       && ! printf '%s' "$cur" | grep -qF -- "$key"; then return 0; fi
+       && ! grep -qF -- "$key" <<<"$cur"; then return 0; fi
     # still in the input line halfway: press Enter once (Gas Town re-submits a stranded prompt)
     # never into a dialog: herdr or the seat's hook can show one that this screen does not (the Enter would answer it).
     # (seat_press asks). No Enter then, and a dispatch whose text stays in the input line ends as not started.
-    if [ "$nudged" = 0 ] && [ "$(date +%s)" -ge "$half" ] && printf '%s' "$cur" | grep -qF -- "$key"; then
+    if [ "$nudged" = 0 ] && [ "$(date +%s)" -ge "$half" ] && grep -qF -- "$key" <<<"$cur"; then
       rc=0; seat_press enter "$seat" enter 2>/dev/null || rc=$?; [ "$rc" = 2 ] || nudged=1
     fi
     [ "$(date +%s)" -lt "$end" ] || return 1
@@ -3022,7 +3035,7 @@ cmd_done() {
   case "$status" in APPROVE|CHANGES) [ "$role" = lead ] || [ "$role" = reviewer ] || die "only the lead or a reviewer gives a verdict." ;; esac
   if [ -n "$culprit" ]; then   # ticket 028: the tester names the task it holds responsible for a candidate's FAIL
     case "$task:$status" in CANDIDATE-*:FAIL) ;; *) die "--task names the task that failed a candidate: squad done <tester> CANDIDATE-<n> FAIL --task <ID>." ;; esac
-    sed -n 's/^task=\([^:]*\):.*/\1/p' "$TEAM_DIR/candidates/$task" 2>/dev/null | grep -qxF -- "$culprit" \
+    grep -qxF -- "$culprit" < <(sed -n 's/^task=\([^:]*\):.*/\1/p' "$TEAM_DIR/candidates/$task" 2>/dev/null) \
       || die "$culprit is not a task of $task (its tasks: $(sed -n 's/^task=\([^:]*\):.*/\1/p' "$TEAM_DIR/candidates/$task" 2>/dev/null | tr '\n' ' '))."
     hint=$(failed_logs "$task")
     case "$hint" in *,/*) hint="; the logs of the failed steps: ${hint//,\//, /}" ;; ?*) hint="; the log of the failed step: $hint" ;; esac
@@ -4110,7 +4123,7 @@ seat_restart() { # <index> <open task> <why>: start the seat again with its full
       if seat_busy "$name"; then hold="it has a run, a place in the heavy queue or background work"
       elif queue_lock_held "$name"; then hold="a dispatch is being delivered to it"
       # the input line must be empty: wait_ready takes a line with text (a hint), and "/exit" would go in after a draft
-      elif ! seat_may_type command "$name" "$agents" || ! wait_ready "$name" "${S_KIND[$i]}" 0 || input_line "$(pane_text "$name")" | grep -q '[^[:space:]│❯›]'; then hold="it is not at an empty prompt (a dialog, a menu, its usage limit or text in its input line; $SEAT_NOW)"; fi ;;
+      elif ! seat_may_type command "$name" "$agents" || ! wait_ready "$name" "${S_KIND[$i]}" 0 || grep -q '[^[:space:]│❯›]' <<<"$(input_line "$(pane_text "$name")")"; then hold="it is not at an empty prompt (a dialog, a menu, its usage limit or text in its input line; $SEAT_NOW)"; fi ;;
     off)   # as 'squad up': an agent herdr sees in the pane without a name is not gone; anything but a bare shell is not typed into
       if [ -n "$(jq -r --arg p "$pane" '.result.agents[] | select(.pane_id == $p and .name == null) | .pane_id' <<<"$agents" 2>/dev/null)" ]; then hold="an agent without a name runs in its pane"
       elif [ "$(pane_shell "$pane")" != shell ]; then hold="its pane does not show a bare shell"; fi ;;
