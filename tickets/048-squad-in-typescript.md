@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d in work.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) in review, 048d2 (the watch, the hooks) next.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -30,12 +30,16 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
       repair; after it, the intent ends and a line is kept for the lead); CI on Ubuntu and macOS.)
 - [ ] 048d: a seat hook takes at most 100 ms, median of 50 runs on a 20,000-line log on the owner's Mac;
       CI fails when a file of the core imports `effect`, `node:fs`, `node:child_process` or reads the clock.
-- [ ] 048d (decision 3, 12 Dec 2026): a team names the program that runs it (`.team/.runtime`, a symbolic link to
+- [x] 048d (decision 3, 12 Dec 2026): a team names the program that runs it (`.team/.runtime`, a symbolic link to
       `squad-ts`; no link: bash). `squad-ts dispatch`, `merge`, `_repair` and `_queue` on a team without the `squad-ts`
       link exit 1 and change nothing (log, lock file, git, herdr calls); bash refuses the same way on a `squad-ts` team
       (pull request to `main`); `state` reads every team. A test shows each refusal fails with the guard taken out.
-- [ ] 048d: the task table is total: a missing (state, move) pair fails `tsc` (`ts/test/table.types.ts`), and the
-      new table gives the same states as bash on 20,000 generated logs (0 differences).
+      (`ts/test/runtime.test.ts`: 3 marks x 4 commands, 3 fail with the guard taken out; bash: PR 50, merged as 02465fa,
+      smoke block "048 decision 3", 19 of 23 checks fail with the guard taken out; verifiers READY on both halves.)
+- [x] 048d: the task table is total: a missing (state, move) pair fails `tsc` (`ts/test/table.types.ts`), and the
+      new table gives the same states as bash on 20,000 generated logs (0 differences). (`DIFF_LOGS=20000
+      test/state.diff.test.ts`, 13 Dec 2026: 0 differences, 3.9 h; `table.test.ts`: the same as the row fold on 20,000
+      random sequences; a removed move fails tsc, a changed cell fails both tests.)
 - [ ] 048f: a throwaway team on `squad-ts` (one Claude and one Codex seat) runs a whole task (contract,
       build, test, review, candidate, merge, restart); its log passes `squad state --check` of bash and of
       `squad-ts`, and a bash team runs next to it on the same Mac with no lock or file conflict.
