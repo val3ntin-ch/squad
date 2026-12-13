@@ -21,8 +21,10 @@ whole test reads false. Every pull request to `main` and to `typescript` fails C
 - [ ] `./build.sh --check` passes.
 
 ## Plan
-One commit: the 7 program lines in `src/` (then `./build.sh`) and the 9 lines of `test/smoke.sh`, the same matching
-(a here-string adds one newline: `grep -F` on one line of text matches the same).
+The 7 program lines in `src/` (then `./build.sh`) and the 9 lines of `test/smoke.sh`, the same matching (a here-string
+adds one newline: `grep -F` on one line of text matches the same). From the dual review: the two `030: seat_mcp none`
+checks copy `mcp30` into a shell, so they run in `bash -c` (dash and POSIX-mode bash have no `< <(…)`); `stall24`
+keeps the watch's output and greps it, so the watch ends before the next check, and a failed watch still fails it.
 
 ## Tests
 The smoke test already runs every changed line (`wait_started` in every dispatch, `done … FAIL --task`, the seat
