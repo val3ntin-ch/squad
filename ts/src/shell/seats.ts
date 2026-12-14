@@ -32,7 +32,8 @@ const loadsRole = (kind: string): boolean => kind === 'claude' || kind === 'code
 // seat_question: the first line of what it asks, from its screen, at most 200 characters
 function seatQuestion(t: Team, seat: string): string {
   const rows = `${paneText(t.teamDir, seat)}\n`.split('\n').slice(0, -1).slice(-15)
-    .map((l) => l.replace(/^[ \t\v\f\r\xe2\x94\x82]*/, '').replace(/[ \t\v\f\r\xe2\x94\x82]*$/, '')) // sed's [[:space:]│] in the C locale: bytes.filter((l) => l !== '');
+    .map((l) => l.replace(/^[ \t\v\f\r\xe2\x94\x82]*/, '').replace(/[ \t\v\f\r\xe2\x94\x82]*$/, '')) // sed's [[:space:]│] in the C locale: bytes
+    .filter((l) => l !== '');
   const q = rows.find((l) => l.includes('?')) ?? rows[0] ?? '';
   const chars = [...new TextDecoder().decode(Uint8Array.from(q, (c) => c.charCodeAt(0)))].slice(0, 200).join('');
   return String.fromCharCode(...new TextEncoder().encode(chars));

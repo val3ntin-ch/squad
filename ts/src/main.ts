@@ -43,18 +43,19 @@ const findRepo = Effect.gen(function* () {
 
 // the repository root as findRepo finds it, without git (a hook runs after every tool: two git calls are half its time).
 // A worktree's .git file names its git folder, whose commondir names the main one; anything else: git itself
+const L = (p: string): string => Buffer.from(p, 'utf8').toString('latin1'); // a path as git's latin1-held bytes
 const hookRepo = Effect.suspend(() => {
   if (process.env.GIT_DIR !== undefined || process.env.GIT_WORK_TREE !== undefined) return findRepo;
   try {
     for (let d = process.cwd(); ; d = dirname(d)) {
       const g = `${d}/.git`;
       if (existsSync(g)) {
-        if (statSync(g).isDirectory()) return existsSync(`${g}/HEAD`) ? Effect.succeed(d) : findRepo;
+        if (statSync(g).isDirectory()) return existsSync(`${g}/HEAD`) ? Effect.succeed(L(d)) : findRepo;
         const m = /^gitdir: (.+)\n?$/.exec(readFileSync(g, 'utf8'));
         if (!m) return findRepo;
         const wt = resolve(d, m[1]!);
         const common = resolve(wt, readFileSync(`${wt}/commondir`, 'utf8').trim());
-        return basename(common) === '.git' && existsSync(`${common}/HEAD`) ? Effect.succeed(dirname(common)) : findRepo;
+        return basename(common) === '.git' && existsSync(`${common}/HEAD`) ? Effect.succeed(L(dirname(common))) : findRepo;
       }
       if (d === dirname(d)) return findRepo;
     }

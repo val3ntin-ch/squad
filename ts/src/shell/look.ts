@@ -90,7 +90,7 @@ function alertTrouble(c: Ctx, name: string, kind: Trouble, task: string): void {
     if (!existsSync(B(`${f}.untold`))) return; // logged, and the lead could not be told yet: only the message, again
   } else {
     // untold until the line is sent: a watch killed before the send leaves the mark, and the next look sends it
-    writeFileSync(B(f), `${kind}\n`); touch(`${f}.untold`);
+    touch(`${f}.untold`); writeFileSync(B(f), `${kind}\n`);
     seatLogEvent(c.t, name, task || '-', `SEAT_${kind.toUpperCase()}`); // the watch's own finding, never the seat's BLOCKED
   }
   if (name === c.t.conf.lead) { rm(`${f}.untold`); return; }

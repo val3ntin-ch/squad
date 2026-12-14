@@ -3,14 +3,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { teamRepo } from './bashlib.ts';
 
 const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
 
-test('a hook finds the team from the repository, a folder and a worktree', () => {
-  const repo = teamRepo('seat lead claude lead\nseat dev-a claude dev\n', '');
+for (const name of ['plain', 'café']) test(`a hook finds the team from the repository, a folder and a worktree (${name})`, () => {
+  const repo0 = teamRepo('seat lead claude lead\nseat dev-a claude dev\n', '');
+  const repo = `${repo0}-${name}`;
+  renameSync(repo0, repo);
   try {
     symlinkSync('squad-ts', join(repo, '.team/.runtime'));
     const git = (...a: string[]) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });

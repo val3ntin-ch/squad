@@ -78,6 +78,7 @@ test('the per-seat tick: squad-ts does what bash does', () => {
     const cases: Record<string, () => Case> = {
       'herdr shows it blocked: its clock starts': () => ({ log: OPEN, env: { MOCK_AGENTS: ALL('blocked') } }),
       'blocked for 6 min: the owner is told, with its question': () => ({ log: OPEN, env: { MOCK_AGENTS: ALL('blocked'), MOCK_PANE_ONLY: 'dev-a', MOCK_PANE_TEXT: 'x\nShall I go on?\n' }, files: { 'observer/.watchdog/blocked-dev-a': `${ago(6)}\n` } }),
+      'blocked 6 min, no question mark: its first line that is not empty': () => ({ log: OPEN, env: { MOCK_AGENTS: ALL('blocked'), MOCK_PANE_ONLY: 'dev-a', MOCK_PANE_TEXT: '\n  Enter your authentication code\n' }, files: { 'observer/.watchdog/blocked-dev-a': `${ago(6)}\n` } }),
       'blocked, its hook recorded the question': () => ({ log: OPEN, env: { MOCK_AGENTS: ALL('blocked') }, files: { 'seats/dev-a.owner-wait': hook(1) } }),
       'blocked, told 10 min ago: no reminder yet': () => ({ log: OPEN, env: { MOCK_AGENTS: ALL('blocked') }, files: { 'seats/dev-a.owner-wait': hook(1), 'observer/.watchdog/held-wait-dev-a': `1 ${ago(10)}\n` } }),
       'blocked, told 40 min ago: a reminder': () => ({ log: OPEN, env: { MOCK_AGENTS: ALL('blocked') }, files: { 'seats/dev-a.owner-wait': hook(1), 'observer/.watchdog/held-wait-dev-a': `1 ${ago(40)}\n` } }),

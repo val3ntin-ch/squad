@@ -76,6 +76,7 @@ test('the watch look at the seats: squad-ts does what bash does', () => {
     'the usage line from the statusline cache': () => ({ usage: `{"p5":85.4,"r5":${nowS() + 3600},"p7":41,"r7":${nowS() - 60}}`, env: { MOCK_AGENTS: agents(ALL('working')) } }),
     'a dev with an open task, idle: its stall clock starts': () => ({ log: open }),
     'a dev with an open task, idle 16 min: stalled, told once': () => ({ log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n` } }),
+    'a kill left only the untold mark: logged and told': () => ({ log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n`, 'observer/.alerted/dev-a.untold': '' } }),
     'stalled, already told': () => ({ log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n`, 'observer/.alerted/dev-a': 'stalled\n' } }),
     'stalled, told but the lead was not reached': () => ({ log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n`, 'observer/.alerted/dev-a': 'stalled\n', 'observer/.alerted/dev-a.untold': '' } }),
     'stalled, but its heavy run is alive (heartbeat)': () => ({ log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n`, 'seats/dev-a.heartbeat': `${ago(1)}\n` } }),
