@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) in review, 048d2 (the watch, the hooks) next.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) in review (PR 53); 048e (the other commands) ported on branch ts-048e.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -142,10 +142,9 @@ TestClock, FoundationDB and TigerBeetle simulation testing. Taken here, all with
   defects (ticket 051). The hook timing script (100 ms, median of 50 runs, 20,000-line log). The import check of the core.
 - Kill test: the watch killed at each outside call; the next tick ends in the same state as an unkilled one.
 - **After parity (decided 14 Dec 2026, see "Decided by Claude under val3ntin-ch's delegation"):**
-  W5 a growing, jittered wait between restarts of one seat (a herdr restart now restarts every seat in one tick);
   W6b a 5 s time limit on every hook (the default is 600 s); W7 the agents' own signals (Claude Code `StopFailure`,
-  `idle_prompt`, Codex model errors) before the screen; W10 a seat hook tells the owner once when the watch's last tick
-  is older than 3 ticks.
+  `idle_prompt`, Codex model errors) before the screen. W5 (a growing wait between restarts) and W10 (a hook that
+  tells the owner when the watch stopped): no, and not now.
 
 ### Done in 048d2 (14 Dec 2026, branch ts-048d2, PR 53)
 Each tick has a differential test against bash on copies of one team (exit, screen, herdr calls, events, files):
@@ -153,7 +152,7 @@ intents 8 cases, lead-lines 6, notices 22, the look at the seats (`watch_once`) 
 (`seats_tick`) 34, watchdog parts 1-3 26, ui_sync 7, report_lost_requests 15, owner_wait_tick 12, nightly_tick 14,
 observe_tick 20, one look of the whole watch (`squad watch --once`, 3 teams), the hooks 25 (real hook JSON): 0
 differences. Every test fails with a rule of its tick taken out.
-- `watch-kill.sh`: `squad-ts watch --once` killed with -9 at each of its 34 herdr calls, then one look: 0 lost, none
+- `watch-kill.sh`: `squad-ts watch --once` killed with -9 at each of its herdr calls (34 to 41: the count depends on the run), then one look: 0 lost, none
   sent three times. It found 2 orders that lose a message (bash has them too: ticket 051): a seat's trouble mark
   before the line to the lead, a notice's owner mark before the notification. Fixed: the mark says untold until the
   send, and the owner mark comes after the notification.
@@ -164,7 +163,19 @@ differences. Every test fails with a rule of its tick taken out.
 - Found by the whole-watch test: the stall check and team_has_work counted dispatch-intent lines, which LEDGER_AWK
   skips. Fixed.
 - Not yet: with `seat_restart on`, the start itself (`start_seat`) is `squad up`'s and comes with 048e; every path up
-  to it is ported and tested (the per-seat tick throws at the start).
+  to it is ported and tested; at the start the owner is told that the seat needs a restart.
+- Not done, against the plan: the tick simulator (TestClock, seeded faults) and the replay of recorded bash runs. Two
+  of its faults have their own tests instead: two watches at once (`watch-twice.sh`) and a herdr that hangs
+  (`herdr-limit.test.ts`); a hook during a tick and "a dead seat restarted or reported within a bound" have no test
+  yet. They move to 048f, where the trial gives the recorded runs.
+- Design, against the plan: the core holds the ticks' pure rules and texts (`core/watch*.ts`, `core/look.ts`); the
+  ticks themselves read and act in the shell, in bash's order, because each is checked call by call against bash's.
+  One look lock (`observer/.watch.lock`) takes the place of a claim per effect key, and a mark is written after its
+  send: a kill gives a message at most twice, never not at all.
+- Before parity, decided under val3ntin-ch's delegation of 14 Dec 2026 ("I don't want to hear what I decide, it's on
+  your side to provide the best solution"): the herdr time limit, the look lock, the mark after the send and the
+  intent lines in the stall check. Each fixes a lost or doubled message that a test measured; the 7 Dec decision
+  (bash defects after parity) holds for every other defect, listed for ticket 051.
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:
@@ -218,7 +229,7 @@ below comes after parity, one at a time, each with a test that fails without it,
 - W6b hook limit: yes, 5 s on every hook squad installs (the hook takes well under 100 ms).
 - W7 the agents' own signals: yes, first, the screen as fallback; pass mark in the trial: under 5 % of SEAT_BLOCKED
   followed by the seat's own progress within 2 minutes.
-- W10 watch watchdog: not now; the TypeScript watch writes its last tick time, and the trial measures stops first.
+- W10 watch watchdog: not now; bash records no stop of its watch, so the 048f trial measures stops first.
 - Open decision 1: no confirmation line (a prompt that did not arrive was rare, and squad-ts ends a dispatch that dies
   before its send).
 - Open decision 2: batch size as P3; no candidate n+1 on n (one heavy lane); a test before DONE and a limit on dev
