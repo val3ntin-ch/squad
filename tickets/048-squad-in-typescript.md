@@ -114,7 +114,35 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
   the programs is not in 048 (option C was not chosen) and needs its own ticket.
 - The task table: one total map, state x (role, event), built from today's rows; `Fold` reads it. A missing pair
   fails `tsc`. Proof: 0 differences from bash on 20,000 generated logs.
-- Then the watch (it calls `_repair`), the seat hooks (100 ms) and the import check of the core.
+- Then the watch (it calls `_repair`), the seat hooks (100 ms) and the import check of the core: 048d2 below.
+
+## Plan of 048d2 (14 Dec 2026)
+Study first (reports/factory-study-watch-2026-12-14.md, local): Kubernetes controllers, client-go leader election,
+Erlang/OTP, systemd, Temporal, Gas Town and Gas City, OpenHands, Copilot, Claude Code and Codex hooks, Effect
+TestClock, FoundationDB and TigerBeetle simulation testing. Taken here, all with bash's behaviour (parity):
+- One tick is a pure function of what it reads: the log, the seats' states and screens, herdr's agent list, the marks
+  in `observer/` and the clock. It returns the effects (lines, notices, restarts, files); the shell runs them. It keeps
+  nothing in memory between ticks (a controller's level-triggered reconcile).
+- Every effect that a second watch could repeat (a notice to the lead or the owner, a restart, a kept line) has a key,
+  named as bash's mark file, claimed in the lock before it is sent. Two watches, as bash allows, send it once.
+- `squad-ts watch`: a tick, then 20 s after it ends (`SQUAD_WATCH_POLL`, as bash's sleep); a time limit on every outside
+  call. At start it runs `_repair` and takes the seats as they are: a seat that runs is never restarted at start.
+- The ticks of bash in the order of `cmd_watch`, one step at a time, each with its differential test against bash on
+  the same throwaway team (output, log lines, herdr calls, files): `intents_tick` with `_repair`, `lead_lines_tick`,
+  `notices_tick`, `watch_once` (seat states, trouble, idle devs, restarts, the screen), `watchdog_tick`, `ui_sync`,
+  `report_lost_requests`, `owner_wait_tick`, `nightly_tick`, `observe_tick`; `--once` and `--observe`.
+- The hooks (`seat-hook`, `session-id`): one small entry that writes its line and exits; the command line that the
+  agents' settings hold stays the same (Codex trusts a hook by the hash of its command).
+- Proof: a tick simulator (TestClock, seeded faults: two watches, a watch killed between the claim and the send, a hook
+  during a tick, herdr that hangs): each effect key goes out at most once, a dead seat is restarted or reported within
+  a bound. Recorded synthetic runs of bash replayed into the TypeScript tick: 0 differences but the listed bash
+  defects (ticket 051). The hook timing script (100 ms, median of 50 runs, 20,000-line log). The import check of the core.
+- Kill test: the watch killed at each outside call; the next tick ends in the same state as an unkilled one.
+- **Open decisions for val3ntin-ch (after parity; each changes behaviour), recommendation: one by one, measured:**
+  W5 a growing, jittered wait between restarts of one seat (a herdr restart now restarts every seat in one tick);
+  W6b a 5 s time limit on every hook (the default is 600 s); W7 the agents' own signals (Claude Code `StopFailure`,
+  `idle_prompt`, Codex model errors) before the screen; W10 a seat hook tells the owner once when the watch's last tick
+  is older than 3 ticks.
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:
