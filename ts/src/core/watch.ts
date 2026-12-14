@@ -21,3 +21,32 @@ export function intentEnd(log: readonly Line[], lead: string, i: Intent): Decisi
 
 export const intentLostText = (i: Intent): string =>
   `[squad] the dispatch of ${i.task} to ${i.seat} stopped before it was sent (its process is gone). Look at squad state ${i.task} first; when no seat has it, send it again with the options and the text you gave it. (Notification: first finish what you were doing.)`;
+
+export interface Notice { readonly nr: number; readonly seat: string; readonly status: string; readonly task: string }
+
+// notices_tick's awk: the lead acted on the notice's task after the notice's own line (lines up to nr are older)
+export function noticeActed(log: readonly Line[], n: Notice, lead: string): boolean {
+  const t = n.task;
+  let mine = ''; // a candidate's tasks, from its CANDIDATE line
+  for (const l of log) {
+    if (!l.date.includes(' ')) continue;
+    if (l.task === t && l.event === 'CANDIDATE') mine = ` ${l.raw.replace(/.*tasks=/, '')} `;
+    if (l.nr <= n.nr) continue;
+    const disp = l.event === 'DISPATCH' || l.event === 'DISPATCH_QUEUED';
+    if (l.seat === lead && l.task === t && l.event !== 'ILLEGAL_TRANSITION' && l.event !== 'QUEUE_FIRST') return true; // a warning, or a move in a queue, is no action
+    if (t.startsWith('CANDIDATE-')) {
+      if (l.seat === lead && l.event === 'CANDIDATE') return true;
+      if (n.status === 'FAIL' && disp && (l.task === t || mine.includes(` ${l.task} `))) return true;
+      continue;
+    }
+    if (disp && l.task === t && (!l.raw.includes('contract=1') || l.seat === n.seat)) return true; // a contract request: squad sends it itself
+    if (l.seat === lead && l.event === 'CANDIDATE' && `${l.raw.replace('tasks=', ' ')} `.includes(` ${t} `)) return true;
+    if (n.status === 'BLOCKED' && l.seat === lead && l.event === 'WAIT_OWNER') return true;
+  }
+  return false;
+}
+
+export const NOTICE_RESENDS = 3; // after the owner was told, the lead gets the line this many times more
+
+export const noticeAgainText = (line: string, task: string, hm: string): string =>
+  `${line} (Sent again: no event of yours for ${task} since ${hm}. When it needs no action: squad seen ${task})`;
