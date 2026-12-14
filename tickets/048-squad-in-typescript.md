@@ -240,3 +240,17 @@ it is bash's `intents_tick` until the TypeScript watch (048d). Not verified: a t
 | Hard rules | PASS | no secrets, personal data or real team names; author val3ntin-ch |
 
 Not verified: a trial with real herdr and agents (048f); `_repair` runs only when called until the TypeScript watch calls it (048d).
+
+## Verification (048d1, fresh verifier, commit fda4559, 14 Dec 2026): READY
+| Item | Result | Evidence |
+|---|---|---|
+| squad-ts guard | PASS | `owner()` reads `.team/.runtime` without following it; dispatch, merge, `_repair`, `_queue` run only after `mine(teamDir)`; `state` never calls it; the bash hint only when `owner === 'bash'` |
+| Guard tests, and with the guard taken out | PASS | `runtime.test.ts` 5/5; without `mine`: 3 fail, and each of the 4 commands alone fails all 3 marks |
+| Bash half (PR 50) | PASS | 02465fa is an ancestor of HEAD; `runtime_guard` in src/git.sh; no other bash change than main's |
+| Total table | PASS | `MOVES` 53 x 8, `{ [M in Move]: Cells }`; the fold reads it; `table.types.ts`: the 3 expected errors stay errors |
+| `table.test.ts`, and with a change | PASS | 3/3; a changed cell fails 2 of 3; a removed move fails tsc (TS2741) |
+| 0 differences from bash on 20,000 logs | PASS (indirect) | not run again (3.9 h at load ~200): the new fold equals the row fold on 20,000 sequences, and the row fold matches bash in CI |
+| Scope Out, 048d2 left out | PASS | only the guard, the table, tests; no herdr, UI, sandbox; no watch or hook code |
+| Core purity | PASS | no effect, node:fs, node:child_process or clock in ts/src/core |
+| CI (run 49252259373), threads | PASS | 7 jobs green; 1 CodeRabbit thread, fixed and resolved |
+| Hard rules | PASS | synthetic names only |
