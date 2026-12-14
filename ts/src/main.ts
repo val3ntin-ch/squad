@@ -3,7 +3,8 @@
 // unchanged, and go out unchanged (a log line that is not UTF-8 prints as it is in the log).
 import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, statSync, accessSync, constants } from 'node:fs';
+import { readFileSync, statSync, accessSync, constants, existsSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
 import { parseLog } from './core/codec.ts';
 import { parseConf } from './core/conf.ts';
 import { check, taskState, type Team } from './core/project.ts';
@@ -38,6 +39,26 @@ const findRepo = Effect.gen(function* () {
   const repo = first.startsWith('worktree ') ? first.slice('worktree '.length) : '';
   if (repo === '') return yield* die('could not find the repository root.');
   return repo;
+});
+
+// the repository root as findRepo finds it, without git (a hook runs after every tool: two git calls are half its time).
+// A worktree's .git file names its git folder, whose commondir names the main one; anything else: git itself
+const hookRepo = Effect.suspend(() => {
+  if (process.env.GIT_DIR !== undefined || process.env.GIT_WORK_TREE !== undefined) return findRepo;
+  try {
+    for (let d = process.cwd(); ; d = dirname(d)) {
+      const g = `${d}/.git`;
+      if (existsSync(g)) {
+        if (statSync(g).isDirectory()) return existsSync(`${g}/HEAD`) ? Effect.succeed(d) : findRepo;
+        const m = /^gitdir: (.+)\n?$/.exec(readFileSync(g, 'utf8'));
+        if (!m) return findRepo;
+        const wt = resolve(d, m[1]!);
+        const common = resolve(wt, readFileSync(`${wt}/commondir`, 'utf8').trim());
+        return basename(common) === '.git' && existsSync(`${common}/HEAD`) ? Effect.succeed(dirname(common)) : findRepo;
+      }
+      if (d === dirname(d)) return findRepo;
+    }
+  } catch { return findRepo; }
 });
 
 const isFile = (p: string): boolean => { try { return statSync(bytes(p)).isFile(); } catch { return false; } };
@@ -156,15 +177,18 @@ const stdin = (): string => { try { return readFileSync(0).toString('latin1'); }
 if (argv[0] === 'seat-hook') {
   const input = stdin();
   hook(() => Effect.gen(function* () {
-    const repo = yield* findRepo;
+    const repo = yield* hookRepo;
     if (!hookNeedsTeam(`${repo}/.team`, argv[1] ?? '')) return; // PostToolUse with no open wait: before team.conf is read
-    const { t } = yield* team;
+    const teamDir = `${repo}/.team`;
+    const conf = yield* loadConf(teamDir);
+    yield* mine(teamDir);
+    const t = { teamDir, conf };
     seatHook(t, argv[1] ?? '', input, self);
   }));
 } else if (argv[0] === 'session-id') {
   const input = stdin();
   hook(() => Effect.gen(function* () {
-    const teamDir = `${yield* findRepo}/.team`;
+    const teamDir = `${yield* hookRepo}/.team`;
     yield* mine(teamDir);
     sessionId(teamDir, argv[1] ?? '', input);
   }));

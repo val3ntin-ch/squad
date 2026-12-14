@@ -38,11 +38,11 @@ function hookArgs(): string {
 }
 
 // hook_seat: its pane's TEAM_ROLE, the seat file in its ancestors' arguments, or its recorded conversation
-function hookSeat(t: Team, j: unknown, args: string): string {
+function hookSeat(t: Team, j: unknown, args: () => string): string {
   let s = process.env.TEAM_ROLE ?? '';
   if (s === '') {
     const re = new RegExp(`.*${t.teamDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/seats/([a-z][a-z0-9_-]*)\\.md`);
-    for (const l of args.split('\n')) { const m = re.exec(l); if (m) { s = m[1]!; break; } }
+    for (const l of args().split('\n')) { const m = re.exec(l); if (m) { s = m[1]!; break; } }
   }
   if (s === '') {
     const id = (j as { session_id?: unknown } | undefined)?.session_id;
@@ -68,7 +68,8 @@ export function seatHook(t: Team, event: string, stdin: string, self: readonly s
   const now = nowS();
   const ev = event === 'PostToolUseFailure' ? 'PostToolUse' : event; // a tool that failed has ended too
   const j = parse(stdin);
-  const args = hookArgs();
+  let args0: string | undefined;
+  const args = (): string => (args0 ??= hookArgs()); // the process list only when TEAM_ROLE does not name the seat, or at a start
   const seat = hookSeat(t, j, args);
   if (seat === '') return;
   const sd = `${t.teamDir}/seats`;
@@ -113,7 +114,7 @@ export function seatHook(t: Team, event: string, stdin: string, self: readonly s
   } else if (ev === 'SessionStart') { // started or resumed without squad's options (herdr resumed it bare)
     const src = str(field('source'));
     if (src !== 'startup' && src !== 'resume') return;
-    if (args.includes(`${t.teamDir}/seats/${seat}.md`)) { rm(`${sd}/${seat}.no-options`); ownerAlertEnd(t, `options-${seat}`); return; }
+    if (args().includes(`${t.teamDir}/seats/${seat}.md`)) { rm(`${sd}/${seat}.no-options`); ownerAlertEnd(t, `options-${seat}`); return; }
     if (!isFile(`${sd}/${seat}.no-options`)) { // once per seat; the owner is told here too: the watch may not run
       seatLogEvent(t, seat, '-', 'SEAT_NO_OPTIONS', `source=${src}: it runs without its squad options`);
       detachedAlert(self, `options-${seat}`, `squad: ${seat} runs without its squad options`, `${seat} runs without its squad options: end its agent in its pane when its work is finished, then run squad up.`);
