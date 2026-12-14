@@ -24,7 +24,7 @@ export function intentsTick(t: Team): void {
   }
 }
 
-const alive = (pid: string): boolean => { try { process.kill(Number(pid), 0); return /^[0-9]+$/.test(pid); } catch { return false; } }; // bash: kill -0
+export const alive = (pid: string): boolean => { try { process.kill(Number(pid), 0); return /^[0-9]+$/.test(pid); } catch { return false; } }; // bash: kill -0
 const names = (d: string): string[] => { try { return (readdirSync(bytes(d)) as unknown as Buffer[]).map((b) => b.toString('latin1')).sort((a, b) => Buffer.compare(bytes(a), bytes(b))); } catch { return []; } };
 
 // lead_lines_tick: the kept lines, oldest first; the first that is not sent ends the tick. Two watches can run at once:
@@ -49,9 +49,9 @@ export function leadLinesTick(t: Team): void {
   }
 }
 
-const numIn = (f: string): number => { try { const x = readFileSync(bytes(f)).toString('latin1').split('\n')[0]!.split(/[ \t]/)[0]!; return /^[0-9]+$/.test(x) ? Number(x) : 0; } catch { return 0; } };
-const put = (f: string, text: string): void => { const i = f.lastIndexOf('/'); const tmp = `${f.slice(0, i)}/.tmp.${process.pid}.${f.slice(i + 1)}`; writeFileSync(bytes(tmp), Buffer.from(`${text}\n`, 'latin1')); renameSync(bytes(tmp), bytes(f)); };
-const hm = (at: number): string => { const d = new Date(at * 1000); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+export const numIn = (f: string): number => { try { const x = readFileSync(bytes(f)).toString('latin1').split('\n')[0]!.replace(/^[ \t]+/, '').split(/[ \t]/)[0]!; return /^[0-9]+$/.test(x) ? Number(x) : 0; } catch { return 0; } };
+export const put = (f: string, text: string): void => { const i = f.lastIndexOf('/'); const tmp = `${f.slice(0, i)}/.tmp.${process.pid}.${f.slice(i + 1)}`; writeFileSync(bytes(tmp), Buffer.from(`${text}\n`, 'latin1')); renameSync(bytes(tmp), bytes(f)); };
+export const hm = (at: number): string => { const d = new Date(at * 1000); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 // notices_tick: one watch at a time (the lock is a link to its holder's pid, made in one step), else two would each send
 export function noticesTick(t: Team): void {

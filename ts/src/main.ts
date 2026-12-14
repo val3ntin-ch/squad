@@ -15,6 +15,7 @@ import { merge, repairMerges } from './shell/merge.ts';
 import { queueWaiter } from './shell/queue.ts';
 import { mine, owner } from './shell/runtime.ts';
 import { intentsTick, leadLinesTick, noticesTick } from './shell/watch.ts';
+import { watchOnce } from './shell/look.ts';
 
 const USAGE = 'usage: squad state <task> | squad state --check [log] | squad state --diagram | squad state --seats';
 
@@ -118,6 +119,7 @@ const program = (argv: readonly string[]) => {
   if (cmd === '_repair') return Effect.gen(function* () { const { repo, t } = yield* team; repairMerges(t, repo); return ''; });
   // one tick of the watch, alone (the tests; the TypeScript watch runs them in bash's order, 048d2)
   if (cmd === '_tick' && rest[0] === 'intents') return Effect.gen(function* () { const { t } = yield* team; intentsTick(t); return ''; });
+  if (cmd === '_tick' && rest[0] === 'once') return Effect.gen(function* () { const { repo, t } = yield* team; return watchOnce(t, repo); });
   if (cmd === '_tick' && rest[0] === 'notices') return Effect.gen(function* () { const { t } = yield* team; noticesTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'lead-lines') return Effect.gen(function* () { const { t } = yield* team; leadLinesTick(t); return ''; });
   // bash is named only for a team of bash: a team of squad-ts is changed by squad-ts alone (decision 3)
