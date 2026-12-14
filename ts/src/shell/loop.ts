@@ -64,8 +64,8 @@ export const watch = (t: Team, repo: string, args: readonly string[], self: read
     const loads = (): boolean => { try { return parseConf(readFileSync(B(conf)).toString('latin1')).ok; } catch { return false; } };
     const parses = (): boolean => spawnSync(self[0]!, ['--check', program], { stdio: 'ignore' }).status === 0; // bash: bash -n
     if ((sum(program) !== prog0 && prog0 !== '' && parses()) || (sum(conf) !== conf0 && loads() && parses())) {
-      const r = spawnSync(self[0]!, [...self.slice(1), 'watch', ...args], { stdio: 'inherit' });
-      process.exit(r.status ?? 1);
+      // as bash's exec: this process becomes the new watch, so a long watch stays one process
+      process.execve!(self[0]!, [self[0]!, ...self.slice(1), 'watch', ...args], process.env as Record<string, string>);
     }
   }
 });

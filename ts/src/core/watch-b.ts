@@ -136,7 +136,7 @@ export const observeMarks = (text: string): number => (text === '' ? 0 : text.re
 
 // the work since a pass: dated events that are not the watch's or the observer's own lines
 export const observeWork = (log: readonly Line[]): number =>
-  log.filter((l) => l.date.includes(' ') && !/^(OBSERVE|IDLE|STALLED|ILLEGAL_TRANSITION|SEAT_[A-Z_]+)$/.test(l.event)).length;
+  log.filter((l) => !l.intent && l.date.includes(' ') && !/^(OBSERVE|IDLE|STALLED|ILLEGAL_TRANSITION|SEAT_[A-Z_]+)$/.test(l.event)).length;
 
 export interface Loss { readonly minutes: string; readonly key: string }
 // NOW.md's "Largest loss:" line: its minutes, and its key (the first time in it: when the loss started; else its words

@@ -60,6 +60,7 @@ test('the observer tick: squad-ts does what bash does', () => {
     'new marks: a pass': { log: `${open}${D} dev-a T-2 DISPATCH round=1\n${D} lead T-2 MERGE sha=abc\n`, files: done },
     'no new marks, 5 min: no pass': { log: open, files: done },
     '25 min and new work: a timed pass': { log: `${open}${D} dev-a T-1 DONE\n`, files: { ...done, '.last-pass': m(25) } },
+    '25 min, only a dispatch that died before its send: no new work': { log: `${open}${D} dev-a T-3 DISPATCH_QUEUED sending id=1-1 intent=dispatch\n${D} dev-a T-3 DISPATCH_FAILED id=1-1 intent=ended x\n`, files: { ...done, '.last-pass': m(25) } },
     '25 min, no new work: no pass': { log: open, files: { ...done, '.last-pass': m(25) } },
     'observe_minutes 30, 25 min: no pass': { log: `${open}${D} dev-a T-1 DONE\n`, files: { ...done, '.last-pass': m(25) }, conf: `${CONF}observe_minutes 30\n` },
     'a dispatch that failed closes its task': { log: `${open}${D} dev-a T-1 DISPATCH_FAILED busy\n`, files: done },

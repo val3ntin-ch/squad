@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 const CORE = join(import.meta.dirname, '../src/core');
 const IMPURE: [RegExp, string][] = [
-  [/from\s+'(?!\.\/)[^']*'/, 'an import from outside the core'],
+  [/^\s*(?:(?:import|export)\b.*\bfrom|\}\s*from|import)\s*['"](?!\.\/)/, 'an import from outside the core'], // also "..." quotes, and import 'x'
   [/import\(\s*'/, 'a dynamic import'],
   [/\brequire\(/, 'require'],
   [/\bDate\.now\(|\bnew Date\(|\bperformance\./, 'the clock'],
@@ -34,5 +34,6 @@ test('the core imports nothing impure', () => {
 });
 
 test('the check finds a wrong import and a clock read', () => {
-  assert.deepEqual(impure({ 'x.ts': "import { readFileSync } from 'node:fs';\nconst t = Date.now();\nimport { a } from './a.ts';\nconst m = 'end that process.';\n" }), ['x.ts:1: an import from outside the core', 'x.ts:2: the clock']);
+  assert.deepEqual(impure({ 'x.ts': "import { readFileSync } from 'node:fs';\nconst t = Date.now();\nimport { a } from './a.ts';\nconst m = 'end that process.';\nconst a = arg(l, 'from');\nimport { b } from \"effect\";\nimport 'node:os';\n" }),
+    ['x.ts:1: an import from outside the core', 'x.ts:2: the clock', 'x.ts:6: an import from outside the core', 'x.ts:7: an import from outside the core']);
 });

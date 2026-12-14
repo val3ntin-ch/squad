@@ -29,6 +29,9 @@ EOF
   printf '%s 2 dev-a DONE T-1\n[squad] dev-a DONE T-1\n' "$((now - 3000))" >"$root/repo/.team/observer/.notices/T-1.dev-a"
   printf '[squad] kept\n' >"$root/repo/.team/observer/.lead-lines/1765000001-1-1"
   echo "$((now - 2400))" >"$root/repo/.team/observer/.idle/dev-a"
+  mkdir -p "$root/repo/.team/seats/dev-a.pending"   # a queued request whose waiter is gone: the lead is told
+  printf 'squad-request 1\0dev-a\0T-4\0' >"$root/repo/.team/seats/dev-a.pending/21765000000000000000-999999-T-4"
+  echo "$(day 30) dev-a T-4 DISPATCH_QUEUED queue" >>"$root/repo/.team/events.log"
   ln -s squad-ts "$root/repo/.team/.runtime"
 }
 look() ( cd "$1/repo" && export PATH="$1/bin:$PATH" HOME="$1/home" MOCK_LOG="$1/log" MOCK_AGENTS="$agents" HERDR_ENV=1 NO_COLOR=1

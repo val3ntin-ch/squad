@@ -26,13 +26,18 @@ const localTime = (epoch: string): string | undefined => {
 export function lostRequestsTick(t: Team): void {
   const seats = `${t.teamDir}/seats`;
   mkdirSync(B(`${seats}/claims`), { recursive: true });
+  // a claim names its watch: one whose watch is gone (killed before it told) goes back, and this look tells it
+  for (const c of names(`${seats}/claims`)) {
+    const [p = '', dir = '', ...rest] = c.split('~');
+    if (rest.length > 0 && !alive(p)) { try { renameSync(B(`${seats}/claims/${c}`), B(`${seats}/${dir}/${rest.join('~')}`)); } catch { /* gone */ } }
+  }
   // bash's glob seats/*.pending/*: the full paths in byte order, no hidden names
   const files = names(seats).filter((s) => s.endsWith('.pending') && !s.startsWith('.') && isDir(`${seats}/${s}`))
-    .flatMap((s) => names(`${seats}/${s}`).filter((n) => !n.startsWith('.')).map((n) => ({ f: `${seats}/${s}/${n}`, n })));
-  for (const { f, n } of files) {
+    .flatMap((s) => names(`${seats}/${s}`).filter((n) => !n.startsWith('.')).map((n) => ({ f: `${seats}/${s}/${n}`, n, dir: s })));
+  for (const { f, n, dir } of files) {
     if (!isFile(f)) continue;
     if (alive(n.includes('-') ? n.split('-')[1]! : n)) continue; // cut -d- -f2: a name with no '-' is its own field
-    const c = `${seats}/claims/${n}`;
+    const c = `${seats}/claims/${process.pid}~${dir}~${n}`;
     try { renameSync(B(f), B(c)); } catch { continue; } // one watch tells
     let raw = '';
     try { raw = readFileSync(B(c)).toString('latin1'); } catch { /* as bash: read of nothing */ }

@@ -1,8 +1,10 @@
 // The hook's time (ticket 048d2): a seat runs `seat-hook` after every tool, so it must stay short. A throwaway team with
 // a 20,000-line log; each hook runs 50 times with real hook JSON; prints the median and p95 in ms of squad-ts and of
-// bash's squad. Exit 1 when the median of squad-ts's PostToolUse or Stop is over LIMIT_MS (100). Run it on an idle machine.
+// bash's squad. Stop writes the seat's background record; PermissionRequest reads the whole log (the seat's open task)
+// and writes the owner-wait record; PostToolUse then reads team.conf (a wait is open). Exit 1 when a median of squad-ts
+// is over LIMIT_MS (100), or when a hook did not do its work. Run it on an idle machine.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -39,9 +41,12 @@ function time(cmd: string[], cwd: string): { median: number; p95: number } {
 try {
   const tsRepo = team('ts', true), shRepo = team('sh', false);
   let over = false;
-  for (const ev of ['PostToolUse', 'Stop']) {
+  const did = (repo: string, f: string): boolean => existsSync(join(repo, '.team/seats', f));
+  for (const ev of ['Stop', 'PermissionRequest', 'PostToolUse']) {
     const a = time([process.execPath, ts, 'seat-hook', ev], tsRepo);
     const b = time(['bash', sh, 'seat-hook', ev], shRepo);
+    const want = { Stop: 'dev-a.background', PermissionRequest: 'dev-a.owner-wait', PostToolUse: '' }[ev]!;
+    if (want !== '' && !(did(tsRepo, want) && did(shRepo, want))) { console.log(`${ev}: no ${want}: the hook did not do its work`); over = true; }
     console.log(`${ev.padEnd(12)} squad-ts median ${a.median.toFixed(1)} ms, p95 ${a.p95.toFixed(1)} ms | bash median ${b.median.toFixed(1)} ms, p95 ${b.p95.toFixed(1)} ms`);
     if (a.median > LIMIT_MS) over = true;
   }
