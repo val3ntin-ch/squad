@@ -17,6 +17,7 @@ chmod +x "$root/bin/herdr"
 git init -q "$root/repo"
 printf 'seat lead claude lead\nseat dev-a claude dev\nseat dev-b claude dev\n' >"$root/repo/.team/team.conf"
 : >"$root/repo/.team/events.log"
+[ -n "${RACE_CMD:-}" ] || ln -s squad-ts "$root/repo/.team/.runtime"   # decision 3: squad-ts changes only its own team
 export PATH="$root/bin:$PATH" HOME="$root/home" MOCK_LOG="$root/log" SQUAD_MODEL_WAIT=0 SQUAD_DISPATCH_WAIT=5 SQUAD_DISPATCH_SINCE=0
 export MOCK_AGENTS='{"result":{"agents":[{"name":"dev-a","agent_status":"idle"},{"name":"dev-b","agent_status":"idle"},{"name":"lead","agent_status":"idle"}]}}'
 export MOCK_PANE_TEXT='✻ Working… (esc to interrupt)

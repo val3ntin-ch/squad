@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +33,7 @@ function team(seed: number): { root: string; repo: string; tester: boolean; slee
   mkdirSync(join(repo, '.team/reports'), { recursive: true });
   spawnSync('git', ['init', '-q', repo]);
   const tester = r() < 0.5;
+  symlinkSync('squad-ts', join(repo, '.team/.runtime')); // decision 3: a team of squad-ts
   writeFileSync(join(repo, '.team/team.conf'), `seat lead claude lead\nseat dev-a claude dev\nseat dev-b claude dev\n${tester ? 'seat qa claude tester\n' : ''}`);
   const log: string[] = [];
   if (r() < 0.5) log.push('2026-12-01 10:00:00 dev-b T-1 DISPATCH round=1');

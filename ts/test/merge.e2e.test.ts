@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BASH, D, TS, sh, team, type Team } from './mergeteam.ts';
+import { BASH, D, TS, sh, team, tsTeam, type Team } from './mergeteam.ts';
 
 interface Scenario { readonly name: string; readonly args?: readonly string[]; readonly before?: (t: Team) => void }
 
@@ -18,6 +18,7 @@ function run(prog: readonly string[], s: Scenario): Result {
   const t = team();
   try {
     s.before?.(t);
+    if (prog[0] === 'node') tsTeam(t);
     const log = join(t.repo, '.team/events.log');
     const before = readFileSync(log, 'latin1').length;
     const r = spawnSync(prog[0]!, [...prog.slice(1), 'merge', ...(s.args ?? ['CANDIDATE-1'])], { cwd: t.repo, env: t.env, encoding: 'latin1', timeout: 60_000 });
@@ -64,7 +65,7 @@ for (const s of SCENARIOS) {
 }
 
 test('merge: the candidate is promoted and squad-ts wrote its intent and ended it', () => {
-  const t = team();
+  const t = tsTeam(team());
   try {
     const r = spawnSync('node', [TS, 'merge', 'CANDIDATE-1'], { cwd: t.repo, env: t.env, encoding: 'latin1' });
     assert.equal(r.status, 0, r.stderr);

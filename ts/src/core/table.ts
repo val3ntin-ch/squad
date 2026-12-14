@@ -69,24 +69,135 @@ export const TASK_TABLE: readonly Row[] = [
   ...SEAT_FACTS.map((e) => row(ANY, `*:${e}`, '=')),
 ];
 
+// The table as one total map (architecture point 5): for every move and every state, the state after it. A cell is the
+// state the task moves to, '=' (it stays), or '!<state>' (the table does not allow it there: the fold follows the move
+// all the same, so one defect is reported once). A move missing here, or a row with a state missing, fails tsc. The
+// rows above stay bash's TASK_TABLE as written (guards, the diagram); a test checks that each cell follows from them.
+export type Move =
+  | 'dev:DISPATCH'
+  | 'dev:DONE'
+  | 'dev:BLOCKED'
+  | 'lead:CHANGES'
+  | 'reviewer:CHANGES'
+  | 'tester:FAIL'
+  | 'lead:APPROVE'
+  | 'lead:MERGE'
+  | 'lead:MERGE_CONFLICT'
+  | 'lead:WITHDRAWN'
+  | 'lead:REASSIGNED'
+  | '*:SENT_BACK'
+  | 'tester:DISPATCH'
+  | 'reviewer:DISPATCH'
+  | 'lead:DISPATCH'
+  | 'planner:DISPATCH'
+  | 'critic:DISPATCH'
+  | 'observer:DISPATCH'
+  | 'tester:CONTRACT'
+  | 'dev:CONTRACT_DEFERRED'
+  | 'tester:PASS'
+  | 'reviewer:APPROVE'
+  | 'reviewer:BLOCKED'
+  | 'tester:BLOCKED'
+  | '*:DISPATCH_QUEUED'
+  | '*:DISPATCH_FAILED'
+  | '*:DISPATCH_DROPPED'
+  | '*:DISPATCH_NOT_STARTED'
+  | '*:DISPATCH_LOST'
+  | 'lead:QUEUE_FIRST'
+  | 'tester:PASS_REFUSED'
+  | '*:ROUND_LIMIT'
+  | '*:SEEN'
+  | '*:STALLED'
+  | '*:HUNG'
+  | '*:FLAKE'
+  | '*:SEAT_STALLED'
+  | '*:SEAT_BLOCKED'
+  | '*:SEAT_DEAD'
+  | '*:SEAT_LOGIN'
+  | '*:SEAT_GONE'
+  | '*:SEAT_STOPPED'
+  | '*:SEAT_NO_OPTIONS'
+  | '*:SEAT_RESTART'
+  | '*:SEAT_RESTART_FAILED'
+  | '*:SEAT_RESTART_STOPPED'
+  | '*:HEAVY_START'
+  | '*:HEAVY_END'
+  | '*:HEAVY_WAIT'
+  | '*:HEAVY_STALE'
+  | '*:DECISION'
+  | '*:DEFECT'
+  | '*:ILLEGAL_TRANSITION';
+export type Cell = TaskState | '=' | `!${TaskState}`;
+type Cells = readonly [Cell, Cell, Cell, Cell, Cell, Cell, Cell, Cell]; // in the order of TASK_STATES
+
+//                                new          open         blocked      changes      objected     built        approved     merged
+export const MOVES: { readonly [M in Move]: Cells } = {
+  'dev:DISPATCH':                ['open',      'open',      'open',      'open',      'open',      'open',      'open',      '!open'],
+  'dev:DONE':                    ['!built',    'built',     'built',     'built',     'built',     'built',     'approved',  '!built'],
+  'dev:BLOCKED':                 ['blocked',   'blocked',   'blocked',   'blocked',   'blocked',   'blocked',   '!blocked',  '!blocked'],
+  'lead:CHANGES':                ['!changes',  '=',         '!changes',  'changes',   'changes',   'changes',   'changes',   '!changes'],
+  'reviewer:CHANGES':            ['!objected', '=',         '!objected', '=',         'objected',  'objected',  'objected',  '!objected'],
+  'tester:FAIL':                 ['!changes',  '!changes',  '!changes',  'changes',   'changes',   'changes',   'changes',   '!changes'],
+  'lead:APPROVE':                ['!approved', '!approved', '!approved', '!approved', 'approved',  'approved',  'approved',  '!approved'],
+  'lead:MERGE':                  ['!merged',   '!merged',   '!merged',   '!merged',   '!merged',   '!merged',   'merged',    '!merged'],
+  'lead:MERGE_CONFLICT':         ['!approved', '!approved', '!approved', '!approved', '!approved', '!approved', 'approved',  '!approved'],
+  'lead:WITHDRAWN':              ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  'lead:REASSIGNED':             ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:SENT_BACK':                 ['!changes',  '=',         '=',         'changes',   'changes',   'changes',   'changes',   '!changes'],
+  'tester:DISPATCH':             ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  'reviewer:DISPATCH':           ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  'lead:DISPATCH':               ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  'planner:DISPATCH':            ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  'critic:DISPATCH':             ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  'observer:DISPATCH':           ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  'tester:CONTRACT':             ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  'dev:CONTRACT_DEFERRED':       ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  'tester:PASS':                 ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  'reviewer:APPROVE':            ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  'reviewer:BLOCKED':            ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  'tester:BLOCKED':              ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:DISPATCH_QUEUED':           ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:DISPATCH_FAILED':           ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:DISPATCH_DROPPED':          ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:DISPATCH_NOT_STARTED':      ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:DISPATCH_LOST':             ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  'lead:QUEUE_FIRST':            ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  'tester:PASS_REFUSED':         ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:ROUND_LIMIT':               ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:SEEN':                      ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:STALLED':                   ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:HUNG':                      ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:FLAKE':                     ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:SEAT_STALLED':              ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:SEAT_BLOCKED':              ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:SEAT_DEAD':                 ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:SEAT_LOGIN':                ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:SEAT_GONE':                 ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:SEAT_STOPPED':              ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:SEAT_NO_OPTIONS':           ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:SEAT_RESTART':              ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:SEAT_RESTART_FAILED':       ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:SEAT_RESTART_STOPPED':      ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:HEAVY_START':               ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:HEAVY_END':                 ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:HEAVY_WAIT':                ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:HEAVY_STALE':               ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:DECISION':                  ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:DEFECT':                    ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:ILLEGAL_TRANSITION':        ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+};
+const MOVE_SET: ReadonlySet<string> = new Set(Object.keys(MOVES));
+const COLUMN = new Map<string, number>(TASK_STATES.map((s, i) => [s, i]));
+
 export type Verdict = '' | 'illegal' | 'unknown';
 
 // The fold of LEDGER_FOLD: step() moves a task's state for one event and says whether the table allows it.
 export class Fold {
   readonly state = new Map<string, string>();
-  private readonly rows = new Map<string, Row[]>();
-  private readonly known = new Set<string>();
+  private readonly known = new Set<string>(TASK_TABLE.map((r) => r.event));
   private readonly queued = new Map<string, boolean>();
   private readonly was = new Map<string, string>();
   private readonly by = new Map<string, string>();
-
-  constructor() {
-    for (const r of TASK_TABLE) {
-      const k = `${r.role}:${r.event}`;
-      this.known.add(r.event);
-      this.rows.set(k, [...(this.rows.get(k) ?? []), r]);
-    }
-  }
 
   step(task: string, role: string, seat: string, event: string): Verdict {
     const cur = this.state.get(task) ?? 'new';
@@ -102,20 +213,17 @@ export class Fold {
       this.state.set(task, this.was.get(task) ?? '');
       this.by.set(task, '');
     }
-    let first: string = '';
-    for (const who of [role, '*']) {
-      const rs = this.rows.get(`${who}:${event}`);
-      if (!rs) continue;
-      for (const [j, r] of rs.entries()) {
-        if (r.from === '*' || r.from.includes(cur as TaskState)) {
-          if (r.to !== '=') this.move(task, r.to, event);
-          return '';
-        }
-        if (j === 0) first = r.to;
-      }
-    }
-    if (first !== '' && first !== '=') this.move(task, first, event); // follow what happened, so one defect is reported once
-    return 'illegal';
+    // the move of the seat's role, else the move of any role; a known event that neither names is not allowed and moves nothing
+    const move = MOVE_SET.has(`${role}:${event}`) ? `${role}:${event}` : MOVE_SET.has(`*:${event}`) ? `*:${event}` : undefined;
+    if (move === undefined) return 'illegal';
+    const cells = MOVES[move as Move];
+    const col = COLUMN.get(cur);
+    // no state of the table (bash's empty state): only a move that every state allows is allowed; else it follows the move
+    const cell: Cell = col !== undefined ? cells[col]! : cells.every((c) => c === cells[0]) ? cells[0] : `!${cells[0].replace(/^!/, '')}` as Cell;
+    const ok = !cell.startsWith('!');
+    const to = ok ? cell : cell.slice(1);
+    if (to !== '=') this.move(task, to, event);
+    return ok ? '' : 'illegal';
   }
 
   private move(task: string, to: string, event: string): void {

@@ -664,7 +664,7 @@ cp .team/PLAN.md "$tmp/plan.keep"; rm -f .team/PLAN.md
 sed -i.bak 's/^plan required/plan optional/' .team/team.conf; rm -f .team/team.conf.bak   # 042: a team from before the planner has plan optional
 sha() { { shasum -a 256 "$1" 2>/dev/null || sha256sum "$1"; } | cut -d' ' -f1; }
 # the owner types APPROVE at a terminal: the tests give the command a pseudo-terminal
-approve() { if script --version 2>/dev/null | grep -q util-linux; then (sleep 2; printf 'APPROVE\n'; sleep 2) | script -qec "$squad plan --approve" /dev/null; else (sleep 2; printf 'APPROVE\n'; sleep 2) | script -q /dev/null "$squad" plan --approve; fi; }
+approve() { if grep -q util-linux < <(script --version 2>/dev/null); then (sleep 2; printf 'APPROVE\n'; sleep 2) | script -qec "$squad plan --approve" /dev/null; else (sleep 2; printf 'APPROVE\n'; sleep 2) | script -q /dev/null "$squad" plan --approve; fi; }
 check "a team without a PLAN.md (started before the planner) goes on: the gate asks only for feature plans" sh -c "! '$squad' dispatch dev-a T-779 2>&1 | grep -q 'approves the plan'"
 check "a goal that starts with F- stays a goal" sh -c "rm -f .team/PLAN.md; '$squad' plan 'F-35 flight sim' >/dev/null && grep -qx '# Plan: F-35 flight sim' .team/PLAN.md"
 check "a feature id with more than F-<number> never becomes a path" sh -c "! '$squad' plan --check 'F-1/../x' 2>&1 | grep -q 'F-1/../x'"
@@ -1392,7 +1392,7 @@ mkdir -p "$tmp/fresh017" && cd "$tmp/fresh017" && git init -q && git commit -q -
 check "017: a new team without events.log shows the whole report" sh -c "printf q | '$squad' report --live 2>/dev/null | grep -q EVENTS"
 check "017: a new team does not show 'your feedback open: 0'" sh -c "! printf q | '$squad' report --live 2>/dev/null | grep -q 'feedback open: 0'"
 cd "$tmp/proj4"
-tty_report() { if script --version 2>/dev/null | grep -q util-linux; then printf q | script -qec "$squad report --live" /dev/null; else printf q | script -q /dev/null "$squad" report --live; fi; }
+tty_report() { if grep -q util-linux < <(script --version 2>/dev/null); then printf q | script -qec "$squad report --live" /dev/null; else printf q | script -q /dev/null "$squad" report --live; fi; }
 col=$(tty_report 2>/dev/null || true); plain=$(NO_COLOR=1 tty_report 2>/dev/null || true)
 check "017: in a terminal the report is in colour" grep -q $'\033\\[38;2' <<<"$col"
 check "017: NO_COLOR turns the colour off" sh -c "printf '%s' \"\$1\" | grep -q EVENTS && ! printf '%s' \"\$1\" | grep -q \"\$(printf '\\033')\"" _ "$plain"
@@ -1650,7 +1650,7 @@ rdy=$(printf 'Claude Code\n❯ ')   # the seat's pane: its empty prompt, no dial
 bare1() { MOCK_AGENTS=$a_bare MOCK_AGENTS_GONE=$a_gone MOCK_CMDLINE="claude --resume 1234" MOCK_PANE_TEXT=${1:-$rdy} SQUAD_EXIT_WAIT=3 watch1; }   # dev-b: idle, without options
 untouched() { ! grep -qE "agent (prompt|start|send-keys) $1|pane run " "$MOCK_LOG"; }   # <seat>: squad typed nothing into its pane
 # seat_restart off (the default; the owner, 21 Nov 2026): the watch ends and starts no seat: it logs the case and tells the owner
-no_typing() { ! grep -qE 'agent (start|send-keys) |pane run ' "$MOCK_LOG" && ! grep 'agent prompt ' "$MOCK_LOG" | grep -qv 'agent prompt lead \[squad\] '; }   # only squad's notices to the lead
+no_typing() { ! grep -qE 'agent (start|send-keys) |pane run ' "$MOCK_LOG" && ! grep -qv 'agent prompt lead \[squad\] ' < <(grep 'agent prompt ' "$MOCK_LOG"); }   # only squad's notices to the lead
 reset_log; MOCK_AGENTS=$a_dead watch1; MOCK_AGENTS=$a_dead watch1
 check "seat_restart off (the default): a seat that is gone with a task open is not started, and nothing is typed into any seat" no_typing
 check "seat_restart off: the owner is told once what to do" test "$(grep -c 'notification show squad: dev-a is gone (T-500) --body dev-a is gone: run squad up. --sound request' "$MOCK_LOG")" = 1
@@ -1962,7 +1962,7 @@ sleep 3; rm -f "$tmp/state"
 # the same seat gets no STALLED and no IDLE alarm
 agents_c='{"result":{"agents":[{"name":"dev-c","agent_status":"idle"},{"name":"lead","agent_status":"working"}]}}'
 printf '%s dev-c T-923 DISPATCH round=1\n' "$(now)" >>.team/events.log
-stall24() { rm -rf .team/observer/.alerted; mkdir -p .team/observer/.seen; echo $(( $(date +%s) - 3600 )) >.team/observer/.seen/dev-c; MOCK_AGENTS="$agents_c" "$squad" watch --once 2>/dev/null | grep -q 'dev-c ○ stalled'; }
+stall24() { rm -rf .team/observer/.alerted; mkdir -p .team/observer/.seen; echo $(( $(date +%s) - 3600 )) >.team/observer/.seen/dev-c; local o; o=$(MOCK_AGENTS="$agents_c" "$squad" watch --once 2>/dev/null) || return 1; grep -q 'dev-c ○ stalled' <<<"$o"; }   # the watch ends before the next check
 : >"$HV/queue/999999999991-$$-dev-c@proj4"
 check "024: a seat that waits in the heavy lock queue is not stalled" refuses stall24
 : >"$HV/queue/999999999992-999999-dev-c@proj4"; rm -f "$HV/queue/999999999991-$$-dev-c@proj4"
@@ -2866,14 +2866,14 @@ tick30; tick30
 check "030: and the next tick sends the newer text, once" sh -c "[ \$(grep -c 'agent prompt lead \[squad\] rev finished T-4: CHANGES (the newer report)' '$MOCK_LOG') = 1 ] && test ! -e $N30/.unsent-T-4.rev"
 rm -f "$N30"/T-4.rev "$N30"/.*-T-4.rev
 # seat_mcp: a Claude seat that starts with no MCP server (the options are checked on the real CLI by hand: ticket 030)
-mcp30() { grep "^herdr agent start $1 " "$MOCK_LOG" | grep -qF -- " --strict-mcp-config --mcp-config $tmp/t30/.team/seats/no-mcp.json --settings "; }   # <seat>: it starts with squad's empty MCP list
+mcp30() { grep -qF -- " --strict-mcp-config --mcp-config $tmp/t30/.team/seats/no-mcp.json --settings " < <(grep "^herdr agent start $1 " "$MOCK_LOG"); }   # <seat>: it starts with squad's empty MCP list
 up30() { cp "$tmp/conf30" .team/team.conf; printf '%s\n' "$1" >>.team/team.conf; reset_log; "$squad" up >/dev/null 2>&1; }       # <a seat_mcp line>
 up30 'seat_mcp none' || true
-check "030: seat_mcp none: every Claude seat starts with --strict-mcp-config and squad's --mcp-config file" sh -c "$(declare -f mcp30); MOCK_LOG='$MOCK_LOG' tmp='$tmp'; mcp30 lead && mcp30 dev-a && mcp30 dev-b && mcp30 tester"
+check "030: seat_mcp none: every Claude seat starts with --strict-mcp-config and squad's --mcp-config file" bash -c "$(declare -f mcp30); MOCK_LOG='$MOCK_LOG' tmp='$tmp'; mcp30 lead && mcp30 dev-a && mcp30 dev-b && mcp30 tester"
 check "030: the file that --mcp-config names holds an empty server list" jq -e '.mcpServers == {}' .team/seats/no-mcp.json
 check "030: a Codex seat is not changed by seat_mcp" sh -c "grep -q '^herdr agent start rev ' '$MOCK_LOG' && ! grep '^herdr agent start rev ' '$MOCK_LOG' | grep -q -- 'mcp-config'"
 up30 'seat_mcp none tester dev-b' || true
-check "030: seat_mcp none <seats>: only the named seats start with no MCP server" sh -c "$(declare -f mcp30); MOCK_LOG='$MOCK_LOG' tmp='$tmp'; mcp30 tester && mcp30 dev-b && ! mcp30 lead && ! mcp30 dev-a && [ \$(grep -c -- '--strict-mcp-config' '$MOCK_LOG') = 2 ]"
+check "030: seat_mcp none <seats>: only the named seats start with no MCP server" bash -c "$(declare -f mcp30); MOCK_LOG='$MOCK_LOG' tmp='$tmp'; mcp30 tester && mcp30 dev-b && ! mcp30 lead && ! mcp30 dev-a && [ \$(grep -c -- '--strict-mcp-config' '$MOCK_LOG') = 2 ]"
 up30 'seat_mcp inherit' || true
 check "030: seat_mcp inherit starts every seat as before" sh -c "grep -q '^herdr agent start dev-a ' '$MOCK_LOG' && ! grep -q -- 'mcp-config' '$MOCK_LOG'"
 check "030: seat_mcp with another word is refused" refuses up30 'seat_mcp off'
@@ -3345,7 +3345,7 @@ check "038 (review): the refusal says what to do with an old PASS" sh -c "'$squa
 e38 rev T-385 CHANGES head=a; e38 rev T-385 CHANGES head=a; e38 dev-a T-385 DONE x; printf 'x\n' >.team/reports/T-385-contract.md
 MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=3 "$squad" dispatch dev-a T-385 >/dev/null 2>&1 || true
 check "038 (verifier): a PASS with no commit in its report says so to the tester" grep -q 'names no commit of T-382.*Tested: task/T-382 @' "$tmp/o38"
-form38() { printf '%s\n' "$1" | cat - "$tmp/r382b" >.team/reports/T-382-test.md; "$squad" "done" tester T-382 PASS >"$tmp/o38" 2>&1 || true; tail -1 .team/events.log | grep -q " tester T-382 PASS .*head=$2"; }   # <the Tested line> <commit>
+form38() { printf '%s\n' "$1" | cat - "$tmp/r382b" >.team/reports/T-382-test.md; "$squad" "done" tester T-382 PASS >"$tmp/o38" 2>&1 || true; grep -q " tester T-382 PASS .*head=$2" < <(tail -1 .team/events.log); }   # <the Tested line> <commit>
 grep -v 'Tested:' "$tmp/r382" >"$tmp/r382b"; s38=$(git rev-parse --short "$old38"); new38=$(git rev-parse task/T-382)
 for k in "**Tested:** task/T-382 @ $s38" "Tested: \`task/T-382\` @ \`$s38\`" "Tested: task/T-382 at $s38 (clean)" "Tested: task/T-382@$s38" "Tested: T-382 @ $s38"; do check "038 (verifier): the commit is read from: $k" form38 "$k" "$old38"; done
 check "038 (verifier): an old commit is named back to the tester" grep -q "(T-382-test.md) names commit ${old38:0:7}, and ${new38:0:7} is the newest" "$tmp/o38"
@@ -3668,7 +3668,7 @@ e45 dev-a T-462 DISPATCH round=1; rm -rf .team/observer/.alerted .team/seats/dev
 check "045: an event's text stays as it was, and its state is kept" sh -c "grep -q ' dev-a T-462 SEAT_DEAD\$' .team/events.log && grep -q '^stopped ' .team/seats/dev-a.state"
 # the one sender: the only 'agent prompt' and 'agent send-keys' of bin/squad are in seat_send and seat_press, and these ask first
 raw45() { awk '/^[a-z_0-9]+\(\) *\{/ { fn = $1; sub(/\(.*/, "", fn) } /^}/ { fn = "" } /agent +["\047]?(prompt|send-keys|send)([^a-z-]|$)/ && fn != "seat_send" && fn != "seat_press" { print NR }' "$1"; }
-asks45() { local f; for f in seat_send seat_press; do sed -n "/^$f() {/,/^}/p" "$1" | awk '/seat_may_type/ { a = 1 } /agent (prompt|send-keys)/ { exit !a }' || return 1; sed -n "/^$f() {/,/^}/p" "$1" | grep -q 'agent ' || return 1; done; }
+asks45() { local f; for f in seat_send seat_press; do sed -n "/^$f() {/,/^}/p" "$1" | awk '/seat_may_type/ { a = 1 } /agent (prompt|send-keys)/ { exit !a }' || return 1; grep -q 'agent ' < <(sed -n "/^$f() {/,/^}/p" "$1") || return 1; done; }
 check "045: squad types into a seat only in seat_send and seat_press" test -z "$(raw45 "$here/../bin/squad")"
 check "045: and both ask seat_may_type first" asks45 "$here/../bin/squad"
 { cat "$here/../bin/squad"; printf '%s\n' 'x() {' '  herdr_team agent prompt "$1" hi' '}' 'herdr agent send-keys dev-a Enter'; } >"$tmp/raw45"
@@ -4267,6 +4267,39 @@ MOCK_ON_PROMPT=$(hold50 tester g1) sq50 dispatch tester T-5023 >/dev/null 2>&1 &
 line50 ' tester T-5023 .*intent=dispatch' || true; SQUAD_CONTRACT_DEFERRED=1 sq50 dispatch dev-c T-5023 >"$tmp/o50" 2>&1 || true; : >"$H50/g1"; wait "$p50" || true
 check "050b (audit 2): a test that is being sent is no contract: the lead is told" grep -q 'the contract for T-5023 could not be sent' "$tmp/o50"
 unset H50 WAIT50
+# ---- 048 decision 3: bash changes no team of squad-ts (.team/.runtime -> squad-ts), and none with an unknown mark ----
+r48="$tmp/rt48"; mkdir -p "$r48/.team/tasks"; git -C "$r48" init -q
+printf 'seat lead claude lead\nseat dev-a claude dev\n' >"$r48/.team/team.conf"
+printf '2026-12-01 10:00:00 dev-a T-1 DISPATCH round=1\n' >"$r48/.team/events.log"
+snap48() { (cd "$r48" && find .team -print | LC_ALL=C sort | while IFS= read -r f; do if [ -L "$f" ]; then echo "$f -> $(readlink "$f")"; elif [ -f "$f" ]; then echo "$f $(cksum <"$f")"; else echo "$f"; fi; done; git for-each-ref) }
+no48() { # <why: a pattern of the message> <command...>: exit 1 with that message, the team and git as before, no call to herdr
+  local why=$1 b rc=0; shift; b=$(snap48); reset_log
+  (cd "$r48" && HERDR_ENV=1 "$squad" "$@") </dev/null >"$tmp/o48" 2>&1 || rc=$?
+  [ "$rc" = 1 ] && grep -q "$why" "$tmp/o48" && [ "$(snap48)" = "$b" ] && [ ! -s "$MOCK_LOG" ]
+}
+ln -s squad-ts "$r48/.team/.runtime"
+for c48 in "dispatch dev-a T-2" "done dev-a T-1 DONE" "done lead T-1 WITHDRAWN" "merge CANDIDATE-1" "candidate CANDIDATE-1 T-1" "queue" "watch --once" "up" "down" "clean" "plan x" "update-conf" "tokens" "metrics --no-tokens --csv .team/events.log"; do
+  # shellcheck disable=SC2086
+  check "048 decision 3: bash refuses '$c48' on a team of squad-ts and changes nothing" no48 'this team runs on squad-ts' $c48
+done
+hook48() { # <hook json> <command...>: a hook of a seat of this team; it always exits 0, and here changes nothing
+  local j=$1 b; shift; b=$(snap48); reset_log
+  (cd "$r48" && printf '%s' "$j" | HERDR_ENV=1 TEAM_ROLE=dev-a "$squad" "$@") >/dev/null 2>&1 || return 1
+  [ "$(snap48)" = "$b" ] && [ ! -s "$MOCK_LOG" ]
+}
+check "048 decision 3: the Stop hook of bash changes nothing on a team of squad-ts" hook48 '{"background_tasks":[]}' seat-hook Stop
+check "048 decision 3: the session hook of bash changes nothing on a team of squad-ts" hook48 '{"session_id":"s1","source":"startup"}' session-id dev-a
+for c48 in status doctor; do
+  check "048 decision 3: bash reads a team of squad-ts ($c48) and changes nothing" sh -c "b=\$(cd '$tmp' && $(declare -f snap48); r48='$r48'; snap48); (cd '$r48' && HERDR_ENV=1 '$squad' $c48) </dev/null >/dev/null 2>&1 && [ \"\$(r48='$r48'; $(declare -f snap48); snap48)\" = \"\$b\" ]"
+done
+check "048 decision 3: bash reads a team of squad-ts (state)" sh -c "cd '$r48' && '$squad' state T-1 | grep -qx 'state open'"
+check "048 decision 3: bash checks the log of a team of squad-ts (state --check)" sh -c "cd '$r48' && '$squad' state --check"
+rm "$r48/.team/.runtime"; ln -s squad-x "$r48/.team/.runtime"
+check "048 decision 3: a mark that names another program: bash changes nothing" no48 'names no program that squad knows' dispatch dev-a T-2
+rm "$r48/.team/.runtime"; printf 'squad-ts\n' >"$r48/.team/.runtime"
+check "048 decision 3: a plain file as the mark: bash changes nothing" no48 'names no program that squad knows' 'done' dev-a T-1 DONE
+rm "$r48/.team/.runtime"
+check "048 decision 3: with no mark the team is bash's: done works" sh -c "cd '$r48' && '$squad' done dev-a T-1 DONE >/dev/null 2>&1 && grep -q ' dev-a T-1 DONE' .team/events.log"
 # ---- 050a: bin/squad is the join of src/ ----
 check "050a: bin/squad is the join of src/" "$here/../build.sh" --check
 mkdir -p "$tmp/j50/bin"; cp -R "$here/../src" "$here/../build.sh" "$tmp/j50/"; cp "$here/../bin/squad" "$tmp/j50/bin/"

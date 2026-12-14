@@ -9,7 +9,9 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TS, sh, team } from './mergeteam.ts';
+import { TS, sh, team as bashTeam, tsTeam } from './mergeteam.ts';
+
+const team = () => tsTeam(bashTeam());
 
 const keptLines = (t: { repo: string }) => { const d = join(t.repo, '.team/observer/.lead-lines'); return existsSync(d) ? readdirSync(d).map((f) => readFileSync(join(d, f), 'latin1')).join('') : ''; };
 const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'latin1' }).stdout.trim();
