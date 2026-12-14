@@ -16,6 +16,7 @@ import { queueWaiter } from './shell/queue.ts';
 import { mine, owner } from './shell/runtime.ts';
 import { intentsTick, leadLinesTick, noticesTick } from './shell/watch.ts';
 import { watchOnce } from './shell/look.ts';
+import { nightlyTick, observeTick, ownerWaitTick } from './shell/watch-b.ts';
 
 const USAGE = 'usage: squad state <task> | squad state --check [log] | squad state --diagram | squad state --seats';
 
@@ -121,6 +122,9 @@ const program = (argv: readonly string[]) => {
   if (cmd === '_tick' && rest[0] === 'intents') return Effect.gen(function* () { const { t } = yield* team; intentsTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'once') return Effect.gen(function* () { const { repo, t } = yield* team; return watchOnce(t, repo); });
   if (cmd === '_tick' && rest[0] === 'notices') return Effect.gen(function* () { const { t } = yield* team; noticesTick(t); return ''; });
+  if (cmd === '_tick' && rest[0] === 'owner-wait') return Effect.gen(function* () { const { t } = yield* team; ownerWaitTick(t); return ''; });
+  if (cmd === '_tick' && rest[0] === 'nightly') return Effect.gen(function* () { const { t } = yield* team; nightlyTick(t); return ''; });
+  if (cmd === '_tick' && rest[0] === 'observe') return Effect.gen(function* () { const { t } = yield* team; observeTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'lead-lines') return Effect.gen(function* () { const { t } = yield* team; leadLinesTick(t); return ''; });
   // bash is named only for a team of bash: a team of squad-ts is changed by squad-ts alone (decision 3)
   return Effect.gen(function* () {
