@@ -2,11 +2,14 @@
 import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { candidateTasks, clip, lostDelivered, lostText, planState, queuedBefore, roundOf, seatFollow, seatPhase, taskTitle, tasksDone } from '../core/watch-a.ts';
-import { herdr } from './herdr.ts';
+import { seatState, limitNow } from '../core/seat.ts';
+import { candidateTasks, clip, lastTeamEvent, limitShown, lostDelivered, lostText, planState, queuedBefore, resetsText, roundOf, seatFollow, seatPhase, taskTitle, tasksDone, waitingForLead, weekPercent } from '../core/watch-a.ts';
+import { ownerAlert, ownerAlertEnd, vNotify } from './alert.ts';
+import { agentList, herdr } from './herdr.ts';
+import { usageClaude } from './usage.ts';
 import { logEvent, readLines } from './ledger.ts';
 import { requestKind, tellLead, withdrawnWhy } from './queue.ts';
-import { CLOCK, nowS, type Team } from './seat.ts';
+import { CLOCK, SEAT_NOW, nowS, seatPress, seatSend, sleep, type Team } from './seat.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const names = (d: string): string[] => { try { return (readdirSync(B(d)) as unknown as Buffer[]).map((b) => b.toString('latin1')).sort((a, b) => Buffer.compare(B(a), B(b))); } catch { return []; } };
@@ -145,7 +148,7 @@ export function uiSyncTick(t: Team): void {
   }
   // the team's header under its workspace: progress, the lock, and how many seats need the owner
   const { merged, total } = tasksDone(tasks ?? '');
-  const heavy = `${env('SQUAD_HEAVY_DIR') || `${env('XDG_CACHE_HOME') || `${env('HOME')}/.cache`}/squad/heavy`}/lock`;
+  const heavy = heavyLock();
   let lock = 'free';
   try {
     const f = (readlinkSync(B(heavy), { encoding: 'buffer' }) as Buffer).toString('latin1').split('\n')[0]!.split(':');
@@ -170,3 +173,80 @@ export function uiSyncTick(t: Team): void {
   try { mkdirSync(B(`${env('HOME')}/.config/squad/teams`), { recursive: true }); writeFileSync(B(`${env('HOME')}/.config/squad/teams/${session}`), B(`${t.teamDir}\n`)); } catch { /* as bash: || true */ }
 }
 
+const touch = (p: string): void => writeFileSync(B(p), '');
+const seatWhy = (): string => (SEAT_NOW === 'dialog' ? 'shows a dialog' : SEAT_NOW === 'limit' ? 'is at its usage limit' : SEAT_NOW === 'unknown' ? 'could not be reached (unknown)' : `is ${SEAT_NOW}`);
+const limitNowIO = (t: Team, seat: string): boolean => limitNow(readOr(`${t.teamDir}/seats/${seat}.limit`), nowS(), CLOCK);
+const anyWorking = (agents: string): boolean => {
+  try { const j = JSON.parse(utf8(agents)) as { result: { agents: { agent_status?: unknown }[] } }; return j.result.agents.some((a) => a?.agent_status === 'working'); } catch { return false; }
+};
+const heavyHeld = (): boolean => { try { return readlinkSync(B(heavyLock())).length > 0; } catch { return false; } };
+const heavyLock = (): string => `${env('SQUAD_HEAVY_DIR') || `${env('XDG_CACHE_HOME') || `${env('HOME')}/.cache`}/squad/heavy`}/lock`;
+const today = (): string => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
+// the last 15 lines of a screen, as $(... | tail -15)
+const tail15 = (out: string): string => { const l = out.split('\n'); if (out.endsWith('\n')) l.pop(); return l.slice(-15).join('\n').replace(/\n+$/, ''); };
+
+// watchdog_tick, its own parts: 1. a stall, 2. a seat at its usage limit, 3. Claude's week at 80 %. The watch loop runs
+// the other ticks that bash's watchdog_tick ends with.
+export function watchdogTick(t: Team): void {
+  const mk = `${t.teamDir}/observer/.watchdog`, repo = t.teamDir.replace(/\/\.team$/, '');
+  mkdirSync(B(mk), { recursive: true });
+  const now = nowS(), stallMin = Number(t.conf.settings.get('stall_alert_minutes') ?? '30'), fallback = t.conf.settings.get('limit_fallback') ?? '';
+  const log = readLines(t.teamDir);
+  const lastev = lastTeamEvent(log);
+  let last: number | undefined, agents: string | undefined;
+  if (lastev !== '') {
+    last = CLOCK.epoch(lastev) ?? now;
+    agents = agentList(t.teamDir);
+    const min = Math.trunc((now - last) / 60);
+    if (min >= stallMin && !heavyHeld() && !existsSync(B(`${t.teamDir}/owner-wait`)) && !anyWorking(agents)) {
+      const wait = waitingForLead(log), key = `${mk}/stall-${last}`;
+      if (wait !== '' && !existsSync(B(key))) {
+        if (!existsSync(B(`${key}.logged`))) { touch(`${key}.logged`); event(t, t.conf.lead, '-', 'STALLED', `no event for ${min} min while waiting: ${wait}`); }
+        // a lead that shows a dialog gets the line at a later tick (the owner is told below at once)
+        if (tellLead(t, `[squad] No event for ${min} min, and these wait for you: ${wait}. Read their newest report or review and act (dispatch the next round, merge, or put it in a candidate). (Notification: first finish what you were doing.)`)) touch(key);
+      }
+      if (wait !== '') ownerAlert(t, `stall-${last}`, `squad: ${repo.slice(repo.lastIndexOf('/') + 1)} stalled`, `No event for ${min} min; waiting for the lead: ${wait}`);
+    }
+  }
+  // the alert ends when the newest event changes, not when the condition is false for one tick (the lead works for a minute)
+  for (const n of names(mk)) if (n.startsWith('held-stall-') && n !== `held-stall-${last ?? ''}`) rmSync(B(`${mk}/${n}`), { force: true });
+  agents ??= agentList(t.teamDir);
+  for (const s of t.conf.seats) {
+    const st = seatState(agents, s.name);
+    if (st === 'off' || st === 'working') { ownerAlertEnd(t, `limit-${s.name}`); continue; } // a seat at work is not stopped (its screen may only show the words)
+    const r = herdr(t.teamDir, ['agent', 'read', s.name, '--source', 'visible']);
+    if (!r.ok) continue; // no read: decide nothing
+    const text = tail15(r.out);
+    if (!limitShown(text) && !limitNowIO(t, s.name)) { // the hook's report counts whatever the screen shows
+      rmSync(B(`${mk}/limit-${s.name}`), { force: true }); rmSync(B(`${mk}/fallback-${s.name}`), { force: true }); ownerAlertEnd(t, `limit-${s.name}`); continue;
+    }
+    const resets = resetsText(text) || 'usage limit', title = `squad: ${s.name} at its usage limit`, claude = fallback !== '' && s.kind === 'claude';
+    if (!existsSync(B(`${mk}/limit-${s.name}`))) { touch(`${mk}/limit-${s.name}`); event(t, s.name, '-', 'LIMIT', resets); }
+    if (!claude) ownerAlert(t, `limit-${s.name}`, title, `${resets}. It waits for you: answer its pane, or set limit_fallback <model> in team.conf.`);
+    if (claude && !existsSync(B(`${mk}/fallback-${s.name}`))) {
+      const rc = seatPress(t, 'escape', s.name, 'Escape');
+      if (rc === 0) {
+        sleep(Number(env('SQUAD_MODEL_WAIT') || '2'));
+        const lf = `${t.teamDir}/seats/${s.name}.limit`, w = (readOr(lf) ?? '').replace(/\n+$/, ''); // it goes on with another model
+        rmSync(B(lf), { force: true });
+        if (seatSend(t, 'command', s.name, `/model ${fallback}`) === 0) {
+          touch(`${mk}/fallback-${s.name}`);
+          event(t, s.name, '-', 'FALLBACK', `model=${fallback}`);
+          vNotify(t, title, `${resets}; switched to ${fallback} (limit_fallback in team.conf). Set it back after the reset.`);
+        } else {
+          if (w !== '') writeFileSync(B(lf), B(`${w}\n`));
+          vNotify(t, title, `${resets}; the switch to ${fallback} did not go through (${SEAT_NOW}); squad tries again.`);
+        }
+      } else { // a dialog gets no key and no /model (squad never answers one): the owner is told, with the state
+        ownerAlert(t, `limit-${s.name}`, title, `${resets}. squad did not switch it to ${fallback}: ${rc === 2 ? `it ${seatWhy()}` : 'herdr refused the key'}. Answer its pane.`);
+      }
+    } else if (claude && existsSync(B(`${mk}/fallback-${s.name}`)) && limitNowIO(t, s.name)) {
+      ownerAlert(t, `limit-${s.name}`, title, `${resets}. It is on ${fallback} already: answer its pane.`);
+    }
+  }
+  const p7 = weekPercent(usageClaude(), now), week = `${mk}/week-${today()}`;
+  if (/^-?[0-9]+$/.test(p7) && Number(p7) >= 80 && !existsSync(B(week))) {
+    touch(week);
+    vNotify(t, `squad: Claude week at ${p7} %`, `The 7-day Claude usage is at ${p7} %. Consider limit_fallback in team.conf before a seat stops.`);
+  }
+}

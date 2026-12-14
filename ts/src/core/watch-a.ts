@@ -118,3 +118,40 @@ export function roundOf(log: readonly Line[], task: string): string {
   return n;
 }
 
+const NOT_TEAM_WORK = /^(IDLE|OBSERVE|STALLED|NOTIFY_NOT_SHOWN|NIGHTLY|ILLEGAL_TRANSITION)$/;
+// watchdog_tick: the date of the team's newest own event (the observer's and squad's own notes are no work)
+export function lastTeamEvent(log: readonly Line[]): string {
+  let d = '';
+  for (const l of log) if (l.date.includes(' ') && l.seat !== 'observer' && !NOT_TEAM_WORK.test(l.event) && !l.event.startsWith('SEAT_')) d = l.date;
+  return d;
+}
+
+// what waits for the lead: a task whose newest event is a verdict, a DONE or a test result, with no queued dispatch after
+// it, and (an approved task) no candidate run started after it; "T-1 DONE T-2 APPROVE " (bash: in awk's hash order)
+export function waitingForLead(log: readonly Line[]): string {
+  const open = new Map<string, number>(), e = new Map<string, string>(), at = new Map<string, number>();
+  for (const l of log) {
+    if (!l.date.includes(' ')) continue;
+    if (l.task.startsWith('CANDIDATE-') && l.event === 'DISPATCH') open.set(l.task, l.nr);
+    if (l.task.startsWith('CANDIDATE-') && (l.event === 'PASS' || l.event === 'FAIL')) open.delete(l.task);
+    if (l.task.startsWith('T-') && /^(DISPATCH|DISPATCH_QUEUED|DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK|MERGE|BLOCKED)$/.test(l.event)) { e.set(l.task, l.event); at.set(l.task, l.nr); }
+  }
+  const held = Math.max(0, ...open.values());
+  return [...e].filter(([t, v]) => /^(DONE|PASS|FAIL|APPROVE|CHANGES|SENT_BACK)$/.test(v) && !(v === 'APPROVE' && held > at.get(t)!)).map(([t, v]) => `${t} ${v} `).join('');
+}
+
+// a screen that shows a usage limit, and its "resets ..." words (grep -oE in the C locale: one line, up to "·" or ")")
+export const limitShown = (text: string): boolean => /hit your limit|hit your [\s\S]* limit|limit reached|Limit reached|reached your usage limit/.test(text);
+export const resetsText = (text: string): string => /resets [^\xc2\xb7)\n]*/.exec(text)?.[0] ?? '';
+
+// Claude's 7-day usage in whole percent, from usage_claude's JSON; a window past its reset is 0 % (nothing)
+export function weekPercent(usage: string, now: number): string {
+  let j: Record<string, unknown>;
+  try { j = JSON.parse(usage) as Record<string, unknown>; } catch { return ''; }
+  const or0 = (v: unknown): unknown => (v === null || v === undefined || v === false ? 0 : v);
+  const r7 = or0(j.r7);
+  if (typeof r7 === 'number' && r7 > 0 && r7 < now) return '';
+  const p7 = j.p7;
+  if (p7 === null || p7 === undefined || p7 === false) return '';
+  return (typeof p7 === 'string' ? p7 : JSON.stringify(p7)).split('.')[0]!;
+}
