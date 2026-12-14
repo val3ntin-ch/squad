@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, linkSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { Line } from '../core/codec.ts';
 import type { Conf } from '../core/conf.ts';
-import { hasMenu, inputLine, lookReady, screenLook, seatMayType, seatNow, seatState, waitEnd, type LocalClock, type SeatFiles } from '../core/seat.ts';
+import { hasMenu, inputLine, lookReady, OWNER_WAIT_SCREEN, ownerWaitOpen, screenLook, seatMayType, seatNow, seatState, waitEnd, type LocalClock, type SeatFiles } from '../core/seat.ts';
 import { agentList, herdr, paneText } from './herdr.ts';
 import { readLines } from './ledger.ts';
 
@@ -54,8 +54,31 @@ export function seatNowIO(t: Team, seat: string, agents?: string, text?: string,
   return r.state;
 }
 
+// owner_wait_open <seat> <agents json>: the hook's record of a dialog holds. The screen is read only when it can refute
+// the record (old enough, the seat not at work), as bash reads it.
+export function ownerWaitOpenIO(t: Team, seat: string, agents: string): boolean {
+  const w = `${t.teamDir}/seats/${seat}.owner-wait`;
+  const ownerWait = readOr(w);
+  if (ownerWait === undefined) return false;
+  const files: SeatFiles = { ownerWait };
+  for (const [k, f] of [['free', `${w}.free`], ['background', `${t.teamDir}/seats/${seat}.background`]] as const) { const v = readOr(f); if (v !== undefined) files[k] = v; }
+  const at = /^[0-9]+$/.test(ownerWait.split('\n')[0]!.trim().split(/[ \t]+/)[0] ?? '') ? Number(ownerWait.split('\n')[0]!.trim().split(/[ \t]+/)[0]) : 0;
+  const now = nowS();
+  const status = seatState(agents, seat) ?? '';
+  const kind = kindOf(t, seat);
+  const look = now - at >= OWNER_WAIT_SCREEN && kind !== undefined && status !== 'working' ? screenLook(paneText(t.teamDir, seat)) : '';
+  const r = ownerWaitOpen({ name: seat, kind, status, look, now, files, log: readLines(t.teamDir) });
+  if (r.step.kind === 'mark') writeFileSync(B(`${w}.free`), B(r.step.free));
+  else if (r.step.kind === 'unmark') rm(`${w}.free`);
+  else if (r.step.kind === 'end') {
+    if (endWait(w, ownerWait.split('\n')[0]!)) { rm(`${t.teamDir}/observer/.watchdog/held-wait-${seat}`); return false; }
+    return existsSync(B(w)); // another process ended it, or a new dialog's record took its place
+  }
+  return r.open;
+}
+
 // wait_end: remove the hook's record, but only the one with that first line; a newer record goes back
-function endWait(w: string, first: string): boolean {
+export function endWait(w: string, first: string): boolean {
   const c = `${w}.claim.${process.pid}`;
   try { renameSync(B(w), B(c)); } catch { return false; }
   if (waitEnd(readOr(c), first)) { rm(c); rm(`${w}.free`); return true; }

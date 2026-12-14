@@ -15,8 +15,8 @@ const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat dev-b claude de
 const DRIVE = driver('notices_tick\n');
 const IDLE = '{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w1:p1"},{"name":"dev-a","agent_status":"idle","pane_id":"w1:p2"}]}}';
 const D = '2026-12-01 10:00:00';
-const NOW = Math.floor(Date.now() / 1000);
-const ago = (min: number): number => NOW - min * 60 - 30; // half a minute in: both runs see the same whole minutes
+const nowS = (): number => Math.floor(Date.now() / 1000); // read live: under load one case can start minutes after the first
+const ago = (min: number): number => nowS() - min * 60 - 30; // half a minute in: both runs see the same whole minutes
 const notice = (at: number, nr: number, seat: string, status: string, task: string, line = `[squad] ${seat} ${status} ${task}`) =>
   `${at} ${nr} ${seat} ${status} ${task}\n${line}\n`;
 
@@ -41,7 +41,7 @@ function run(cmd: 'bash' | 'ts', c: Case, livePid: number): Out {
     const left = readdirSync(d).sort().map((n) => {
       const p = join(d, n);
       const v = lstatSync(p).isSymbolicLink() ? `-> ${readlinkSync(p) === String(livePid) ? 'LIVE' : readlinkSync(p)}` : readFileSync(p, 'latin1');
-      return `${n}: ${v.replace(/\b1[0-9]{9}\b/g, (x) => (Math.abs(Number(x) - NOW) < 120 ? 'NOW' : x))}`;
+      return `${n}: ${v.replace(/\b1[0-9]{9}\b/g, (x) => (Math.abs(Number(x) - nowS()) < 120 ? 'NOW' : x))}`;
     });
     const all = readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '');
     const events = all.slice(c.log.split('\n').filter((l) => l !== '').length).map((l) => l.slice(20));
@@ -53,32 +53,33 @@ test('the notices tick: squad-ts does what bash does', () => {
   const sleeper = spawn('sleep', ['60'], { stdio: 'ignore' });
   try {
     const done = `${D} dev-a T-1 DONE\n`;
-    const cases: Record<string, Case> = {
-      'a fresh notice waits': { log: done, files: { 'T-1.dev-a': notice(ago(2), 1, 'dev-a', 'DONE', 'T-1') } },
-      'after 15 min it is sent again': { log: done, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') } },
-      'after 30 min the owner is told once (no answer: NOTIFY_NOT_SHOWN)': { log: done, files: { 'T-1.dev-a': notice(ago(31), 1, 'dev-a', 'DONE', 'T-1') } },
-      'the owner told, shown': { log: done, files: { 'T-1.dev-a': notice(ago(31), 1, 'dev-a', 'DONE', 'T-1') }, env: { MOCK_NOTIFY: '{"result":{"reason":"shown"}}' } },
-      'sent recently: not again': { log: done, files: { 'T-1.dev-a': notice(ago(20), 1, 'dev-a', 'DONE', 'T-1'), '.sent-T-1.dev-a': `${ago(5)}\n` } },
-      'the owner knows, resends left': { log: done, files: { 'T-1.dev-a': notice(ago(50), 1, 'dev-a', 'DONE', 'T-1'), '.sent-T-1.dev-a': `${ago(20)}\n`, '.owner-T-1.dev-a': '1\n' } },
-      'the owner knows, no resends left': { log: done, files: { 'T-1.dev-a': notice(ago(90), 1, 'dev-a', 'DONE', 'T-1'), '.sent-T-1.dev-a': `${ago(20)}\n`, '.owner-T-1.dev-a': '3\n' } },
-      'an unsent notice goes out at once': { log: done, files: { 'T-1.dev-a': notice(ago(1), 1, 'dev-a', 'DONE', 'T-1'), '.unsent-T-1.dev-a': '' } },
-      'an unsent notice, herdr down': { log: done, files: { 'T-1.dev-a': notice(ago(1), 1, 'dev-a', 'DONE', 'T-1'), '.unsent-T-1.dev-a': '' }, env: { MOCK_DOWN: '1' } },
-      'the lead acted after it': { log: done + `${D} lead T-1 APPROVED\n`, files: { 'T-1.dev-a': notice(ago(40), 1, 'dev-a', 'DONE', 'T-1'), '.sent-T-1.dev-a': `${ago(20)}\n` } },
-      'the lead acted before it: no action': { log: `${D} lead T-1 SEEN\n` + done, files: { 'T-1.dev-a': notice(ago(16), 2, 'dev-a', 'DONE', 'T-1') } },
-      'a warning of the lead is no action': { log: done + `${D} lead T-1 ILLEGAL_TRANSITION x\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') } },
-      'a new dispatch of the task acts': { log: done + `${D} dev-b T-1 DISPATCH round=2\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') } },
-      "another seat's contract request does not": { log: done + `${D} tester T-1 DISPATCH contract=1\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') } },
-      'a candidate that lists the task acts': { log: done + `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-0 T-1\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') } },
-      'a BLOCKED, and the lead waits for the owner': { log: `${D} dev-a T-1 BLOCKED why\n${D} lead - WAIT_OWNER x\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'BLOCKED', 'T-1') } },
-      "a candidate's FAIL, then a dispatch of one of its tasks": { log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1 T-2\n${D} tester CANDIDATE-1 FAIL x\n${D} dev-a T-2 DISPATCH round=2\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'FAIL', 'CANDIDATE-1') } },
-      "a candidate's FAIL, no action": { log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1 T-2\n${D} tester CANDIDATE-1 FAIL x\n${D} dev-a T-3 DISPATCH round=1\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'FAIL', 'CANDIDATE-1') } },
-      'another watch holds the tick': { log: done, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') }, tick: 'live' },
-      'a tick lock whose watch is gone': { log: done, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') }, tick: 'dead' },
-      'a broken notice file is skipped': { log: done, files: { 'T-1.dev-a': 'only one line\n' } },
-      'no notices': { log: done, files: {} },
+    const cases: Record<string, () => Case> = {
+      'a fresh notice waits': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(2), 1, 'dev-a', 'DONE', 'T-1') } }),
+      'after 15 min it is sent again': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') } }),
+      'after 30 min the owner is told once (no answer: NOTIFY_NOT_SHOWN)': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(31), 1, 'dev-a', 'DONE', 'T-1') } }),
+      'the owner told, shown': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(31), 1, 'dev-a', 'DONE', 'T-1') }, env: { MOCK_NOTIFY: '{"result":{"reason":"shown"}}' } }),
+      'sent recently: not again': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(20), 1, 'dev-a', 'DONE', 'T-1'), '.sent-T-1.dev-a': `${ago(5)}\n` } }),
+      'the owner knows, resends left': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(50), 1, 'dev-a', 'DONE', 'T-1'), '.sent-T-1.dev-a': `${ago(20)}\n`, '.owner-T-1.dev-a': '1\n' } }),
+      'the owner knows, no resends left': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(90), 1, 'dev-a', 'DONE', 'T-1'), '.sent-T-1.dev-a': `${ago(20)}\n`, '.owner-T-1.dev-a': '3\n' } }),
+      'an unsent notice goes out at once': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(1), 1, 'dev-a', 'DONE', 'T-1'), '.unsent-T-1.dev-a': '' } }),
+      'an unsent notice, herdr down': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(1), 1, 'dev-a', 'DONE', 'T-1'), '.unsent-T-1.dev-a': '' }, env: { MOCK_DOWN: '1' } }),
+      'the lead acted after it': () => ({ log: done + `${D} lead T-1 APPROVED\n`, files: { 'T-1.dev-a': notice(ago(40), 1, 'dev-a', 'DONE', 'T-1'), '.sent-T-1.dev-a': `${ago(20)}\n` } }),
+      'the lead acted before it: no action': () => ({ log: `${D} lead T-1 SEEN\n` + done, files: { 'T-1.dev-a': notice(ago(16), 2, 'dev-a', 'DONE', 'T-1') } }),
+      'a warning of the lead is no action': () => ({ log: done + `${D} lead T-1 ILLEGAL_TRANSITION x\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') } }),
+      'a new dispatch of the task acts': () => ({ log: done + `${D} dev-b T-1 DISPATCH round=2\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') } }),
+      "another seat's contract request does not": () => ({ log: done + `${D} tester T-1 DISPATCH contract=1\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') } }),
+      'a candidate that lists the task acts': () => ({ log: done + `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-0 T-1\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') } }),
+      'a BLOCKED, and the lead waits for the owner': () => ({ log: `${D} dev-a T-1 BLOCKED why\n${D} lead - WAIT_OWNER x\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'BLOCKED', 'T-1') } }),
+      "a candidate's FAIL, then a dispatch of one of its tasks": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1 T-2\n${D} tester CANDIDATE-1 FAIL x\n${D} dev-a T-2 DISPATCH round=2\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'FAIL', 'CANDIDATE-1') } }),
+      "a candidate's FAIL, no action": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1 T-2\n${D} tester CANDIDATE-1 FAIL x\n${D} dev-a T-3 DISPATCH round=1\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'FAIL', 'CANDIDATE-1') } }),
+      'another watch holds the tick': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') }, tick: 'live' }),
+      'a tick lock whose watch is gone': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') }, tick: 'dead' }),
+      'a broken notice file is skipped': () => ({ log: done, files: { 'T-1.dev-a': 'only one line\n' } }),
+      'no notices': () => ({ log: done, files: {} }),
     };
     let sent = 0; let owner = 0; let gone = 0;
-    for (const [name, c] of Object.entries(cases)) {
+    for (const [name, make] of Object.entries(cases)) {
+      const c = make();
       const b = run('bash', c, sleeper.pid!);
       const t = run('ts', c, sleeper.pid!);
       assert.equal(t.code, b.code, `${name}: exit`);

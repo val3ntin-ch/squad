@@ -15,8 +15,8 @@ const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFil
 const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat dev-b codex dev\nseat tester claude tester\n';
 const DRIVE = driver('watch_once\n');
 const D = '2026-12-01 10:00:00';
-const NOW = Math.floor(Date.now() / 1000);
-const ago = (min: number): number => NOW - min * 60 - 30;
+const nowS = (): number => Math.floor(Date.now() / 1000); // read live: under load one case can start minutes after the first
+const ago = (min: number): number => nowS() - min * 60 - 30;
 const agents = (st: Record<string, string>, extra: Record<string, string> = {}): string =>
   JSON.stringify({ result: { agents: Object.entries(st).map(([name, s], i) => ({ name, agent_status: s, pane_id: `w1:p${i + 1}`, ...(extra[name] ? { agent_session: { value: extra[name] } } : {}) })) } });
 const ALL = (dev: string, more: Record<string, string> = {}) => ({ lead: 'idle', 'dev-a': dev, 'dev-b': 'working', tester: 'idle', ...more });
@@ -26,7 +26,7 @@ interface Case { log?: string; files?: Record<string, string>; env?: Record<stri
 interface Out { code: number | null; out: string; herdr: string; events: string[]; kept: string[] }
 
 function norm(s: string): string {
-  return s.replace(/\b1[0-9]{9}\b/g, (x) => (Math.abs(Number(x) - NOW) < 300 ? 'NOW' : x)).replace(/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}/g, 'DATE');
+  return s.replace(/\b1[0-9]{9}\b/g, (x) => (Math.abs(Number(x) - nowS()) < 120 ? 'NOW' : x)).replace(/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}/g, 'DATE');
 }
 function walk(root: string, d = ''): string[] {
   const p = join(root, d);
@@ -70,32 +70,33 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
 
 test('the watch look at the seats: squad-ts does what bash does', () => {
   const open = `${D} dev-a T-1 DISPATCH round=1\n`;
-  const cases: Record<string, Case> = {
-    'all idle, no task, no TASKS.md': {},
-    'a fresh look: TASKS.md shown, the last event, the heavy lock and queue': { log: open, tasks: TASKS, env: { MOCK_AGENTS: agents(ALL('working')) }, heavy: { lock: `dev-b@x:1:${ago(3)}`, 'lock.cmd': 'npm test', 'queue/0000000000001-1-tester@x': '' } },
-    'the usage line from the statusline cache': { usage: `{"p5":85.4,"r5":${NOW + 3600},"p7":41,"r7":${NOW - 60}}`, env: { MOCK_AGENTS: agents(ALL('working')) } },
-    'a dev with an open task, idle: its stall clock starts': { log: open },
-    'a dev with an open task, idle 16 min: stalled, told once': { log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n` } },
-    'stalled, already told': { log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n`, 'observer/.alerted/dev-a': 'stalled\n' } },
-    'stalled, told but the lead was not reached': { log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n`, 'observer/.alerted/dev-a': 'stalled\n', 'observer/.alerted/dev-a.untold': '' } },
-    'stalled, but its heavy run is alive (heartbeat)': { log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n`, 'seats/dev-a.heartbeat': `${ago(1)}\n` } },
-    'a dev at work: no trouble, its alert ends': { log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n`, 'observer/.alerted/dev-a': 'stalled\n' }, env: { MOCK_AGENTS: agents(ALL('working')) } },
-    'a dev gone with its task open: dead': { log: open, env: { MOCK_AGENTS: agents({ lead: 'idle', 'dev-b': 'working', tester: 'idle' }) } },
-    'dead, seat_restart on: the line is kept back': { log: open, conf: `${CONF}seat_restart on\n`, env: { MOCK_AGENTS: agents({ lead: 'idle', 'dev-b': 'working', tester: 'idle' }) } },
-    'a sign-in error on its screen': { log: open, env: { MOCK_PANE_ONLY: 'dev-a', MOCK_PANE_TEXT: 'x\nPlease run /login\n' } },
-    'herdr shows it blocked': { log: open, env: { MOCK_AGENTS: agents(ALL('blocked')) } },
-    'the lead is in trouble: logged, nobody told': { log: `${D} lead - DISPATCH x\n`, env: { MOCK_AGENTS: agents({ 'dev-a': 'idle', 'dev-b': 'working', tester: 'idle' }) } },
-    'the whole team is down: no trouble': { log: open, env: { MOCK_AGENTS: agents({}) } },
-    'herdr cannot be reached': { log: open, env: { MOCK_DOWN: '1' } },
-    'a dev with no task for 6 min: the lead is told': { files: { 'observer/.idle/dev-a': `${ago(6)}\n` } },
-    'no task for 31 min, open rows wait for the owner: the owner is told': { tasks: TASKS, files: { 'observer/.idle/dev-a': `${ago(31)}\n`, 'observer/.idle/dev-a.told': '' } },
-    'no task for 31 min, no open rows': { tasks: '| ID | Title | Owner | Status | Depends on |\n| T-1 | a | x | **merged** 1 Dec | |\n', files: { 'observer/.idle/dev-a': `${ago(31)}\n`, 'observer/.idle/dev-a.told': '' } },
-    'idle_minutes 0: off': { conf: `${CONF}idle_minutes 0\n`, files: { 'observer/.idle/dev-a': `${ago(31)}\n` } },
-    "herdr's conversation ids are kept for resume": { env: { MOCK_AGENTS: agents(ALL('idle'), { lead: 'aaa-1', 'dev-a': 'bbb-2' }) }, files: { 'seats/dev-a.sessions': 'old-0\n', 'seats/lead.sessions': 'aaa-1\n', 'seats/lead.floor': '1\n' } },
-    'a state that did not change keeps its time': { files: { 'seats/dev-a.state': `idle ${ago(50)}\n` } },
+  const cases: Record<string, () => Case> = {
+    'all idle, no task, no TASKS.md': () => ({}),
+    'a fresh look: TASKS.md shown, the last event, the heavy lock and queue': () => ({ log: open, tasks: TASKS, env: { MOCK_AGENTS: agents(ALL('working')) }, heavy: { lock: `dev-b@x:1:${ago(3)}`, 'lock.cmd': 'npm test', 'queue/0000000000001-1-tester@x': '' } }),
+    'the usage line from the statusline cache': () => ({ usage: `{"p5":85.4,"r5":${nowS() + 3600},"p7":41,"r7":${nowS() - 60}}`, env: { MOCK_AGENTS: agents(ALL('working')) } }),
+    'a dev with an open task, idle: its stall clock starts': () => ({ log: open }),
+    'a dev with an open task, idle 16 min: stalled, told once': () => ({ log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n` } }),
+    'stalled, already told': () => ({ log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n`, 'observer/.alerted/dev-a': 'stalled\n' } }),
+    'stalled, told but the lead was not reached': () => ({ log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n`, 'observer/.alerted/dev-a': 'stalled\n', 'observer/.alerted/dev-a.untold': '' } }),
+    'stalled, but its heavy run is alive (heartbeat)': () => ({ log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n`, 'seats/dev-a.heartbeat': `${ago(1)}\n` } }),
+    'a dev at work: no trouble, its alert ends': () => ({ log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n`, 'observer/.alerted/dev-a': 'stalled\n' }, env: { MOCK_AGENTS: agents(ALL('working')) } }),
+    'a dev gone with its task open: dead': () => ({ log: open, env: { MOCK_AGENTS: agents({ lead: 'idle', 'dev-b': 'working', tester: 'idle' }) } }),
+    'dead, seat_restart on: the line is kept back': () => ({ log: open, conf: `${CONF}seat_restart on\n`, env: { MOCK_AGENTS: agents({ lead: 'idle', 'dev-b': 'working', tester: 'idle' }) } }),
+    'a sign-in error on its screen': () => ({ log: open, env: { MOCK_PANE_ONLY: 'dev-a', MOCK_PANE_TEXT: 'x\nPlease run /login\n' } }),
+    'herdr shows it blocked': () => ({ log: open, env: { MOCK_AGENTS: agents(ALL('blocked')) } }),
+    'the lead is in trouble: logged, nobody told': () => ({ log: `${D} lead - DISPATCH x\n`, env: { MOCK_AGENTS: agents({ 'dev-a': 'idle', 'dev-b': 'working', tester: 'idle' }) } }),
+    'the whole team is down: no trouble': () => ({ log: open, env: { MOCK_AGENTS: agents({}) } }),
+    'herdr cannot be reached': () => ({ log: open, env: { MOCK_DOWN: '1' } }),
+    'a dev with no task for 6 min: the lead is told': () => ({ files: { 'observer/.idle/dev-a': `${ago(6)}\n` } }),
+    'no task for 31 min, open rows wait for the owner: the owner is told': () => ({ tasks: TASKS, files: { 'observer/.idle/dev-a': `${ago(31)}\n`, 'observer/.idle/dev-a.told': '' } }),
+    'no task for 31 min, no open rows': () => ({ tasks: '| ID | Title | Owner | Status | Depends on |\n| T-1 | a | x | **merged** 1 Dec | |\n', files: { 'observer/.idle/dev-a': `${ago(31)}\n`, 'observer/.idle/dev-a.told': '' } }),
+    'idle_minutes 0: off': () => ({ conf: `${CONF}idle_minutes 0\n`, files: { 'observer/.idle/dev-a': `${ago(31)}\n` } }),
+    "herdr's conversation ids are kept for resume": () => ({ env: { MOCK_AGENTS: agents(ALL('idle'), { lead: 'aaa-1', 'dev-a': 'bbb-2' }) }, files: { 'seats/dev-a.sessions': 'old-0\n', 'seats/lead.sessions': 'aaa-1\n', 'seats/lead.floor': '1\n' } }),
+    'a state that did not change keeps its time': () => ({ files: { 'seats/dev-a.state': `idle ${ago(50)}\n` } }),
   };
   let told = 0; let logged = 0;
-  for (const [name, c] of Object.entries(cases)) {
+  for (const [name, make] of Object.entries(cases)) {
+      const c = make();
     const b = run('bash', c);
     const t = run('ts', c);
     assert.equal(t.code, b.code, `${name}: exit`);

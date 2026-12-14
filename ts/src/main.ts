@@ -16,6 +16,8 @@ import { queueWaiter } from './shell/queue.ts';
 import { mine, owner } from './shell/runtime.ts';
 import { intentsTick, leadLinesTick, noticesTick } from './shell/watch.ts';
 import { watchOnce } from './shell/look.ts';
+import { seatsTick } from './shell/seats.ts';
+import { agentList } from './shell/herdr.ts';
 import { nightlyTick, observeTick, ownerWaitTick } from './shell/watch-b.ts';
 
 const USAGE = 'usage: squad state <task> | squad state --check [log] | squad state --diagram | squad state --seats';
@@ -121,6 +123,7 @@ const program = (argv: readonly string[]) => {
   // one tick of the watch, alone (the tests; the TypeScript watch runs them in bash's order, 048d2)
   if (cmd === '_tick' && rest[0] === 'intents') return Effect.gen(function* () { const { t } = yield* team; intentsTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'once') return Effect.gen(function* () { const { repo, t } = yield* team; return watchOnce(t, repo); });
+  if (cmd === '_tick' && rest[0] === 'seats') return Effect.gen(function* () { const { repo, t } = yield* team; seatsTick(t, repo, agentList(t.teamDir)); return ''; });
   if (cmd === '_tick' && rest[0] === 'notices') return Effect.gen(function* () { const { t } = yield* team; noticesTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'owner-wait') return Effect.gen(function* () { const { t } = yield* team; ownerWaitTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'nightly') return Effect.gen(function* () { const { t } = yield* team; nightlyTick(t); return ''; });
