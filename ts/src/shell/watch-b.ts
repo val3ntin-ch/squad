@@ -1,17 +1,22 @@
 // The watch's ticks for the owner's wait, the nightly run and the observer's passes (ticket 048d2), as src/watch.sh.
 import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
-import { failedJobs, nightlyNames, nightlyOld, nightlyRun, numIn, readOwnerWait, reminderDue, waitDispatched } from '../core/watch-b.ts';
+import { seatModelArg } from '../core/guards.ts';
+import { seatState } from '../core/seat.ts';
+import { failedJobs, largestLoss, nightlyNames, nightlyOld, nightlyRun, numIn, observeDue, observeMarks, observeWork, readOwnerWait, reminderDue, teamHasWork, waitDispatched } from '../core/watch-b.ts';
 import { allToOs, toOs } from './bytes.ts';
-import { notify } from './herdr.ts';
+import { vNotify } from './alert.ts';
+import { heavyDir } from './busy.ts';
+import { agentList } from './herdr.ts';
 import { logEvent, readLines } from './ledger.ts';
 import { leadLine } from './queue.ts';
-import { nowS, sleep, type Team } from './seat.ts';
+import { nowS, seatMayTypeIO, seatSend, sleep, type Team } from './seat.ts';
 
 const bytes = (s: string): Buffer => Buffer.from(s, 'latin1');
 const read = (f: string): string | undefined => { try { return readFileSync(bytes(f)).toString('latin1'); } catch { return undefined; } };
+const isLink = (f: string): boolean => { try { return lstatSync(bytes(f)).isSymbolicLink(); } catch { return false; } };
 const setting = (t: Team, k: string, d: string): string => t.conf.settings.get(k) ?? d;
 const log = (t: Team, seat: string, task: string, event: string, detail = ''): void => Effect.runSync(logEvent(t.teamDir, t.conf, seat, task, event, detail));
 
@@ -20,12 +25,6 @@ function put(f: string, ...lines: string[]): void {
   const tmp = `${dirname(f)}/.tmp.${process.pid}.${basename(f)}`;
   writeFileSync(bytes(tmp), bytes(lines.map((l) => `${l}\n`).join('')));
   renameSync(bytes(tmp), bytes(f));
-}
-
-// v_notify: an answer other than "shown" goes to events.log
-function vNotify(t: Team, title: string, body: string): void {
-  const r = notify(title, body, setting(t, 'notify_os', 'on') === 'on');
-  if (r !== 'shown') log(t, t.conf.lead, '-', 'NOTIFY_NOT_SHOWN', `${r}: ${title}`);
 }
 
 // fmt_hm: the local hour and minute of a time in seconds, '?' when it is no time
@@ -104,4 +103,54 @@ export function nightlyTick(t: Team): void {
   mkdirSync(bytes(`${t.teamDir}/observer`), { recursive: true });
   put(f, String(now));
   try { nightlyCheck(t, gh); } catch { /* as bash: ( cmd_nightly ) || true */ }
+}
+
+// $(cat <file> 2>/dev/null || echo <otherwise>)
+const cat = (f: string, otherwise: string): string => { const s = read(f); return s === undefined ? otherwise : s.replace(/\n+$/, ''); };
+const echo = (f: string, s: string | number): void => writeFileSync(bytes(f), bytes(`${s}\n`));
+
+// observe_tick: squad starts each observer pass itself, while a task is open: the first pass, after new marks, and at
+// least every observe_minutes when there is new work. A pass after a loss over 30 min runs on observer_deep_model.
+export function observeTick(t: Team): void {
+  const seat = t.conf.seats.find((s) => s.role === 'observer');
+  if (seat === undefined) return;
+  const name = seat.name;
+  const dir = `${t.teamDir}/observer`;
+  mkdirSync(bytes(dir), { recursive: true });
+  const state = seatState(agentList(t.teamDir), name) ?? 'unknown';
+  if (state !== 'idle' && state !== 'done') return;
+  if (!seatMayTypeIO(t, 'message', name)) return; // nothing is typed into a seat that shows a dialog or its limit
+  const now = nowS();
+  const last = cat(`${dir}/.last-pass`, '0');
+  const text = read(`${t.teamDir}/events.log`) ?? '';
+  const lines = readLines(t.teamDir);
+  const marks = observeMarks(text);
+  const work = observeWork(lines);
+  if (!teamHasWork(lines, isLink(`${heavyDir()}/lock`))) {
+    if (last !== '0') { echo(`${dir}/.last-pass`, now); echo(`${dir}/.last-marks`, marks); echo(`${dir}/.last-work`, work); }
+    return;
+  }
+  const minutes = Number(setting(t, 'observe_minutes', '20'));
+  let due = observeDue({ last, prevMarks: cat(`${dir}/.last-marks`, '0'), lastWork: cat(`${dir}/.last-work`, '-') }, marks, work, now, minutes);
+  if (due === '') return;
+  const pass = Number(cat(`${dir}/.pass`, '0')) + 1;
+  const wait = Number(process.env.SQUAD_MODEL_WAIT ?? '2');
+  const deepModel = setting(t, 'observer_deep_model', '');
+  if (existsSync(bytes(`${dir}/.deep`))) { // back to the seat's own model after a deep pass
+    seatSend(t, 'command', name, `/model ${seatModelArg(seat.args)}`);
+    rmSync(bytes(`${dir}/.deep`), { force: true }); sleep(wait);
+  } else {
+    const loss = largestLoss(read(`${dir}/NOW.md`) ?? '');
+    const keys = (read(`${dir}/.deep-keys`) ?? '').split('\n');
+    if (deepModel !== '' && seatModelArg(seat.args) !== '' && Number(loss.minutes || '0') > 30 && cat(`${dir}/.deep-for`, '') !== String(pass - 1)
+        && (loss.key === '' || !keys.includes(loss.key))) { // one deep pass per loss
+      if (loss.key !== '') appendFileSync(bytes(`${dir}/.deep-keys`), bytes(`${loss.key}\n`));
+      seatSend(t, 'command', name, `/model ${deepModel}`);
+      writeFileSync(bytes(`${dir}/.deep`), ''); echo(`${dir}/.deep-for`, pass - 1); sleep(wait);
+      due = `deep pass: pass ${pass - 1} found a loss of ${loss.minutes} min; find its cause and the change that prevents it`;
+    }
+  }
+  if (seatSend(t, 'message', name, `Observer pass ${pass} (${due}). Follow 'A pass' in your role file.`) !== 0) return;
+  echo(`${dir}/.pass`, pass); echo(`${dir}/.last-pass`, now); echo(`${dir}/.last-marks`, marks); echo(`${dir}/.last-work`, work);
+  log(t, name, '-', 'OBSERVE', `pass=${pass} ${due}`);
 }

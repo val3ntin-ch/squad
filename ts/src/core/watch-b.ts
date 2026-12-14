@@ -106,3 +106,53 @@ export function nightlyNames(jobs: readonly string[], url: string): string {
   const names = `${n} failed job${n === 1 ? '' : 's'}: ${jobs.slice(0, 5).join(';').replaceAll(';', '; ')}`;
   return n <= 5 ? names : `${names}; and ${n - 5} more: ${url}`;
 }
+
+// team_has_work: a task is open (a dispatch with no merge or withdrawal after it), or a candidate run holds the lock.
+// A dispatch that failed or did not start (the seat's next event) closes what that attempt opened, not another seat's.
+export function teamHasWork(log: readonly Line[], lock: boolean): boolean {
+  const att = new Map<string, string>();
+  const run = new Map<string, boolean>();
+  const open = new Map<string, number>();
+  for (const l of log) {
+    if (!l.date.includes(' ')) continue;
+    const { seat: S, task: K, event: E } = l;
+    const a = att.get(S) ?? '';
+    if (!/^(SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/.test(E)) att.set(S, ''); // a finding of the watch is not the seat's next event
+    if (E === 'HEAVY_START') { run.set(S, K.startsWith('CANDIDATE-')); continue; }
+    if (E === 'HEAVY_END') { run.set(S, false); continue; }
+    if (K.startsWith('CANDIDATE-')) continue;
+    if (E === 'DISPATCH') { open.set(K, (open.get(K) ?? 0) + 1); att.set(S, K); }
+    else if ((E === 'DISPATCH_FAILED' || E === 'DISPATCH_NOT_STARTED') && a === K && open.has(K)) {
+      const n = open.get(K)! - 1;
+      if (n < 1) open.delete(K); else open.set(K, n);
+    } else if (E === 'MERGE' || E === 'WITHDRAWN') open.delete(K);
+  }
+  return open.size > 0 || (lock && [...run.values()].some((x) => x));
+}
+
+// the marks that bring a pass: lines of the log with one of these events (grep -c of the raw file)
+const MARK = / (MERGE|STALLED|SEAT_STALLED|SEAT_DEAD|SEAT_LOGIN|SEAT_BLOCKED|BLOCKED|RESTART|FAIL)( |$)/;
+export const observeMarks = (text: string): number => (text === '' ? 0 : text.replace(/\n$/, '').split('\n').filter((l) => MARK.test(l)).length);
+
+// the work since a pass: dated events that are not the watch's or the observer's own lines
+export const observeWork = (log: readonly Line[]): number =>
+  log.filter((l) => l.date.includes(' ') && !/^(OBSERVE|IDLE|STALLED|ILLEGAL_TRANSITION|SEAT_[A-Z_]+)$/.test(l.event)).length;
+
+export interface Loss { readonly minutes: string; readonly key: string }
+// NOW.md's "Largest loss:" line: its minutes, and its key (the first time in it: when the loss started; else its words
+// without the growing numbers)
+export function largestLoss(nowMd: string): Loss {
+  const line = nowMd.split('\n').find((l) => l.startsWith('Largest loss:')) ?? '';
+  const minutes = /^[0-9]+/.exec(line.replace(/^Largest loss: */, ''))?.[0] ?? '';
+  const key = /[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?/.exec(line)?.[0] ?? line.replace(/[0-9]/g, '').slice(0, 60);
+  return { minutes, key };
+}
+
+export interface ObserveFiles { readonly last: string; readonly prevMarks: string; readonly lastWork: string }
+// why a pass is due now, or '' (no pass)
+export function observeDue(f: ObserveFiles, marks: number, work: number, now: number, minutes: number): string {
+  if (f.last === '0') return 'first pass';
+  if (String(marks) !== f.prevMarks) return 'new events';
+  if (now - Number(f.last) >= minutes * 60 && String(work) !== f.lastWork) return `${minutes} min`;
+  return '';
+}
