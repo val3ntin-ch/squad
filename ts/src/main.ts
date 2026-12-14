@@ -18,6 +18,8 @@ import { intentsTick, leadLinesTick, noticesTick } from './shell/watch.ts';
 import { watchOnce } from './shell/look.ts';
 import { seatsTick } from './shell/seats.ts';
 import { watch } from './shell/loop.ts';
+import { hookNeedsTeam, seatHook, sessionId } from './shell/hook.ts';
+import { ownerAlert } from './shell/alert.ts';
 import { agentList } from './shell/herdr.ts';
 import { nightlyTick, observeTick, ownerWaitTick } from './shell/watch-b.ts';
 import { lostRequestsTick, uiSyncTick, watchdogTick } from './shell/watch-a.ts';
@@ -144,8 +146,31 @@ const program = (argv: readonly string[]) => {
 };
 
 const argv = process.argv.slice(2).map((a) => Buffer.from(a, 'utf8').toString('latin1'));
+// the hooks of a seat: nothing printed, never a failure (Claude Code goes on as without a hook)
+const hook = (f: () => Effect.Effect<unknown, Die>): void => {
+  try { Effect.runSync(Effect.ignore(f())); } catch { /* a hook never fails */ }
+  process.exitCode = 0;
+};
+const stdin = (): string => { try { return readFileSync(0).toString('latin1'); } catch { return ''; } };
 // the queue's waiter (squad-ts _queue ...): a long, async loop, outside the synchronous run of the commands
-if (argv[0] === '_queue') {
+if (argv[0] === 'seat-hook') {
+  const input = stdin();
+  hook(() => Effect.gen(function* () {
+    const repo = yield* findRepo;
+    if (!hookNeedsTeam(`${repo}/.team`, argv[1] ?? '')) return; // PostToolUse with no open wait: before team.conf is read
+    const { t } = yield* team;
+    seatHook(t, argv[1] ?? '', input, self);
+  }));
+} else if (argv[0] === 'session-id') {
+  const input = stdin();
+  hook(() => Effect.gen(function* () {
+    const teamDir = `${yield* findRepo}/.team`;
+    yield* mine(teamDir);
+    sessionId(teamDir, argv[1] ?? '', input);
+  }));
+} else if (argv[0] === '_owner-alert') { // a hook's alert, detached from it
+  hook(() => Effect.gen(function* () { const { t } = yield* team; ownerAlert(t, argv[1] ?? '', argv[2] ?? '', argv[3] ?? ''); }));
+} else if (argv[0] === '_queue') {
   const ctx = Effect.runSync(Effect.result(team));
   if (ctx._tag === 'Success') process.exitCode = await queueWaiter(ctx.success.t, ctx.success.repo, argv.slice(1), self);
   else { process.stderr.write(bytes(`squad: ${ctx.failure.message}\n`)); process.exitCode = 1; }
