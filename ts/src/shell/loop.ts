@@ -1,0 +1,61 @@
+// squad-ts watch (bash's cmd_watch): one look, then every SQUAD_WATCH_POLL seconds (20) after the last one ended. Each
+// tick runs in bash's order and a tick that fails ends only itself (bash: `tick || true`). A new squad-ts on disk, or a
+// changed team.conf that loads, starts the watch again, so a long watch never keeps old code or old settings.
+import { Duration, Effect } from 'effect';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync, rmSync } from 'node:fs';
+import { parseConf } from '../core/conf.ts';
+import { watchOnce } from './look.ts';
+import { repairMerges } from './merge.ts';
+import type { Team } from './seat.ts';
+import { seatsTick } from './seats.ts';
+import { intentsTick, leadLinesTick, noticesTick } from './watch.ts';
+import { lostRequestsTick, uiSyncTick, watchdogTick } from './watch-a.ts';
+import { nightlyTick, observeTick, ownerWaitTick } from './watch-b.ts';
+
+const B = (s: string): Buffer => Buffer.from(s, 'latin1');
+const quiet = (f: () => unknown): void => { try { f(); } catch { /* as bash: || true */ } };
+const sum = (f: string): string => { try { return createHash('sha256').update(readFileSync(B(f))).digest('hex'); } catch { return ''; } };
+
+// one look; returns the screen
+export function watchTick(t: Team, repo: string, observe: boolean): string {
+  let screen = '';
+  quiet(() => { screen = watchOnce(t, repo); });
+  if (!observe) {
+    quiet(() => intentsTick(t));
+    quiet(() => repairMerges(t, repo)); // a merge whose process died finishes forward (decided 30 Nov 2026)
+    quiet(() => {
+      const agents = watchdogTick(t);
+      quiet(() => seatsTick(t, repo, agents));
+      quiet(() => noticesTick(t));
+      quiet(() => leadLinesTick(t));
+      quiet(() => ownerWaitTick(t));
+      quiet(() => nightlyTick(t));
+    });
+    quiet(() => uiSyncTick(t));
+    quiet(() => lostRequestsTick(t));
+  } else quiet(() => observeTick(t));
+  return screen;
+}
+
+export const watch = (t: Team, repo: string, args: readonly string[], self: readonly string[]) => Effect.gen(function* () {
+  const once = args.includes('--once'), observe = args.includes('--observe');
+  const program = self[1] ?? '', conf = `${t.teamDir}/team.conf`;
+  const prog0 = sum(program), conf0 = sum(conf);
+  // a new strip (squad up, a herdr restart): send herdr everything again; one check leaves the running strip's folder
+  if (!observe && !once) rmSync(B(`${t.teamDir}/observer/.ui`), { recursive: true, force: true });
+  if (!once) quiet(() => repairMerges(t, repo)); // at start: what a watch that died left
+  const poll = Number(process.env.SQUAD_WATCH_POLL ?? 20);
+  for (;;) {
+    process.stdout.write(B(watchTick(t, repo, observe)));
+    if (once) return '';
+    yield* Effect.sleep(Duration.seconds(poll));
+    const loads = (): boolean => { try { return parseConf(readFileSync(B(conf)).toString('latin1')).ok; } catch { return false; } };
+    const parses = (): boolean => spawnSync(self[0]!, ['--check', program], { stdio: 'ignore' }).status === 0; // bash: bash -n
+    if ((sum(program) !== prog0 && prog0 !== '' && parses()) || (sum(conf) !== conf0 && loads() && parses())) {
+      const r = spawnSync(self[0]!, [...self.slice(1), 'watch', ...args], { stdio: 'inherit' });
+      process.exit(r.status ?? 1);
+    }
+  }
+});

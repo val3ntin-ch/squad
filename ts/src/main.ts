@@ -17,6 +17,7 @@ import { mine, owner } from './shell/runtime.ts';
 import { intentsTick, leadLinesTick, noticesTick } from './shell/watch.ts';
 import { watchOnce } from './shell/look.ts';
 import { seatsTick } from './shell/seats.ts';
+import { watch } from './shell/loop.ts';
 import { agentList } from './shell/herdr.ts';
 import { nightlyTick, observeTick, ownerWaitTick } from './shell/watch-b.ts';
 import { lostRequestsTick, uiSyncTick, watchdogTick } from './shell/watch-a.ts';
@@ -120,6 +121,7 @@ const program = (argv: readonly string[]) => {
   if (cmd === 'dispatch') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* dispatch(t, repo, rest, self); });
   if (cmd === 'merge') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* merge(t, repo, rest); });
   // the watch's repair of merge intents whose process is gone (the TypeScript watch calls it, 048d)
+  if (cmd === 'watch') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* watch(t, repo, rest, self); });
   if (cmd === '_repair') return Effect.gen(function* () { const { repo, t } = yield* team; repairMerges(t, repo); return ''; });
   // one tick of the watch, alone (the tests; the TypeScript watch runs them in bash's order, 048d2)
   if (cmd === '_tick' && rest[0] === 'intents') return Effect.gen(function* () { const { t } = yield* team; intentsTick(t); return ''; });

@@ -122,7 +122,7 @@ const NOT_TEAM_WORK = /^(IDLE|OBSERVE|STALLED|NOTIFY_NOT_SHOWN|NIGHTLY|ILLEGAL_T
 // watchdog_tick: the date of the team's newest own event (the observer's and squad's own notes are no work)
 export function lastTeamEvent(log: readonly Line[]): string {
   let d = '';
-  for (const l of log) if (l.date.includes(' ') && l.seat !== 'observer' && !NOT_TEAM_WORK.test(l.event) && !l.event.startsWith('SEAT_')) d = l.date;
+  for (const l of log) if (!l.intent && l.date.includes(' ') && l.seat !== 'observer' && !NOT_TEAM_WORK.test(l.event) && !l.event.startsWith('SEAT_')) d = l.date;
   return d;
 }
 

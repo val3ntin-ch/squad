@@ -187,7 +187,8 @@ const tail15 = (out: string): string => { const l = out.split('\n'); if (out.end
 
 // watchdog_tick, its own parts: 1. a stall, 2. a seat at its usage limit, 3. Claude's week at 80 %. The watch loop runs
 // the other ticks that bash's watchdog_tick ends with.
-export function watchdogTick(t: Team): void {
+// returns the agent list it read, for the per-seat tick that follows (one list for the tick's parts)
+export function watchdogTick(t: Team): string {
   const mk = `${t.teamDir}/observer/.watchdog`, repo = t.teamDir.replace(/\/\.team$/, '');
   mkdirSync(B(mk), { recursive: true });
   const now = nowS(), stallMin = Number(t.conf.settings.get('stall_alert_minutes') ?? '30'), fallback = t.conf.settings.get('limit_fallback') ?? '';
@@ -249,4 +250,5 @@ export function watchdogTick(t: Team): void {
     touch(week);
     vNotify(t, `squad: Claude week at ${p7} %`, `The 7-day Claude usage is at ${p7} %. Consider limit_fallback in team.conf before a seat stops.`);
   }
+  return agents;
 }

@@ -114,7 +114,7 @@ export function teamHasWork(log: readonly Line[], lock: boolean): boolean {
   const run = new Map<string, boolean>();
   const open = new Map<string, number>();
   for (const l of log) {
-    if (!l.date.includes(' ')) continue;
+    if (l.intent || !l.date.includes(' ')) continue; // LEDGER_AWK skips an intent line
     const { seat: S, task: K, event: E } = l;
     const a = att.get(S) ?? '';
     if (!/^(SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/.test(E)) att.set(S, ''); // a finding of the watch is not the seat's next event
