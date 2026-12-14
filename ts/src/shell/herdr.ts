@@ -5,11 +5,19 @@ import { allToOs, toOs } from './bytes.ts';
 
 export interface Herdr { readonly ok: boolean; readonly out: string }
 
+// every call has a time limit: a herdr that does not answer ends one look of the watch, never the watch (bash has none).
+// A start waits as long as its own --timeout, and 30 s more.
+export const herdrLimitMs = (args: readonly string[]): number => {
+  const base = Number(process.env.SQUAD_HERDR_LIMIT ?? 60) * 1000;
+  const i = args.indexOf('--timeout');
+  return i >= 0 && /^[0-9]+$/.test(args[i + 1] ?? '') ? Math.max(base, Number(args[i + 1]) + 30_000) : base;
+};
+
 export function herdr(teamDir: string, args: readonly string[]): Herdr {
   let sock = '';
   try { sock = readFileSync(Buffer.from(`${teamDir}/herdr.sock`, 'latin1')).toString('latin1').replace(/\n+$/, ''); } catch { /* none: herdr's own */ }
   const env = sock === '' ? process.env : { ...process.env, HERDR_SOCKET_PATH: toOs(sock) };
-  const r = spawnSync('herdr', allToOs(args), { encoding: 'latin1', env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const r = spawnSync('herdr', allToOs(args), { encoding: 'latin1', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: herdrLimitMs(args), killSignal: 'SIGKILL' });
   return { ok: r.status === 0, out: r.stdout ?? '' };
 }
 
@@ -25,7 +33,7 @@ export const paneText = (teamDir: string, seat: string): string =>
 // v_notify: a herdr notification to the owner; an answer other than "shown" is returned for events.log
 // (NOTIFY_NOT_SHOWN). notifyOs: the operating system's notification too (macOS); the texts are arguments, never script.
 export function notify(title: string, body: string, notifyOs: boolean): string {
-  const r = spawnSync('herdr', allToOs(['notification', 'show', title, '--body', body, '--sound', 'request']), { encoding: 'latin1', stdio: ['ignore', 'pipe', 'ignore'] });
+  const r = spawnSync('herdr', allToOs(['notification', 'show', title, '--body', body, '--sound', 'request']), { encoding: 'latin1', stdio: ['ignore', 'pipe', 'ignore'], timeout: herdrLimitMs([]), killSignal: 'SIGKILL' });
   let why = '';
   try {
     const j = JSON.parse((r.stdout ?? '').split('\n')[0] || 'null') as { result?: { reason?: unknown }; error?: { code?: unknown } } | null;
