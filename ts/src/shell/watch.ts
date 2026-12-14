@@ -106,9 +106,9 @@ function noticesTick1(t: Team, d: string): void {
         if (existsSync(bytes(owner))) put(owner, String(numIn(owner) + 1));
       }
     }
-    if (now - at >= ownerAfter * 60 && !existsSync(bytes(owner))) {
-      writeFileSync(bytes(owner), '');
+    if (now - at >= ownerAfter * 60 && !existsSync(bytes(owner))) { // the mark after the notification: a kill between tells twice, never not at all
       vNotify(t, `squad: ${task} ${status} waits for the lead`, `${seat} reported ${status} on ${task} at ${hm(at)}; the lead has not acted on it for ${Math.floor((now - at) / 60)} min.`);
+      writeFileSync(bytes(owner), '');
     }
   }
 }

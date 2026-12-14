@@ -89,10 +89,11 @@ function alertTrouble(c: Ctx, name: string, kind: Trouble, task: string): void {
   if (cat(f) === kind) {
     if (!existsSync(B(`${f}.untold`))) return; // logged, and the lead could not be told yet: only the message, again
   } else {
-    writeFileSync(B(f), `${kind}\n`); rm(`${f}.untold`);
+    // untold until the line is sent: a watch killed before the send leaves the mark, and the next look sends it
+    writeFileSync(B(f), `${kind}\n`); touch(`${f}.untold`);
     seatLogEvent(c.t, name, task || '-', `SEAT_${kind.toUpperCase()}`); // the watch's own finding, never the seat's BLOCKED
   }
-  if (name === c.t.conf.lead) return;
+  if (name === c.t.conf.lead) { rm(`${f}.untold`); return; }
   // seat_restart on: the watch starts a gone seat again itself, so the line waits until squad has stopped restarting it
   if (kind === 'dead' && setting(c.t, 'seat_restart', 'off') === 'on' && !existsSync(B(`${c.t.teamDir}/observer/.watchdog/restart-${name}.stopped`))) { touch(`${f}.untold`); return; }
   const hint = troubleHint(kind, name, c.owner, Number(setting(c.t, 'stall_minutes', '15')));

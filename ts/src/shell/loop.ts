@@ -4,10 +4,11 @@
 import { Duration, Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { parseConf } from '../core/conf.ts';
 import { watchOnce } from './look.ts';
 import { repairMerges } from './merge.ts';
+import { mutex } from './mutex.ts';
 import type { Team } from './seat.ts';
 import { seatsTick } from './seats.ts';
 import { intentsTick, leadLinesTick, noticesTick } from './watch.ts';
@@ -18,8 +19,17 @@ const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const quiet = (f: () => unknown): void => { try { f(); } catch { /* as bash: || true */ } };
 const sum = (f: string): string => { try { return createHash('sha256').update(readFileSync(B(f))).digest('hex'); } catch { return ''; } };
 
-// one look; returns the screen
+// one look; returns the screen. Two watches (the strip, and squad-ts watch --once) take turns: each one's look reads the
+// marks of the other's, so a line or a notification goes out once (bash's two watches can send one twice: watch-twice.sh)
 export function watchTick(t: Team, repo: string, observe: boolean): string {
+  const lock = `${t.teamDir}/observer/.watch.lock`;
+  mkdirSync(B(`${t.teamDir}/observer`), { recursive: true });
+  if (mutex(lock, LOOK_WAIT_TRIES) !== '') return ''; // the other watch's look holds it this long: the next tick looks
+  try { return look(t, repo, observe); } finally { rmSync(B(lock), { force: true }); }
+}
+const LOOK_WAIT_TRIES = 300; // x 0.2 s: one minute
+
+function look(t: Team, repo: string, observe: boolean): string {
   let screen = '';
   quiet(() => { screen = watchOnce(t, repo); });
   if (!observe) {
