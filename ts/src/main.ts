@@ -15,7 +15,7 @@ import { merge, repairMerges } from './shell/merge.ts';
 import { queueWaiter } from './shell/queue.ts';
 import { mine, owner } from './shell/runtime.ts';
 import { intentsTick, leadLinesTick, noticesTick } from './shell/watch.ts';
-import { lostRequestsTick } from './shell/watch-a.ts';
+import { lostRequestsTick, uiSyncTick } from './shell/watch-a.ts';
 
 const USAGE = 'usage: squad state <task> | squad state --check [log] | squad state --diagram | squad state --seats';
 
@@ -122,6 +122,7 @@ const program = (argv: readonly string[]) => {
   if (cmd === '_tick' && rest[0] === 'notices') return Effect.gen(function* () { const { t } = yield* team; noticesTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'lead-lines') return Effect.gen(function* () { const { t } = yield* team; leadLinesTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'lost-requests') return Effect.gen(function* () { const { t } = yield* team; lostRequestsTick(t); return ''; });
+  if (cmd === '_tick' && rest[0] === 'ui-sync') return Effect.gen(function* () { const { t } = yield* team; uiSyncTick(t); return ''; });
   // bash is named only for a team of bash: a team of squad-ts is changed by squad-ts alone (decision 3)
   return Effect.gen(function* () {
     const repo = yield* Effect.result(findRepo);

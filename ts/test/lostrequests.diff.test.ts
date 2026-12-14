@@ -13,7 +13,7 @@ import { driver, teamRepo } from './bashlib.ts';
 const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
 const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFileSync(join(import.meta.dirname, '../../test/smoke.sh'), 'utf8'))![1]!;
 const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat dev-b claude dev\n';
-const DRIVE = driver('report_lost_requests\n');
+const DRIVE = driver('report_lost_requests || true\n'); // as the watch calls it: errexit is off inside
 const IDLE = '{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w1:p1"},{"name":"dev-a","agent_status":"idle","pane_id":"w1:p2"},{"name":"dev-b","agent_status":"idle","pane_id":"w1:p3"}]}}';
 const D = '2026-12-01 10:00:00';
 const req = (since: string | null, ...args: string[]): string => [...(since === null ? [] : [`squad-request${since === '' ? '' : ` ${since}`}`]), ...args].map((a) => `${a}\0`).join('');
