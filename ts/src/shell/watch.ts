@@ -1,7 +1,7 @@
 // The watch's ticks (ticket 048d2), as bash's src/watch.sh runs them. The core decides; this shell reads and acts.
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { intentEnd, intentLostText, NOTICE_RESENDS, noticeActed, noticeAgainText, openIntents } from '../core/watch.ts';
-import { notify } from './herdr.ts';
+import { vNotify } from './alert.ts';
 import { nowS } from './seat.ts';
 import type { Team } from './seat.ts';
 import { readLines, transactSync } from './ledger.ts';
@@ -108,9 +108,7 @@ function noticesTick1(t: Team, d: string): void {
     }
     if (now - at >= ownerAfter * 60 && !existsSync(bytes(owner))) {
       writeFileSync(bytes(owner), '');
-      const title = `squad: ${task} ${status} waits for the lead`;
-      const r = notify(title, `${seat} reported ${status} on ${task} at ${hm(at)}; the lead has not acted on it for ${Math.floor((now - at) / 60)} min.`, setting('notify_os', 'on') === 'on');
-      if (r !== 'shown') transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat: lead, task: '-', event: 'NOTIFY_NOT_SHOWN', detail: `${r}: ${title}` }] }));
+      vNotify(t, `squad: ${task} ${status} waits for the lead`, `${seat} reported ${status} on ${task} at ${hm(at)}; the lead has not acted on it for ${Math.floor((now - at) / 60)} min.`);
     }
   }
 }
