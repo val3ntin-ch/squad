@@ -29,7 +29,8 @@ export function jqCompact(v: unknown, sorted = false): string {
   if (typeof v === 'boolean') return String(v);
   if (Array.isArray(v)) return `[${v.map((x) => jqCompact(x, sorted)).join(',')}]`;
   const o = v as Record<string, unknown>;
-  const keys = sorted ? Object.keys(o).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) : Object.keys(o);
+  const cp = (a: string, b: string): number => { const x = [...a], y = [...b]; for (let i = 0; i < Math.min(x.length, y.length); i++) { const d = x[i]!.codePointAt(0)! - y[i]!.codePointAt(0)!; if (d !== 0) return d; } return x.length - y.length; };
+  const keys = sorted ? Object.keys(o).sort(cp) : Object.keys(o);
   return `{${keys.map((k) => `${str(k)}:${jqCompact(o[k], sorted)}`).join(',')}}`;
 }
 

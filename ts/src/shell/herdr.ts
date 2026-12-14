@@ -8,7 +8,8 @@ export interface Herdr { readonly ok: boolean; readonly out: string }
 // every call has a time limit: a herdr that does not answer ends one look of the watch, never the watch (bash has none).
 // A start waits as long as its own --timeout, and 30 s more.
 export const herdrLimitMs = (args: readonly string[]): number => {
-  const base = Number(process.env.SQUAD_HERDR_LIMIT ?? 60) * 1000;
+  const v = process.env.SQUAD_HERDR_LIMIT ?? '';
+  const base = (/^[1-9][0-9]*$/.test(v) ? Number(v) : 60) * 1000; // empty, 0 or not a number: the default
   const i = args.indexOf('--timeout');
   return i >= 0 && /^[0-9]+$/.test(args[i + 1] ?? '') ? Math.max(base, Number(args[i + 1]) + 30_000) : base;
 };

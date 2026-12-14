@@ -200,23 +200,29 @@ trial, judged by the seats' transcripts.
   line older than 10 minutes tells the owner; `seat_mcp only <server>[,...] <seat>...`. Each needs a real trial.
 
 ## Decided by Claude under val3ntin-ch's delegation (14 Dec 2026)
-val3ntin-ch, 14 Dec 2026: the open questions are decided by the agent, from real data. Source: a live team's
-events.log, read-only (13 Nov to 14 Dec 2026, 13,143 dated events, 160 tasks merged, 95 candidates). Every rule below
-comes after parity, one at a time, each with a test that fails without it, and ships in observe mode first (P5).
-| Item | Data | Decision |
-|---|---|---|
-| P3 batch size | tester FAIL rate by candidate size: 1 task 24 % (11/45), 2 tasks 18 % (3/17), 3 tasks 44 % (4/9), 4+ 53 % (8/15) | Yes: at most 2 tasks per candidate; a task in two failed candidates goes alone. |
-| P4 culprit | 15 failed multi-task candidates: 58 of their 73 tasks merged later with the same commit (innocent); they sat in 83 more candidates; 3 of 26 FAILs named a culprit | Yes, option (c): rebuild without the suspect, test the suspect alone before its dev is told. |
-| P5 modes | rules 039 (warn mode) found 17 illegal events before enforce | Yes: off / observe / enforce for every new rule; enforce after a week of observe with under 5 % false refusals. |
-| P6 own check | no case in the log (no event records it) | Yes, observe only: the reviewer gets a required point when a task edits a test or check the candidate runs. |
-| P7 scope | not measurable: a refused build (`does not merge cleanly`) writes no event; 2 MERGE_CONFLICT in 32 days | No scope rule now. First: the refusal writes a `CANDIDATE_REFUSED` event, so the rate can be measured. |
-| P8 review numbers | reviewer seat: CHANGES on 70 % of tasks (102/146); 88 % of CHANGES rounds followed by a new DONE, then MERGE (OpenAI reference: 52.7 %) | Yes: both numbers in `squad metrics`. Read-only. |
-| W5 restart backoff | 0 restarts by the watch in 32 days (`seat_restart` off); the bursts (9 seats in a minute) are whole-team resumes | No. Bash's gap (10 min) and limit (3 an hour) stay. |
-| W6b hook limit | hook median 49 ms, p95 53 ms (prototype); the default limit is 600 s | Yes: 5 s on every hook squad installs. |
-| W7 agents' signals | SEAT_BLOCKED: 4-5 of 18 were followed within 2 min by the seat's own progress (a likely false alarm from the screen); SEAT_STALLED 0 of 8 | Yes: Claude Code's and Codex's own hook signals first, the screen as fallback. Pass mark in the trial: under 5 % SEAT_BLOCKED followed by progress. |
-| W10 watch watchdog | no record of a stopped watch (bash logs none) | Not now. The TypeScript watch writes its last tick time; the trial measures stops first. |
-| Open decision 1 | 1 DISPATCH_NOT_STARTED and 0 DISPATCH_LOST in 901 dispatches; squad-ts already ends a dispatch that dies before the send (intents tick) | No confirmation line. |
-| Open decision 2 | batch size: P3; candidate n+1 on n: one heavy lane (HEAVY_WAIT), so no gain; test before DONE and a limit on dev full runs: no data in the log | Batch size as P3. No candidate n+1 on n. The other two are measured in the 048f trial, then decided. |
+val3ntin-ch, 14 Dec 2026: the open questions are decided by the agent, from real data. The data is a live team's
+events.log, read only; its numbers stay in the owner's local report (AGENTS.md: no data of a real team here). Every rule
+below comes after parity, one at a time, each with a test that fails without it, and ships in observe mode first (P5).
+- P3 batch size: yes, at most 2 tasks per candidate (the failure rate rises sharply from 3 tasks on); a task in two
+  failed candidates goes alone.
+- P4 culprit: option (c): rebuild without the suspect, test the suspect alone before its dev is told (most tasks of
+  failed multi-task candidates later merged unchanged).
+- P5 modes: yes, off / observe / enforce for every new rule; enforce after a week of observe with under 5 % false
+  refusals.
+- P6 own check: yes, observe only: the reviewer gets a required point when a task edits a test or check the candidate
+  runs.
+- P7 scope: no scope rule now. First a refused build writes a `CANDIDATE_REFUSED` event, so its rate can be measured
+  (today a refusal writes no event).
+- P8 review numbers: yes, the comment rate and the resolution rate in `squad metrics`, read-only.
+- W5 restart backoff: no; the watch's restarts were not the problem (the bursts were whole-team resumes).
+- W6b hook limit: yes, 5 s on every hook squad installs (the hook takes well under 100 ms).
+- W7 the agents' own signals: yes, first, the screen as fallback; pass mark in the trial: under 5 % of SEAT_BLOCKED
+  followed by the seat's own progress within 2 minutes.
+- W10 watch watchdog: not now; the TypeScript watch writes its last tick time, and the trial measures stops first.
+- Open decision 1: no confirmation line (a prompt that did not arrive was rare, and squad-ts ends a dispatch that dies
+  before its send).
+- Open decision 2: batch size as P3; no candidate n+1 on n (one heavy lane); a test before DONE and a limit on dev
+  full runs are measured in the 048f trial, then decided.
 
 ## Assumptions & open questions
 - Assumed: the log format of `main` after 050b is the contract; `squad-ts` reads and writes it unchanged.
@@ -250,9 +256,9 @@ comes after parity, one at a time, each with a test that fails without it, and s
   `squad dispatch <dev> <task> --contract` is refused with "--contract goes to the tester", which names no seat (and
   in a team with no tester there is none); a dev sent back from a candidate with several failed step logs gets a line that names the
   candidate twice ("its candidate C-1 failed. Read the logs of the steps that failed, C-1 /a/1.log, /b/2.log").
-- **Decision 1 (decided 14 Dec 2026: no, see the delegation table):** a confirmation line after the prompt in `squad-ts`, so that a kill between
+- **Decision 1 (decided 14 Dec 2026: no, see "Decided by Claude under val3ntin-ch's delegation"):** a confirmation line after the prompt in `squad-ts`, so that a kill between
   `DISPATCH` and the prompt is found (bash keeps the decision of 1 Dec). Recommended: yes.
-- **Decision 2 (decided 14 Dec 2026, see the delegation table):** the new flow rules after parity (test dispatched before DONE; batch size by
+- **Decision 2 (decided 14 Dec 2026, see "Decided by Claude under val3ntin-ch's delegation"):** the new flow rules after parity (test dispatched before DONE; batch size by
   queue; candidate n+1 on n; a limit on dev full runs). Recommended: one by one, each with its measurement.
 - Decision 3: decided 12 Dec 2026 (see Decided).
 

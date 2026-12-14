@@ -88,7 +88,9 @@ function noticesTick1(t: Team, d: string): void {
     const line = rows[1]!;
     const at = Number(at0); const nr = Number(nr0);
     if (noticeActed(readLines(t.teamDir), { nr, seat, status, task }, lead)) {
-      for (const x of [b, `.sent-${b}`, `.owner-${b}`, `.unsent-${b}`]) rmSync(bytes(`${d}/${x}`), { force: true });
+      // squad done can replace the notice meanwhile (a newer report): that one stays, with its marks
+      let cur: string | undefined; try { cur = readFileSync(bytes(f)).toString('latin1'); } catch { /* gone */ }
+      if (cur === text) for (const x of [b, `.sent-${b}`, `.owner-${b}`, `.unsent-${b}`]) rmSync(bytes(`${d}/${x}`), { force: true });
       continue;
     }
     let sent = numIn(`${d}/.sent-${b}`); if (!(sent > 0)) sent = at;

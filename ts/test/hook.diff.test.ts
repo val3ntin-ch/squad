@@ -56,7 +56,7 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
     const fn = c.hook[0] === 'session-id' ? 'cmd_session_id' : 'cmd_seat_hook';
     const inner = cmd === 'bash' ? `bash '${driver(`${fn} ${c.hook.slice(1).join(' ')}\n`)}'` : `'${process.execPath}' '${TS}' ${c.hook.join(' ')}`;
     // an ancestor whose arguments name the seat's file, as the agent's command line does
-    const sh = c.args ? `: ${join(repo, '.team/seats/dev-a.md')}; ${inner}; :` : `${inner}; :`;
+    const sh = c.args ? `: ${join(repo, '.team/seats/dev-a.md')}; ${inner}; exit $?` : `${inner}; exit $?`; // the shell stays the hook's parent
     const r = spawnSync('sh', ['-c', sh], { cwd: repo, encoding: 'latin1', env: e, input: typeof c.json === 'string' ? c.json : JSON.stringify(c.json) });
     quiet(join(root, 'log'), join(repo, '.team/events.log'));
     const herdr = existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1').replace(/ sock=\S*/g, '') : '';

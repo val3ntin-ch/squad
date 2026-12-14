@@ -50,7 +50,7 @@ function run(cmd: 'bash' | 'ts', c: Case, livePid: number): Out {
 }
 
 test('the notices tick: squad-ts does what bash does', () => {
-  const sleeper = spawn('sleep', ['60'], { stdio: 'ignore' });
+  const sleeper = spawn('sleep', ['3600'], { stdio: 'ignore' });
   try {
     const done = `${D} dev-a T-1 DONE\n`;
     const cases: Record<string, () => Case> = {

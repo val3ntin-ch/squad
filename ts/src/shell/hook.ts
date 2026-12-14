@@ -57,7 +57,8 @@ function hookSeat(t: Team, j: unknown, args: () => string): string {
 
 // detached owner_alert: the seat's dialog does not wait for the notification
 const detachedAlert = (self: readonly string[], key: string, title: string, body: string): void => {
-  spawn(self[0]!, [...self.slice(1), '_owner-alert', key, title, body].map((a) => Buffer.from(a, 'latin1').toString()), { detached: true, stdio: 'ignore' }).unref();
+  const os = (a: string): string => Buffer.from(a, 'latin1').toString(); // the texts are latin1-held bytes; self is a native path
+  spawn(self[0]!, [...self.slice(1), '_owner-alert', os(key), os(title), os(body)], { detached: true, stdio: 'ignore' }).unref();
 };
 
 // PostToolUse runs after every tool of every seat: it ends at once when no seat has an open wait

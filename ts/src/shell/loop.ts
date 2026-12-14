@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { parseConf } from '../core/conf.ts';
 import { watchOnce } from './look.ts';
+import { agentList } from './herdr.ts';
 import { repairMerges } from './merge.ts';
 import { mutex } from './mutex.ts';
 import type { Team } from './seat.ts';
@@ -35,14 +36,13 @@ function look(t: Team, repo: string, observe: boolean): string {
   if (!observe) {
     quiet(() => intentsTick(t));
     quiet(() => repairMerges(t, repo)); // a merge whose process died finishes forward (decided 30 Nov 2026)
-    quiet(() => {
-      const agents = watchdogTick(t);
-      quiet(() => seatsTick(t, repo, agents));
-      quiet(() => noticesTick(t));
-      quiet(() => leadLinesTick(t));
-      quiet(() => ownerWaitTick(t));
-      quiet(() => nightlyTick(t));
-    });
+    let agents: string | undefined; // bash: set -e is off inside watchdog_tick, so its later ticks run when an early part fails
+    quiet(() => { agents = watchdogTick(t); });
+    quiet(() => seatsTick(t, repo, agents ?? agentList(t.teamDir)));
+    quiet(() => noticesTick(t));
+    quiet(() => leadLinesTick(t));
+    quiet(() => ownerWaitTick(t));
+    quiet(() => nightlyTick(t));
     quiet(() => uiSyncTick(t));
     quiet(() => lostRequestsTick(t));
   } else quiet(() => observeTick(t));

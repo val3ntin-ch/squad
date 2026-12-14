@@ -111,7 +111,9 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
     }
     return false;
   }
-  throw new Error(`seat_restart of ${name}: the start is squad up's, ported in ticket 048e`);
+  // the start itself is squad up's (ticket 048e): until then the owner is told, and the other seats are looked at
+  ownerAlert(t, `restart-${name}`, `squad: ${name} needs a restart`, `squad does not start it again (${why}) yet. Read its pane, then run squad up.`);
+  return false;
 }
 
 export function seatsTick(t: Team, repo: string, agents: string): void {

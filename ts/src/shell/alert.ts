@@ -30,9 +30,10 @@ export function ownerAlert(t: Team, key: string, title: string, body: string): v
     n = Number(a || 0);
     if (!(n <= OWNER_REPEATS && now - (/^[0-9]+$/.test(b) ? Number(b) : 0) >= OWNER_REPEAT_MINUTES * 60)) return;
   }
+  // the mark after the notification: a watch killed between the two tells twice, never not at all (bash: mark first)
+  vNotify(t, title, n > 0 ? `${body} (reminder ${n} of ${OWNER_REPEATS})` : body);
   const tmp = `${d}/.tmp.${process.pid}.held-${key}`;
   writeFileSync(bytes(tmp), `${n + 1} ${now}\n`); renameSync(bytes(tmp), bytes(f));
-  vNotify(t, title, n > 0 ? `${body} (reminder ${n} of ${OWNER_REPEATS})` : body);
 }
 
 export const ownerAlertEnd = (t: Team, key: string): void => rmSync(bytes(`${t.teamDir}/observer/.watchdog/held-${key}`), { force: true });

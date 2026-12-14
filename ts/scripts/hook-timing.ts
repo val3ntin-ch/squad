@@ -4,7 +4,7 @@
 // and writes the owner-wait record; PostToolUse then reads team.conf (a wait is open). Exit 1 when a median of squad-ts
 // is over LIMIT_MS (100), or when a hook did not do its work. Run it on an idle machine.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs';
+import { existsSync, readFileSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -27,9 +27,10 @@ writeFileSync(join(root, 'bin/herdr'), '#!/bin/sh\necho "{}"\n'); chmodSync(join
 const env = { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, TEAM_ROLE: 'dev-a', HOME: root };
 const json = JSON.stringify({ session_id: 's-1', tool_name: 'Bash', tool_input: { command: 'npm test' }, background_tasks: [] });
 
-function time(cmd: string[], cwd: string): { median: number; p95: number } {
+function time(cmd: string[], cwd: string, before?: () => void): { median: number; p95: number } {
   const ms: number[] = [];
   for (let i = 0; i < RUNS; i++) {
+    before?.(); // outside the timed part
     const t = process.hrtime.bigint();
     spawnSync(cmd[0]!, cmd.slice(1), { cwd, env, input: json, stdio: ['pipe', 'ignore', 'ignore'] });
     ms.push(Number(process.hrtime.bigint() - t) / 1e6);
@@ -42,12 +43,19 @@ try {
   const tsRepo = team('ts', true), shRepo = team('sh', false);
   let over = false;
   const did = (repo: string, f: string): boolean => existsSync(join(repo, '.team/seats', f));
-  for (const ev of ['Stop', 'PermissionRequest', 'PostToolUse']) {
-    const a = time([process.execPath, ts, 'seat-hook', ev], tsRepo);
-    const b = time(['bash', sh, 'seat-hook', ev], shRepo);
-    const want = { Stop: 'dev-a.background', PermissionRequest: 'dev-a.owner-wait', PostToolUse: '' }[ev]!;
+  const record = (repo: string): string => readFileSync(join(repo, '.team/seats/dev-a.owner-wait'), 'latin1');
+  let kept: Record<string, string> = {};
+  // PostToolUse: with the wait its call ends (team.conf read, the record ended), and with no wait (the early return)
+  for (const ev of ['Stop', 'PermissionRequest', 'PostToolUse', 'PostToolUse no wait']) {
+    const hook = ev.split(' ')[0]!;
+    const back = (repo: string) => (ev === 'PostToolUse' ? () => writeFileSync(join(repo, '.team/seats/dev-a.owner-wait'), kept[repo]!, 'latin1') : undefined);
+    if (ev === 'PostToolUse') kept = { [tsRepo]: record(tsRepo), [shRepo]: record(shRepo) };
+    const a = time([process.execPath, ts, 'seat-hook', hook], tsRepo, back(tsRepo));
+    const b = time(['bash', sh, 'seat-hook', hook], shRepo, back(shRepo));
+    if (ev === 'PostToolUse' && (did(tsRepo, 'dev-a.owner-wait') || did(shRepo, 'dev-a.owner-wait'))) { console.log('PostToolUse: the wait did not end'); over = true; }
+    const want = ({ Stop: 'dev-a.background', PermissionRequest: 'dev-a.owner-wait' } as Record<string, string>)[ev] ?? '';
     if (want !== '' && !(did(tsRepo, want) && did(shRepo, want))) { console.log(`${ev}: no ${want}: the hook did not do its work`); over = true; }
-    console.log(`${ev.padEnd(12)} squad-ts median ${a.median.toFixed(1)} ms, p95 ${a.p95.toFixed(1)} ms | bash median ${b.median.toFixed(1)} ms, p95 ${b.p95.toFixed(1)} ms`);
+    console.log(`${ev.padEnd(20)} squad-ts median ${a.median.toFixed(1)} ms, p95 ${a.p95.toFixed(1)} ms | bash median ${b.median.toFixed(1)} ms, p95 ${b.p95.toFixed(1)} ms`);
     if (a.median > LIMIT_MS) over = true;
   }
   process.exitCode = over ? 1 : 0;
