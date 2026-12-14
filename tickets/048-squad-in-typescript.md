@@ -164,8 +164,7 @@ differences. Every test fails with a rule of its tick taken out.
 - Found by the whole-watch test: the stall check and team_has_work counted dispatch-intent lines, which LEDGER_AWK
   skips. Fixed.
 - Not yet: with `seat_restart on`, the start itself (`start_seat`) is `squad up`'s and comes with 048e; every path up
-  to it is ported and tested (the per-seat tick throws at the start). The bash drivers of the intents and lead-lines
-  tests call the tick plainly, not as `tick || true` as the watch does (no difference in their cases).
+  to it is ported and tested (the per-seat tick throws at the start).
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:

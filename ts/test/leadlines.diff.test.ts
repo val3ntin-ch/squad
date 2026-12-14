@@ -13,7 +13,7 @@ import { driver, teamRepo } from './bashlib.ts';
 const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
 const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFileSync(join(import.meta.dirname, '../../test/smoke.sh'), 'utf8'))![1]!;
 const CONF = 'seat lead claude lead\nseat dev-a claude dev\n';
-const DRIVE = driver('lead_lines_tick\n');
+const DRIVE = driver('lead_lines_tick || true\n'); // as the watch calls it: set -e is off inside
 const IDLE = '{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w1:p1"},{"name":"dev-a","agent_status":"idle","pane_id":"w1:p2"}]}}';
 
 interface Out { code: number | null; herdr: string; left: string[] }

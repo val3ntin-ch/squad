@@ -13,7 +13,7 @@ import { procId } from '../src/shell/proc.ts';
 const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
 const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat dev-b claude dev\n';
 const D = '2026-12-01 10:00:00';
-const DRIVE = driver('intents_tick\n');
+const DRIVE = driver('intents_tick || true\n'); // as the watch calls it: set -e is off inside
 const DEAD = '1-1'; // pid 1 with another start: no process of this team
 const intent = (seat: string, task: string, id: string) => `${D} ${seat} ${task} DISPATCH_QUEUED sending id=${id} intent=dispatch\n`;
 
