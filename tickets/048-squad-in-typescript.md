@@ -28,8 +28,11 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
       when the branch is at the candidate, else the intent ends and the lead is told. (`ts/test/merge.kill.test.ts`: kill -9 at each of 12 git calls, then
       `squad-ts _repair`: 0 open intents; a full merge, or no move (a kill before the intent line leaves nothing to
       repair; after it, the intent ends and a line is kept for the lead); CI on Ubuntu and macOS.)
-- [ ] 048d: a seat hook takes at most 100 ms, median of 50 runs on a 20,000-line log on the owner's Mac;
+- [x] 048d: a seat hook takes at most 100 ms, median of 50 runs on a 20,000-line log on the owner's Mac;
       CI fails when a file of the core imports `effect`, `node:fs`, `node:child_process` or reads the clock.
+      (`ts/scripts/hook-timing.ts`, 14 Dec 2026, the owner's Mac at load about 22, nice 19: PostToolUse 77.2 ms, Stop
+      79.3 ms; bash 102.8 and 315.6 ms. CI Ubuntu fails over 100 ms (53.6 and 68.8 ms before the speed-up).
+      `ts/test/core-imports.test.ts` runs in `npm run verify`; a wrong import put into core/look.ts fails it.)
 - [x] 048d (decision 3, 12 Dec 2026): a team names the program that runs it (`.team/.runtime`, a symbolic link to
       `squad-ts`; no link: bash). `squad-ts dispatch`, `merge`, `_repair` and `_queue` on a team without the `squad-ts`
       link exit 1 and change nothing (log, lock file, git, herdr calls); bash refuses the same way on a `squad-ts` team
@@ -143,6 +146,26 @@ TestClock, FoundationDB and TigerBeetle simulation testing. Taken here, all with
   W6b a 5 s time limit on every hook (the default is 600 s); W7 the agents' own signals (Claude Code `StopFailure`,
   `idle_prompt`, Codex model errors) before the screen; W10 a seat hook tells the owner once when the watch's last tick
   is older than 3 ticks.
+
+### Done in 048d2 (14 Dec 2026, branch ts-048d2, PR 53)
+Each tick has a differential test against bash on copies of one team (exit, screen, herdr calls, events, files):
+intents 8 cases, lead-lines 6, notices 22, the look at the seats (`watch_once`) 22, the per-seat tick
+(`seats_tick`) 34, watchdog parts 1-3 26, ui_sync 7, report_lost_requests 15, owner_wait_tick 12, nightly_tick 14,
+observe_tick 20, one look of the whole watch (`squad watch --once`, 3 teams), the hooks 25 (real hook JSON): 0
+differences. Every test fails with a rule of its tick taken out.
+- `watch-kill.sh`: `squad-ts watch --once` killed with -9 at each of its 34 herdr calls, then one look: 0 lost, none
+  sent three times. It found 2 orders that lose a message (bash has them too: ticket 051): a seat's trouble mark
+  before the line to the lead, a notice's owner mark before the notification. Fixed: the mark says untold until the
+  send, and the owner mark comes after the notification.
+- `watch-twice.sh`: two watches at once. bash sent 4 lines twice in 3 rounds; squad-ts 0 in 5 rounds: each look takes
+  `observer/.watch.lock` (one minute at most), so the second reads the first's marks (plan W2).
+- A herdr call has a time limit (SQUAD_HERDR_LIMIT, 60 s; a start: its own --timeout and 30 s); bash has none.
+  `herdr-limit.test.ts`: a herdr that hangs ends the look in 3.4 s with a 1 s limit.
+- Found by the whole-watch test: the stall check and team_has_work counted dispatch-intent lines, which LEDGER_AWK
+  skips. Fixed.
+- Not yet: with `seat_restart on`, the start itself (`start_seat`) is `squad up`'s and comes with 048e; every path up
+  to it is ported and tested (the per-seat tick throws at the start). The bash drivers of the intents and lead-lines
+  tests call the tick plainly, not as `tick || true` as the watch does (no difference in their cases).
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:
