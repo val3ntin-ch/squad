@@ -72,7 +72,7 @@ test('the fold of MOVES equals the fold of the rows on 20,000 random sequences',
   const events = [...new Set(TASK_TABLE.map((r) => r.event)), 'NOPE', 'DONE_X'];
   const roles = ['lead', 'dev', 'reviewer', 'tester', 'observer', 'planner', 'critic', ''];
   const seats = ['lead', 'dev-a', 'dev-b', 'rev', 'qa', ''];
-  const n = Number(process.env.TABLE_SEQS ?? 20_000);
+  const n = 20_000;
   let steps = 0;
   for (let seed = 1; seed <= n; seed++) {
     const r = rng(seed); const pick = <T>(a: readonly T[]): T => a[Math.floor(r() * a.length)]!;
