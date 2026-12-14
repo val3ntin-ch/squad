@@ -1,0 +1,38 @@
+// The core decides and the shell acts (architecture 1): no file in src/core imports a module of Node, effect or the
+// shell, or reads the clock, the process or Buffer. A rule broken here fails this test, with the file and the line.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const CORE = join(import.meta.dirname, '../src/core');
+const IMPURE: [RegExp, string][] = [
+  [/from\s+'(?!\.\/)[^']*'/, 'an import from outside the core'],
+  [/import\(\s*'/, 'a dynamic import'],
+  [/\brequire\(/, 'require'],
+  [/\bDate\.now\(|\bnew Date\(|\bperformance\./, 'the clock'],
+  [/\bprocess\./, 'the process'],
+  [/\bBuffer\./, 'Buffer'],
+];
+
+export function impure(files: Record<string, string>): string[] {
+  const out: string[] = [];
+  for (const [f, text] of Object.entries(files)) {
+    text.split('\n').forEach((l, i) => {
+      const code = l.replace(/\/\/.*$/, '');
+      const bare = code.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, "''"); // a word in a text is no call
+      for (const [re, what] of IMPURE) if (re.test(what.startsWith('an import') || what === 'a dynamic import' ? code : bare)) out.push(`${f}:${i + 1}: ${what}`);
+    });
+  }
+  return out;
+}
+
+test('the core imports nothing impure', () => {
+  const files = Object.fromEntries(readdirSync(CORE).filter((f) => f.endsWith('.ts')).map((f) => [f, readFileSync(join(CORE, f), 'utf8')]));
+  assert.ok(Object.keys(files).length >= 10, 'the core has its files');
+  assert.deepEqual(impure(files), []);
+});
+
+test('the check finds a wrong import and a clock read', () => {
+  assert.deepEqual(impure({ 'x.ts': "import { readFileSync } from 'node:fs';\nconst t = Date.now();\nimport { a } from './a.ts';\nconst m = 'end that process.';\n" }), ['x.ts:1: an import from outside the core', 'x.ts:2: the clock']);
+});

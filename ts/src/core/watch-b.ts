@@ -32,7 +32,7 @@ export function readOwnerWait(text: string): OwnerWait | undefined {
 
 // awk's `NR > n` with n from -v: a number when it looks like one, else a comparison of strings
 const AWK_NUM = /^[ \t\n]*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?[ \t\n]*$/;
-const after = (nr: number, n: string): boolean => (AWK_NUM.test(n) ? nr > Number(n) : Buffer.compare(Buffer.from(String(nr)), Buffer.from(n, 'latin1')) > 0);
+const after = (nr: number, n: string): boolean => (AWK_NUM.test(n) ? nr > Number(n) : String(nr) > n); // awk's string order: latin1 code units are the bytes
 
 // a dated DISPATCH after the line the wait began at ends the wait
 export const waitDispatched = (log: readonly Line[], nr: string): boolean =>
