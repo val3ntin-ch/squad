@@ -2,8 +2,8 @@
 # The kill test of ticket 048b: `squad-ts dispatch` killed with -9 at each of its steps. A wrapper in front of the smoke
 # test's herdr stand-in counts herdr's calls and kills the dispatch at call K, for K = 1, 2, ... until a dispatch ends
 # by itself. Each kill falls at a step: before the intent, after it, after the clear, during the task prompt (after the
-# DISPATCH line), during the wait for the start. Then the watch's intents_tick (bash's, sourced from bin/squad: the
-# TypeScript watch is 048d) runs once on the same team.
+# DISPATCH line), during the wait for the start. Then the watch's intents tick (`squad-ts _tick intents`, 048d2) runs
+# once on the same team.
 # Pass, for every K: nothing was typed for the task without its DISPATCH line (0 lost), and no intent is left open.
 set -euo pipefail
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -11,7 +11,6 @@ ts="$here/../dist/squad-ts.mjs"
 work=$(cd -P "$(mktemp -d)" && pwd); trap 'rm -rf "$work"' EXIT
 sed -n "/^cat >\"\$tmp\/bin\/herdr\" <<'EOF'\$/,/^EOF\$/p" "$here/../../test/smoke.sh" | sed '1d;$d' >"$work/herdr-real"
 chmod +x "$work/herdr-real"
-sed '/^cmd=\${1:-help}/,$d' "$here/../../bin/squad" >"$work/squad-lib"
 fails=0
 for ((k = 1; ; k++)); do
   root="$work/k$k"; mkdir -p "$root/bin" "$root/home" "$root/repo/.team"
@@ -30,10 +29,8 @@ EOF
       node "$ts" dispatch dev-a T-1 >/dev/null 2>&1 ) 2>/dev/null || rc=$?
   killed=$(grep -c '^killed at call' "$root/log" 2>/dev/null || true)
   at=$(sed -n 's/^killed at call [0-9]*: herdr //p' "$root/log" 2>/dev/null | cut -c1-40)
-  # the watch's look at the open intents, on this team: bash's, until the squad-ts watch has it (048d2); bash changes no
-  # team of squad-ts (decision 3), so the team is bash's again for this step
-  rm -f "$root/repo/.team/.runtime"
-  ( cd "$root/repo" && PATH="$root/bin:$PATH" HOME="$root/home" MOCK_LOG="$root/log" bash -c '. "$1"; find_repo; load_conf; intents_tick' _ "$work/squad-lib" ) >/dev/null 2>&1 || true
+  # the watch's look at the open intents, on this team: squad-ts's own tick (048d2)
+  ( cd "$root/repo" && PATH="$root/bin:$PATH" HOME="$root/home" MOCK_LOG="$root/log" node "$ts" _tick intents ) >/dev/null 2>&1 || true
   log="$root/repo/.team/events.log"
   typed=$(grep -c '^herdr agent prompt dev-a Task T-1' "$root/log" 2>/dev/null || true)
   dispatched=$(awk '$5 == "DISPATCH"' "$log" | wc -l | tr -d ' ')
