@@ -8,9 +8,9 @@ import { join } from 'node:path';
 const CORE = join(import.meta.dirname, '../src/core');
 const IMPURE: [RegExp, string][] = [
   [/^\s*(?:(?:import|export)\b.*\bfrom|\}\s*from|import)\s*['"](?!\.\/)/, 'an import from outside the core'], // also "..." quotes, and import 'x'
-  [/import\(\s*['"`]/, 'a dynamic import'],
+  [/\bimport\s*\(/, 'a dynamic import'],
   [/\brequire\(/, 'require'],
-  [/\bDate\.now\(|\bDate\(|\bperformance\./, 'the clock'],
+  [/\bDate\b(?!\.UTC\()|\bperformance\./, 'the clock'], // any use of Date but Date.UTC(...), which reads no clock
   [/\bprocess\./, 'the process'],
   [/\bBuffer\./, 'Buffer'],
 ];
@@ -21,7 +21,7 @@ export function impure(files: Record<string, string>): string[] {
     text.split('\n').forEach((l, i) => {
       const code = l.replace(/\/\/.*$/, '');
       const bare = code.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, "''"); // a word in a text is no call
-      for (const [re, what] of IMPURE) if (re.test(what.startsWith('an import') || what === 'a dynamic import' ? code : bare)) out.push(`${f}:${i + 1}: ${what}`);
+      for (const [re, what] of IMPURE) if (re.test(what.startsWith('an import') ? code : bare)) out.push(`${f}:${i + 1}: ${what}`);
     });
   }
   return out;
@@ -34,6 +34,6 @@ test('the core imports nothing impure', () => {
 });
 
 test('the check finds a wrong import and a clock read', () => {
-  assert.deepEqual(impure({ 'x.ts': "import { readFileSync } from 'node:fs';\nconst t = Date.now();\nimport { a } from './a.ts';\nconst m = 'end that process.';\nconst a = arg(l, 'from');\nimport { b } from \"effect\";\nimport 'node:os';\nconst d = Date();\nconst m2 = await import(\"node:fs\");\n" }),
-    ['x.ts:1: an import from outside the core', 'x.ts:2: the clock', 'x.ts:6: an import from outside the core', 'x.ts:7: an import from outside the core', 'x.ts:8: the clock', 'x.ts:9: a dynamic import']);
+  assert.deepEqual(impure({ 'x.ts': "import { readFileSync } from 'node:fs';\nconst t = Date.now();\nimport { a } from './a.ts';\nconst m = 'end that process.';\nconst a = arg(l, 'from');\nimport { b } from \"effect\";\nimport 'node:os';\nconst d = Date();\nconst m2 = await import(\"node:fs\");\nconst e = 'import(`./example.ts`) and Date in a text';\nconst t2 = new Date;\nconst u = Date.UTC(2026, 0, 1);\n" }),
+    ['x.ts:1: an import from outside the core', 'x.ts:2: the clock', 'x.ts:6: an import from outside the core', 'x.ts:7: an import from outside the core', 'x.ts:8: the clock', 'x.ts:9: a dynamic import', 'x.ts:11: the clock']);
 });

@@ -31,7 +31,8 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
 - [x] 048d: a seat hook takes at most 100 ms, median of 50 runs on a 20,000-line log on the owner's Mac;
       CI fails when a file of the core imports `effect`, `node:fs`, `node:child_process` or reads the clock.
       (`ts/scripts/hook-timing.ts`, 14 Dec 2026, the owner's Mac at load about 22, nice 19: PostToolUse 77.2 ms, Stop
-      79.3 ms; bash 102.8 and 315.6 ms. CI Ubuntu fails over 100 ms (53.6 and 68.8 ms before the speed-up).
+      79.3 ms; bash 102.8 and 315.6 ms. CI on 8bfab06, Ubuntu (fails over 100 ms): Stop 51.1, PermissionRequest 85.6,
+      PostToolUse 51.0 ms with a wait open and 48.2 with none; macOS prints only, its highest median 86.7 ms.)
       `ts/test/core-imports.test.ts` runs in `npm run verify`; a wrong import put into core/look.ts fails it.)
 - [x] 048d (decision 3, 12 Dec 2026): a team names the program that runs it (`.team/.runtime`, a symbolic link to
       `squad-ts`; no link: bash). `squad-ts dispatch`, `merge`, `_repair` and `_queue` on a team without the `squad-ts`
@@ -148,9 +149,9 @@ TestClock, FoundationDB and TigerBeetle simulation testing. Taken here, all with
 
 ### Done in 048d2 (14 Dec 2026, branch ts-048d2, PR 53)
 Each tick has a differential test against bash on copies of one team (exit, screen, herdr calls, events, files):
-intents 8 cases, lead-lines 6, notices 22, the look at the seats (`watch_once`) 22, the per-seat tick
-(`seats_tick`) 34, watchdog parts 1-3 26, ui_sync 7, report_lost_requests 15, owner_wait_tick 12, nightly_tick 14,
-observe_tick 20, one look of the whole watch (`squad watch --once`, 3 teams), the hooks 25 (real hook JSON): 0
+intents 8 cases, lead-lines 6, notices 22, the look at the seats (`watch_once`) 23, the per-seat tick
+(`seats_tick`) 35, watchdog parts 1-3 26, ui_sync 7, report_lost_requests 15, owner_wait_tick 12, nightly_tick 14,
+observe_tick 22, one look of the whole watch (`squad watch --once`, 3 teams), the hooks 25 (real hook JSON): 0
 differences. Every test fails with a rule of its tick taken out.
 - `watch-kill.sh`: `squad-ts watch --once` killed with -9 at each of its herdr calls (34 to 41: the count depends on the run), then one look: 0 lost, none
   sent three times. It found 2 orders that lose a message (bash has them too: ticket 051): a seat's trouble mark
@@ -164,6 +165,9 @@ differences. Every test fails with a rule of its tick taken out.
   skips. Fixed.
 - Not yet: with `seat_restart on`, the start itself (`start_seat`) is `squad up`'s and comes with 048e; every path up
   to it is ported and tested; at the start the owner is told that the seat needs a restart.
+- Not done, against the plan: `watch-kill.sh` kills at each herdr call, not at each outside call, and compares the
+  messages and the lock, not the whole state. The git calls of the merge repair have their own kill test
+  (`merge.kill.test.ts`, 048c: a kill at each git call, then the repair).
 - Not done, against the plan: the tick simulator (TestClock, seeded faults) and the replay of recorded bash runs. Two
   of its faults have their own tests instead: two watches at once (`watch-twice.sh`) and a herdr that hangs
   (`herdr-limit.test.ts`); a hook during a tick and "a dead seat restarted or reported within a bound" have no test
