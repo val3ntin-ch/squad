@@ -67,6 +67,12 @@ jobs:
         run: npm run verify
       - name: dispatch race (8 x 200) and kill -9 at each step (ticket 048b)
         run: ./test/race.sh 200 8 && ./test/kill.sh   # each exits non-zero when a count is wrong
+      - name: the watch killed at each herdr call, and two watches at once (ticket 048d2)
+        run: ./test/watch-kill.sh && ./test/watch-twice.sh 10   # each exits non-zero on a lost or a doubled message
+      - name: hook timing (median of 50 runs, 20,000-line log; ticket 048d2)
+        run: node scripts/hook-timing.ts   # exits non-zero when squad-ts's median is over LIMIT_MS
+        env:
+          LIMIT_MS: ${{ matrix.os == 'ubuntu-latest' && '100' || '100000' }}   # macOS runners: the numbers only
       - name: lock prototype (races, kill -9)
         working-directory: ts/proto
         run: npm ci --ignore-scripts && ./race.sh 200 20000 && ./kill.sh 50   # each exits non-zero when a count is wrong

@@ -3,7 +3,8 @@
 // unchanged, and go out unchanged (a log line that is not UTF-8 prints as it is in the log).
 import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, statSync, accessSync, constants } from 'node:fs';
+import { readFileSync, statSync, accessSync, constants, existsSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
 import { parseLog } from './core/codec.ts';
 import { parseConf } from './core/conf.ts';
 import { check, taskState, type Team } from './core/project.ts';
@@ -14,6 +15,15 @@ import { dispatch } from './shell/dispatch.ts';
 import { merge, repairMerges } from './shell/merge.ts';
 import { queueWaiter } from './shell/queue.ts';
 import { mine, owner } from './shell/runtime.ts';
+import { intentsTick, leadLinesTick, noticesTick } from './shell/watch.ts';
+import { watchOnce } from './shell/look.ts';
+import { seatsTick } from './shell/seats.ts';
+import { watch } from './shell/loop.ts';
+import { hookNeedsTeam, seatHook, sessionId, waitAlert } from './shell/hook.ts';
+import { ownerAlert } from './shell/alert.ts';
+import { agentList } from './shell/herdr.ts';
+import { nightlyTick, observeTick, ownerWaitTick } from './shell/watch-b.ts';
+import { lostRequestsTick, uiSyncTick, watchdogTick } from './shell/watch-a.ts';
 
 const USAGE = 'usage: squad state <task> | squad state --check [log] | squad state --diagram | squad state --seats';
 
@@ -29,6 +39,27 @@ const findRepo = Effect.gen(function* () {
   const repo = first.startsWith('worktree ') ? first.slice('worktree '.length) : '';
   if (repo === '') return yield* die('could not find the repository root.');
   return repo;
+});
+
+// the repository root as findRepo finds it, without git (a hook runs after every tool: two git calls are half its time).
+// A worktree's .git file names its git folder, whose commondir names the main one; anything else: git itself
+const L = (p: string): string => Buffer.from(p, 'utf8').toString('latin1'); // a path as git's latin1-held bytes
+const hookRepo = Effect.suspend(() => {
+  if (process.env.GIT_DIR !== undefined || process.env.GIT_WORK_TREE !== undefined) return findRepo;
+  try {
+    for (let d = process.cwd(); ; d = dirname(d)) {
+      const g = `${d}/.git`;
+      if (existsSync(g)) {
+        if (statSync(g).isDirectory()) return existsSync(`${g}/HEAD`) ? Effect.succeed(L(d)) : findRepo;
+        const m = /^gitdir: (.+)\n?$/.exec(readFileSync(g, 'utf8'));
+        if (!m) return findRepo;
+        const wt = resolve(d, m[1]!);
+        const common = resolve(wt, readFileSync(`${wt}/commondir`, 'utf8').trim());
+        return basename(common) === '.git' && existsSync(`${common}/HEAD`) ? Effect.succeed(L(dirname(common))) : findRepo;
+      }
+      if (d === dirname(d)) return findRepo;
+    }
+  } catch { return findRepo; }
 });
 
 const isFile = (p: string): boolean => { try { return statSync(bytes(p)).isFile(); } catch { return false; } };
@@ -114,7 +145,20 @@ const program = (argv: readonly string[]) => {
   if (cmd === 'dispatch') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* dispatch(t, repo, rest, self); });
   if (cmd === 'merge') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* merge(t, repo, rest); });
   // the watch's repair of merge intents whose process is gone (the TypeScript watch calls it, 048d)
+  if (cmd === 'watch') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* watch(t, repo, rest, self); });
   if (cmd === '_repair') return Effect.gen(function* () { const { repo, t } = yield* team; repairMerges(t, repo); return ''; });
+  // one tick of the watch, alone (the tests; the TypeScript watch runs them in bash's order, 048d2)
+  if (cmd === '_tick' && rest[0] === 'intents') return Effect.gen(function* () { const { t } = yield* team; intentsTick(t); return ''; });
+  if (cmd === '_tick' && rest[0] === 'once') return Effect.gen(function* () { const { repo, t } = yield* team; return watchOnce(t, repo); });
+  if (cmd === '_tick' && rest[0] === 'seats') return Effect.gen(function* () { const { repo, t } = yield* team; seatsTick(t, repo, agentList(t.teamDir)); return ''; });
+  if (cmd === '_tick' && rest[0] === 'notices') return Effect.gen(function* () { const { t } = yield* team; noticesTick(t); return ''; });
+  if (cmd === '_tick' && rest[0] === 'owner-wait') return Effect.gen(function* () { const { t } = yield* team; ownerWaitTick(t); return ''; });
+  if (cmd === '_tick' && rest[0] === 'nightly') return Effect.gen(function* () { const { t } = yield* team; nightlyTick(t); return ''; });
+  if (cmd === '_tick' && rest[0] === 'observe') return Effect.gen(function* () { const { t } = yield* team; observeTick(t); return ''; });
+  if (cmd === '_tick' && rest[0] === 'lead-lines') return Effect.gen(function* () { const { t } = yield* team; leadLinesTick(t); return ''; });
+  if (cmd === '_tick' && rest[0] === 'lost-requests') return Effect.gen(function* () { const { t } = yield* team; lostRequestsTick(t); return ''; });
+  if (cmd === '_tick' && rest[0] === 'ui-sync') return Effect.gen(function* () { const { t } = yield* team; uiSyncTick(t); return ''; });
+  if (cmd === '_tick' && rest[0] === 'watchdog') return Effect.gen(function* () { const { t } = yield* team; watchdogTick(t); return ''; });
   // bash is named only for a team of bash: a team of squad-ts is changed by squad-ts alone (decision 3)
   return Effect.gen(function* () {
     const repo = yield* Effect.result(findRepo);
@@ -124,8 +168,36 @@ const program = (argv: readonly string[]) => {
 };
 
 const argv = process.argv.slice(2).map((a) => Buffer.from(a, 'utf8').toString('latin1'));
+// the hooks of a seat: nothing printed, never a failure (Claude Code goes on as without a hook)
+const hook = (f: () => Effect.Effect<unknown, Die>): void => {
+  try { Effect.runSync(Effect.ignore(f())); } catch { /* a hook never fails */ }
+  process.exitCode = 0;
+};
+const stdin = (): string => { try { return readFileSync(0).toString('latin1'); } catch { return ''; } };
 // the queue's waiter (squad-ts _queue ...): a long, async loop, outside the synchronous run of the commands
-if (argv[0] === '_queue') {
+if (argv[0] === 'seat-hook') {
+  const input = stdin();
+  hook(() => Effect.gen(function* () {
+    const repo = yield* hookRepo;
+    if (!hookNeedsTeam(`${repo}/.team`, argv[1] ?? '')) return; // PostToolUse with no open wait: before team.conf is read
+    const teamDir = `${repo}/.team`;
+    const conf = yield* loadConf(teamDir);
+    yield* mine(teamDir);
+    const t = { teamDir, conf };
+    seatHook(t, argv[1] ?? '', input, self);
+  }));
+} else if (argv[0] === 'session-id') {
+  const input = stdin();
+  hook(() => Effect.gen(function* () {
+    const teamDir = `${yield* hookRepo}/.team`;
+    yield* mine(teamDir);
+    sessionId(teamDir, argv[1] ?? '', input);
+  }));
+} else if (argv[0] === '_wait-alert') { // a hook's alert of a dialog, detached from it
+  hook(() => Effect.gen(function* () { const { t } = yield* team; waitAlert(t, argv[1] ?? '', argv[2] ?? ''); }));
+} else if (argv[0] === '_owner-alert') { // a hook's alert, detached from it
+  hook(() => Effect.gen(function* () { const { t } = yield* team; ownerAlert(t, argv[1] ?? '', argv[2] ?? '', argv[3] ?? ''); }));
+} else if (argv[0] === '_queue') {
   const ctx = Effect.runSync(Effect.result(team));
   if (ctx._tag === 'Success') process.exitCode = await queueWaiter(ctx.success.t, ctx.success.repo, argv.slice(1), self);
   else { process.stderr.write(bytes(`squad: ${ctx.failure.message}\n`)); process.exitCode = 1; }

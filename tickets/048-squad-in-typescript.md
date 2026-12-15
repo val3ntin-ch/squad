@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) in review, 048d2 (the watch, the hooks) next.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) done, awaiting the merge of PR 53; 048e (the other commands) ported on branch ts-048e.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -28,8 +28,12 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
       when the branch is at the candidate, else the intent ends and the lead is told. (`ts/test/merge.kill.test.ts`: kill -9 at each of 12 git calls, then
       `squad-ts _repair`: 0 open intents; a full merge, or no move (a kill before the intent line leaves nothing to
       repair; after it, the intent ends and a line is kept for the lead); CI on Ubuntu and macOS.)
-- [ ] 048d: a seat hook takes at most 100 ms, median of 50 runs on a 20,000-line log on the owner's Mac;
+- [x] 048d: a seat hook takes at most 100 ms, median of 50 runs on a 20,000-line log on the owner's Mac;
       CI fails when a file of the core imports `effect`, `node:fs`, `node:child_process` or reads the clock.
+      (`ts/scripts/hook-timing.ts`, 14 Dec 2026, the owner's Mac at load about 22, nice 19: PostToolUse 77.2 ms, Stop
+      79.3 ms; bash 102.8 and 315.6 ms. CI on 1ed3da3, Ubuntu (fails over 100 ms): Stop 61.7, PermissionRequest 61.9,
+      PostToolUse 61.7 ms with a wait open and 59.6 with none; macOS prints only: 53.4, 52.2, 46.3, 54.6 ms.)
+      `ts/test/core-imports.test.ts` runs in `npm run verify`; a wrong import put into core/look.ts fails it.)
 - [x] 048d (decision 3, 12 Dec 2026): a team names the program that runs it (`.team/.runtime`, a symbolic link to
       `squad-ts`; no link: bash). `squad-ts dispatch`, `merge`, `_repair` and `_queue` on a team without the `squad-ts`
       link exit 1 and change nothing (log, lock file, git, herdr calls); bash refuses the same way on a `squad-ts` team
@@ -114,7 +118,70 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
   the programs is not in 048 (option C was not chosen) and needs its own ticket.
 - The task table: one total map, state x (role, event), built from today's rows; `Fold` reads it. A missing pair
   fails `tsc`. Proof: 0 differences from bash on 20,000 generated logs.
-- Then the watch (it calls `_repair`), the seat hooks (100 ms) and the import check of the core.
+- Then the watch (it calls `_repair`), the seat hooks (100 ms) and the import check of the core: 048d2 below.
+
+## Plan of 048d2 (14 Dec 2026)
+Study first (reports/factory-study-watch-2026-12-14.md, local): Kubernetes controllers, client-go leader election,
+Erlang/OTP, systemd, Temporal, Gas Town and Gas City, OpenHands, Copilot, Claude Code and Codex hooks, Effect
+TestClock, FoundationDB and TigerBeetle simulation testing. Taken here, all with bash's behaviour (parity):
+- One tick is a pure function of what it reads: the log, the seats' states and screens, herdr's agent list, the marks
+  in `observer/` and the clock. It returns the effects (lines, notices, restarts, files); the shell runs them. It keeps
+  nothing in memory between ticks (a controller's level-triggered reconcile).
+- Every effect that a second watch could repeat (a notice to the lead or the owner, a restart, a kept line) has a key,
+  named as bash's mark file, claimed in the lock before it is sent. Two watches, as bash allows, send it once.
+- `squad-ts watch`: a tick, then 20 s after it ends (`SQUAD_WATCH_POLL`, as bash's sleep); a time limit on every outside
+  call. At start it runs `_repair` and takes the seats as they are: a seat that runs is never restarted at start.
+- The ticks of bash in the order of `cmd_watch`, one step at a time, each with its differential test against bash on
+  the same throwaway team (output, log lines, herdr calls, files): `intents_tick` with `_repair`, `lead_lines_tick`,
+  `notices_tick`, `watch_once` (seat states, trouble, idle devs, restarts, the screen), `watchdog_tick`, `ui_sync`,
+  `report_lost_requests`, `owner_wait_tick`, `nightly_tick`, `observe_tick`; `--once` and `--observe`.
+- The hooks (`seat-hook`, `session-id`): one small entry that writes its line and exits; the command line that the
+  agents' settings hold stays the same (Codex trusts a hook by the hash of its command).
+- Proof: a tick simulator (TestClock, seeded faults: two watches, a watch killed between the claim and the send, a hook
+  during a tick, herdr that hangs): each effect key goes out at most once, a dead seat is restarted or reported within
+  a bound. Recorded synthetic runs of bash replayed into the TypeScript tick: 0 differences but the listed bash
+  defects (ticket 051). The hook timing script (100 ms, median of 50 runs, 20,000-line log). The import check of the core.
+- Kill test: the watch killed at each outside call; the next tick ends in the same state as an unkilled one.
+- **After parity (decided 14 Dec 2026, see "Decided by Claude under val3ntin-ch's delegation"):**
+  W6b a 5 s time limit on every hook (the default is 600 s); W7 the agents' own signals (Claude Code `StopFailure`,
+  `idle_prompt`, Codex model errors) before the screen. W5 (a growing wait between restarts) and W10 (a hook that
+  tells the owner when the watch stopped): no, and not now.
+
+### Done in 048d2 (14 Dec 2026, branch ts-048d2, PR 53)
+Each tick has a differential test against bash on copies of one team (exit, screen, herdr calls, events, files):
+intents 8 cases, lead-lines 6, notices 22, the look at the seats (`watch_once`) 23, the per-seat tick
+(`seats_tick`) 35, watchdog parts 1-3 26, ui_sync 7, report_lost_requests 15, owner_wait_tick 12, nightly_tick 14,
+observe_tick 22, one look of the whole watch (`squad watch --once`, 3 teams), the hooks 25 (real hook JSON): 0
+differences. Every test fails with a rule of its tick taken out.
+- `watch-kill.sh`: `squad-ts watch --once` killed with -9 at each of its herdr calls (34 to 41: the count depends on the run), then one look: 0 lost, none
+  sent three times. It found 2 orders that lose a message (bash has them too: ticket 051): a seat's trouble mark
+  before the line to the lead, a notice's owner mark before the notification. Fixed: the mark says untold until the
+  send, and the owner mark comes after the notification.
+- `watch-twice.sh`: two watches at once. bash sent 4 lines twice in 3 rounds; squad-ts 0 in 5 rounds: each look takes
+  `observer/.watch.lock` (one minute at most), so the second reads the first's marks (plan W2).
+- A herdr call has a time limit (SQUAD_HERDR_LIMIT, 60 s; a start: its own --timeout and 30 s); bash has none.
+  `herdr-limit.test.ts`: a herdr that hangs ends the look in 3.4 s with a 1 s limit.
+- Found by the whole-watch test: the stall check and team_has_work counted dispatch-intent lines, which LEDGER_AWK
+  skips. Fixed.
+- Not yet: with `seat_restart on`, the start itself (`start_seat`) is `squad up`'s and comes with 048e; every path up
+  to it is ported and tested; at the start the owner is told that the seat needs a restart.
+- Not done, against the plan: the time limit covers herdr, the herdr socket and gh (nightly); the repair's git
+  calls in the watch, osascript, ps and date have none yet (bash has none on any of them).
+- Not done, against the plan: `watch-kill.sh` kills at each herdr call, not at each outside call, and compares the
+  messages and the lock, not the whole state. The git calls of the merge repair have their own kill test
+  (`merge.kill.test.ts`, 048c: a kill at each git call, then the repair).
+- Not done, against the plan: the tick simulator (TestClock, seeded faults) and the replay of recorded bash runs. Two
+  of its faults have their own tests instead: two watches at once (`watch-twice.sh`) and a herdr that hangs
+  (`herdr-limit.test.ts`); a hook during a tick and "a dead seat restarted or reported within a bound" have no test
+  yet. They move to 048f, where the trial gives the recorded runs.
+- Design, against the plan: the core holds the ticks' pure rules and texts (`core/watch*.ts`, `core/look.ts`); the
+  ticks themselves read and act in the shell, in bash's order, because each is checked call by call against bash's.
+  One look lock (`observer/.watch.lock`) takes the place of a claim per effect key, and a mark is written after its
+  send: a kill gives a message at most twice, never not at all.
+- Before parity, decided under val3ntin-ch's delegation of 14 Dec 2026 ("I don't want to hear what I decide, it's on
+  your side to provide the best solution"): the herdr time limit, the look lock, the mark after the send and the
+  intent lines in the stall check. Each fixes a lost or doubled message that a test measured; the 7 Dec decision
+  (bash defects after parity) holds for every other defect, listed for ticket 051.
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:
@@ -149,6 +216,31 @@ trial, judged by the seats' transcripts.
 - Moved here from 031 (30 Nov 2026): squad types nothing while the lead holds a text it has not sent; a waiting
   line older than 10 minutes tells the owner; `seat_mcp only <server>[,...] <seat>...`. Each needs a real trial.
 
+## Decided by Claude under val3ntin-ch's delegation (14 Dec 2026)
+val3ntin-ch, 14 Dec 2026: the open questions are decided by the agent, from real data. The data is a live team's
+events.log, read only; its numbers stay in the owner's local report (AGENTS.md: no data of a real team here). Every rule
+below comes after parity, one at a time, each with a test that fails without it, and ships in observe mode first (P5).
+- P3 batch size: yes, at most 2 tasks per candidate (the failure rate rises sharply from 3 tasks on); a task in two
+  failed candidates goes alone.
+- P4 culprit: option (c): rebuild without the suspect, test the suspect alone before its dev is told (most tasks of
+  failed multi-task candidates later merged unchanged).
+- P5 modes: yes, off / observe / enforce for every new rule; enforce after a week of observe with under 5 % false
+  refusals.
+- P6 own check: yes, observe only: the reviewer gets a required point when a task edits a test or check the candidate
+  runs.
+- P7 scope: no scope rule now. First a refused build writes a `CANDIDATE_REFUSED` event, so its rate can be measured
+  (today a refusal writes no event).
+- P8 review numbers: yes, the comment rate and the resolution rate in `squad metrics`, read-only.
+- W5 restart backoff: no; the watch's restarts were not the problem (the bursts were whole-team resumes).
+- W6b hook limit: yes, 5 s on every hook squad installs (the hook takes well under 100 ms).
+- W7 the agents' own signals: yes, first, the screen as fallback; pass mark in the trial: under 5 % of SEAT_BLOCKED
+  followed by the seat's own progress within 2 minutes.
+- W10 watch watchdog: not now; bash records no stop of its watch, so the 048f trial measures stops first.
+- Open decision 1: no confirmation line (a prompt that did not arrive was rare, and squad-ts ends a dispatch that dies
+  before its send).
+- Open decision 2: batch size as P3; no candidate n+1 on n (one heavy lane); a test before DONE and a limit on dev
+  full runs are measured in the 048f trial, then decided.
+
 ## Assumptions & open questions
 - Assumed: the log format of `main` after 050b is the contract; `squad-ts` reads and writes it unchanged.
 - Known limits of 048a (GPT review, 2 Dec 2026): a NUL byte inside a log line has no one answer in bash (BWK awk ends
@@ -181,9 +273,9 @@ trial, judged by the seats' transcripts.
   `squad dispatch <dev> <task> --contract` is refused with "--contract goes to the tester", which names no seat (and
   in a team with no tester there is none); a dev sent back from a candidate with several failed step logs gets a line that names the
   candidate twice ("its candidate C-1 failed. Read the logs of the steps that failed, C-1 /a/1.log, /b/2.log").
-- **Open decision for val3ntin-ch 1:** a confirmation line after the prompt in `squad-ts`, so that a kill between
+- **Decision 1 (decided 14 Dec 2026: no, see "Decided by Claude under val3ntin-ch's delegation"):** a confirmation line after the prompt in `squad-ts`, so that a kill between
   `DISPATCH` and the prompt is found (bash keeps the decision of 1 Dec). Recommended: yes.
-- **Open decision for val3ntin-ch 2:** the new flow rules after parity (test dispatched before DONE; batch size by
+- **Decision 2 (decided 14 Dec 2026, see "Decided by Claude under val3ntin-ch's delegation"):** the new flow rules after parity (test dispatched before DONE; batch size by
   queue; candidate n+1 on n; a limit on dev full runs). Recommended: one by one, each with its measurement.
 - Decision 3: decided 12 Dec 2026 (see Decided).
 
@@ -254,3 +346,21 @@ Not verified: a trial with real herdr and agents (048f); `_repair` runs only whe
 | Core purity | PASS | no effect, node:fs, node:child_process or clock in ts/src/core |
 | CI (run 49252259373), threads | PASS | 7 jobs green; 1 CodeRabbit thread, fixed and resolved |
 | Hard rules | PASS | synthetic names only |
+
+## Verification (048d2, fresh verifier, commit 0240f40, 15 Dec 2026): READY
+| Item | Result | Evidence |
+|---|---|---|
+| Ticks ported in bash's order, each with a differential test | PASS | `look()` in `shell/loop.ts`; `_tick <name>` per tick in `main.ts` |
+| Watch timing, `_repair` at start, `--once`, `--observe` | PASS | `SQUAD_WATCH_POLL ?? 20` after each look; `repairMerges` at start and per look |
+| Time limits that exist; those not built listed | PASS | herdr 60 s (a start: its --timeout + 30 s), herdr socket 6 s, gh 30 s; the rest listed under Not done |
+| One look lock and marks after the send (Design) | PASS | `observer/.watch.lock`, 1 min; `.untold` before the send, owner marks after the notification |
+| Not yet / Not done entries | PASS | listed honestly (start_seat in 048e; kill test at herdr calls; no simulator or replay) |
+| Before parity fixes, each with a failing test without it | PASS | intent skip in teamHasWork: observe.diff fails without it |
+| Decided-by-Claude rules not built before parity | PASS | no CANDIDATE_REFUSED, modes, batch, culprit or 5 s hook limit in the diff |
+| Done-when 048d: import check | PASS | core-imports 2/2 in verify; a dynamic import, Date.now() and a node: import each fail it |
+| Done-when 048d: hook at most 100 ms, CI fails over it | PASS | CI Ubuntu on 0240f40: Stop 52.1, PermissionRequest 51.0, PostToolUse 51.0 / 48.9 ms (bash 160.2, 147.7, 132.2, 30.3) |
+| Case counts | PASS | intents 8, lead-lines 6, notices 22, watch_once 23, seats_tick 35, watchdog 26, ui_sync 7, lost 15, owner_wait 12, nightly 14, observe 22, whole watch 3, hooks 25 |
+| Out of scope and hard rules | PASS | only ci.yml, the ticket and ts/; no secrets, personal or real-team data |
+| Review threads | PASS | 16 of 16 resolved, each answered |
+| CI on 0240f40 | PASS | all jobs green; 129/129 tests; watch-kill 41 kill points, 0 failures; watch-twice 10 rounds, 0 duplicates |
+

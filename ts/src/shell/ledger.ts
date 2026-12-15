@@ -29,8 +29,9 @@ const append = (teamDir: string, lines: readonly string[]): void => {
 // One move of a task (bash's transact): the lock, the decision on the log as it is now, its lines. The decision reads
 // no herdr and no git and does not wait. A refusal appends nothing. Throws when the lock or the log cannot be used.
 // before: the decision's own file steps, in the lock and before its lines (bash's dispatch_line: the note, the .review)
-export function transactSync(teamDir: string, team: Team, decide: (log: readonly Line[]) => Decision, before?: () => void): Decision {
-  const db = new DatabaseSync(bytes(`${teamDir}/.lock.db`), { timeout: LOCK_WAIT_MS }); // the path's own bytes, as every file of the team
+// waitMs: how long to wait for the lock (the watch's looks wait less: a lock that stays ends the look, not the watch)
+export function transactSync(teamDir: string, team: Team, decide: (log: readonly Line[]) => Decision, before?: () => void, waitMs = LOCK_WAIT_MS): Decision {
+  const db = new DatabaseSync(bytes(`${teamDir}/.lock.db`), { timeout: waitMs }); // the path's own bytes, as every file of the team
   try {
     db.exec('BEGIN IMMEDIATE');
     try {
