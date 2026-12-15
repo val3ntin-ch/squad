@@ -98,6 +98,7 @@ test('squad report: squad-ts does what bash does', () => {
     'an empty team, live': { args: ['--live'], stdin: 'q', setup: (r) => { for (const f of ['TASKS.md', 'DECISIONS.md', 'FEEDBACK.md', 'observer/NOW.md', 'observer/SUGGESTIONS.md']) rmSync(join(r, '.team', f)); writeFileSync(join(r, '.team/events.log'), ''); } },
   };
   for (const [name, c] of Object.entries(cases)) {
+    if (c.env?.LC_ALL === 'en_US.UTF-8' && !awkReadsUtf8()) continue; // bash's awk reads bytes here: see awkReadsUtf8
     const b = run('bash', c);
     const t = run('ts', c);
     assert.equal(t.code, b.code, `${name}: exit`);
