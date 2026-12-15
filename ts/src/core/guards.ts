@@ -50,7 +50,7 @@ export function evidenceGate(lines: readonly Line[], team: Team, task: string, h
 }
 
 // acceptance_rows: the row numbers of the brief's acceptance table
-function acceptanceRows(brief: string): string[] {
+export function acceptanceRows(brief: string): string[] {
   const out: string[] = [];
   let on = false;
   for (const rec of records(brief)) {

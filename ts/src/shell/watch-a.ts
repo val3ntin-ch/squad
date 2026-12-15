@@ -71,7 +71,7 @@ const jqText = (v: unknown): string | undefined => // jq -r of a value, as bytes
   v === null || v === undefined ? undefined : typeof v === 'string' ? asBytes(v) : typeof v === 'object' ? asBytes(JSON.stringify(v)) : String(v);
 
 // ago_min: minutes since a local date, as "12m" or "3h05"; '' when there is none or it cannot be read
-function agoMin(d: string): string {
+export function agoMin(d: string): string {
   if (d === '') return '';
   const t = CLOCK.epoch(d);
   if (t === undefined) return '';
@@ -91,7 +91,7 @@ const t = setTimeout(() => process.exit(1), 5000);
 s.on('data', (c) => { buf += c; if (!buf.includes('\\n')) return; const line = buf.split('\\n')[0].trim(); clearTimeout(t); s.destroy();
   try { const r = JSON.parse(line); process.exit(r.id === 'squad' && 'result' in r && !('error' in r) ? 0 : 1); } catch { process.exit(1); } });
 s.on('end', () => process.exit(1)); s.on('error', () => process.exit(1));`;
-function socketCall(t: Team, method: string, params: unknown): boolean {
+export function socketCall(t: Team, method: string, params: unknown): boolean {
   const sock = (readOr(`${t.teamDir}/herdr.sock`) ?? '').replace(/\n+$/, '') || env('HERDR_SOCKET_PATH') || `${env('HOME')}/.config/herdr/herdr.sock`;
   const req = `${pyDumps({ id: 'squad', method, params })}\n`;
   return spawnSync(process.execPath, ['-e', SOCKET_CALL, Buffer.from(sock, 'latin1').toString(), req], { stdio: 'ignore', timeout: 6000 }).status === 0;

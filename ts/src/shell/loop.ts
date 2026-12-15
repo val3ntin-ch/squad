@@ -22,15 +22,15 @@ const sum = (f: string): string => { try { return createHash('sha256').update(re
 
 // one look; returns the screen. Two watches (the strip, and squad-ts watch --once) take turns: each one's look reads the
 // marks of the other's, so a line or a notification goes out once (bash's two watches can send one twice: watch-twice.sh)
-export function watchTick(t: Team, repo: string, observe: boolean): string {
+export function watchTick(t: Team, repo: string, observe: boolean, self: readonly string[]): string {
   const lock = `${t.teamDir}/observer/.watch.lock`;
   mkdirSync(B(`${t.teamDir}/observer`), { recursive: true });
   if (mutex(lock, LOOK_WAIT_TRIES) !== '') return ''; // the other watch's look holds it this long: the next tick looks
-  try { return look(t, repo, observe); } finally { rmSync(B(lock), { force: true }); }
+  try { return look(t, repo, observe, self); } finally { rmSync(B(lock), { force: true }); }
 }
 const LOOK_WAIT_TRIES = 300; // x 0.2 s: one minute
 
-function look(t: Team, repo: string, observe: boolean): string {
+function look(t: Team, repo: string, observe: boolean, self: readonly string[]): string {
   let screen = '';
   quiet(() => { screen = watchOnce(t, repo); });
   if (!observe) {
@@ -38,7 +38,7 @@ function look(t: Team, repo: string, observe: boolean): string {
     quiet(() => repairMerges(t, repo)); // a merge whose process died finishes forward (decided 30 Nov 2026)
     let agents: string | undefined; // bash: set -e is off inside watchdog_tick, so its later ticks run when an early part fails
     quiet(() => { agents = watchdogTick(t); });
-    quiet(() => seatsTick(t, repo, agents ?? agentList(t.teamDir)));
+    quiet(() => seatsTick(t, repo, agents ?? agentList(t.teamDir), self));
     quiet(() => noticesTick(t));
     quiet(() => leadLinesTick(t));
     quiet(() => ownerWaitTick(t));
@@ -58,7 +58,7 @@ export const watch = (t: Team, repo: string, args: readonly string[], self: read
   if (!once) quiet(() => repairMerges(t, repo)); // at start: what a watch that died left
   const poll = Number(process.env.SQUAD_WATCH_POLL ?? 20);
   for (;;) {
-    process.stdout.write(B(watchTick(t, repo, observe)));
+    process.stdout.write(B(watchTick(t, repo, observe, self)));
     if (once) return '';
     yield* Effect.sleep(Duration.seconds(poll));
     const loads = (): boolean => { try { return parseConf(readFileSync(B(conf)).toString('latin1')).ok; } catch { return false; } };

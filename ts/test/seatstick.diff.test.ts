@@ -25,10 +25,10 @@ const MENU = 'Do you want to proceed?\n❯ 1. Yes\n  2. No\n';
 const WS = (repo: string): string => JSON.stringify({ result: { workspaces: [{ label: `${repo.split('/').pop()} team`, workspace_id: 'w1' }] } });
 const PANES = JSON.stringify({ result: { panes: [{ label: 'lead', pane_id: 'w1:p1' }, { label: 'dev-a', pane_id: 'w1:p2' }] } });
 
-interface Case { log?: string; files?: Record<string, string>; env?: Record<string, string>; conf?: string; ws?: boolean }
+interface Case { log?: string; files?: Record<string, string>; home?: Record<string, string>; env?: Record<string, string>; conf?: string; ws?: boolean }
 interface Out { code: number | null; herdr: string; events: string[]; kept: string[] }
 
-const norm = (s: string): string => s.replace(/\b1[0-9]{9}\b/g, (x) => (Math.abs(Number(x) - nowS()) < 120 ? 'NOW' : x)).replace(/[0-9]{2}:[0-9]{2}(?=[^0-9]|$)/g, 'HH:MM');
+const norm = (s: string): string => s.replace(/'[^'\n]*\/bin\/squad'|'[^'\n]*\/node' '[^'\n]*\/squad-ts\.mjs'/g, "'PROG'").replace(/\.lead-lines\/[0-9]+-[0-9]+-[0-9]+/g, '.lead-lines/LINE').replace(/\b1[0-9]{9}\b/g, (x) => (Math.abs(Number(x) - nowS()) < 120 ? 'NOW' : x)).replace(/[0-9]{2}:[0-9]{2}(?=[^0-9]|$)/g, 'HH:MM');
 function walk(root: string, d = ''): string[] {
   const p = join(root, d);
   if (!existsSync(p)) return [];
@@ -50,6 +50,7 @@ function run(cmd: 'bash' | 'ts', c: Case, live: number): Out {
     mkdirSync(join(root, 'home'), { recursive: true });
     writeFileSync(join(root, 'bin/herdr'), `${HERDR}\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
     if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime'));
+    for (const [n, text] of Object.entries(c.home ?? {})) { const f = join(root, 'home', n); mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, text); }
     for (const [n, text] of Object.entries(c.files ?? {})) {
       const f = join(repo, '.team', n.replace('LIVE', String(live)));
       mkdirSync(join(f, '..'), { recursive: true });
@@ -62,10 +63,10 @@ function run(cmd: 'bash' | 'ts', c: Case, live: number): Out {
     const r = cmd === 'bash'
       ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env: e })
       : spawnSync('node', [TS, '_tick', 'seats'], { cwd: repo, encoding: 'latin1', env: e });
-    const herdr = existsSync(join(root, 'log')) ? norm(readFileSync(join(root, 'log'), 'latin1').replace(/ sock=\S*/g, '')) : '';
+    const herdr = existsSync(join(root, 'log')) ? norm(readFileSync(join(root, 'log'), 'latin1').replace(/ sock=\S*/g, '').replaceAll(join(repo, '.team'), 'TEAMDIR').replaceAll(repo, 'REPO')) : '';
     const all = readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '');
     const events = all.slice(log.split('\n').filter((l) => l !== '').length).map((l) => l.slice(20));
-    const kept = [...walk(join(repo, '.team/observer')), ...walk(join(repo, '.team/seats')).map((x) => `seats/${x}`)].map((x) => x.replace(String(live), 'LIVE'));
+    const kept = [...walk(join(repo, '.team/observer')), ...walk(join(repo, '.team/seats')).map((x) => `seats/${x}`)].map((x) => norm(x.replaceAll(join(repo, '.team'), 'TEAMDIR').replaceAll(repo, 'REPO').replace(String(live), 'LIVE')));
     return { code: r.status, herdr, events, kept };
   } finally { rmSync(repo, { recursive: true, force: true }); rmSync(root, { recursive: true, force: true }); }
 }
@@ -110,9 +111,16 @@ test('the per-seat tick: squad-ts does what bash does', () => {
       'restart on, gone, a nameless agent in its pane: held': () => ({ conf: ON, ws: true, log: OPEN, env: { MOCK_AGENTS: JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: 'working', pane_id: 'w1:p1' }, { name: null, agent_status: 'idle', pane_id: 'w1:p2' }] } }) } }),
       'restart on, gone, its pane is not a bare shell: held': () => ({ conf: ON, ws: true, log: OPEN, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }), MOCK_CMDLINE: 'vim x' } }),
       'restart on, bare again after a restart: check its options': () => ({ conf: ON, env: { MOCK_CMDLINE: 'claude --resume x' }, files: { 'observer/.watchdog/bare-dev-a': '' } }),
+      'restart on, bare and free: /exit, then started again': () => ({ conf: ON, ws: true, env: { MOCK_CMDLINE: 'claude --resume x', MOCK_PANE_ONLY: 'nobody', MOCK_AGENTS_GONE: agents({ lead: 'working', tester: 'working' }) }, files: { 'PROTOCOL.md': 'the protocol\n', 'roles/dev.md': 'the dev role\n' } }),
+      'restart on, gone with its task: started again, its note kept': () => ({ conf: ON, ws: true, log: OPEN, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }) }, files: { 'PROTOCOL.md': 'p\n', 'roles/dev.md': 'r\n', 'seats/dev-a.sessions': 'aaa-1\naaa-2\n', 'seats/dev-a.started': '' } }),
+      'restart on, gone, its own conversation resumed': () => ({ conf: ON, ws: true, log: OPEN, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }) }, files: { 'PROTOCOL.md': 'p\n', 'roles/dev.md': 'r\n', 'seats/dev-a.session': 'bbb-1\n' }, home: { '.claude/projects/x/bbb-1.jsonl': '{"type":"user"}\n' } }),
+      'restart on, gone, it does not start': () => ({ conf: ON, ws: true, log: OPEN, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }), MOCK_FAIL: 'dev-a', MOCK_PANE_TEXT: 'Do you trust this folder?' }, files: { 'PROTOCOL.md': 'p\n', 'roles/dev.md': 'r\n' } }),
+      'restart on, gone, herdr stops meanwhile': () => ({ conf: ON, ws: true, log: OPEN, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }), MOCK_STOPPED: 'dev-a' }, files: { 'PROTOCOL.md': 'p\n', 'roles/dev.md': 'r\n' } }),
+      'restart on, the lead gone: started again, its note kept for it': () => ({ conf: ON, ws: true, env: { MOCK_AGENTS: agents({ 'dev-a': 'working', tester: 'working' }) }, files: { 'PROTOCOL.md': 'p\n', 'roles/lead.md': 'l\n' } }),
+      'restart on, a codex seat gone: started with its pointer and sandbox': () => ({ conf: `${ON}`.replace('seat tester codex tester', 'seat tester codex tester --model x'), ws: true, log: `${D} tester T-1 DISPATCH round=1\n`, env: { MOCK_AGENTS: agents({ lead: 'working', 'dev-a': 'working' }), MOCK_PANES: JSON.stringify({ result: { panes: [{ label: 'tester', pane_id: 'w1:p3' }] } }) }, files: { 'PROTOCOL.md': 'p\n', 'roles/tester.md': 't\n' } }),
       'restart on, healthy: its stop and its waits end': () => ({ conf: ON, env: { MOCK_AGENTS: ALL('working') }, files: { 'observer/.watchdog/restart-dev-a.stopped': '', 'observer/.watchdog/defer-dev-a': '1\n', 'observer/.watchdog/held-restart-dev-a': '1 1\n' } }),
     };
-    let told = 0; let logged = 0;
+    let told = 0; let logged = 0; let started = 0;
     for (const [name, make] of Object.entries(cases)) {
       const c = make();
       const b = run('bash', c, sleeper.pid!);
@@ -123,7 +131,8 @@ test('the per-seat tick: squad-ts does what bash does', () => {
       assert.deepEqual(t.kept, b.kept, `${name}: files kept`);
       told += (b.herdr.match(/notification show /g) ?? []).length;
       logged += b.events.filter((x) => / SEAT_/.test(x)).length;
+      started += (b.herdr.match(/agent start /g) ?? []).length;
     }
-    assert.ok(told >= 12 && logged >= 3, `bash told the owner ${told} times and logged ${logged} seat events`); // the test is not empty
+    assert.ok(told >= 12 && logged >= 3 && started >= 6, `bash told the owner ${told} times, logged ${logged} seat events, started ${started} agents`); // the test is not empty
   } finally { sleeper.kill(); }
 });

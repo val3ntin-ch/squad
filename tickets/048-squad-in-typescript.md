@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) done, awaiting the merge of PR 53; 048e (the other commands) ported on branch ts-048e.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) done, awaiting the merge of PR 53; 048e (the other commands) in review.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -182,6 +182,33 @@ differences. Every test fails with a rule of its tick taken out.
   your side to provide the best solution"): the herdr time limit, the look lock, the mark after the send and the
   intent lines in the stall check. Each fixes a lost or doubled message that a test measured; the 7 Dec decision
   (bash defects after parity) holds for every other defect, listed for ticket 051.
+
+### Done in 048e (15 Dec 2026, branch ts-048e-pr)
+Every command of bin/squad is in squad-ts but `_install-release` (squad-ts has no release format yet; `upgrade`
+refuses as on a checkout). Each has a differential test against bash on copies of one team (exit, output, herdr
+calls, codex, gh and open stand-ins, events, files), 0 differences, and fails with a rule of it taken out:
+- The seats' commands: `done` (the acceptance gate, done_check runs, the kept notice) 35 cases, `candidate`
+  (`--from`, `--without`, branches and worktrees compared) 21, `seen`, `wait-owner`, `notify` 17, `nightly` 12,
+  `feedback`, `decisions` 11, `queue` 14 (live waiters), `consult` and `plan` (`--check`, `--critique`, `--approve`;
+  a codex stand-in records each call) 32.
+- Tests and reading: `heavy` (the lock and queue, the time limit, hung runs, a dead waiter, the tester first,
+  `--sample`, batches with the flake rule, a dev's snapshot, a candidate's receipt) 32, `git`, `herdr` 18,
+  `status`, `usage`, `statusline`, `herdr-line`, `defect`, `tokens`, `metrics` (bash's squad-metrics.py) 20,
+  `report` (the page, `--open`, one `--live` frame, C and UTF-8 locales) 9.
+- The team: starting a seat and the watch's restart (048d2's "Not yet": done) 41, `start-seat` and the team files
+  from the templates 10, `init`, `new`, `update-conf`, `config`, `presets`, `_render` 21, `up`, `brief`, `down`,
+  `clean`, `timed` 19, `doctor`, `permissions`, `ui-setup` 11.
+- Deliberate differences: the hooks, role files, helper panes, Codex rules and herdr's status line name squad-ts's
+  program; `up` and `init` write the `.team/.runtime` link to squad-ts and refuse a team of bash or an unknown mark.
+- Not tested: `plan --approve` typed by the owner (it needs a terminal); a consult with no codex installed; the brief
+  of a seat that is neither Claude nor Codex; `report --live` once its input ended; the coloured frames.
+- Bash defects found while porting (squad-ts keeps them; ticket 051): `candidate` prints "CHANGESCHANGES";
+  `decisions` with no DECISIONS.md exits 2 silently; a decision title keeps a stray byte of its "·" in the C locale;
+  a reviewer's `done` with no report prints a shell error; `heavy_clear_stale` prints a shell error with no
+  lock.pgid; `heavy --batch` leaves its snapshot file after a refusal; `up` refuses an agent with no workspace_id;
+  `timed` prints "Killed: 9"; bash 5.2's `init` shows the full home path; `report --live` redraws in a busy loop on
+  EOF; the watch shows a "**merged**" TASKS.md row as todo; the deep-pass key is recorded before the message is sent;
+  plus the kill orders fixed in 048d2 (trouble mark, notice owner mark, owner_alert mark, lost-request claims).
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:

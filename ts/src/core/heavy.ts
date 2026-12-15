@@ -1,0 +1,61 @@
+// squad heavy (bash's src/heavy.sh), pure parts: one heavy run at a time on this machine, first come first served,
+// the tester first. The queue's names, the order, the status lines and the arguments.
+
+export const HEAVY_USAGE = 'usage: squad heavy <seat> [<task>] [--sample] [--limit <minutes>] [--batch <file>] -- <command...>';
+
+// heavy_next: the queue entry whose run starts next: the first tester's (13 digits: its 0, then the arrival), else the first
+export function heavyNext(sortedNames: readonly string[]): string {
+  const t = sortedNames.find((n) => n.split('-')[0]!.length === 13);
+  return t ?? sortedNames[0] ?? '';
+}
+
+// heavy_status: the lock's owner and command, and the seats in the queue
+export function heavyStatus(owner: string, cmd: string, queue: readonly string[], hm: (epoch: number) => string): string[] {
+  const out: string[] = [];
+  if (owner !== '') {
+    const [seat = '', , since = ''] = owner.split(':');
+    out.push(`lock: ${seat} since ${hm(Number(since))}: ${cmd}`);
+  } else out.push('lock: free');
+  if (queue.length) out.push(`queue:${queue.map((n) => ` ${n.split('-').slice(2).join('-')}`).join('')}`);
+  return out;
+}
+
+export interface HeavyArgs { readonly seat: string; readonly task: string; readonly sample: boolean; readonly limit: string; readonly batch: string; readonly cmd: readonly string[] }
+
+// the arguments after the seat, as cmd_heavy reads them; a string: the message it dies with. batch: the path as given
+export function heavyArgs(args: readonly string[], isFile: (p: string) => boolean): HeavyArgs | string {
+  const a = [...args];
+  const seat = a.shift() ?? '';
+  if (seat === '' || seat === '--') return HEAVY_USAGE;
+  let task = '-', sample = false, limit = '', batch = '';
+  while (a.length > 0 && a[0] !== '--') {
+    const x = a.shift()!;
+    if (x === '--sample') sample = true;
+    else if (x === '--limit') { const v = a.shift() ?? ''; if (!/^[1-9][0-9]?$/.test(v)) return '--limit takes minutes (1 to 99).'; limit = v; }
+    else if (x === '--batch') { const v = a.shift() ?? ''; if (!isFile(v)) return '--batch takes a file of commands, one a line.'; batch = v; }
+    else if (x.startsWith('-')) return HEAVY_USAGE;
+    else {
+      if (task !== '-') return HEAVY_USAGE;
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(x)) return `task id '${x}' must be letters, digits, '.', '_' or '-' (for example T-001).`;
+      task = x;
+    }
+  }
+  return { seat, task, sample, limit, batch, cmd: a };
+}
+
+// check_lines: the commands of a check list, one a line (no blank or comment line)
+export const checkLines = (text: string): string[] => {
+  const rows = text.split('\n');
+  if (rows[rows.length - 1] === '') rows.pop();
+  return rows.filter((l) => !/^[ \t\n\v\f\r]*(#|$)/.test(l));
+};
+
+// --sample: one deterministic share of the tests; n shards, so one is never more than sample_percent of them
+export const shardOf = (crc: number, percent: number): string => {
+  const n = Math.max(1, Math.trunc((100 + percent - 1) / percent));
+  return `${(crc % n) + 1}/${n}`;
+};
+
+// ps -o time= -> seconds ("[[dd-]hh:]mm:ss[.cc]")
+export const cpuSeconds = (times: string): number =>
+  times.split('\n').filter((l) => l.trim() !== '').reduce((sum, l) => sum + l.trim().split(/[:-]/).reduce((s, t) => s * 60 + Number(t), 0), 0);

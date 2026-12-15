@@ -1,0 +1,174 @@
+// squad candidate CANDIDATE-<n> <task...> | CANDIDATE-<m> --from CANDIDATE-<n> --without <task> (ticket 048e), as bash's
+// cmd_candidate: one commit from the base and the lead's approved task commits, built in a worktree of its own; a
+// rebuild leaves out a task that failed, and that task goes back to its dev.
+import { Effect } from 'effect';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync, lstatSync } from 'node:fs';
+import { acceptanceRows, leadVerdict, reviewerApproved, sentBackFrom } from '../core/guards.ts';
+import { checkLines } from '../core/done.ts';
+import { allToOs } from './bytes.ts';
+import { Die } from './die.ts';
+import { readLines, transactSync } from './ledger.ts';
+import { mutex } from './mutex.ts';
+import type { Team } from './seat.ts';
+
+const B = (s: string): Buffer => Buffer.from(s, 'latin1');
+const readOr = (p: string): string | undefined => { try { return readFileSync(B(p)).toString('latin1'); } catch { return undefined; } };
+const isFile = (p: string): boolean => { try { return statSync(B(p)).isFile(); } catch { return false; } };
+const exists = (p: string): boolean => { try { lstatSync(B(p)); return true; } catch { return false; } };
+const hash = (p: string): string => { try { return createHash('sha256').update(readFileSync(B(p))).digest('hex'); } catch { return ''; } };
+const TASK = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+// git, its error text let through as bash lets it through
+const git = (args: string[], quiet = false) => {
+  const r = spawnSync('git', allToOs(args), { encoding: 'latin1', stdio: ['ignore', 'pipe', quiet ? 'ignore' : 'inherit'] });
+  return { ok: r.status === 0, out: (r.stdout ?? '').replace(/\n+$/, '') };
+};
+// the commit that a candidate's record names for a task ('' none)
+const recTask = (rec: string, t: string): string => (readOr(rec) ?? '').split('\n').find((l) => l.startsWith(`task=${t}:`))?.slice(t.length + 6) ?? '';
+
+export function candidateNext(t: Team, repo: string): string {
+  const names = [...['candidates', 'receipts'].flatMap((d) => { try { return (readdirSync(B(`${t.teamDir}/${d}`)) as unknown as Buffer[]).map((b) => b.toString('latin1')); } catch { return []; } }),
+    ...git(['-C', repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/candidate/'], true).out.split('\n')];
+  const ns = names.map((n) => /^(candidate\/)?CANDIDATE-([0-9]+)$/.exec(n)?.[2]).filter((x): x is string => x !== undefined).map(Number);
+  return ns.length ? String(Math.max(...ns) + 1) : '';
+}
+export const failedLogs = (t: Team, c: string): string => (readOr(`${t.teamDir}/receipts/${c}/receipt`) ?? '').split('\n')
+  .filter((l) => /^failed=.* log=/.test(l)).map((l) => `${t.teamDir}/receipts/${c}/${l.replace(/^failed=.* log=/, '')}`).join(',');
+
+// candidate_sent_back: each task is open for its dev again, once for one failed candidate
+function sentBack(t: Team, from: string, tasks: string, why: string, say: (s: string) => void): void {
+  const flog = failedLogs(t, from);
+  const what = /,\//.test(flog) ? 'The logs of the steps that failed' : 'The log of the step that failed';
+  for (const task of tasks.split(',').filter(Boolean)) {
+    const has = readLines(t.teamDir).some((l) => !l.intent && l.date.includes(' ') && l.task === task && l.event === 'SENT_BACK' && (l.fields[l.argStart - 1] ?? '') === `from=${from}`);
+    if (!has) transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat: t.conf.lead, task, event: 'SENT_BACK', detail: `from=${from}${flog ? ` log=${flog}` : ''}` }] }));
+    say(flog ? `${task} is sent back to its dev: ${why}. ${what} in ${from}: ${flog.replaceAll(',/', ', /')}. Dispatch it at once: squad dispatch <dev> ${task} "<what failed, and the log>"`
+      : `${task} is sent back to its dev: ${why}; no failed step is on record for ${from} (no step log). Dispatch it at once: squad dispatch <dev> ${task} "<what failed>"`);
+  }
+}
+
+export const candidate = (t: Team, repo: string, args: readonly string[]) => Effect.gen(function* () {
+  const { teamDir, conf } = t;
+  let out = '';
+  const say = (s: string): void => { out += `${s}\n`; };
+  const die = (message: string) => Effect.fail(new Die({ message, code: 1, out }));
+  const usage = 'usage: squad candidate CANDIDATE-<n> <task> [<task>...] | squad candidate CANDIDATE-<m> --from CANDIDATE-<n> --without <task>';
+  const cand = args[0] ?? '';
+  if (!/^CANDIDATE-[0-9]+$/.test(cand) || args.length < 2) return yield* die(usage);
+  let from = '', without = '', tasks = '';
+  for (let i = 1; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === '--from') { if (!/^CANDIDATE-[0-9]+$/.test(args[i + 1] ?? '')) return yield* die(usage); from = args[++i]!; }
+    else if (a === '--without') {
+      const w = args[i + 1] ?? '';
+      if (w === '') return yield* die(usage);
+      if (!TASK.test(w)) return yield* die(`task id '${w}' must be letters, digits, '.', '_' or '-' (for example T-001).`);
+      without += `${without ? ',' : ''}${w}`; i++;
+    } else if (a.startsWith('-')) return yield* die(usage);
+    else tasks += ` ${a}`;
+  }
+  if (from !== '' || without !== '') { // ticket 028: the earlier candidate's tasks, minus the task that failed
+    if (!(from !== '' && without !== '' && tasks === '')) return yield* die(usage);
+    tasks = '';
+    for (const l of readLines(teamDir)) if (!l.intent && l.date.includes(' ') && l.task === from && l.event === 'CANDIDATE' && /tasks=/.test(l.raw)) tasks = l.raw.replace(/.*tasks=/, '');
+    if (tasks === '') return yield* die(`${from} was not built with 'squad candidate' (no CANDIDATE event with its tasks).`);
+    for (const w of without.split(',')) {
+      if (!` ${tasks} `.includes(` ${w} `)) return yield* die(`${w} is not a task of ${from} (its tasks: ${tasks}).`);
+      tasks = tasks.split(/[ \t\n]+/).filter((h) => h !== '' && h !== w).join(' ');
+    }
+    if (tasks === '') { // every task goes back: nothing is built and no number is used
+      sentBack(t, from, without, `${from} has no task left, so ${cand} is not built and its number stays free`, say);
+      say(`When the lead has approved the fixes, build a plain new candidate: squad candidate ${cand} <task> [<task>...]`);
+      return out;
+    }
+  }
+  const list = tasks.split(/[ \t\n]+/).filter(Boolean);
+  const lock = `${teamDir}/.candidate.lock`;
+  const held = mutex(lock); // builds and promotions one at a time
+  if (held !== '') return yield* die(held);
+  const brief = `${teamDir}/tasks/${cand}.md`, checks = `${teamDir}/tasks/${cand}.checks`;
+  let copyB = '', copyC = ''; // a copy lives only with its candidate: a refused rebuild removes it
+  const cleanup = Effect.sync(() => {
+    if (copyB) rmSync(B(copyB), { force: true });
+    if (copyC) rmSync(B(copyC), { force: true });
+    rmSync(B(lock), { force: true });
+  });
+  return yield* Effect.gen(function* () {
+    if (exists(`${teamDir}/candidates/${cand}`) || exists(`${teamDir}/receipts/${cand}`) || git(['-C', repo, 'rev-parse', '-q', '--verify', `refs/heads/candidate/${cand}`], true).ok) {
+      return yield* die(`${cand} is used already (one number is one commit): the next free number is CANDIDATE-${candidateNext(t, repo)}.`);
+    }
+    let rec = '';
+    if (from !== '') { // a brief or a check list not written yet is the earlier candidate's (the brief with the new name)
+      if (!exists(brief) && isFile(`${teamDir}/tasks/${from}.md`)) {
+        copyB = brief;
+        const re = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        writeFileSync(B(brief), B((readOr(`${teamDir}/tasks/${from}.md`) ?? '').split('\n').map((l) => l.replace(new RegExp(`${re}$`), cand).replace(new RegExp(`${re}([^0-9])`, 'g'), `${cand}$1`)).join('\n')));
+      }
+      if (!exists(checks) && isFile(`${teamDir}/tasks/${from}.checks`)) { copyC = checks; copyFileSync(B(`${teamDir}/tasks/${from}.checks`), B(checks)); }
+      rec = `${teamDir}/candidates/${from}`;
+    }
+    if (acceptanceRows(readOr(brief) ?? '').length === 0) return yield* die(`write the candidate's brief first, with its acceptance rows: ${brief}`);
+    if (checkLines(readOr(checks) ?? '').length === 0) return yield* die(`write the candidate's check list first: ${checks} (one command a line).`);
+    const I = `${repo}-team/integration`, teamBase = conf.settings.get('base') || 'team/integration';
+    const b = git(['-C', I, 'rev-parse', teamBase]);
+    if (!b.ok) return yield* die(`no branch ${teamBase}.`);
+    const base = b.out;
+    const heads: [string, string][] = [];
+    let norec = false;
+    for (const task of list) {
+      if (!TASK.test(task)) return yield* die(`task id '${task}' must be letters, digits, '.', '_' or '-' (for example T-001).`);
+      const h = git(['-C', I, 'rev-parse', '-q', '--verify', `task/${task}`]);
+      if (!h.ok) return yield* die(`no branch task/${task}.`);
+      const lines = readLines(teamDir);
+      const v = leadVerdict(lines, conf.lead, task);
+      const v0 = v.split(' ')[0]!, vh = v.includes(' ') ? v.slice(v.indexOf(' ') + 1) : v;
+      if (v0 !== 'APPROVE') return yield* die(`${task} is not approved by the lead (newest verdict: ${v0}${v || 'none'}).`);
+      // ticket 033: the fix of a task that failed in a candidate is reviewed before the next candidate
+      const r = sentBackFrom(lines, task);
+      if (r !== '' && conf.seats.some((s) => s.role === 'reviewer') && !reviewerApproved(lines, conf, task, h.out, Number(r.slice(r.indexOf(' ') + 1)))) {
+        return yield* die(`${task} was sent back from ${r.split(' ')[0]}, and no reviewer has approved its commit ${h.out.slice(0, 12)}: dispatch the tester, then the reviewer first (squad dispatch ${conf.seats.find((s) => s.role === 'reviewer')!.name} ${task}), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)`);
+      }
+      if (from !== '') { // the same approved commits as the earlier candidate: its record names each task's commit
+        const c = recTask(rec, task);
+        if (c === '') norec = true;
+        else if (vh !== c) return yield* die(`${task} is not the commit that ${from} carried: ${from} has ${c}, the lead's approval is now for ${vh}. ${cand} is not built. Build a plain new candidate from today's approved commits: squad candidate ${cand} <task> [<task>...]`);
+      }
+      if (vh !== h.out) return yield* die(`${task} changed after the lead approved it: review the new commit first.`);
+      heads.push([task, h.out]);
+    }
+    if (norec) say(`${from} has no record of its tasks' commits (it is from an older squad): ${cand} is built from today's approved commits.`);
+    // a kept task branched from a task left out carries that task's commits: the candidate would still hold its code
+    for (const w of without.split(',').filter(Boolean)) {
+      let lo = recTask(rec, w);
+      if (lo === '') lo = git(['-C', I, 'rev-parse', '-q', '--verify', `task/${w}`]).out;
+      if (lo === '') continue;
+      const excl = heads.filter(([, h]) => git(['-C', I, 'merge-base', '--is-ancestor', h, lo], true).ok).map(([, h]) => `^${h}`);
+      const n = git(['-C', I, 'rev-list', '--count', lo, `^${base}`, ...excl]).out;
+      for (const [task, h] of heads) {
+        if (git(['-C', I, 'rev-list', '--count', lo, `^${base}`, ...excl, `^${h}`]).out !== n) {
+          return yield* die(`${task} was branched from ${w} and carries its commits: ${cand} would still hold the code of ${w}. ${task} must go back too: add --without ${task}.`);
+        }
+      }
+    }
+    const tmp = `${repo}-team/.build-${cand}`;
+    git(['-C', repo, 'worktree', 'remove', '--force', tmp], true); rmSync(B(tmp), { recursive: true, force: true });
+    if (!git(['-C', repo, 'worktree', 'add', '-q', '--detach', tmp, base]).ok) return yield* die(`git could not prepare ${tmp}.`);
+    for (const [task, h] of heads) { // the approved commits themselves: a branch that moves meanwhile changes nothing
+      if (!git(['-C', tmp, 'merge', '-q', '--no-ff', h, '-m', `Merge ${task} into ${cand}`], true).ok) {
+        git(['-C', repo, 'worktree', 'remove', '--force', tmp], true);
+        return yield* die(`${task} does not merge cleanly into ${cand}: send it back to its dev to bring ${teamBase} in.`);
+      }
+    }
+    const sha = git(['-C', tmp, 'rev-parse', 'HEAD']).out;
+    git(['-C', repo, 'worktree', 'remove', '--force', tmp], true);
+    git(['-C', repo, 'branch', '-f', `candidate/${cand}`, sha]);
+    mkdirSync(B(`${teamDir}/candidates`), { recursive: true });
+    writeFileSync(B(`${teamDir}/candidates/${cand}`), B(`base=${base}\nsha=${sha}\nbrief=${hash(brief)}\nchecks=${hash(checks)}\n${heads.map(([task, h]) => `task=${task}:${h}\n`).join('')}`));
+    copyB = ''; copyC = ''; // the candidate is built: its brief and its check list stay
+    transactSync(teamDir, conf, () => ({ ok: true, events: [{ seat: conf.lead, task: cand, event: 'CANDIDATE', detail: `sha=${sha} base=${base}${from ? ` from=${from} without=${without}` : ''} tasks=${list.join(' ')}` }] }));
+    say(`${cand} is ${sha.slice(0, 12)} (candidate/${cand})${from ? `, with ${list.join(' ')}` : ''}. The tester runs: squad heavy <tester> ${cand} --batch .team/tasks/${cand}.checks`);
+    if (from !== '') sentBack(t, from, without, `it is not in ${cand}`, say); // the task left out is open for its dev again
+    return out;
+  }).pipe(Effect.ensuring(cleanup));
+});

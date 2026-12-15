@@ -1,0 +1,103 @@
+// Differential test of a team's life (ticket 048e): bash's bin/squad and squad-ts, `up` (a new team, a resume, a
+// missing pane, the refusals, from outside herdr), `brief`, `down`, `clean` and `timed`, on two copies of the same
+// repository with the smoke test's herdr stand-in. squad-ts names itself where bash names bin/squad: compared as PROG.
+// Compared: exit, stdout, stderr, the herdr calls, the events, the team's files and the worktrees.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
+const HOME_WT = resolve(import.meta.dirname, '../..');
+const SQ = join(HOME_WT, 'bin/squad');
+const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFileSync(join(HOME_WT, 'test/smoke.sh'), 'utf8'))![1]!;
+const SMALL = readFileSync(join(HOME_WT, 'presets/small.conf'), 'utf8');
+
+interface Case { steps: string[][]; conf?: string; commit?: boolean; env?: Record<string, string>; ws?: boolean; panes?: string[]; agents?: Record<string, string>; outside?: boolean; dirty?: boolean }
+interface Out { code: (number | null)[]; out: string; err: string; herdr: string; events: string[]; files: string[] }
+
+function walk(root: string, d = ''): string[] {
+  const p = join(root, d);
+  if (!existsSync(p)) return [];
+  return readdirSync(p).sort().flatMap((n) => {
+    const r = d === '' ? n : `${d}/${n}`;
+    if (r === '.runtime' || r.endsWith('.lock') || r === '.lock.db' || r === 'events.log' || r === 'up.lock') return [];
+    const st = lstatSync(join(root, r));
+    if (st.isSymbolicLink()) return [`${r} -> ${readlinkSync(join(root, r))}`];
+    if (st.isDirectory()) return [`${r}/`, ...walk(root, r)];
+    return [`${r}: ${readFileSync(join(root, r), 'latin1')}`];
+  });
+}
+
+function run(cmd: 'bash' | 'ts', c: Case): Out {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'sqts-up-')));
+  const repo = join(root, 'proj');
+  const norm = (s: string): string => s.replaceAll(`${process.execPath} ${TS}`, 'PROG').replaceAll(`'${process.execPath}' '${TS}'`, "'PROG'").replaceAll(SQ, 'PROG')
+    .replaceAll(repo, 'REPO').replaceAll(root, 'ROOT').replace(/ sock=\S*/g, '').replace(/\b[0-9a-f]{7,40}\b/g, 'SHA')
+    .replace(/^.*: line [0-9]+: +[0-9]+ Killed: 9 .*\n/gm, ''); // bash's own report of the group it killed (bash only: ticket 051)
+  try {
+    mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'home'));
+    writeFileSync(join(root, 'bin/herdr'), `${HERDR}\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
+    const env = { ...process.env, LC_ALL: 'C', HOME: join(root, 'home'), XDG_CONFIG_HOME: '', CLAUDE_CONFIG_DIR: join(root, 'home/.claude'), CODEX_HOME: join(root, 'home/.codex'),
+      PATH: `${root}/bin:/usr/bin:/bin:${process.env.PATH}`, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t',
+      MOCK_LOG: join(root, 'log'), SQUAD_NO_ATTACH: '1', SQUAD_HEAVY_DIR: join(root, 'heavy'), ...(c.outside ? {} : { HERDR_ENV: '1' }),
+      MOCK_AGENTS: JSON.stringify({ result: { agents: Object.entries(c.agents ?? {}).map(([name, w], i) => ({ name, agent_status: 'idle', pane_id: `w1:p${i + 1}`, workspace_id: w })) } }),
+      ...(c.ws ? { MOCK_WS: JSON.stringify({ result: { workspaces: [{ label: 'proj team', workspace_id: 'w1' }] } }), MOCK_PANES: JSON.stringify({ result: { panes: (c.panes ?? []).map((l, i) => ({ label: l, pane_id: `w1:p${i + 1}` })) } }) } : {}),
+      ...c.env } as Record<string, string>;
+    spawnSync('git', ['init', '-q', repo]);
+    if (c.commit !== false) spawnSync('git', ['-C', repo, 'commit', '-q', '--allow-empty', '-m', 'first'], { env });
+    if (c.conf !== undefined) { mkdirSync(join(repo, '.team')); writeFileSync(join(repo, '.team/team.conf'), c.conf); writeFileSync(join(repo, '.team/events.log'), ''); if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime')); }
+    const code: (number | null)[] = []; let out = '', err = '';
+    for (const s of c.steps) {
+      if (s[0] === 'DIRTY') { writeFileSync(join(`${repo}-team`, 'dev-a', 'x.txt'), 'x'); continue; }
+      const r = cmd === 'bash' ? spawnSync('bash', [SQ, ...s], { cwd: repo, encoding: 'latin1', env, timeout: 300_000 })
+        : spawnSync(process.execPath, [TS, ...s], { cwd: repo, encoding: 'latin1', env, timeout: 300_000 });
+      code.push(r.status); out += r.stdout; err += r.stderr;
+    }
+    const herdr = existsSync(join(root, 'log')) ? norm(readFileSync(join(root, 'log'), 'latin1')) : '';
+    const events = existsSync(join(repo, '.team/events.log')) ? readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '').map((l) => norm(l.slice(20))) : [];
+    const wt = (spawnSync('git', ['-C', repo, 'worktree', 'list'], { encoding: 'latin1' }).stdout ?? '').split('\n').map((l) => l.replace(/\s+/g, ' '));
+    const files = [...walk(join(repo, '.team')), ...wt.map((l) => `worktree: ${l}`)].map(norm);
+    return { code, out: norm(out), err: norm(err), herdr, events, files };
+  } finally { spawnSync('git', ['-C', repo, 'worktree', 'prune']); rmSync(root, { recursive: true, force: true }); rmSync(`${repo}-team`, { recursive: true, force: true }); }
+}
+
+test("a team's life: squad-ts does what bash does", () => {
+  const smallSeats = ['lead', 'dev-a', 'tester', 'planner', 'plan-gpt'];
+  const cases: Record<string, Case> = {
+    'up: a new team (init, worktrees, layout, starts, brief)': { steps: [['up']] },
+    'up: the small team, its workspace running with every seat': { steps: [['up']], conf: SMALL, ws: true, panes: [...smallSeats, 'watch', 'report'], agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])) },
+    'up: the workspace runs, two panes missing': { steps: [['up']], conf: SMALL, ws: true, panes: ['lead', 'dev-a', 'tester'], agents: { lead: 'w1' } },
+    'up: mission layout': { steps: [['up']], conf: SMALL, env: { MOCK_WIDTH: '240' } },
+    'up: focus layout, --fresh': { steps: [['up', '--fresh']], conf: SMALL, env: { MOCK_WIDTH: '100' } },
+    'up: no commit yet': { steps: [['up']], conf: SMALL, commit: false },
+    'up --fresh nosuch': { steps: [['up', '--fresh', 'nosuch']], conf: SMALL },
+    'up: an agent of that name in another workspace': { steps: [['up']], conf: SMALL, agents: { lead: 'w9' } },
+    'up: a start fails': { steps: [['up']], conf: SMALL, env: { MOCK_FAIL: 'dev-a', MOCK_PANE_TEXT: 'Do you trust the files in this folder?' } },
+    'up: from outside herdr': { steps: [['up']], conf: SMALL, outside: true },
+    'brief': { steps: [['brief']], conf: SMALL, ws: true, panes: smallSeats, agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])) },
+    'down: the workspace closes': { steps: [['down']], conf: SMALL, ws: true },
+    'down: no workspace': { steps: [['down']], conf: SMALL },
+    'clean: after up, one worktree with a change': { steps: [['up'], ['DIRTY'], ['clean']], conf: SMALL },
+    'clean: no worktrees': { steps: [['clean']], conf: SMALL },
+    'timed: a command that ends': { steps: [['timed', '5', '--', 'sh', '-c', 'echo hi; exit 3']] },
+    'timed: one stopped at its time': { steps: [['timed', '1', '--', 'sleep', '30']] },
+    'timed: one that ignores TERM': { steps: [['timed', '1', '--', 'sh', '-c', 'trap "" TERM; sleep 30']] },
+    'timed: bad seconds, no command': { steps: [['timed', 'x', '--', 'true'], ['timed', '5', '--'], ['timed']] },
+  };
+  let started = 0;
+  for (const [name, c] of Object.entries(cases).filter(([n]) => n.includes(process.env.ONLY ?? ''))) { // ONLY: a part of the case names, to run fewer
+    const b = run('bash', c);
+    const t = run('ts', c);
+    assert.deepEqual(t.code, b.code, `${name}: exit`);
+    assert.equal(t.out, b.out, `${name}: stdout`);
+    assert.equal(t.err, b.err, `${name}: stderr`);
+    assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);
+    assert.deepEqual(t.events, b.events, `${name}: events`);
+    assert.deepEqual(t.files, b.files, `${name}: files`);
+    started += (b.herdr.match(/agent start /g) ?? []).length;
+  }
+  if (!process.env.ONLY) assert.ok(started >= 10, `bash started ${started} agents`); // the test is not empty
+});

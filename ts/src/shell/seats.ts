@@ -1,7 +1,8 @@
 // The watch's per-seat tick (bash's seats_tick and seat_restart): a seat that waits for the owner, is stuck, is gone or
 // runs without its squad options. The owner is told while it holds; with seat_restart on, the seat is started again.
-import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
+import { defaultTaskLine, type Reports } from '../core/guards.ts';
 import { troubleHint } from '../core/look.ts';
 import { openTasks } from '../core/project.ts';
 import { agentsRead, hasMenu, inputLine, seatState } from '../core/seat.ts';
@@ -9,9 +10,11 @@ import { ownerAlert, ownerAlertEnd } from './alert.ts';
 import { entries, queueLockHeld, seatBusy } from './busy.ts';
 import { herdr, paneText } from './herdr.ts';
 import { readLines } from './ledger.ts';
+import { leadLine } from './queue.ts';
+import { paths, startSeat } from './start.ts';
 import { seatLogEvent, upRuns } from './look.ts';
-import { endWait, nowS, ownerWaitOpenIO, SEAT_NOW, seatMayTypeIO, seatSend, waitReady, type Team } from './seat.ts';
-import { alive, numIn, put } from './watch.ts';
+import { endWait, nowS, ownerWaitOpenIO, SEAT_NOW, seatMayTypeIO, seatSend, waitForState, waitReady, type Team } from './seat.ts';
+import { alive, hm, numIn, put } from './watch.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1').replace(/\n+$/, ''); } catch { return undefined; } };
@@ -48,7 +51,7 @@ function cmdlines(t: Team, pane: string): string[] | undefined {
 }
 
 // seat_options: yes | no | '' (not known): the seat's process carries its seat file
-function seatOptions(t: Team, agents: string, name: string, kind: string): string {
+export function seatOptions(t: Team, agents: string, name: string, kind: string): string {
   const pane = list(json(agents), 'result', 'agents').filter((a) => field(a, 'name') === name).map((a) => field(a, 'pane_id')).find((p) => p !== undefined && p !== null && p !== false);
   if (typeof pane !== 'string' || pane === '') return '';
   const cl = (cmdlines(t, pane) ?? []).join('\n');
@@ -61,8 +64,8 @@ const paneShell = (t: Team, pane: string): boolean => {
   return c.length > 0 && c.every((x) => /^-?([^ ]*\/)?(zsh|bash|sh|fish)$/.test(x));
 };
 
-// seat_restart, up to the start: true when the seat runs again. The start itself is `squad up`'s (ticket 048e).
-function seatRestart(t: Team, repo: string, name: string, kind: string, task: string, why: string): boolean {
+// seat_restart: start the seat again with its full options (start_seat, as 'squad up' does); true when it runs again
+function seatRestart(t: Team, repo: string, name: string, kind: string, task: string, why: string, self: readonly string[]): boolean {
   if (upRuns(t)) return false; // 'squad up' runs: it starts the seats itself
   const mk = `${t.teamDir}/observer/.watchdog`;
   const f = `${mk}/restart-${name}`;
@@ -111,12 +114,49 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
     }
     return false;
   }
-  // the start itself is squad up's (ticket 048e): until then the owner is told, and the other seats are looked at
-  ownerAlert(t, `restart-${name}`, `squad: ${name} needs a restart`, `squad does not start it again (${why}) yet. Read its pane, then run squad up.`);
-  return false;
+  rm(`${mk}/defer-${name}`);
+  appendFileSync(B(f), `${now}\n`);
+  if (st !== 'off') { // the agent runs: end it at its own prompt, then start it again in the same pane
+    seatSend(t, 'command', name, kind === 'codex' ? '/quit' : '/exit');
+    if (!waitForState(t, name, Number(process.env.SQUAD_EXIT_WAIT ?? 20), ['off'])) { seatLogEvent(t, name, task || '-', 'SEAT_RESTART_FAILED', `it did not exit: ${why}`); return false; }
+  }
+  const seat = t.conf.seats.find((x) => x.name === name)!;
+  const r = startSeat(t, paths(repo), seat, pane, self);
+  if (r.failed === 'stopped') return false; // herdr stopped (logged): the seat did not fail
+  if (r.failed !== 0) {
+    seatLogEvent(t, name, task || '-', 'SEAT_RESTART_FAILED', `it did not become ready: ${why}`);
+    ownerAlert(t, `restart-${name}`, `squad: ${name} did not start again`, `squad started it again (${why}) and it did not become ready. Read its pane, then run squad up.`);
+    return false;
+  }
+  ownerAlertEnd(t, `restart-${name}`);
+  seatLogEvent(t, name, task || '-', 'SEAT_RESTART', why);
+  // a lead or a dev goes on with its open task; other seats wait for the lead's next dispatch
+  if (seat.role !== 'lead' && seat.role !== 'dev') return true;
+  let note = '';
+  if (task !== '') {
+    const lines = readLines(t.teamDir);
+    let round = 0;
+    for (const l of lines) if (!l.intent && l.date.includes(' ') && l.seat === name && l.task === task && l.event === 'DISPATCH') { round = 1; for (const w of l.fields.slice(l.argStart - 1)) if (/^round=[0-9]+$/.test(w)) round = Number(w.slice(6)); }
+    if (!(round >= 1)) round = 1;
+    const sd = `${t.teamDir}/seats`;
+    const reports: Reports = {
+      exists: (x) => existsSync(B(x)), isFile,
+      reviews: new Map(entries(sd).filter((n) => n.endsWith('.review') && isFile(`${sd}/${n}`)).map((n) => [n.slice(0, -'.review'.length), cat(`${sd}/${n}`) ?? ''] as const)),
+    };
+    note = `[squad] squad started you again at ${hm(nowS())} (${why}). Your open task: ${defaultTaskLine(seat.role, task, round, name, lines, t.teamDir, reports)}`;
+  } else if (seat.role === 'lead') note = restartNote(t.teamDir, `${repo}-team`);
+  if (note === '') return true;
+  if (name === t.conf.lead) leadLine(t, note);
+  else if (seatSend(t, 'message', name, note) === 0) rm(`${t.teamDir}/seats/${name}.note`);
+  else put(`${t.teamDir}/seats/${name}.note`, `${task}\n${note}`);
+  return true;
 }
 
-export function seatsTick(t: Team, repo: string, agents: string): void {
+// restart_note: what a lead that came back in its conversation checks first
+export const restartNote = (teamDir: string, wtRoot: string): string =>
+  `squad restarted the team at ${hm(nowS())}; your conversation is resumed. Before you go on, check what the stop left behind: squad heavy --status (the lock and the queue), uncommitted work in each worktree under ${wtRoot}, and ${teamDir}/events.log since the stop. Then continue from the files.`;
+
+export function seatsTick(t: Team, repo: string, agents: string, self: readonly string[]): void {
   const mk = `${t.teamDir}/observer/.watchdog`;
   mkdirSync(B(mk), { recursive: true }); // watchdog_tick's own folder
   const now = nowS();
@@ -187,7 +227,7 @@ export function seatsTick(t: Team, repo: string, agents: string): void {
     } else if (why === BARE && existsSync(B(`${mk}/bare-${name}`))) { // started with its options and they still do not show: never a loop
       ownerAlert(t, `bare-${name}`, `squad: check ${name}'s options`, `squad started ${name} again and still cannot see its squad options in its process. Read its pane.`);
     } else if (why !== '') {
-      if (seatRestart(t, repo, name, s.kind, task, why) && why === BARE) { writeFileSync(B(`${mk}/bare-${name}`), ''); rm(`${t.teamDir}/seats/${name}.no-options`); }
+      if (seatRestart(t, repo, name, s.kind, task, why, self) && why === BARE) { writeFileSync(B(`${mk}/bare-${name}`), ''); rm(`${t.teamDir}/seats/${name}.no-options`); }
     } else { // nothing to start: a seat that runs is healthy again, so a stop of its restarts ends
       ownerAlertEnd(t, `restart-${name}`); rm(`${mk}/defer-${name}`);
       if (st !== 'off') rm(`${mk}/restart-${name}.stopped`);

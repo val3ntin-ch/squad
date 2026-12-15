@@ -3,7 +3,7 @@
 // unchanged, and go out unchanged (a log line that is not UTF-8 prints as it is in the log).
 import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, statSync, accessSync, constants, existsSync } from 'node:fs';
+import { readFileSync, statSync, accessSync, constants, existsSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { parseLog } from './core/codec.ts';
 import { parseConf } from './core/conf.ts';
@@ -19,10 +19,34 @@ import { intentsTick, leadLinesTick, noticesTick } from './shell/watch.ts';
 import { watchOnce } from './shell/look.ts';
 import { seatsTick } from './shell/seats.ts';
 import { watch } from './shell/loop.ts';
+import { Out, startSeatCmd } from './shell/up.ts';
+import { config, init, newProject, presets, renderCmd, updateConfCmd, writeRoster } from './shell/init.ts';
+import { brief, clean, down, requireHerdr, timed, up } from './shell/team.ts';
+import { renderTeamFiles, squadHome } from './shell/render.ts';
+import { doctor, permissions, uiSetup } from './shell/machine.ts';
+import type { Conf } from './core/conf.ts';
+
+// a command that says as it goes and stops with a Die: its output, or the Die with what it said before
+const io = (f: (o: Out) => void) => Effect.try({
+  try: () => { const o = new Out(); f(o); return o.text; },
+  catch: (e) => (e instanceof Die ? e : new Die({ message: String(e), code: 1 })),
+});
+import { notifyRule, seen, waitOwner } from './shell/leadcmds.ts';
+import { done, doneArgs } from './shell/done.ts';
+import { candidate } from './shell/candidate.ts';
+import { decisions, feedback } from './shell/records.ts';
+import { queue } from './shell/queuecmd.ts';
+import { consult, consultDetached, plan } from './shell/plan.ts';
+import { heavyCmd } from './shell/heavy.ts';
+import { gitCmd, herdrCmd } from './shell/passthrough.ts';
+import { tokens } from './shell/tokens.ts';
+import { report } from './shell/report.ts';
+import { defectRefusal, herdrLine, status, statusline, usage } from './shell/read.ts';
+import { readLines, transactSync } from './shell/ledger.ts';
 import { hookNeedsTeam, seatHook, sessionId, waitAlert } from './shell/hook.ts';
 import { ownerAlert } from './shell/alert.ts';
 import { agentList } from './shell/herdr.ts';
-import { nightlyTick, observeTick, ownerWaitTick } from './shell/watch-b.ts';
+import { nightly, nightlyTick, observeTick, ownerWaitTick } from './shell/watch-b.ts';
 import { lostRequestsTick, uiSyncTick, watchdogTick } from './shell/watch-a.ts';
 
 const USAGE = 'usage: squad state <task> | squad state --check [log] | squad state --diagram | squad state --seats';
@@ -145,12 +169,111 @@ const program = (argv: readonly string[]) => {
   if (cmd === 'dispatch') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* dispatch(t, repo, rest, self); });
   if (cmd === 'merge') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* merge(t, repo, rest); });
   // the watch's repair of merge intents whose process is gone (the TypeScript watch calls it, 048d)
+  if (cmd === 'presets') return io((o) => presets(o, self));
+  if (cmd === 'config') return io((o) => config(o, rest, self));
+  if (cmd === 'new') return io((o) => newProject(o, rest, self, owner));
+  if (cmd === 'init') return Effect.gen(function* () { const repo = yield* findRepo; return yield* io((o) => init(o, repo, rest, self, () => owner(`${repo}/.team`))); });
+  if (cmd === 'update-conf') return Effect.gen(function* () { const repo = yield* findRepo; yield* mine(`${repo}/.team`); return yield* io((o) => updateConfCmd(o, repo, self)); });
+  if (cmd === '_render') return Effect.gen(function* () { const { t } = yield* team; return yield* io((o) => renderCmd(o, t.teamDir, t.conf, self)); });
+  if (cmd === 'up') return Effect.gen(function* () {
+    const repo = yield* findRepo;
+    let rc = 0;
+    const out = yield* io((o) => { rc = up(o, repo, rest, self, () => owner(`${repo}/.team`)); });
+    return rc === 0 ? out : yield* Effect.fail(new Die({ message: '', code: rc, out }));
+  });
+  if (cmd === 'brief') return Effect.gen(function* () {
+    yield* io(requireHerdr);
+    const { repo, t } = yield* team;
+    return yield* io((o) => {
+      const err = renderTeamFiles(t, self);
+      if (err !== '') { process.stderr.write(bytes(`${err}\n`)); throw new Die({ message: '', code: 1, out: o.text }); }
+      writeFileSync(bytes(`${t.teamDir}/herdr.sock`), bytes(`${process.env.HERDR_SOCKET_PATH ?? ''}\n`));
+      writeRoster(t.teamDir, t.conf);
+      if (brief(o, t, [], [], `${repo}-team`) !== 0) throw new Die({ message: "some seats were not briefed. Fix them, then run 'squad brief' again.", code: 1, out: o.text });
+    });
+  });
+  if (cmd === 'down') return Effect.gen(function* () { yield* io(requireHerdr); const { repo, t } = yield* team; return yield* io((o) => down(o, t, repo)); });
+  if (cmd === 'clean') return Effect.gen(function* () {
+    const repo = yield* findRepo; yield* mine(`${repo}/.team`);
+    let rc = 0;
+    const out = yield* io((o) => { rc = clean(o, repo, `${repo}/.team`); });
+    return rc === 0 ? out : yield* Effect.fail(new Die({ message: '', code: rc, out }));
+  });
+  if (cmd === 'doctor') return Effect.gen(function* () {
+    let conf: Conf | undefined | '' = '';
+    if (spawnSync('git', ['rev-parse', '--git-dir'], { stdio: 'ignore' }).status === 0) {
+      const teamDir = `${yield* findRepo}/.team`;
+      conf = isFile(`${teamDir}/team.conf`) ? yield* loadConf(teamDir) : undefined;
+    }
+    let rc = 0;
+    const out = yield* io((o) => { rc = doctor(o, conf, self); });
+    return rc === 0 ? out : yield* Effect.fail(new Die({ message: '', code: rc, out }));
+  });
+  if (cmd === 'permissions') return io((o) => permissions(o, self));
+  if (cmd === 'ui-setup') return Effect.gen(function* () { yield* team; return yield* io((o) => uiSetup(o, self)); });
+  if (cmd === 'upgrade') return Effect.gen(function* () {
+    if (rest.length > 1) return yield* die('usage: squad upgrade [<tag>]');
+    if ((process.env.TEAM_ROLE ?? '') !== '') return yield* die('only the owner changes the squad that runs (an agent\'s pane cannot).');
+    return yield* die(`this squad is a checkout, not a release. Install one first: ${squadHome(self)}/install.sh`);
+  });
+  if (cmd === '_load') return Effect.gen(function* () { yield* team; return ''; });
+  if (cmd === 'start-seat') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* startSeatCmd(t, repo, rest, self); });
+  if (cmd === 'done') return Effect.gen(function* () { yield* doneArgs(rest); const { repo, t } = yield* team; return yield* done(t, repo, rest); });
+  if (cmd === 'candidate') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* candidate(t, repo, rest); });
+  if (cmd === 'feedback') return Effect.gen(function* () { const { t } = yield* team; return yield* feedback(t, rest); });
+  if (cmd === 'decisions') return Effect.gen(function* () { const { t } = yield* team; return yield* decisions(t, rest); });
+  if (cmd === 'queue') return Effect.gen(function* () { const { t } = yield* team; return yield* queue(t, rest); });
+  if (cmd === 'consult') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* consult(t, repo, rest, self); });
+  if (cmd === 'plan') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* plan(t, repo, rest, self); });
+  if (cmd === '_consult-run') return Effect.gen(function* () { const { t } = yield* team; consultDetached(t, rest[0] ?? '{}'); return ''; });
+  if (cmd === 'seen') return Effect.gen(function* () { const { t } = yield* team; return yield* seen(t, rest); });
+  if (cmd === 'wait-owner') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* waitOwner(t, repo, rest); });
+  if (cmd === 'notify') return Effect.gen(function* () { const { t } = yield* team; return yield* notifyRule(t, rest); });
+  if (cmd === 'nightly') return Effect.gen(function* () { const { t } = yield* team; let out = ''; nightly(t, (l) => { out += `${l}\n`; }); return out; });
   if (cmd === 'watch') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* watch(t, repo, rest, self); });
+  // read commands: they read any team (decision 3)
+  if (cmd === 'status') return Effect.gen(function* () { const repo = yield* findRepo; const conf = yield* loadConf(`${repo}/.team`); return status(repo, `${repo}/.team`, conf); });
+  if (cmd === 'usage') return Effect.sync(() => usage());
+  if (cmd === 'statusline') return Effect.gen(function* () { const r = statusline(readFileSync(0).toString('latin1')); return typeof r === 'string' ? r : yield* Effect.fail(new Die({ message: '', code: r })); });
+  if (cmd === 'herdr-line') return Effect.sync(() => herdrLine());
+  if (cmd === 'defect') return Effect.gen(function* () {
+    if (!(rest.length >= 2 && rest[1]!.replace(/ /g, '') !== '')) return yield* die('usage: squad defect <task> "<what>"');
+    const [task, ...what] = rest as [string, ...string[]];
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(task)) return yield* die(`task id '${task}' must be letters, digits, '.', '_' or '-' (for example T-001).`);
+    const { t } = yield* team;
+    const no = defectRefusal(task, readLines(t.teamDir), t.conf.lead);
+    if (no !== '') return yield* die(no);
+    transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat: process.env.TEAM_ROLE || 'owner', task, event: 'DEFECT', detail: what.join(' ') }] }));
+    return '';
+  });
+  if (cmd === 'report') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* Effect.promise(() => report(t, repo, rest)); }); // it writes report.html
+  if (cmd === 'tokens') return Effect.gen(function* () { const { t } = yield* team; return tokens(t.teamDir, t.conf); }); // it keeps a cache in the team
+  if (cmd === 'metrics') return Effect.gen(function* () { // bash's python program, as bash runs it
+    const { repo, t } = yield* team;
+    if (spawnSync('sh', ['-c', 'command -v python3'], { stdio: 'ignore' }).status !== 0) return yield* die('squad metrics needs python3.');
+    const home = resolve(dirname(process.argv[1]!), '../..');
+    const r = spawnSync('python3', ['-I', `${home}/bin/squad-metrics.py`, ...rest.map((a) => Buffer.from(a, 'latin1').toString())], { stdio: 'inherit',
+      env: { ...process.env, TEAM_DIR: t.teamDir, REPO: repo, SQUAD_HOME: home, SQUAD_SEATS: t.conf.seats.map((s) => ` ${s.name}=${s.role}=${s.kind}`).join('') } });
+    return r.status === 0 ? '' : yield* Effect.fail(new Die({ message: '', code: r.status ?? 1 }));
+  });
+  if (cmd === 'herdr' || cmd === 'git') return Effect.gen(function* () {
+    const repo = yield* findRepo;
+    const teamDir = `${repo}/.team`;
+    if (existsSync(`${teamDir}/team.conf`)) yield* mine(teamDir); // a repository with no team: no program runs it
+    const r = cmd === 'herdr' ? herdrCmd(teamDir, rest) : gitCmd(repo, teamDir, rest, () => {
+      const c = parseConf(read(`${teamDir}/team.conf`));
+      if (!c.ok) throw new Error(c.message);
+      return c.team.settings.get('base') || 'team/integration';
+    });
+    if (typeof r === 'string') return yield* die(r);
+    return r === 0 ? '' : yield* Effect.fail(new Die({ message: '', code: r }));
+  });
+  if (cmd === 'heavy') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* heavyCmd(t, repo, rest); });
   if (cmd === '_repair') return Effect.gen(function* () { const { repo, t } = yield* team; repairMerges(t, repo); return ''; });
   // one tick of the watch, alone (the tests; the TypeScript watch runs them in bash's order, 048d2)
   if (cmd === '_tick' && rest[0] === 'intents') return Effect.gen(function* () { const { t } = yield* team; intentsTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'once') return Effect.gen(function* () { const { repo, t } = yield* team; return watchOnce(t, repo); });
-  if (cmd === '_tick' && rest[0] === 'seats') return Effect.gen(function* () { const { repo, t } = yield* team; seatsTick(t, repo, agentList(t.teamDir)); return ''; });
+  if (cmd === '_tick' && rest[0] === 'seats') return Effect.gen(function* () { const { repo, t } = yield* team; seatsTick(t, repo, agentList(t.teamDir), self); return ''; });
   if (cmd === '_tick' && rest[0] === 'notices') return Effect.gen(function* () { const { t } = yield* team; noticesTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'owner-wait') return Effect.gen(function* () { const { t } = yield* team; ownerWaitTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'nightly') return Effect.gen(function* () { const { t } = yield* team; nightlyTick(t); return ''; });
@@ -197,6 +320,8 @@ if (argv[0] === 'seat-hook') {
   hook(() => Effect.gen(function* () { const { t } = yield* team; waitAlert(t, argv[1] ?? '', argv[2] ?? ''); }));
 } else if (argv[0] === '_owner-alert') { // a hook's alert, detached from it
   hook(() => Effect.gen(function* () { const { t } = yield* team; ownerAlert(t, argv[1] ?? '', argv[2] ?? '', argv[3] ?? ''); }));
+} else if (argv[0] === 'timed') {
+  process.exitCode = await timed(argv.slice(1));
 } else if (argv[0] === '_queue') {
   const ctx = Effect.runSync(Effect.result(team));
   if (ctx._tag === 'Success') process.exitCode = await queueWaiter(ctx.success.t, ctx.success.repo, argv.slice(1), self);

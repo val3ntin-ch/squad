@@ -62,16 +62,16 @@ test('squad-ts state reads a team of bash, and squad-ts merges on its own team',
 
 test("a command that squad-ts does not have names bash only on bash's team", () => {
   const t = team();
-  assert.match(run(t, 'up').stderr, /run it with squad\.$/m);
+  assert.match(run(t, '_install-release').stderr, /run it with squad\.$/m);
   symlinkSync('squad-ts', join(t.repo, '.team/.runtime'));
-  const r = run(t, 'up');
+  const r = run(t, '_install-release');
   assert.equal(r.status, 1);
   assert.doesNotMatch(r.stderr, /run it with squad/);
   rmSync(join(t.repo, '.team/.runtime'));
   symlinkSync('squad-x', join(t.repo, '.team/.runtime')); // an unknown mark: neither program changes the team
-  assert.doesNotMatch(run(t, 'up').stderr, /run it with squad/, 'unknown mark');
+  assert.doesNotMatch(run(t, '_install-release').stderr, /run it with squad/, 'unknown mark');
   rmSync(join(t.repo, '.team/.runtime'));
   writeFileSync(join(t.repo, '.team/.runtime'), 'squad-ts\n');
-  assert.doesNotMatch(run(t, 'up').stderr, /run it with squad/, 'a plain file as the mark');
+  assert.doesNotMatch(run(t, '_install-release').stderr, /run it with squad/, 'a plain file as the mark');
   rmSync(t.root, { recursive: true, force: true });
 });
