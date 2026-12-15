@@ -157,7 +157,7 @@ const state = (args: readonly string[]) => Effect.gen(function* () {
 });
 
 // how this program runs itself again (the queue's waiter, a queued delivery, a deferred contract)
-const self = [process.execPath, process.argv[1]!];
+const self = [L(process.execPath), L(process.argv[1]!)]; // as the shell holds text: toOs where it starts a process
 
 const team = Effect.gen(function* () {
   const repo = yield* findRepo;
@@ -268,7 +268,7 @@ const program = (argv: readonly string[]) => {
   if (cmd === 'herdr' || cmd === 'git') return Effect.gen(function* () {
     const repo = yield* findRepo;
     const teamDir = `${repo}/.team`;
-    if (existsSync(`${teamDir}/team.conf`)) yield* mine(teamDir); // a repository with no team: no program runs it
+    if (existsSync(bytes(`${teamDir}/team.conf`))) yield* mine(teamDir); // a repository with no team: no program runs it
     const r = cmd === 'herdr' ? herdrCmd(teamDir, rest) : gitCmd(repo, teamDir, rest, () => {
       const c = parseConf(read(`${teamDir}/team.conf`));
       if (!c.ok) throw new Error(c.message);

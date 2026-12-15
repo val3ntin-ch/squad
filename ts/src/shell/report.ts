@@ -17,7 +17,7 @@ import { agoMin } from './watch-a.ts';
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const raw = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1'); } catch { return undefined; } };
 const nonEmpty = (f: string): boolean => { try { return statSync(B(f)).size > 0; } catch { return false; } };
-const u8 = (s: string): string => String.fromCharCode(...new TextEncoder().encode(s)); // a literal as its UTF-8 bytes
+const u8 = (s: string): string => Buffer.from(s, 'utf8').toString('latin1'); // a literal as its UTF-8 bytes
 const DOT = u8('·'), DASH = u8('—'), ELL = u8('…');
 const utf8Locale = (): boolean => /utf-?8/i.test(process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG || '');
 // characters as bash counts them in a UTF-8 locale: a broken byte counts as one

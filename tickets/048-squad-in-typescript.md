@@ -211,6 +211,8 @@ calls, codex, gh and open stand-ins, events, files), 0 differences, and fails wi
   `timed` prints "Killed: 9" (on Linux: "Killed" with the subshell's text); `tokens` lists the tasks still open in awk's
   hash order, which differs between awks (the test compares those rows by task); bash 5.2's `init` shows the full home path; `report --live` redraws in a busy loop on
   EOF; the watch shows a "**merged**" TASKS.md row as todo; the deep-pass key is recorded before the message is sent;
+  a signal during `heavy`'s snapshot setup leaves the setup running; a consult folder that takes no file makes
+  `consult` try numbers forever;
   plus the kill orders fixed in 048d2 (trouble mark, notice owner mark, owner_alert mark, lost-request claims).
 - Review (GPT and Claude Opus, 15 Dec): fixed, each with a test that fails without the fix:
   - `help`, `-h`, `--help`, `version` and an unknown command were missing. A command's `-h` or `--help` now prints
@@ -224,6 +226,15 @@ calls, codex, gh and open stand-ins, events, files), 0 differences, and fails wi
     target is written as bytes.
   - Without a test: `heavy` called the stale-lock mutex twice; `plan --approve` took a folder as a proof (it needs a
     terminal, so it shares the `--check` proof function, which its tests cover).
+- CodeRabbit (PR 54): fixed, each with a test that fails without the fix:
+  - `git` and `herdr` read the team's mark by the folder's bytes: under a non-ASCII path they ran on bash's team.
+  - The stale cleanup of `heavy` stops the run's group again: the leader's start time kept a trailing space and lost
+    its words after the first, so a living leader looked like a reused pid.
+  - A signal during a dev's snapshot setup stops the setup before the lock is free.
+  - A consult folder that takes no file ends the consult with the error; only a taken number moves on.
+  - Installed under a non-ASCII path: the templates, presets and the program's path in the team files are its bytes.
+  - `tokens` on a session of 5,000 calls: the text-to-bytes helpers take any length (no spread into one call).
+  - Without a test (it needs a terminal and a race): `plan --approve` seals the digest of the text it checked and wrote.
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:

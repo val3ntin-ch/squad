@@ -14,7 +14,7 @@ const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1').replace(/\n+$/, ''); } catch { return undefined; } };
 const pad = (s: string, n: number): string => s + ' '.repeat(Math.max(0, n - s.length));
 const utf8 = (s: string): string => new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
-const bytes = (s: string): string => String.fromCharCode(...new TextEncoder().encode(s));
+const bytes = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 const json = (s: string): unknown => { try { return JSON.parse(utf8(s)); } catch { return undefined; } };
 const get = (o: unknown, ...ks: string[]): unknown => ks.reduce<unknown>((v, k) => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>)[k] : undefined), o);
 const jqr = (v: unknown): string => (v === undefined || v === null ? 'null' : typeof v === 'string' ? bytes(v) : bytes(JSON.stringify(v))); // jq -r

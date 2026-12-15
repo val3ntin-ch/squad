@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { crossMark, planCheck, subst } from '../core/plan.ts';
-import { toOs, envL } from './bytes.ts';
+import { allToOs, toOs, envL } from './bytes.ts';
 import { Die } from './die.ts';
 import { transactSync } from './ledger.ts';
 import { leadLine } from './queue.ts';
@@ -64,14 +64,20 @@ function consultStart(t: Team, repo: string, args: readonly string[], template: 
   // the number is reserved by an exclusive create: two consults started together never share one
   const ns = names(dir).map((x) => /^([0-9]+)\.md$/.exec(x)?.[1]).filter((x): x is string => x !== undefined).map(Number);
   let n = (ns.length ? Math.max(...ns) : 0) + 1;
-  for (;;) { try { writeFileSync(B(`${dir}/${n}.md`), `# Consult ${n} (running)\n`, { flag: 'wx' }); break; } catch { n++; } }
+  for (;;) {
+    try { writeFileSync(B(`${dir}/${n}.md`), `# Consult ${n} (running)\n`, { flag: 'wx' }); break; } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== 'EEXIST') return { ok: false, why: `cannot write ${dir}/${n}.md: ${code ?? String(e)}` }; // bash tries the next number forever (ticket 051)
+      n++;
+    }
+  }
   const out = `${dir}/${n}.md`;
   const fileList = files.map((f) => `\n- ${f}`).join('');
   const I = `${repo}-team/integration`;
   const prompt = subst(readOr(`${squadHome()}/templates/${template}`) ?? '', [['{{QUESTION}}', question], ['{{FILES}}', fileList || '- (none named; read what you need in the repository)'], ['{{TEAM_DIR}}', t.teamDir], ['{{REPO}}', I]]).replace(/\n+$/, ''); // as $(...) holds it
   const c: Consult = { n, out, log: `${dir}/${n}.log`, argv: [...cmdv, '-s', 'read-only', '--skip-git-repo-check', '-o', `${out}.tmp`, prompt], cwd: isDir(I) ? I : repo, question, cmd };
   log(t, t.conf.lead, '-', 'CONSULT', `n=${n} ${question}`);
-  if (!wait) spawn(self[0]!, [...self.slice(1), '_consult-run', JSON.stringify(c)].map((x, i) => (i < self.length ? x : Buffer.from(x, 'latin1').toString())), { detached: true, stdio: 'ignore' }).unref();
+  if (!wait) spawn(toOs(self[0]!), allToOs([...self.slice(1), '_consult-run', JSON.stringify(c)]), { detached: true, stdio: 'ignore' }).unref();
   return { ok: true, c, wait };
 }
 
@@ -165,11 +171,12 @@ export const plan = (t: Team, repo: string, args: readonly string[], self: reado
     const next = i >= 0 ? rows.map((l, k) => (k === i ? st : l)) : [rows[0] ?? '', '', st, ...rows.slice(1)];
     const text = `${next.join('\n')}\n`;
     writeFileSync(B(p), B(text));
-    if (hash(p) !== createHash('sha256').update(B(text)).digest('hex')) return yield* fail('the plan changed while it was written: not approved.');
+    const sealed = createHash('sha256').update(B(text)).digest('hex'); // the seal is of the text checked and written, never a later edit
+    if (hash(p) !== sealed) return yield* fail('the plan changed while it was written: not approved.');
     const session = t.conf.settings.get('session') ?? basename(repo).replace(/[^A-Za-z0-9._\n-]/g, '-');
     const seal = `${envL('HOME')}/.config/squad/approvals/${session}-${basename(p)}.sha256`;
     mkdirSync(B(dirname(seal)), { recursive: true });
-    const tmp = `${seal}.tmp.${process.pid}`; const fd = openSync(B(tmp), 'w'); writeSync(fd, `${hash(p)}\n`); closeSync(fd); renameSync(B(tmp), B(seal));
+    const tmp = `${seal}.tmp.${process.pid}`; const fd = openSync(B(tmp), 'w'); writeSync(fd, `${sealed}\n`); closeSync(fd); renameSync(B(tmp), B(seal));
     log(t, t.conf.lead, feature || '-', 'PLAN_APPROVED', basename(p));
     say(`approved: ${rel(p)}`); return out;
   }

@@ -323,7 +323,7 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
   const A = list(json(agents), 'result', 'agents');
   for (const s of conf.seats) {
     const other = str(at(A.find((a) => at(a, 'name') === s.name && at(a, 'workspace_id') !== ws), 'pane_id'));
-    const dash = String.fromCharCode(...new TextEncoder().encode('\u2014'));
+    const dash = Buffer.from('\u2014', 'utf8').toString('latin1');
     if (A.some((a) => at(a, 'name') === s.name && at(a, 'workspace_id') !== ws)) throw fail(o, `an agent named '${s.name}' already runs in another workspace of this herdr session (pane ${other}) ${dash} probably another project's team. Run this team in its own session: herdr --session ${basename(repo)}`);
   }
   const panes = new Map<string, string>();
@@ -421,7 +421,7 @@ function upFromOutside(o: Out, conf: Conf, repo: string, teamDir: string, self: 
   if (spawnSync('herdr', ['workspace', 'list'], { env, stdio: 'ignore' }).status === 0) {
     o.say(`herdr session '${name}' is running: bringing the team up in it.`);
     process.stdout.write(B(o.text)); o.text = '';
-    if (spawnSync(self[0]!, [...self.slice(1), 'up'], { env: { ...env, HERDR_ENV: '1', SQUAD_HEADLESS: '1' }, stdio: 'inherit' }).status !== 0) {
+    if (spawnSync(toOs(self[0]!), [...allToOs(self.slice(1)), 'up'], { env: { ...env, HERDR_ENV: '1', SQUAD_HEADLESS: '1' }, stdio: 'inherit' }).status !== 0) {
       const w = spawnSync('herdr', ['workspace', 'list'], { env, encoding: 'latin1' });
       if (`${w.stdout}${w.stderr}`.includes('"server_not_running"')) return 1; // herdr stopped: said above
       o.say('(see the messages above; the session opens anyway)');

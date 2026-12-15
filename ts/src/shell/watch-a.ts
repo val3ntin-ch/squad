@@ -63,7 +63,7 @@ export function lostRequestsTick(t: Team): void {
 }
 
 const utf8 = (s: string): string => new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
-const asBytes = (s: string): string => String.fromCharCode(...new TextEncoder().encode(s));
+const asBytes = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 const DOT = asBytes(' · ');
 const readOr = (p: string): string | undefined => { try { return readFileSync(B(p)).toString('latin1'); } catch { return undefined; } };
 const env = (k: string): string => process.env[k] ?? '';

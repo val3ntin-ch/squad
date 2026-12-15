@@ -33,7 +33,7 @@ class HeavyDie extends Error { constructor(m: string) { super(m); } }
 const die = (m: string): never => { throw new HeavyDie(m); };
 
 const owner = (): string => { try { return readlinkSync(B(`${heavyDir()}/lock`), 'latin1'); } catch { return ''; } };
-const procStart = (pid: string): string => pid === '' ? '' : (spawnSync('ps', ['-o', 'lstart=', '-p', pid], { encoding: 'latin1' }).stdout ?? '').replace(/ +/g, ' ').replace(/^ /, '').replace(/ $/, '').replace(/\n$/, '');
+const procStart = (pid: string): string => pid === '' ? '' : (spawnSync('ps', ['-o', 'lstart=', '-p', pid], { encoding: 'latin1' }).stdout ?? '').replace(/ +/g, ' ').split('\n').map((l) => l.replace(/^ /, '').replace(/ $/, '')).join('\n').replace(/\n$/, ''); // bash: tr -s ' ' | sed 's/^ //; s/ $//'
 const groupAlive = (pg: number | string): boolean => spawnSync('pgrep', ['-g', String(pg)], { stdio: 'ignore' }).status === 0;
 const pidAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
 const signal = (pid: number, sig: NodeJS.Signals): void => { try { process.kill(pid, sig); } catch { /* gone */ } };
@@ -89,7 +89,7 @@ export class Heavy {
     const m = mutex(clean); if (m !== '') die(m);
     try {
       if (owner() !== v) return; // another caller cleared it, and a new run may hold the lock now
-      const [pg0 = '', pgstart = ''] = (cat(`${this.dir}/lock.pgid`) ?? '').split('\n')[0]!.trim().split(/[ \t]+/);
+      const rec = /^[ \t]*(\S*)[ \t]*(.*?)[ \t]*$/.exec((cat(`${this.dir}/lock.pgid`) ?? '').split('\n')[0]!)!; const pg0 = rec[1]!, pgstart = rec[2]!; // bash's read -r pg pgstart: the start keeps its spaces
       let pg = pg0;
       const st = procStart(pg);
       if (pg !== '' && st !== '' && st !== pgstart) pg = ''; // a living leader with another start: a reused pid
@@ -370,14 +370,16 @@ export class Heavy {
     const fd = openSync(B(logf), 'w');
     const c = spawn(toOs(cmd[0]!), allToOs(cmd.slice(1)), { cwd: toOs(d), detached: true, stdio: ['ignore', fd, fd] });
     closeSync(fd);
+    this.cpid = c.pid ?? 0; // a signal meanwhile: release() stops its group before the lock is free (bash does not: ticket 051)
     let code: number | undefined;
     c.on('exit', (x, sig) => { code = x ?? 128 + (sig ? sigNum(sig) : 0); });
     c.on('error', () => { code = 127; });
     writeFileSync(B(`${this.dir}/lock.pgid`), `${c.pid} ${procStart(String(c.pid))}\n`);
     for (let k = 0; code === undefined; k++) {
-      if (k >= secs) { await stopGroup(c.pid!); await stopTree(c.pid!); return 124; }
+      if (k >= secs) { await stopGroup(c.pid!); await stopTree(c.pid!); this.cpid = 0; return 124; }
       await sleepMs(1000);
     }
+    this.cpid = 0;
     return code;
   }
 }

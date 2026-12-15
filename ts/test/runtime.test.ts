@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, lstatSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { TS, sh, team, type Team } from './mergeteam.ts';
+import { teamRepo } from './bashlib.ts';
 
 // every file of the team folder, the refs and the worktree's files, and herdr's calls: one hash
 function snapshot(t: Team): string {
@@ -74,4 +75,17 @@ test("a command that squad-ts does not have names bash only on bash's team", () 
   writeFileSync(join(t.repo, '.team/.runtime'), 'squad-ts\n');
   assert.doesNotMatch(run(t, '_install-release').stderr, /run it with squad/, 'a plain file as the mark');
   rmSync(t.root, { recursive: true, force: true });
+});
+
+// git and herdr check the mark by the team folder's bytes: a repository under a non-ASCII path is no way around it
+test("squad-ts git and herdr refuse bash's team under a non-ASCII path", () => {
+  const repo = teamRepo('seat lead claude lead\n', '', 'café-sqts-');
+  try {
+    for (const c of [['git', 'commit', '-q', '--allow-empty', '-m', 'x'], ['herdr', 'agent', 'list']]) {
+      const r = spawnSync('node', [TS, ...c], { cwd: repo, encoding: 'latin1', timeout: 30_000 });
+      assert.equal(r.status, 1, `${c[0]}: exit (stderr: ${r.stderr})`);
+      assert.match(r.stderr, /^squad: this team runs on squad \(bash\)/, c[0]!);
+    }
+    assert.notEqual(spawnSync('git', ['-C', repo, 'rev-parse', '-q', '--verify', 'HEAD']).status, 0, 'no commit made');
+  } finally { rmSync(repo, { recursive: true, force: true }); rmSync(`${repo}-team`, { recursive: true, force: true }); }
 });

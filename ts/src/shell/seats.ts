@@ -39,7 +39,7 @@ function seatQuestion(t: Team, seat: string): string {
     .filter((l) => l !== '');
   const q = rows.find((l) => l.includes('?')) ?? rows[0] ?? '';
   const chars = [...new TextDecoder().decode(Uint8Array.from(q, (c) => c.charCodeAt(0)))].slice(0, 200).join('');
-  return String.fromCharCode(...new TextEncoder().encode(chars));
+  return Buffer.from(chars, 'utf8').toString('latin1');
 }
 
 // pane process-info: the command lines of its foreground processes, or undefined when herdr does not answer

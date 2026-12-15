@@ -84,6 +84,17 @@ test('the read commands: squad-ts does what bash does', () => {
         writeFileSync(join(h, '.codex/sessions/2026/12/01/rollout-y-ddd-1.jsonl'), JSON.stringify({ type: 'other' }) + '\n');
       },
     },
+    'tokens: a long session (5,000 calls)': {
+      args: ['tokens'],
+      log: `2026-12-01 09:00:00 lead T-1 DISPATCH round=1\n2026-12-01 23:00:00 lead T-1 DONE\n`,
+      setup: (r, h) => {
+        mkdirSync(join(r, '.team/seats'), { recursive: true }); writeFileSync(join(r, '.team/seats/lead.sessions'), 'eee-1\n');
+        mkdirSync(join(h, '.claude/projects/p'), { recursive: true });
+        const ls: string[] = [];
+        for (let i = 0; i < 5000; i++) ls.push(JSON.stringify({ type: 'assistant', timestamp: `2026-12-01T10:${String(Math.floor(i / 100) % 60).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}.123Z`, message: { id: `m${i}`, model: 'claude-x', usage: { input_tokens: 1, output_tokens: 2 } } }));
+        writeFileSync(join(h, '.claude/projects/p/eee-1.jsonl'), `${ls.join('\n')}\n`);
+      },
+    },
     'metrics': { args: ['metrics', '--no-tokens'], log: `${D} lead T-1 DISPATCH round=1\n${D} dev-a T-1 DONE\n${D} lead T-1 MERGE abc\n` },
   };
   for (const [name, c] of Object.entries(cases)) {

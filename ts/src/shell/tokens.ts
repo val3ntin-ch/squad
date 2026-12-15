@@ -14,7 +14,7 @@ const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); }
 const names = (d: string): string[] => { try { return readdirSync(B(d), { encoding: 'buffer' }).map((x) => x.toString('latin1')).filter((x) => !x.startsWith('.')).sort(); } catch { return []; } };
 const home = (): string => envL('HOME') ?? '';
 const utf8 = (s: string): string => new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
-const bytes = (s: string): string => String.fromCharCode(...new TextEncoder().encode(s));
+const bytes = (s: string): string => Buffer.from(s, 'utf8').toString('latin1'); // no spread: a long extract has more bytes than a call takes arguments
 
 // token_files: the session's files (Claude: with its subagents' files)
 function tokenFiles(kind: string, id: string): string[] {

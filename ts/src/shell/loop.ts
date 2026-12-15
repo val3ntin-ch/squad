@@ -15,6 +15,7 @@ import { seatsTick } from './seats.ts';
 import { intentsTick, leadLinesTick, noticesTick } from './watch.ts';
 import { lostRequestsTick, uiSyncTick, watchdogTick } from './watch-a.ts';
 import { nightlyTick, observeTick, ownerWaitTick } from './watch-b.ts';
+import { allToOs, toOs } from './bytes.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const quiet = (f: () => unknown): void => { try { f(); } catch { /* as bash: || true */ } };
@@ -62,10 +63,10 @@ export const watch = (t: Team, repo: string, args: readonly string[], self: read
     if (once) return '';
     yield* Effect.sleep(Duration.seconds(poll));
     const loads = (): boolean => { try { return parseConf(readFileSync(B(conf)).toString('latin1')).ok; } catch { return false; } };
-    const parses = (): boolean => spawnSync(self[0]!, ['--check', program], { stdio: 'ignore' }).status === 0; // bash: bash -n
+    const parses = (): boolean => spawnSync(toOs(self[0]!), ['--check', toOs(program)], { stdio: 'ignore' }).status === 0; // bash: bash -n
     if ((sum(program) !== prog0 && prog0 !== '' && parses()) || (sum(conf) !== conf0 && loads() && parses())) {
       // as bash's exec: this process becomes the new watch, so a long watch stays one process
-      process.execve!(self[0]!, [self[0]!, ...self.slice(1), 'watch', ...args], process.env as Record<string, string>);
+      process.execve!(toOs(self[0]!), [...allToOs(self), 'watch', ...args], process.env as Record<string, string>);
     }
   }
 });
