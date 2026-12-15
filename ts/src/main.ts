@@ -23,6 +23,8 @@ import { Out, startSeatCmd } from './shell/up.ts';
 import { config, init, newProject, presets, renderCmd, updateConfCmd, userConf, writeRoster } from './shell/init.ts';
 import { brief, clean, down, requireHerdr, timed, up } from './shell/team.ts';
 import { renderTeamFiles, squadHome } from './shell/render.ts';
+import { ownerFilter } from './core/render.ts';
+import { machineId } from './shell/mutex.ts';
 import { doctor, permissions, uiSetup } from './shell/machine.ts';
 import type { Conf } from './core/conf.ts';
 
@@ -176,6 +178,11 @@ const program = (argv: readonly string[]) => {
   if (cmd === 'new') return io((o) => newProject(o, rest, self, owner));
   if (cmd === 'init') return Effect.gen(function* () { const repo = yield* findRepo; return yield* io((o) => init(o, repo, rest, self, () => owner(`${repo}/.team`))); });
   if (cmd === 'update-conf') return Effect.gen(function* () { const repo = yield* findRepo; yield* mine(`${repo}/.team`); return yield* io((o) => updateConfCmd(o, repo, self)); });
+  if (cmd === '_machine') return Effect.succeed(`${machineId()}\n`); // internal: tests
+  if (cmd === '_owner-filter') return Effect.gen(function* () { // internal: tests
+    const r = ownerFilter(readFileSync(0).toString('latin1'), rest[0] ?? 'visual');
+    return r.error === undefined ? r.out : yield* Effect.fail(new Die({ message: r.error.replace(/^squad: /, ''), code: 1, out: r.out }));
+  });
   if (cmd === '_render') return Effect.gen(function* () { const { t } = yield* team; return yield* io((o) => renderCmd(o, t.teamDir, t.conf, self)); });
   if (cmd === 'up') return Effect.gen(function* () {
     const repo = yield* findRepo;

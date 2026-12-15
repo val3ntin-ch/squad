@@ -90,7 +90,9 @@ test('the read commands: squad-ts does what bash does', () => {
     const b = run('bash', c);
     const t = run('ts', c);
     assert.equal(t.code, b.code, `${name}: exit`);
-    assert.equal(t.out, b.out, `${name}: stdout`);
+    // bash closes the tasks still open in awk's hash order, which differs between awks: the task rows compare by task
+    const byTask = (o: string): string => { const ls = o.split('\n'), h = ls.findIndex((l) => l.startsWith('task ')); return h < 0 ? o : [...ls.slice(0, h + 1), ...ls.slice(h + 1).filter((l) => l !== '').sort((x, y) => (x.split(' ')[0]! < y.split(' ')[0]! ? -1 : x.split(' ')[0]! > y.split(' ')[0]! ? 1 : 0))].join('\n'); };
+    assert.equal(name.startsWith('tokens') ? byTask(t.out) : t.out, name.startsWith('tokens') ? byTask(b.out) : b.out, `${name}: stdout`);
     assert.equal(t.err, b.err, `${name}: stderr`);
     assert.deepEqual(t.events, b.events, `${name}: events`);
     assert.deepEqual(t.files, b.files, `${name}: files`);

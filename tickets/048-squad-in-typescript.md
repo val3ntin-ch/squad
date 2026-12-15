@@ -195,6 +195,8 @@ calls, codex, gh and open stand-ins, events, files), 0 differences, and fails wi
   `--sample`, batches with the flake rule, a dev's snapshot, a candidate's receipt, non-ASCII text and paths) 35, `git`, `herdr` 18,
   `status`, `usage`, `statusline`, `herdr-line`, `defect`, `tokens`, `metrics` (bash's squad-metrics.py) 20,
   `report` (the page, `--open`, one `--live` frame, C and UTF-8 locales) 9.
+- The internal commands of the smoke test: `_machine` (the machine's identity, not its network name) and
+  `_owner-filter` (a template's owner sections and their errors) 10.
 - The team: starting a seat and the watch's restart (048d2's "Not yet": done) 41, `start-seat` and the team files
   from the templates 10, `init`, `new`, `update-conf`, `config`, `presets`, `_render` 21, `up`, `brief`, `down`,
   `clean`, `timed`, a non-ASCII repository, `--help` 22 (and `timed` under TERM, INT, HUP), `doctor`, `permissions`, `ui-setup` 11.
@@ -206,7 +208,8 @@ calls, codex, gh and open stand-ins, events, files), 0 differences, and fails wi
   `decisions` with no DECISIONS.md exits 2 silently; a decision title keeps a stray byte of its "·" in the C locale;
   a reviewer's `done` with no report prints a shell error; `heavy_clear_stale` prints a shell error with no
   lock.pgid; `heavy --batch` leaves its snapshot file after a refusal; `up` refuses an agent with no workspace_id;
-  `timed` prints "Killed: 9"; bash 5.2's `init` shows the full home path; `report --live` redraws in a busy loop on
+  `timed` prints "Killed: 9" (on Linux: "Killed" with the subshell's text); `tokens` lists the tasks still open in awk's
+  hash order, which differs between awks (the test compares those rows by task); bash 5.2's `init` shows the full home path; `report --live` redraws in a busy loop on
   EOF; the watch shows a "**merged**" TASKS.md row as todo; the deep-pass key is recorded before the message is sent;
   plus the kill orders fixed in 048d2 (trouble mark, notice owner mark, owner_alert mark, lost-request claims).
 - Review (GPT and Claude Opus, 15 Dec): fixed, each with a test that fails without the fix:

@@ -37,7 +37,7 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
   const L = (x: string): string => Buffer.from(x, 'utf8').toString('latin1'); // a path as the output's latin1-held bytes
   const norm = (s: string): string => s.replaceAll(`${process.execPath} ${TS}`, 'PROG').replaceAll(`'${process.execPath}' '${TS}'`, "'PROG'").replaceAll(SQ, 'PROG')
     .replaceAll(L(repo), 'REPO').replaceAll(repo, 'REPO').replaceAll(root, 'ROOT').replace(/ sock=\S*/g, '').replace(/\b[0-9a-f]{7,40}\b/g, 'SHA')
-    .replace(/^.*: line [0-9]+: +[0-9]+ Killed: 9 .*\n/gm, ''); // bash's own report of the group it killed (bash only: ticket 051)
+    .replace(/^.*: line [0-9]+: +[0-9]+ Killed(: 9)? .*\n/gm, ''); // bash's own report of the group it killed, macOS and Linux forms (bash only: ticket 051)
   try {
     mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'home'));
     writeFileSync(join(root, 'bin/herdr'), `${HERDR}\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
