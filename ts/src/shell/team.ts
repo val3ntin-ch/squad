@@ -6,6 +6,7 @@ import { basename } from 'node:path';
 import type { Conf, Seat } from '../core/conf.ts';
 import { loadsRole, seatCwd } from '../core/start.ts';
 import { Die } from './die.ts';
+import { allToOs, toOs, envL } from './bytes.ts';
 import { herdr } from './herdr.ts';
 import { init, markNew, updateConfIO, writeRoster } from './init.ts';
 import { transactSync } from './ledger.ts';
@@ -30,7 +31,7 @@ const str = (v: unknown): string => (v === undefined || v === null ? '' : typeof
 const fail = (o: Out, message: string): Die => new Die({ message, code: 1, out: o.text });
 const has = (cmd: string): boolean => spawnSync('sh', ['-c', `command -v ${cmd}`], { stdio: 'ignore' }).status === 0;
 const git = (repo: string, args: string[]): { ok: boolean; err: string } => {
-  const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'latin1', stdio: ['ignore', 'ignore', 'pipe'] });
+  const r = spawnSync('git', allToOs(['-C', repo, ...args]), { encoding: 'latin1', stdio: ['ignore', 'ignore', 'pipe'] });
   return { ok: r.status === 0, err: r.stderr ?? '' };
 };
 
@@ -42,7 +43,7 @@ export function requireHerdr(o: Out): void {
 
 const label = (repo: string): string => `${basename(repo)} team`;
 const plain = (args: string[]): { ok: boolean; out: string; err: string } => { // bash's plain herdr (its socket from the environment)
-  const r = spawnSync('herdr', args, { encoding: 'latin1', stdio: ['ignore', 'pipe', 'pipe'] });
+  const r = spawnSync('herdr', allToOs(args), { encoding: 'latin1', stdio: ['ignore', 'pipe', 'pipe'] });
   return { ok: r.status === 0, out: r.stdout ?? '', err: r.stderr ?? '' };
 };
 
@@ -51,7 +52,7 @@ export function down(o: Out, t: Team, repo: string): void {
   const ws = str(at(list(json(plain(['workspace', 'list']).out), 'result', 'workspaces').find((w) => at(w, 'label') === label(repo)), 'workspace_id'));
   try { socketCall(t, 'agent.view.clear', { source: 'squad:view' }); } catch { /* as bash: || true */ }
   rmSync(B(`${t.teamDir}/observer/.ui`), { recursive: true, force: true });
-  const d = `${process.env.HOME}/.config/squad/teams`; // the tab bar line stops counting this team
+  const d = `${envL('HOME')}/.config/squad/teams`; // the tab bar line stops counting this team
   let ns: string[] = []; try { ns = readdirSync(B(d)).map(String).filter((n) => !n.startsWith('.')).sort(); } catch { /* none */ }
   for (const n of ns) if (isFile(`${d}/${n}`) && (cat(`${d}/${n}`) ?? '').replace(/\n+$/, '') === t.teamDir) rmSync(B(`${d}/${n}`), { force: true });
   if (ws === '') { o.say('No team workspace is open.'); return; }
@@ -90,22 +91,27 @@ export async function timed(args: readonly string[]): Promise<number> {
   if (cmd[0] === '--') cmd = cmd.slice(1);
   if (cmd.length === 0) return usage();
   if (!has('perl')) { process.stderr.write('squad: squad timed needs perl (it gives the command its own process group, so all of it can be stopped).\n'); return 1; }
-  const c = spawn(cmd[0]!, cmd.slice(1), { detached: true, stdio: 'inherit' });
+  const c = spawn(toOs(cmd[0]!), allToOs(cmd.slice(1)), { detached: true, stdio: 'inherit' });
   let stopped = false;
   const kill = (sig: NodeJS.Signals): void => { try { process.kill(-c.pid!, sig); } catch { try { c.kill(sig); } catch { /* gone */ } } };
+  const groupAlive = (): boolean => { try { process.kill(-c.pid!, 0); return true; } catch { return false; } };
+  const stopGroup = async (): Promise<void> => { // TERM, a grace, then KILL: a child that ignored TERM ends too
+    kill('SIGTERM');
+    for (let k = 0; groupAlive() && k < Number(process.env.SQUAD_STOP_GRACE ?? 10); k++) await new Promise((r) => setTimeout(r, 1000));
+    if (groupAlive()) kill('SIGKILL');
+  };
   const t1 = setTimeout(() => { stopped = true; kill('SIGTERM'); }, Number(secs) * 1000);
   const t2 = setTimeout(() => kill('SIGKILL'), Number(secs) * 1000 + 5000);
+  let signalled = false; // bash: trap 'exit 130' INT TERM HUP, and its EXIT trap stops the group
+  const onSignal = (): void => { signalled = true; clearTimeout(t1); clearTimeout(t2); void stopGroup(); };
+  for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.once(s, onSignal);
   const rc = await new Promise<number>((res) => {
     c.on('error', () => res(127));
     c.on('exit', (code, sig) => res(code ?? 128 + (sig ? ({ SIGHUP: 1, SIGINT: 2, SIGKILL: 9, SIGTERM: 15 } as Record<string, number>)[sig] ?? 0 : 0)));
   });
   clearTimeout(t1); clearTimeout(t2);
-  const groupAlive = (): boolean => { try { process.kill(-c.pid!, 0); return true; } catch { return false; } };
-  if (groupAlive()) { // a child that ignored TERM ends too
-    kill('SIGTERM');
-    for (let k = 0; groupAlive() && k < Number(process.env.SQUAD_STOP_GRACE ?? 10); k++) await new Promise((r) => setTimeout(r, 1000));
-    if (groupAlive()) kill('SIGKILL');
-  }
+  if (groupAlive()) await stopGroup();
+  if (signalled) return 130;
   if (stopped) { process.stdout.write(`squad timed: stopped after ${secs} s\n`); return 124; }
   return rc;
 }
@@ -154,7 +160,7 @@ function sessionSocket(name: string): string {
     if (v !== null && typeof v === 'object') for (const x of Object.values(v as object)) walk(x);
   };
   walk(json(plain(['session', 'list', '--json']).out));
-  return found[0] || `${process.env.HERDR_CONFIG_DIR || `${process.env.XDG_CONFIG_HOME || `${process.env.HOME}/.config`}/herdr`}/sessions/${name}/herdr.sock`;
+  return found[0] || `${envL('HERDR_CONFIG_DIR') || `${envL('XDG_CONFIG_HOME') || `${envL('HOME')}/.config`}/herdr`}/sessions/${name}/herdr.sock`;
 }
 export const sessionName = (conf: Conf, repo: string): string => conf.settings.get('session') || basename(repo).replace(/[^A-Za-z0-9._\n-]/g, '-');
 
@@ -176,7 +182,7 @@ function setupWorktree(o: Out, conf: Conf, wtRoot: string, dir: string): void {
   if (cmd === '') return;
   o.say(`  running setup in ${dir.startsWith(`${wtRoot}/`) ? dir.slice(wtRoot.length + 1) : dir}`);
   process.stdout.write(B(o.text)); o.text = ''; // the setup's own output comes after this line
-  if (spawnSync('bash', ['-c', cmd], { cwd: dir, stdio: 'inherit' }).status !== 0) throw fail(o, `the setup command failed in ${dir}`);
+  if (spawnSync('bash', ['-c', toOs(cmd)], { cwd: toOs(dir), stdio: 'inherit' }).status !== 0) throw fail(o, `the setup command failed in ${dir}`);
 }
 
 const ratio = (r: number): string => (1 / r).toFixed(3);
@@ -292,7 +298,7 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
   const base = conf.settings.get('base') || 'team/integration';
   const wtAdd = (a: string[], why: string): void => {
     process.stdout.write(B(o.text)); o.text = '';
-    const r = spawnSync('git', ['-C', repo, 'worktree', 'add', ...a], { stdio: ['ignore', 'ignore', 'inherit'] });
+    const r = spawnSync('git', allToOs(['-C', repo, 'worktree', 'add', ...a]), { stdio: ['ignore', 'ignore', 'inherit'] });
     if (r.status !== 0) throw fail(o, why);
   };
   if (!isDir(`${p.wtRoot}/integration`)) {
@@ -411,7 +417,7 @@ function upFromOutside(o: Out, conf: Conf, repo: string, teamDir: string, self: 
   if (!has('jq')) throw fail(o, 'jq is required but not installed. (brew install jq / apt install jq)');
   const name = sessionName(conf, repo), sock = sessionSocket(name);
   mkdirSync(B(teamDir), { recursive: true });
-  const env = { ...process.env, HERDR_SOCKET_PATH: sock };
+  const env = { ...process.env, HERDR_SOCKET_PATH: toOs(sock) };
   if (spawnSync('herdr', ['workspace', 'list'], { env, stdio: 'ignore' }).status === 0) {
     o.say(`herdr session '${name}' is running: bringing the team up in it.`);
     process.stdout.write(B(o.text)); o.text = '';
@@ -424,9 +430,9 @@ function upFromOutside(o: Out, conf: Conf, repo: string, teamDir: string, self: 
     o.say(`Starting herdr session '${name}'; the team starts in it (log: .team/up.log).`);
     const log = `${teamDir}/up.log`;
     const sh = `for _ in $(seq 1 60); do herdr workspace list >/dev/null 2>&1 && break; sleep 1; done; HERDR_ENV=1 SQUAD_HEADLESS=1 ${self.map((w) => `'${w}'`).join(' ')} up`;
-    spawn('sh', ['-c', sh], { env, detached: true, stdio: ['ignore', openSync(log, 'w'), openSync(log, 'a')] }).unref();
+    spawn('sh', ['-c', sh], { env, detached: true, stdio: ['ignore', openSync(B(log), 'w'), openSync(B(log), 'a')] }).unref();
   }
   if (process.env.SQUAD_NO_ATTACH === '1') return 0;
   process.stdout.write(B(o.text)); o.text = '';
-  return spawnSync('herdr', ['session', 'attach', name], { stdio: 'inherit' }).status ?? 1;
+  return spawnSync('herdr', ['session', 'attach', toOs(name)], { stdio: 'inherit' }).status ?? 1;
 }

@@ -20,7 +20,7 @@ import { watchOnce } from './shell/look.ts';
 import { seatsTick } from './shell/seats.ts';
 import { watch } from './shell/loop.ts';
 import { Out, startSeatCmd } from './shell/up.ts';
-import { config, init, newProject, presets, renderCmd, updateConfCmd, writeRoster } from './shell/init.ts';
+import { config, init, newProject, presets, renderCmd, updateConfCmd, userConf, writeRoster } from './shell/init.ts';
 import { brief, clean, down, requireHerdr, timed, up } from './shell/team.ts';
 import { renderTeamFiles, squadHome } from './shell/render.ts';
 import { doctor, permissions, uiSetup } from './shell/machine.ts';
@@ -42,12 +42,14 @@ import { gitCmd, herdrCmd } from './shell/passthrough.ts';
 import { tokens } from './shell/tokens.ts';
 import { report } from './shell/report.ts';
 import { defectRefusal, herdrLine, status, statusline, usage } from './shell/read.ts';
+import { helpText, VERSION } from './core/help.ts';
 import { readLines, transactSync } from './shell/ledger.ts';
 import { hookNeedsTeam, seatHook, sessionId, waitAlert } from './shell/hook.ts';
 import { ownerAlert } from './shell/alert.ts';
 import { agentList } from './shell/herdr.ts';
 import { nightly, nightlyTick, observeTick, ownerWaitTick } from './shell/watch-b.ts';
 import { lostRequestsTick, uiSyncTick, watchdogTick } from './shell/watch-a.ts';
+import { toOs } from './shell/bytes.ts';
 
 const USAGE = 'usage: squad state <task> | squad state --check [log] | squad state --diagram | squad state --seats';
 
@@ -253,7 +255,7 @@ const program = (argv: readonly string[]) => {
     if (spawnSync('sh', ['-c', 'command -v python3'], { stdio: 'ignore' }).status !== 0) return yield* die('squad metrics needs python3.');
     const home = resolve(dirname(process.argv[1]!), '../..');
     const r = spawnSync('python3', ['-I', `${home}/bin/squad-metrics.py`, ...rest.map((a) => Buffer.from(a, 'latin1').toString())], { stdio: 'inherit',
-      env: { ...process.env, TEAM_DIR: t.teamDir, REPO: repo, SQUAD_HOME: home, SQUAD_SEATS: t.conf.seats.map((s) => ` ${s.name}=${s.role}=${s.kind}`).join('') } });
+      env: { ...process.env, TEAM_DIR: toOs(t.teamDir), REPO: toOs(repo), SQUAD_HOME: home, SQUAD_SEATS: t.conf.seats.map((s) => ` ${s.name}=${s.role}=${s.kind}`).join('') } });
     return r.status === 0 ? '' : yield* Effect.fail(new Die({ message: '', code: r.status ?? 1 }));
   });
   if (cmd === 'herdr' || cmd === 'git') return Effect.gen(function* () {
@@ -282,12 +284,15 @@ const program = (argv: readonly string[]) => {
   if (cmd === '_tick' && rest[0] === 'lost-requests') return Effect.gen(function* () { const { t } = yield* team; lostRequestsTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'ui-sync') return Effect.gen(function* () { const { t } = yield* team; uiSyncTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'watchdog') return Effect.gen(function* () { const { t } = yield* team; watchdogTick(t); return ''; });
+  if (cmd === 'help' || cmd === '-h' || cmd === '--help') return Effect.succeed(helpText(L(userConf())));
+  if (cmd === 'version' || cmd === '-v' || cmd === '--version') return Effect.succeed(`squad ${VERSION} (checkout)\n`); // squad-ts has no release yet
   // bash is named only for a team of bash: a team of squad-ts is changed by squad-ts alone (decision 3)
-  return Effect.gen(function* () {
+  if (cmd === '_install-release') return Effect.gen(function* () {
     const repo = yield* Effect.result(findRepo);
     const bash = repo._tag === 'Success' && owner(`${repo.success}/.team`) === 'bash';
     return yield* die(bash ? `'${cmd}' is not in squad-ts yet; run it with squad.` : `'${cmd}' is not in squad-ts yet.`);
   });
+  return Effect.sync(() => process.stderr.write(bytes(helpText(L(userConf()))))).pipe(Effect.andThen(die(`unknown command '${cmd}'.`)));
 };
 
 const argv = process.argv.slice(2).map((a) => Buffer.from(a, 'utf8').toString('latin1'));
@@ -298,7 +303,9 @@ const hook = (f: () => Effect.Effect<unknown, Die>): void => {
 };
 const stdin = (): string => { try { return readFileSync(0).toString('latin1'); } catch { return ''; } };
 // the queue's waiter (squad-ts _queue ...): a long, async loop, outside the synchronous run of the commands
-if (argv[0] === 'seat-hook') {
+if (argv[0] !== 'herdr' && (argv[1] === '-h' || argv[1] === '--help')) { // a command's help, and nothing else: 'squad plan --help' is no goal
+  process.stdout.write(bytes(helpText(L(userConf()))));
+} else if (argv[0] === 'seat-hook') {
   const input = stdin();
   hook(() => Effect.gen(function* () {
     const repo = yield* hookRepo;

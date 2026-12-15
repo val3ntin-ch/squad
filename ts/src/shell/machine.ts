@@ -8,12 +8,13 @@ import { jqPretty } from '../core/hook.ts';
 import { Die } from './die.ts';
 import { selfPath } from './start.ts';
 import { Out } from './up.ts';
+import { envL, toOs } from './bytes.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1'); } catch { return undefined; } };
 const has = (cmd: string): boolean => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', cmd], { stdio: 'ignore' }).status === 0;
 const fail = (o: Out, message: string): Die => new Die({ message, code: 1, out: o.text });
-const codexHome = (): string => process.env.CODEX_HOME || `${process.env.HOME}/.codex`;
+const codexHome = (): string => envL('CODEX_HOME') || `${envL('HOME')}/.codex`;
 const utf8 = (s: string): string => new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
 const bytes = (s: string): string => String.fromCharCode(...new TextEncoder().encode(s));
 
@@ -57,7 +58,7 @@ export function permissions(o: Out, self: readonly string[]): void {
       o.say(`Added to ${rules}:`); o.say(`  ${rule}`);
     }
   }
-  const cs = `${process.env.CLAUDE_CONFIG_DIR || `${process.env.HOME}/.claude`}/settings.json`;
+  const cs = `${envL('CLAUDE_CONFIG_DIR') || `${envL('HOME')}/.claude`}/settings.json`;
   const line = 'command -v squad >/dev/null 2>&1 && squad statusline 2>/dev/null || true'; // as bash's: the status line is the machine's, not a team's
   let cur: unknown; try { cur = JSON.parse(utf8(cat(cs) ?? '')); } catch { cur = undefined; }
   const sl = cur !== null && typeof cur === 'object' ? (cur as Record<string, unknown>).statusLine : undefined;
@@ -79,7 +80,7 @@ export function permissions(o: Out, self: readonly string[]): void {
 const MARK = '# squad sidebar (ticket 016)', END = '# end of squad sidebar';
 // squad ui-setup: herdr's sidebar and status line show squad (a backup of the config is kept)
 export function uiSetup(o: Out, self: readonly string[]): void {
-  const cfg = process.env.HERDR_CONFIG_PATH || `${process.env.XDG_CONFIG_HOME || `${process.env.HOME}/.config`}/herdr/config.toml`;
+  const cfg = envL('HERDR_CONFIG_PATH') || `${envL('XDG_CONFIG_HOME') || `${envL('HOME')}/.config`}/herdr/config.toml`;
   if (!existsSync(B(cfg))) { mkdirSync(B(dirname(cfg)), { recursive: true }); writeFileSync(B(cfg), ''); }
   const bak = `${cfg}.before-squad`;
   if (!existsSync(B(bak))) copyFileSync(B(cfg), B(bak)); // the first backup is the one from before squad
@@ -120,7 +121,7 @@ rows = [
 ]
 ${END}
 `));
-  if (spawnSync('herdr', ['config', 'check'], { env: { ...process.env, HERDR_CONFIG_PATH: cfg }, stdio: 'ignore' }).status !== 0) {
+  if (spawnSync('herdr', ['config', 'check'], { env: { ...process.env, HERDR_CONFIG_PATH: toOs(cfg) }, stdio: 'ignore' }).status !== 0) {
     copyFileSync(B(`${cfg}.squad-last`), B(cfg));
     throw fail(o, 'herdr did not accept the settings; your config is back as it was.');
   }

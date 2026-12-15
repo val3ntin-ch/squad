@@ -3,11 +3,11 @@
 import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { candidateCheck, checkRan, doneChecks, doneGate, namedCommit } from '../core/done.ts';
 import { sentBackFrom, taskGuards, usageTag, type GuardInput } from '../core/guards.ts';
-import { allToOs, toOs } from './bytes.ts';
+import { allToOs, toOs, envL } from './bytes.ts';
 import { Die, die } from './die.ts';
 import { readLines, transactSync } from './ledger.ts';
 import { leadLine } from './queue.ts';
@@ -20,6 +20,8 @@ const readOr = (p: string): string | undefined => { try { return readFileSync(B(
 const isFile = (p: string): boolean => { try { return statSync(B(p)).isFile(); } catch { return false; } };
 const hash = (p: string): string => { try { return createHash('sha256').update(readFileSync(B(p))).digest('hex'); } catch { return ''; } };
 const git = (args: string[]): string => (spawnSync('git', allToOs(args), { encoding: 'latin1' }).stdout ?? '').trim();
+// tail -15: the last 15 lines, a last line with no newline among them; nothing for an empty file
+const tail15 = (s: string): string => { const ls = s.split('\n'); const last = ls.pop()!; return [...ls.map((l) => `${l}\n`), ...(last === '' ? [] : [last])].slice(-15).join(''); };
 const DASH = Buffer.from('—', 'utf8').toString('latin1'); // the bytes bash prints
 const TASK = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const badTask = (x: string) => die(`task id '${x}' must be letters, digits, '.', '_' or '-' (for example T-001).`);
@@ -100,7 +102,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
   const gi: GuardInput = {
     lines: readLines(teamDir), team: conf, teamDir, planMode: setting('plan', 'optional'), ownerName: setting('owner_name', 'the owner'), taskHead,
     brief: isFile(`${teamDir}/tasks/${task}.md`) ? readOr(`${teamDir}/tasks/${task}.md`) ?? '' : undefined, planFile: isFile(`${teamDir}/PLAN.md`),
-    approved: (plan) => { const p = `${teamDir}/${plan}`, seal = `${process.env.HOME}/.config/squad/approvals/${session}-${basename(plan)}.sha256`; return isFile(p) && isFile(seal) && (readOr(seal) ?? '').replace(/\n+$/, '') === hash(p); },
+    approved: (plan) => { const p = `${teamDir}/${plan}`, seal = `${envL('HOME')}/.config/squad/approvals/${session}-${basename(plan)}.sha256`; return isFile(p) && isFile(seal) && (readOr(seal) ?? '').replace(/\n+$/, '') === hash(p); },
   };
   const g = taskGuards(role, status, task, gi);
   if (g !== '') return yield* Effect.fail(new Die({ message: g, code: 1, out }));
@@ -138,13 +140,12 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
       let ok = false;
       try {
         if (!statSync(B(cwd)).isDirectory()) throw new Error('no folder');
-        const r = spawnSync('bash', ['-c', toOs(gate.devCheck)], { cwd: toOs(cwd), stdio: ['ignore', 'pipe', 'pipe'] });
-        writeFileSync(B(log), Buffer.concat([r.stdout ?? Buffer.alloc(0), r.stderr ?? Buffer.alloc(0)]));
-        ok = r.status === 0;
+        const fd = openSync(B(log), 'w'); // both streams straight to the log, in the order written, of any size (bash: >"$log" 2>&1)
+        try { ok = spawnSync('bash', ['-c', toOs(gate.devCheck)], { cwd: toOs(cwd), stdio: ['ignore', fd, fd] }).status === 0; } finally { closeSync(fd); }
       } catch { writeFileSync(B(log), `${process.argv[1]}: line 1: cd: ${cwd}: No such file or directory\n`); }
       if (!ok) {
         process.stdout.write(B(out)); out = '';
-        process.stderr.write(B(`${(readOr(log) ?? '').split('\n').slice(0, -1).slice(-15).join('\n')}\n`));
+        process.stderr.write(B(tail15(readOr(log) ?? '')));
         return yield* refuse(`${status} refused: the dev check failed (${gate.devCheck}). Full output: ${log}`);
       }
     }

@@ -6,19 +6,20 @@ import { basename } from 'node:path';
 import type { Conf } from '../core/conf.ts';
 import { tokenRows, tokenTable, type Call } from '../core/tokens.ts';
 import { readLines } from './ledger.ts';
+import { allToOs, envL } from './bytes.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1'); } catch { return undefined; } };
 const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); } catch { return false; } };
 const names = (d: string): string[] => { try { return readdirSync(B(d), { encoding: 'buffer' }).map((x) => x.toString('latin1')).filter((x) => !x.startsWith('.')).sort(); } catch { return []; } };
-const home = (): string => process.env.HOME ?? '';
+const home = (): string => envL('HOME') ?? '';
 const utf8 = (s: string): string => new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
 const bytes = (s: string): string => String.fromCharCode(...new TextEncoder().encode(s));
 
 // token_files: the session's files (Claude: with its subagents' files)
 function tokenFiles(kind: string, id: string): string[] {
   if (kind === 'claude') {
-    const p = `${process.env.CLAUDE_CONFIG_DIR ?? `${home()}/.claude`}/projects`;
+    const p = `${envL('CLAUDE_CONFIG_DIR') ?? `${home()}/.claude`}/projects`;
     const out: string[] = [];
     for (const d of names(p)) {
       if (isFile(`${p}/${d}/${id}.jsonl`)) out.push(`${p}/${d}/${id}.jsonl`);
@@ -27,7 +28,7 @@ function tokenFiles(kind: string, id: string): string[] {
     return out.sort();
   }
   if (kind === 'codex') {
-    const r = spawnSync('find', [`${process.env.CODEX_HOME ?? `${home()}/.codex`}/sessions`, '-name', `rollout-*${id}*.jsonl`, '-print'], { encoding: 'latin1', stdio: ['ignore', 'pipe', 'ignore'] });
+    const r = spawnSync('find', allToOs([`${envL('CODEX_HOME') ?? `${home()}/.codex`}/sessions`, '-name', `rollout-*${id}*.jsonl`, '-print']), { encoding: 'latin1', stdio: ['ignore', 'pipe', 'ignore'] });
     return (r.stdout ?? '').split('\n').filter((x) => x !== '');
   }
   return [];

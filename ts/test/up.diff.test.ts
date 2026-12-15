@@ -15,7 +15,7 @@ const SQ = join(HOME_WT, 'bin/squad');
 const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFileSync(join(HOME_WT, 'test/smoke.sh'), 'utf8'))![1]!;
 const SMALL = readFileSync(join(HOME_WT, 'presets/small.conf'), 'utf8');
 
-interface Case { steps: string[][]; conf?: string; commit?: boolean; env?: Record<string, string>; ws?: boolean; panes?: string[]; agents?: Record<string, string>; outside?: boolean; dirty?: boolean }
+interface Case { steps: string[][]; name?: string; conf?: string; commit?: boolean; env?: Record<string, string>; ws?: boolean; panes?: string[]; agents?: Record<string, string>; outside?: boolean; dirty?: boolean }
 interface Out { code: (number | null)[]; out: string; err: string; herdr: string; events: string[]; files: string[] }
 
 function walk(root: string, d = ''): string[] {
@@ -33,9 +33,10 @@ function walk(root: string, d = ''): string[] {
 
 function run(cmd: 'bash' | 'ts', c: Case): Out {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'sqts-up-')));
-  const repo = join(root, 'proj');
+  const repo = join(root, c.name ?? 'proj');
+  const L = (x: string): string => Buffer.from(x, 'utf8').toString('latin1'); // a path as the output's latin1-held bytes
   const norm = (s: string): string => s.replaceAll(`${process.execPath} ${TS}`, 'PROG').replaceAll(`'${process.execPath}' '${TS}'`, "'PROG'").replaceAll(SQ, 'PROG')
-    .replaceAll(repo, 'REPO').replaceAll(root, 'ROOT').replace(/ sock=\S*/g, '').replace(/\b[0-9a-f]{7,40}\b/g, 'SHA')
+    .replaceAll(L(repo), 'REPO').replaceAll(repo, 'REPO').replaceAll(root, 'ROOT').replace(/ sock=\S*/g, '').replace(/\b[0-9a-f]{7,40}\b/g, 'SHA')
     .replace(/^.*: line [0-9]+: +[0-9]+ Killed: 9 .*\n/gm, ''); // bash's own report of the group it killed (bash only: ticket 051)
   try {
     mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'home'));
@@ -85,6 +86,9 @@ test("a team's life: squad-ts does what bash does", () => {
     'timed: a command that ends': { steps: [['timed', '5', '--', 'sh', '-c', 'echo hi; exit 3']] },
     'timed: one stopped at its time': { steps: [['timed', '1', '--', 'sleep', '30']] },
     'timed: one that ignores TERM': { steps: [['timed', '1', '--', 'sh', '-c', 'trap "" TERM; sleep 30']] },
+    'timed: a non-ASCII argument': { steps: [['timed', '5', '--', 'printf', '%s\n', 'café']] },
+    'help: -h or --help changes nothing; herdr passes it on': { steps: [['up', '--help'], ['plan', '-h'], ['done', '--help'], ['herdr', '--help']] },
+    'up, then clean, in a repository under a non-ASCII path': { steps: [['up'], ['clean']], conf: SMALL, name: 'projé' },
     'timed: bad seconds, no command': { steps: [['timed', 'x', '--', 'true'], ['timed', '5', '--'], ['timed']] },
   };
   let started = 0;

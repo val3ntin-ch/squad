@@ -18,7 +18,7 @@ const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 
 let t0 = 0;
 const norm = (s: string, live: string[]): string => {
-  let x = s.replace(/sqts-[A-Za-z0-9]{6}/g, 'REPO').replace(/build=[0-9a-f]{64}/g, 'build=SHA256').replace(/\b[0-9a-f]{40}\b/g, 'SHA').replace(/@[0-9a-f]{7}\b/g, '@SHA7').replace(/\b[0-9]{2}:[0-9]{2}\b/g, 'HH:MM')
+  let x = s.replace(/(cafÃ©-)?sqts-[A-Za-z0-9]{6}/g, 'REPO').replace(/build=[0-9a-f]{64}/g, 'build=SHA256').replace(/\b[0-9a-f]{40}\b/g, 'SHA').replace(/@[0-9a-f]{7}\b/g, '@SHA7').replace(/\b[0-9]{2}:[0-9]{2}\b/g, 'HH:MM')
     .replace(/[0-9]{4}-[0-9]{2}-[0-9]{2} HH:MM:[0-9]{2}/g, 'DATE')
     .replace(/\b1[0-9]{9}\b/g, (e) => (Math.abs(Number(e) - t0) < 3 * 86400 ? 'EPOCH' : e));
   for (const p of live) x = x.split(p).join('LIVE');
@@ -37,7 +37,7 @@ function walk(root: string, live: string[], d = ''): string[] {
   }).sort();
 }
 
-interface Case { args: (r: Ctx) => string[]; env?: Record<string, string>; setup?: (r: Ctx) => void; live?: () => string[] }
+interface Case { args: (r: Ctx) => string[]; prefix?: string; env?: Record<string, string>; setup?: (r: Ctx) => void; live?: () => string[] }
 interface Ctx { repo: string; heavy: string; live: string[] }
 interface Out { code: number | null; out: string; err: string; events: string[]; files: string[] }
 
@@ -52,7 +52,7 @@ function worktree(repo: string, name: string, file = 'a.txt'): string {
 
 function run(cmd: 'bash' | 'ts', c: Case): Out {
   t0 = nowS();
-  const repo = teamRepo(c.env?.CONF ?? CONF, '');
+  const repo = teamRepo(c.env?.CONF ?? CONF, '', c.prefix);
   const heavy = join(repo, '..', `${repo.split('/').pop()}-heavy`);
   const live = c.live?.() ?? [];
   const ctx: Ctx = { repo, heavy, live };
@@ -64,7 +64,7 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
     const e = { ...process.env, LC_ALL: 'C', SQUAD_HEAVY_DIR: heavy, SQUAD_HEAVY_POLL: '1', SQUAD_STOP_GRACE: '1', SQUAD_WATCH_TICK: '1', ...c.env };
     delete (e as Record<string, unknown>).CONF;
     const r = cmd === 'bash'
-      ? spawnSync('bash', [driver(`cmd_heavy ${args.map(q).join(' ')}\n`)], { cwd: repo, encoding: 'latin1', env: e })
+      ? spawnSync('bash', [driver(`cmd_heavy ${args.map((a) => q(Buffer.from(a, 'utf8').toString('latin1'))).join(' ')}\n`)], { cwd: repo, encoding: 'latin1', env: e })
       : spawnSync('node', [TS, 'heavy', ...args], { cwd: repo, encoding: 'latin1', env: e });
     const lines = readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '');
     const files = [...walk(heavy, live).map((f) => `heavy/${f}`), ...walk(join(repo, '.team'), live), ...walk(`${repo}-team`, live).map((f) => `team/${f}`)]
@@ -93,6 +93,9 @@ test('squad heavy: squad-ts does what bash does', () => {
     'usage: no command': { args: () => ['lead', '--'] },
     'an unknown seat': { args: () => ['nobody', '--', 'true'] },
     'a run: its output, its exit code': { args: () => ['lead', 'T-1', '--', 'sh', '-c', 'echo out; echo err >&2; exit 3'] },
+    'a non-ASCII argument': { args: () => ['lead', '--', 'printf', '%s\n', 'café'] },
+    'a batch with a non-ASCII step': { args: (r) => ['lead', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), "printf '%s\\n' café\n") },
+    "a dev's run, the repository under a non-ASCII path": { prefix: 'café-sqts-', args: () => ['dev-a', 'T-1', '--', 'sh', '-c', 'pwd; ls'], setup: (r) => { worktree(r.repo, 'dev-a'); } },
     'a command that does not exist': { args: () => ['lead', '--', 'no-such-command-x'] },
     'the time limit': { args: () => ['lead', '--', 'sleep', '30'], env: { SQUAD_HEAVY_LIMIT_SECONDS: '2' } },
     'hung: no output, no CPU': { args: () => ['lead', '--', 'sleep', '30'], env: { SQUAD_SILENT_SECONDS: '3' } },
@@ -131,7 +134,7 @@ test('squad heavy: squad-ts does what bash does', () => {
   for (const [name, c] of Object.entries(cases)) {
     const b = run('bash', c);
     const t = run('ts', c);
-    assert.equal(t.code, b.code, `${name}: exit`);
+    assert.equal(t.code, b.code, `${name}: exit\n${t.err}\n---\n${b.err}`);
     assert.equal(t.out, b.out, `${name}: stdout`);
     assert.equal(t.err, b.err, `${name}: stderr`);
     assert.deepEqual(t.events, b.events, `${name}: events`);

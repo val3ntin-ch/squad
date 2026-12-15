@@ -8,6 +8,7 @@ import { bar } from '../core/look.ts';
 import { usageLine } from './look.ts';
 import { usageClaude } from './usage.ts';
 import { nowS } from './seat.ts';
+import { envL, toOs } from './bytes.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1').replace(/\n+$/, ''); } catch { return undefined; } };
@@ -17,7 +18,7 @@ const bytes = (s: string): string => String.fromCharCode(...new TextEncoder().en
 const json = (s: string): unknown => { try { return JSON.parse(utf8(s)); } catch { return undefined; } };
 const get = (o: unknown, ...ks: string[]): unknown => ks.reduce<unknown>((v, k) => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>)[k] : undefined), o);
 const jqr = (v: unknown): string => (v === undefined || v === null ? 'null' : typeof v === 'string' ? bytes(v) : bytes(JSON.stringify(v))); // jq -r
-export const claudeUsageFile = (): string => `${process.env.XDG_CACHE_HOME ?? `${process.env.HOME}/.cache`}/squad/claude-usage.json`;
+export const claudeUsageFile = (): string => `${envL('XDG_CACHE_HOME') ?? `${envL('HOME')}/.cache`}/squad/claude-usage.json`;
 
 // squad status: the seats, the spec's status, the status table of TASKS.md, and herdr's state of each seat
 export function status(repo: string, teamDir: string, conf: Conf): string {
@@ -74,7 +75,7 @@ export function statusline(input: string): string | number {
 
 // squad herdr-line: herdr's status line: every running squad team on this machine, the seats that need the owner
 export function herdrLine(): string {
-  const home = process.env.HOME ?? '';
+  const home = envL('HOME') ?? '';
   const end = Date.now() + 2000; // herdr stops the command after 3 s: print what we have
   const parts: string[] = [];
   let files: string[] = [];
@@ -89,7 +90,7 @@ export function herdrLine(): string {
     if (!isDir) { rmSync(B(f), { force: true }); continue; } // a team that is gone leaves the list
     const sock = cat(`${td}/herdr.sock`) ?? '';
     if (sock === '') continue;
-    const r = spawnSync('herdr', ['agent', 'list'], { encoding: 'latin1', stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, HERDR_SOCKET_PATH: sock }, timeout: left, killSignal: 'SIGALRM' });
+    const r = spawnSync('herdr', ['agent', 'list'], { encoding: 'latin1', stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, HERDR_SOCKET_PATH: toOs(sock) }, timeout: left, killSignal: 'SIGALRM' });
     if (r.status !== 0) continue;
     const agents = get(json(r.stdout), 'result', 'agents');
     const count = (st: string): number => (Array.isArray(agents) ? agents.filter((a) => get(a, 'tokens', 'role') !== undefined && get(a, 'tokens', 'role') !== null && get(a, 'agent_status') === st).length : 0);

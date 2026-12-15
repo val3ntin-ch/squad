@@ -10,6 +10,7 @@ import { herdr } from './herdr.ts';
 import { transactSync } from './ledger.ts';
 import { sleep, type Team } from './seat.ts';
 import { put } from './watch.ts';
+import { allToOs, toOs, envL } from './bytes.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1'); } catch { return undefined; } };
@@ -26,7 +27,7 @@ export const selfCmd = (self: readonly string[]): string => self.map((w) => `'${
 
 export interface Paths { readonly repo: string; readonly teamDir: string; readonly wtRoot: string; readonly gitCommon: string }
 export function paths(repo: string): Paths {
-  const g = spawnSync('git', ['-C', repo, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'latin1' });
+  const g = spawnSync('git', ['-C', toOs(repo), 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'latin1' });
   const gitCommon = g.status === 0 ? g.stdout.replace(/\n+$/, '') : `${repo}/.git`; // git < 2.31
   return { repo, teamDir: `${repo}/.team`, wtRoot: `${repo}-team`, gitCommon };
 }
@@ -47,7 +48,7 @@ function catOr(st: Start, f: string): string {
 function writeLocalHooks(t: Team, p: Paths, dir: string, self: readonly string[]): void {
   try { if (!statSync(B(dir)).isDirectory()) return; } catch { return; }
   const f = `${dir}/.claude/settings.local.json`;
-  if (spawnSync('git', ['-C', dir, 'ls-files', '--error-unmatch', '.claude/settings.local.json'], { stdio: 'ignore' }).status === 0) return;
+  if (spawnSync('git', ['-C', toOs(dir), 'ls-files', '--error-unmatch', '.claude/settings.local.json'], { stdio: 'ignore' }).status === 0) return;
   const text = cat(f);
   let cur: unknown = {};
   if (text !== undefined && text !== '') { try { cur = JSON.parse(utf8(text)); } catch { return; } }
@@ -64,9 +65,9 @@ function writeLocalHooks(t: Team, p: Paths, dir: string, self: readonly string[]
 const UUID = /^[A-Za-z0-9-]+$/;
 const hasUser = (f: string): boolean => { try { return readFileSync(B(f)).toString('latin1').includes('"type":"user"'); } catch { return true; } }; // unreadable: try it
 function transcripts(id: string): string[] {
-  const root = `${process.env.CLAUDE_CONFIG_DIR ?? `${process.env.HOME}/.claude`}/projects`;
+  const root = `${envL('CLAUDE_CONFIG_DIR') ?? `${envL('HOME')}/.claude`}/projects`;
   let ds: string[] = [];
-  try { ds = readdirSync(B(root)).map((b) => b.toString()).sort(); } catch { return []; }
+  try { ds = readdirSync(B(root), { encoding: 'buffer' }).map((b) => b.toString('latin1')).sort(); } catch { return []; }
   return ds.map((d) => `${root}/${d}/${id}.jsonl`).filter((f) => { try { return statSync(B(f)).isFile(); } catch { return false; } });
 }
 
@@ -91,7 +92,7 @@ export function seatResumeId(t: Team, s: Seat): string {
   if (s.kind === 'codex') {
     const id = cat(`${seats}.session`)?.replace(/\n+$/, '');
     if (id === undefined || !UUID.test(id)) return '';
-    const r = spawnSync('find', [`${process.env.CODEX_HOME ?? `${process.env.HOME}/.codex`}/sessions`, '-name', `rollout-*${id}*.jsonl`, '-print'], { encoding: 'latin1' });
+    const r = spawnSync('find', allToOs([`${envL('CODEX_HOME') ?? `${envL('HOME')}/.codex`}/sessions`, '-name', `rollout-*${id}*.jsonl`, '-print']), { encoding: 'latin1' });
     return (r.stdout ?? '') !== '' ? id : '';
   }
   return '';

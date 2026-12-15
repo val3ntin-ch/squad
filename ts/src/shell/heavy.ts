@@ -16,15 +16,17 @@ import { transactSync, stamp } from './ledger.ts';
 import { mutex } from './mutex.ts';
 import { nowS, type Team } from './seat.ts';
 import { alive, hm } from './watch.ts';
+import { allToOs, toOs } from './bytes.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
+const realL = (p: string): string => realpathSync(B(p), { encoding: 'buffer' }).toString('latin1'); // a real path as latin1-held bytes
 const sleepMs = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1').replace(/\n+$/, ''); } catch { return undefined; } };
 const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); } catch { return false; } };
 const rm = (...fs: string[]): void => { for (const f of fs) rmSync(B(f), { force: true }); };
 const out = (s: string): void => { process.stdout.write(B(s)); };
 const err = (s: string): void => { process.stderr.write(B(s)); };
-const git = (args: readonly string[], stdio: 'pipe' | 'inherit' = 'pipe') => spawnSync('git', args, { encoding: 'latin1', stdio: ['ignore', 'pipe', stdio === 'inherit' ? 'inherit' : 'pipe'] });
+const git = (args: readonly string[], stdio: 'pipe' | 'inherit' = 'pipe') => spawnSync('git', allToOs(args), { encoding: 'latin1', stdio: ['ignore', 'pipe', stdio === 'inherit' ? 'inherit' : 'pipe'] });
 const sha256 = (f: string): string | undefined => { try { return createHash('sha256').update(readFileSync(B(f))).digest('hex'); } catch { return undefined; } };
 
 class HeavyDie extends Error { constructor(m: string) { super(m); } }
@@ -84,7 +86,7 @@ export class Heavy {
     const lim = lim0 !== '' ? Number(lim0) : Number(this.setting('heavy_timeout', '20')) * 60;
     if (alive(pid) && nowS() - Number(since || 0) <= lim + 300) return;
     const clean = `${this.dir}/clean`;
-    if (mutex(clean) !== '') die(mutex(clean));
+    const m = mutex(clean); if (m !== '') die(m);
     try {
       if (owner() !== v) return; // another caller cleared it, and a new run may hold the lock now
       const [pg0 = '', pgstart = ''] = (cat(`${this.dir}/lock.pgid`) ?? '').split('\n')[0]!.trim().split(/[ \t]+/);
@@ -132,7 +134,7 @@ export class Heavy {
     const fd = openSync(B(this.log), 'a');
     const start = nowS();
     let rc: number;
-    const child = spawn(cmdv[0]!, cmdv.slice(1), { cwd: dir, detached: true, stdio: ['ignore', fd, fd], env: { ...process.env, SQUAD_SHARD: shard } });
+    const child = spawn(toOs(cmdv[0]!), allToOs(cmdv.slice(1)), { cwd: toOs(dir), detached: true, stdio: ['ignore', fd, fd], env: { ...process.env, SQUAD_SHARD: shard } });
     closeSync(fd);
     const done = new Promise<number>((res) => {
       child.on('error', (e) => { appendFileSync(B(this.log), `squad heavy: cannot run ${cmdv[0]}: ${(e as NodeJS.ErrnoException).code === 'ENOENT' ? 'No such file or directory' : e.message}\n`); res(2); });
@@ -188,7 +190,7 @@ export class Heavy {
     const { seat, task, sample } = a as Exclude<typeof a, string>;
     let { limit: limitOpt, cmd } = a as Exclude<typeof a, string>;
     let batch = (a as Exclude<typeof a, string>).batch;
-    if (batch !== '') batch = `${realpathSync(dirname(batch))}/${basename(batch)}`;
+    if (batch !== '') batch = `${realL(dirname(batch))}/${basename(batch)}`;
     let batchv: string[] = [], bsnap = '';
     if (batch !== '') {
       bsnap = `${t.teamDir}/heavy/checks.${process.pid}`; mkdirSync(B(`${t.teamDir}/heavy`), { recursive: true });
@@ -233,7 +235,7 @@ export class Heavy {
     const cmdv = cmd.map((x) => { if (!x.includes('{shard}')) return x; if (shard === '') die('{shard} is only for --sample runs.'); return x.split('{shard}').join(shard); });
     if (shard !== '' && cmdv.join(' ') === cmd.join(' ')) die('--sample needs {shard} where the test runner takes its shard, e.g. -- npx vitest run --shard={shard} (vitest, jest and playwright take --shard=k/n).');
     if (limitOpt !== '') minutes = Number(limitOpt);
-    if (crec === '') runDir = realpathSync('.');
+    if (crec === '') runDir = realL('.');
     let snapName = '';
     const limit = Number(process.env.SQUAD_HEAVY_LIMIT_SECONDS ?? minutes * 60);
     const nsteps = batch === '' ? 1 : batchv.length;
@@ -253,7 +255,7 @@ export class Heavy {
       await this.clearStale();
       if (!existsSync(B(this.me))) { this.me = ''; die('your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again.'); }
       if (heavyNext(entries(q)) === basename(this.me)) {
-        try { symlinkSync(this.val, B(`${dir}/lock`)); this.lockMine = true; break; } catch { /* held */ }
+        try { symlinkSync(B(this.val), B(`${dir}/lock`)); this.lockMine = true; break; } catch { /* held */ }
       }
       if (!waited) { const st = this.status().map((l) => `${l} `).join(''); out(`squad heavy: waiting (${st})\n`); waited = true; this.event(seat, task, 'HEAVY_WAIT', st); }
       await sleepMs(poll * 1000);
@@ -342,11 +344,11 @@ export class Heavy {
     let isDir = false; try { isDir = statSync(B(snap)).isDirectory(); } catch { /* none */ }
     if (!isDir) {
       mkdirSync(B(`${wtRoot}/.runs`), { recursive: true });
-      if (spawnSync('git', ['-C', this.repo, 'worktree', 'add', '-q', '--detach', snap, sha], { stdio: ['ignore', 2, 2] }).status !== 0) return undefined;
+      if (spawnSync('git', allToOs(['-C', this.repo, 'worktree', 'add', '-q', '--detach', snap, sha]), { stdio: ['ignore', 2, 2] }).status !== 0) return undefined;
       rm(`${t.teamDir}/heavy/${seat}.setup`);
     } else {
-      if (spawnSync('git', ['-C', snap, 'checkout', '-q', '--detach', '-f', sha], { stdio: ['ignore', 2, 2] }).status !== 0) return undefined;
-      if (spawnSync('git', ['-C', snap, 'clean', '-qfd'], { stdio: ['ignore', 2, 2] }).status !== 0) return undefined;
+      if (spawnSync('git', allToOs(['-C', snap, 'checkout', '-q', '--detach', '-f', sha]), { stdio: ['ignore', 2, 2] }).status !== 0) return undefined;
+      if (spawnSync('git', allToOs(['-C', snap, 'clean', '-qfd']), { stdio: ['ignore', 2, 2] }).status !== 0) return undefined;
     }
     if (this.setting('verify_hook', 'on') === 'off') writeFileSync(B(`${snap}/.agents-verify-off`), '');
     const setup = this.setting('setup', '');
@@ -366,7 +368,7 @@ export class Heavy {
   // run_limited: in its own group, recorded for the stale cleanup, stopped at the limit
   private async runLimited(secs: number, d: string, cmd: readonly string[], logf: string): Promise<number> {
     const fd = openSync(B(logf), 'w');
-    const c = spawn(cmd[0]!, cmd.slice(1), { cwd: d, detached: true, stdio: ['ignore', fd, fd] });
+    const c = spawn(toOs(cmd[0]!), allToOs(cmd.slice(1)), { cwd: toOs(d), detached: true, stdio: ['ignore', fd, fd] });
     closeSync(fd);
     let code: number | undefined;
     c.on('exit', (x, sig) => { code = x ?? 128 + (sig ? sigNum(sig) : 0); });
@@ -384,7 +386,7 @@ const sigNum = (sig: NodeJS.Signals): number => (osConstants.signals as Record<s
 
 // wt_changes: staged, unstaged and untracked changes; a status git cannot read counts as a change
 function wtChanges(wt: string): string {
-  const r = spawnSync('git', ['-C', wt, 'status', '--porcelain', '--untracked-files=all'], { encoding: 'latin1' });
+  const r = spawnSync('git', allToOs(['-C', wt, 'status', '--porcelain', '--untracked-files=all']), { encoding: 'latin1' });
   if (r.status !== 0) return '(git status failed)';
   return (r.stdout ?? '').split('\n').filter((l) => l !== '' && !/ \.agents-verify-off$/.test(l)).join('\n');
 }

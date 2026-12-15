@@ -14,6 +14,7 @@ import { mutex } from './mutex.ts';
 import { renderTeamFiles, squadHome } from './render.ts';
 import { stamp } from './ledger.ts';
 import { Out } from './up.ts';
+import { toOs, envL } from './bytes.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1'); } catch { return undefined; } };
@@ -21,7 +22,7 @@ const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); }
 const fail = (o: Out, message: string): Die => new Die({ message, code: 1, out: o.text });
 
 export const presetsDir = (self: readonly string[]): string => process.env.SQUAD_PRESETS ?? `${squadHome(self)}/presets`;
-export const userConf = (): string => `${process.env.XDG_CONFIG_HOME || `${process.env.HOME}/.config`}/squad/team.conf`;
+export const userConf = (): string => `${envL('XDG_CONFIG_HOME') || `${envL('HOME')}/.config`}/squad/team.conf`;
 
 function presetPath(o: Out, self: readonly string[], name: string): string {
   const f = `${presetsDir(self)}/${name}.conf`;
@@ -123,7 +124,7 @@ export function init(o: Out, repo: string, args: readonly string[], self: readon
   try { copyIfMissing(o, repo, `${tpl}/FEEDBACK.md`, `${teamDir}/FEEDBACK.md`); } finally { rmSync(B(fl), { force: true }); }
   for (const d of ['observer', 'consult']) mkdirSync(B(`${teamDir}/${d}`), { recursive: true });
   // team files out of commits, without touching the tracked .gitignore
-  let gc = (spawnSync('git', ['-C', repo, 'rev-parse', '--git-common-dir'], { encoding: 'latin1' }).stdout ?? '').replace(/\n+$/, '');
+  let gc = (spawnSync('git', ['-C', toOs(repo), 'rev-parse', '--git-common-dir'], { encoding: 'latin1' }).stdout ?? '').replace(/\n+$/, '');
   if (!gc.startsWith('/')) gc = `${repo}/${gc}`;
   mkdirSync(B(`${gc}/info`), { recursive: true });
   if (!(cat(`${gc}/info/exclude`) ?? '').split('\n').includes('.team/')) appendFileSync(B(`${gc}/info/exclude`), '.team/\n');
@@ -141,7 +142,7 @@ export function init(o: Out, repo: string, args: readonly string[], self: readon
   if (err !== '') { process.stderr.write(B(`${err}\n`)); throw new Die({ message: '', code: 1, out: o.text }); }
   o.say('  updated  .team/PROTOCOL.md, .team/roles/ and .team/tasks/_TEMPLATE.md');
   writeRoster(teamDir, team);
-  const home = process.env.HOME ?? '';
+  const home = envL('HOME') ?? '';
   o.say('');
   o.say(`Team of ${team.seats.length} seats defined in .team/team.conf (from ${home !== '' && src.startsWith(home) ? `~${src.slice(home.length)}` : src}).`);
   o.say("Next: write your goal in .team/GOAL.md, then run 'squad up' (from any terminal: it opens this repository's own herdr session).");
@@ -152,11 +153,11 @@ export function newProject(o: Out, args: readonly string[], self: readonly strin
   const dir = args[0]!;
   if (existsSync(B(dir))) throw fail(o, `'${dir}' already exists. Use 'squad init' inside it instead.`);
   mkdirSync(B(dir), { recursive: true });
-  spawnSync('git', ['init', '-q'], { cwd: dir, stdio: ['ignore', 'inherit', 'inherit'] });
-  if (spawnSync('git', ['commit', '-q', '--allow-empty', '-m', 'Initial commit'], { cwd: dir, stdio: ['ignore', 'inherit', 'inherit'] }).status !== 0) {
+  spawnSync('git', ['init', '-q'], { cwd: toOs(dir), stdio: ['ignore', 'inherit', 'inherit'] });
+  if (spawnSync('git', ['commit', '-q', '--allow-empty', '-m', 'Initial commit'], { cwd: toOs(dir), stdio: ['ignore', 'inherit', 'inherit'] }).status !== 0) {
     throw fail(o, 'git could not create the first commit (set user.name and user.email).');
   }
-  const top = (spawnSync('git', ['worktree', 'list', '--porcelain'], { cwd: dir, encoding: 'latin1' }).stdout ?? '').split('\n')[0]!.replace(/^worktree /, '');
+  const top = (spawnSync('git', ['worktree', 'list', '--porcelain'], { cwd: toOs(dir), encoding: 'latin1' }).stdout ?? '').split('\n')[0]!.replace(/^worktree /, '');
   init(o, top, args.slice(1), self, () => owner(`${top}/.team`));
   o.say('');
   o.say(`Project created in ${dir}. Then:  cd ${dir} && squad up`);

@@ -184,20 +184,20 @@ differences. Every test fails with a rule of its tick taken out.
   (bash defects after parity) holds for every other defect, listed for ticket 051.
 
 ### Done in 048e (15 Dec 2026, branch ts-048e-pr)
-Every command of bin/squad is in squad-ts but `_install-release` (squad-ts has no release format yet; `upgrade`
-refuses as on a checkout). Each has a differential test against bash on copies of one team (exit, output, herdr
+Every command of bin/squad is in squad-ts but `_install-release` (only install.sh calls it, and it runs bash's
+bin/squad; squad-ts gets one when a release carries its build, at the cutover; `upgrade` refuses as on a checkout). Each has a differential test against bash on copies of one team (exit, output, herdr
 calls, codex, gh and open stand-ins, events, files), 0 differences, and fails with a rule of it taken out:
-- The seats' commands: `done` (the acceptance gate, done_check runs, the kept notice) 35 cases, `candidate`
-  (`--from`, `--without`, branches and worktrees compared) 21, `seen`, `wait-owner`, `notify` 17, `nightly` 12,
+- The seats' commands: `done` (the acceptance gate, done_check runs, the kept notice) 38 cases, `candidate`
+  (`--from`, `--without`, branches and worktrees compared) 22, `seen`, `wait-owner`, `notify` 17, `nightly` 12,
   `feedback`, `decisions` 11, `queue` 14 (live waiters), `consult` and `plan` (`--check`, `--critique`, `--approve`;
   a codex stand-in records each call) 32.
 - Tests and reading: `heavy` (the lock and queue, the time limit, hung runs, a dead waiter, the tester first,
-  `--sample`, batches with the flake rule, a dev's snapshot, a candidate's receipt) 32, `git`, `herdr` 18,
+  `--sample`, batches with the flake rule, a dev's snapshot, a candidate's receipt, non-ASCII text and paths) 35, `git`, `herdr` 18,
   `status`, `usage`, `statusline`, `herdr-line`, `defect`, `tokens`, `metrics` (bash's squad-metrics.py) 20,
   `report` (the page, `--open`, one `--live` frame, C and UTF-8 locales) 9.
 - The team: starting a seat and the watch's restart (048d2's "Not yet": done) 41, `start-seat` and the team files
   from the templates 10, `init`, `new`, `update-conf`, `config`, `presets`, `_render` 21, `up`, `brief`, `down`,
-  `clean`, `timed` 19, `doctor`, `permissions`, `ui-setup` 11.
+  `clean`, `timed`, a non-ASCII repository, `--help` 22 (and `timed` under TERM, INT, HUP), `doctor`, `permissions`, `ui-setup` 11.
 - Deliberate differences: the hooks, role files, helper panes, Codex rules and herdr's status line name squad-ts's
   program; `up` and `init` write the `.team/.runtime` link to squad-ts and refuse a team of bash or an unknown mark.
 - Not tested: `plan --approve` typed by the owner (it needs a terminal); a consult with no codex installed; the brief
@@ -209,6 +209,18 @@ calls, codex, gh and open stand-ins, events, files), 0 differences, and fails wi
   `timed` prints "Killed: 9"; bash 5.2's `init` shows the full home path; `report --live` redraws in a busy loop on
   EOF; the watch shows a "**merged**" TASKS.md row as todo; the deep-pass key is recorded before the message is sent;
   plus the kill orders fixed in 048d2 (trouble mark, notice owner mark, owner_alert mark, lost-request claims).
+- Review (GPT and Claude Opus, 15 Dec): fixed, each with a test that fails without the fix:
+  - `help`, `-h`, `--help`, `version` and an unknown command were missing. A command's `-h` or `--help` now prints
+    the help and changes nothing, as in bash; `herdr` passes it on.
+  - `timed` stopped by TERM, INT or HUP now stops the command's group and exits 130.
+  - `candidate` stops with git's error when git cannot make `candidate/<name>`.
+  - The dev check of `done` writes both streams straight to its log, in order and of any size; the tail on
+    stderr is `tail -15`.
+  - Text and paths reach child processes as their UTF-8 bytes, also for a repository or a home under a non-ASCII
+    path (`heavy`, `timed`, `up`, `clean`, `init`, `start`; the paths from the environment); the heavy lock's
+    target is written as bytes.
+  - Without a test: `heavy` called the stale-lock mutex twice; `plan --approve` took a folder as a proof (it needs a
+    terminal, so it shares the `--check` proof function, which its tests cover).
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:

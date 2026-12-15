@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { crossMark, planCheck, subst } from '../core/plan.ts';
-import { toOs } from './bytes.ts';
+import { toOs, envL } from './bytes.ts';
 import { Die } from './die.ts';
 import { transactSync } from './ledger.ts';
 import { leadLine } from './queue.ts';
@@ -110,8 +110,8 @@ export const plan = (t: Team, repo: string, args: readonly string[], self: reado
   const planOf = (f: string): string => (f ? `${teamDir}/plan/${f}.md` : `${teamDir}/PLAN.md`);
   const critOf = (f: string): string => (f ? `${teamDir}/plan/critique-${f}.md` : `${teamDir}/plan/critique.md`);
   const rel = (p: string): string => (p.startsWith(`${repo}/`) ? p.slice(repo.length + 1) : p);
-  const check = (p: string, c: string): string[] => planCheck({ plan: isFile(p) ? readOr(p) : undefined, planPath: p, critique: isFile(c) ? readOr(c) : undefined,
-    proof: (name) => { const f = `${teamDir}/plan/proofs/${name}`; try { return statSync(B(f)).isFile() && statSync(B(f)).size > 0; } catch { return false; } } });
+  const proof = (name: string): boolean => { const f = `${teamDir}/plan/proofs/${name}`; try { const st = statSync(B(f)); return st.isFile() && st.size > 0; } catch { return false; } }; // bash: [ -f ] && [ -s ]
+  const check = (p: string, c: string): string[] => planCheck({ plan: isFile(p) ? readOr(p) : undefined, planPath: p, critique: isFile(c) ? readOr(c) : undefined, proof });
   const problems = (ps: string[]): void => { process.stderr.write(B(ps.map((x) => `  ${crossMark} ${x}\n`).join(''))); };
   const roleFile = (r: string): string => `${teamDir}/roles/${r}.md`;
   if (mode === 'check') {
@@ -154,7 +154,7 @@ export const plan = (t: Team, repo: string, args: readonly string[], self: reado
     if (!process.stdin.isTTY) return yield* fail('approve from your own terminal: it asks you to type APPROVE.');
     // the owner approves one snapshot: the one checked, shown and sealed; any other content gets no seal
     const snap = readOr(p) ?? '';
-    const ps = planCheck({ plan: snap, planPath: p, critique: isFile(crit) ? readOr(crit) : undefined, proof: (name) => { try { return statSync(B(`${teamDir}/plan/proofs/${name}`)).size > 0; } catch { return false; } } });
+    const ps = planCheck({ plan: snap, planPath: p, critique: isFile(crit) ? readOr(crit) : '', proof }); // bash checks a snapshot of the critique: it always exists
     if (ps.length) { problems(ps); return yield* fail('not approved: the plan does not pass the check.'); }
     process.stderr.write(B(`Approve ${rel(p)}? It starts the work. Type APPROVE: `));
     if (readLine() !== 'APPROVE') return yield* fail('not approved.');
@@ -167,7 +167,7 @@ export const plan = (t: Team, repo: string, args: readonly string[], self: reado
     writeFileSync(B(p), B(text));
     if (hash(p) !== createHash('sha256').update(B(text)).digest('hex')) return yield* fail('the plan changed while it was written: not approved.');
     const session = t.conf.settings.get('session') ?? basename(repo).replace(/[^A-Za-z0-9._\n-]/g, '-');
-    const seal = `${process.env.HOME}/.config/squad/approvals/${session}-${basename(p)}.sha256`;
+    const seal = `${envL('HOME')}/.config/squad/approvals/${session}-${basename(p)}.sha256`;
     mkdirSync(B(dirname(seal)), { recursive: true });
     const tmp = `${seal}.tmp.${process.pid}`; const fd = openSync(B(tmp), 'w'); writeSync(fd, `${hash(p)}\n`); closeSync(fd); renameSync(B(tmp), B(seal));
     log(t, t.conf.lead, feature || '-', 'PLAN_APPROVED', basename(p));

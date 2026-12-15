@@ -28,8 +28,8 @@ export function driver(body: string): string {
   return join(dir, 'drive.sh');
 }
 
-export function teamRepo(conf: string, log: string): string {
-  const dir = mkdtempSync(join(tmpdir(), 'sqts-'));
+export function teamRepo(conf: string, log: string, prefix = 'sqts-'): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
   spawnSync('git', ['init', '-q', dir]);
   mkdirSync(join(dir, '.team'));
   writeFileSync(join(dir, '.team/team.conf'), conf);

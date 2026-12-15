@@ -77,6 +77,7 @@ test('squad candidate: squad-ts does what bash does', () => {
     'no brief': c(['CANDIDATE-1', 'T-1'], { ap: ['T-1'], files: () => ({}) }),
     'no check list': c(['CANDIDATE-1', 'T-1'], { ap: ['T-1'], files: () => ({ 'tasks/CANDIDATE-1.md': BRIEF('CANDIDATE-1'), 'tasks/CANDIDATE-1.checks': '# nothing\n\n' }) }),
     'a number in use': c(['CANDIDATE-1', 'T-1'], { ap: ['T-1'], files: files({ 'receipts/CANDIDATE-1/receipt': 'x\n', 'candidates/CANDIDATE-3': 'x\n' }) }),
+    'a branch named candidate: git cannot make candidate/CANDIDATE-1': (() => { const k = c(['CANDIDATE-1', 'T-1'], { ap: ['T-1'] }); const before = k.setup!; return { ...k, setup: (repo: string) => { before(repo); git(repo, 'branch', 'candidate'); } }; })(),
     'a task that does not merge cleanly': c(['CANDIDATE-1', 'T-1', 'T-2'], { ap: ['T-1', 'T-2'], conflict: true }),
     '--from --without: rebuilt without T-2': { args: ['candidate', 'CANDIDATE-2', '--from', 'CANDIDATE-1', '--without', 'T-2'], env: GIT, probe, setup: built(['T-1', 'T-2']) },
     '--from --without: a task that is not in it': { args: ['candidate', 'CANDIDATE-2', '--from', 'CANDIDATE-1', '--without', 'T-9'], env: GIT, probe, setup: built(['T-1', 'T-2']) },

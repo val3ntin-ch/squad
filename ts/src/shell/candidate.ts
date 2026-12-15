@@ -22,7 +22,7 @@ const TASK = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 // git, its error text let through as bash lets it through
 const git = (args: string[], quiet = false) => {
   const r = spawnSync('git', allToOs(args), { encoding: 'latin1', stdio: ['ignore', 'pipe', quiet ? 'ignore' : 'inherit'] });
-  return { ok: r.status === 0, out: (r.stdout ?? '').replace(/\n+$/, '') };
+  return { ok: r.status === 0, code: r.status ?? 1, out: (r.stdout ?? '').replace(/\n+$/, '') };
 };
 // the commit that a candidate's record names for a task ('' none)
 const recTask = (rec: string, t: string): string => (readOr(rec) ?? '').split('\n').find((l) => l.startsWith(`task=${t}:`))?.slice(t.length + 6) ?? '';
@@ -162,7 +162,8 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     }
     const sha = git(['-C', tmp, 'rev-parse', 'HEAD']).out;
     git(['-C', repo, 'worktree', 'remove', '--force', tmp], true);
-    git(['-C', repo, 'branch', '-f', `candidate/${cand}`, sha]);
+    const br = git(['-C', repo, 'branch', '-f', `candidate/${cand}`, sha]);
+    if (!br.ok) return yield* Effect.fail(new Die({ message: '', code: br.code, out })); // bash: set -e ends it with git's message and code
     mkdirSync(B(`${teamDir}/candidates`), { recursive: true });
     writeFileSync(B(`${teamDir}/candidates/${cand}`), B(`base=${base}\nsha=${sha}\nbrief=${hash(brief)}\nchecks=${hash(checks)}\n${heads.map(([task, h]) => `task=${task}:${h}\n`).join('')}`));
     copyB = ''; copyC = ''; // the candidate is built: its brief and its check list stay
