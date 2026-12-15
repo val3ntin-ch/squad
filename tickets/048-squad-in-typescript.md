@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) done, awaiting the merge of PR 53; 048e (the other commands) in review.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) done, awaiting the merge of PR 53; 048e (the other commands) done, awaiting the merge of PR 54.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -189,7 +189,7 @@ bin/squad; squad-ts gets one when a release carries its build, at the cutover; `
 calls, codex, gh and open stand-ins, events, files), 0 differences, and fails with a rule of it taken out:
 - The seats' commands: `done` (the acceptance gate, done_check runs, the kept notice) 38 cases, `candidate`
   (`--from`, `--without`, branches and worktrees compared) 22, `seen`, `wait-owner`, `notify` 17, `nightly` 12,
-  `feedback`, `decisions` 11, `queue` 14 (live waiters), `consult` and `plan` (`--check`, `--critique`, `--approve`;
+  `feedback`, `decisions` 12, `queue` 14 (live waiters), `consult` and `plan` (`--check`, `--critique`, `--approve`;
   a codex stand-in records each call) 32.
 - Tests and reading: `heavy` (the lock and queue, the time limit, hung runs, a dead waiter, the tester first,
   `--sample`, batches with the flake rule, a dev's snapshot, a candidate's receipt, non-ASCII text and paths) 35, `git`, `herdr` 18,
@@ -425,4 +425,17 @@ Not verified: a trial with real herdr and agents (048f); `_repair` runs only whe
 | Out of scope and hard rules | PASS | only ci.yml, the ticket and ts/; no secrets, personal or real-team data |
 | Review threads | PASS | 16 of 16 resolved, each answered |
 | CI on 0240f40 | PASS | all jobs green; 129/129 tests; watch-kill 41 kill points, 0 failures; watch-twice 10 rounds, 0 duplicates |
+
+## Verification (048e, fresh verifier, commit 88778a6, 15 Dec 2026): READY once CI is green
+| Item | Result | Evidence |
+|---|---|---|
+| Every bin/squad command in main.ts but `_install-release` | PASS | each dispatch name searched in main.ts; `_install-release` refuses; `upgrade` refuses as on a checkout |
+| Build and types | PASS | `npm run build`, `tsc --noEmit`: no errors |
+| Differential tests and case counts | PASS | 24 related files, 0 failures; counts match (feedback/decisions 12: corrected in this commit) |
+| Review and CodeRabbit fixes with their tests | PASS | consult-dir, heavy-signal (3), install-path, timed-signal (3), runtime non-ASCII path, read.diff long session |
+| Take-out checks | PASS | 4 at 88778a6 (timed traps, consult EEXIST, mark by bytes, tokens Buffer) and 6 at 14577b0 (herdr.sock bytes, launch quoting, toOs, cancel before a step, cancelled run 124, UTF-8 title, help path): each test fails without its fix |
+| Out scope and decided rules | PASS | only `ts/` and the ticket change; `mine` before each team command; `.runtime` link made once, a bash team or unknown mark refused |
+| Hard rules | PASS | no secrets, real names or team data; the fixture owner is the synthetic "Maria" |
+| Review threads | PASS | 19 of 19 resolved, each answered |
+| CI | see PR 54 | 14577b0: all 7 checks green; this commit: its run on PR 54 |
 
