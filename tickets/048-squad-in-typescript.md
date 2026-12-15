@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) in review (PR 53); 048e (the other commands) ported on branch ts-048e.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) done, awaiting the merge of PR 53; 048e (the other commands) ported on branch ts-048e.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -346,3 +346,21 @@ Not verified: a trial with real herdr and agents (048f); `_repair` runs only whe
 | Core purity | PASS | no effect, node:fs, node:child_process or clock in ts/src/core |
 | CI (run 49252259373), threads | PASS | 7 jobs green; 1 CodeRabbit thread, fixed and resolved |
 | Hard rules | PASS | synthetic names only |
+
+## Verification (048d2, fresh verifier, commit 0240f40, 15 Dec 2026): READY
+| Item | Result | Evidence |
+|---|---|---|
+| Ticks ported in bash's order, each with a differential test | PASS | `look()` in `shell/loop.ts`; `_tick <name>` per tick in `main.ts` |
+| Watch timing, `_repair` at start, `--once`, `--observe` | PASS | `SQUAD_WATCH_POLL ?? 20` after each look; `repairMerges` at start and per look |
+| Time limits that exist; those not built listed | PASS | herdr 60 s (a start: its --timeout + 30 s), herdr socket 6 s, gh 30 s; the rest listed under Not done |
+| One look lock and marks after the send (Design) | PASS | `observer/.watch.lock`, 1 min; `.untold` before the send, owner marks after the notification |
+| Not yet / Not done entries | PASS | listed honestly (start_seat in 048e; kill test at herdr calls; no simulator or replay) |
+| Before parity fixes, each with a failing test without it | PASS | intent skip in teamHasWork: observe.diff fails without it |
+| Decided-by-Claude rules not built before parity | PASS | no CANDIDATE_REFUSED, modes, batch, culprit or 5 s hook limit in the diff |
+| Done-when 048d: import check | PASS | core-imports 2/2 in verify; a dynamic import, Date.now() and a node: import each fail it |
+| Done-when 048d: hook at most 100 ms, CI fails over it | PASS | CI Ubuntu on 0240f40: Stop 52.1, PermissionRequest 51.0, PostToolUse 51.0 / 48.9 ms (bash 160.2, 147.7, 132.2, 30.3) |
+| Case counts | PASS | intents 8, lead-lines 6, notices 22, watch_once 23, seats_tick 35, watchdog 26, ui_sync 7, lost 15, owner_wait 12, nightly 14, observe 22, whole watch 3, hooks 25 |
+| Out of scope and hard rules | PASS | only ci.yml, the ticket and ts/; no secrets, personal or real-team data |
+| Review threads | PASS | 16 of 16 resolved, each answered |
+| CI on 0240f40 | PASS | all jobs green; 129/129 tests; watch-kill 41 kill points, 0 failures; watch-twice 10 rounds, 0 duplicates |
+
