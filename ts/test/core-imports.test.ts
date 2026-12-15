@@ -21,7 +21,7 @@ export function impure(files: Record<string, string>): string[] {
     text.split('\n').forEach((l, i) => {
       const code = l.replace(/\/\/.*$/, '');
       // a word in a text is no call; the code in a template's ${...} is code
-      const bare = code.replace(/`(?:\\.|[^`\\])*`/g, (m) => ` ${[...m.matchAll(/\$\{([^}]*)\}/g)].map((x) => x[1]).join(' ')} `)
+      const bare = code.replace(/`(?:\\.|[^`\\])*`/g, (m) => ` ${[...m.matchAll(/(?<!\\)\$\{([^}]*)\}/g)].map((x) => x[1]).join(' ')} `)
         .replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, "''");
       for (const [re, what] of IMPURE) if (re.test(what.startsWith('an import') ? code : bare)) out.push(`${f}:${i + 1}: ${what}`);
     });
@@ -36,6 +36,6 @@ test('the core imports nothing impure', () => {
 });
 
 test('the check finds a wrong import and a clock read', () => {
-  assert.deepEqual(impure({ 'x.ts': "import { readFileSync } from 'node:fs';\nconst t = Date.now();\nimport { a } from './a.ts';\nconst m = 'end that process.';\nconst a = arg(l, 'from');\nimport { b } from \"effect\";\nimport 'node:os';\nconst d = Date();\nconst m2 = await import(\"node:fs\");\nconst e = 'import(`./example.ts`) and Date in a text';\nconst t2 = new Date;\nconst u = Date.UTC(2026, 0, 1);\nconst v = `${await import(\"node:fs\")} at ${Date.now()}`;\n" }),
+  assert.deepEqual(impure({ 'x.ts': "import { readFileSync } from 'node:fs';\nconst t = Date.now();\nimport { a } from './a.ts';\nconst m = 'end that process.';\nconst a = arg(l, 'from');\nimport { b } from \"effect\";\nimport 'node:os';\nconst d = Date();\nconst m2 = await import(\"node:fs\");\nconst e = 'import(`./example.ts`) and Date in a text';\nconst t2 = new Date;\nconst u = Date.UTC(2026, 0, 1);\nconst v = `${await import(\"node:fs\")} at ${Date.now()}`;\nconst w = `an escaped \\${Date.now()} is text`;\n" }),
     ['x.ts:1: an import from outside the core', 'x.ts:2: the clock', 'x.ts:6: an import from outside the core', 'x.ts:7: an import from outside the core', 'x.ts:8: the clock', 'x.ts:9: a dynamic import', 'x.ts:11: the clock', 'x.ts:13: a dynamic import', 'x.ts:13: the clock']);
 });

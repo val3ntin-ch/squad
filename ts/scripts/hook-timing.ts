@@ -1,7 +1,7 @@
 // The hook's time (ticket 048d2): a seat runs `seat-hook` after every tool, so it must stay short. A throwaway team with
 // a 20,000-line log; each hook runs 50 times with real hook JSON; prints the median and p95 in ms of squad-ts and of
-// bash's squad. Stop writes the seat's background record; PermissionRequest reads the whole log (the seat's open task)
-// and writes the owner-wait record; PostToolUse then reads team.conf (a wait is open). Exit 1 when a median of squad-ts
+// bash's squad. Stop writes the seat's background record; PermissionRequest writes the owner-wait record (its
+// detached alert reads the log for the open task); PostToolUse then reads team.conf (a wait is open). Exit 1 when a median of squad-ts
 // is over LIMIT_MS (100), or when a hook did not do its work. Run it on an idle machine.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs';

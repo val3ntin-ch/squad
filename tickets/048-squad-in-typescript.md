@@ -31,8 +31,8 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
 - [x] 048d: a seat hook takes at most 100 ms, median of 50 runs on a 20,000-line log on the owner's Mac;
       CI fails when a file of the core imports `effect`, `node:fs`, `node:child_process` or reads the clock.
       (`ts/scripts/hook-timing.ts`, 14 Dec 2026, the owner's Mac at load about 22, nice 19: PostToolUse 77.2 ms, Stop
-      79.3 ms; bash 102.8 and 315.6 ms. CI on 8bfab06, Ubuntu (fails over 100 ms): Stop 51.1, PermissionRequest 85.6,
-      PostToolUse 51.0 ms with a wait open and 48.2 with none; macOS prints only, its highest median 86.7 ms.)
+      79.3 ms; bash 102.8 and 315.6 ms. CI on 1ed3da3, Ubuntu (fails over 100 ms): Stop 61.7, PermissionRequest 61.9,
+      PostToolUse 61.7 ms with a wait open and 59.6 with none; macOS prints only: 53.4, 52.2, 46.3, 54.6 ms.)
       `ts/test/core-imports.test.ts` runs in `npm run verify`; a wrong import put into core/look.ts fails it.)
 - [x] 048d (decision 3, 12 Dec 2026): a team names the program that runs it (`.team/.runtime`, a symbolic link to
       `squad-ts`; no link: bash). `squad-ts dispatch`, `merge`, `_repair` and `_queue` on a team without the `squad-ts`
@@ -165,6 +165,8 @@ differences. Every test fails with a rule of its tick taken out.
   skips. Fixed.
 - Not yet: with `seat_restart on`, the start itself (`start_seat`) is `squad up`'s and comes with 048e; every path up
   to it is ported and tested; at the start the owner is told that the seat needs a restart.
+- Not done, against the plan: the time limit covers herdr, the herdr socket and gh (nightly); the repair's git
+  calls in the watch, osascript, ps and date have none yet (bash has none on any of them).
 - Not done, against the plan: `watch-kill.sh` kills at each herdr call, not at each outside call, and compares the
   messages and the lock, not the whole state. The git calls of the merge repair have their own kill test
   (`merge.kill.test.ts`, 048c: a kill at each git call, then the repair).
