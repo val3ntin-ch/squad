@@ -5,6 +5,7 @@ import { basename } from 'node:path';
 import { openTasks } from '../core/project.ts';
 import { readLines } from './ledger.ts';
 import { nowS, type Team } from './seat.ts';
+import { envL } from './bytes.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const BUSY_HOOK_MINUTES = 60; // the hook's reading counts this long
@@ -24,7 +25,7 @@ const first2 = (p: string): [string, string] => {
 // a folder's entries as bash's "$d"/* gives them: sorted, no dot files
 export const entries = (dir: string): string[] => { try { return readdirSync(B(dir), { encoding: 'buffer' }).map((b) => b.toString('latin1')).filter((n) => !n.startsWith('.')).sort(); } catch { return []; } };
 
-export const heavyDir = (): string => process.env.SQUAD_HEAVY_DIR ?? `${process.env.XDG_CACHE_HOME ?? `${process.env.HOME}/.cache`}/squad/heavy`;
+export const heavyDir = (): string => envL('SQUAD_HEAVY_DIR') ?? `${envL('XDG_CACHE_HOME') ?? `${envL('HOME')}/.cache`}/squad/heavy`;
 
 // '' when free; else BUSY_WHY: what keeps it busy
 export function seatBusy(t: Team, repo: string, seat: string): string {

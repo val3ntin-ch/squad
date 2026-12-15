@@ -1,0 +1,67 @@
+// Differential test of `squad done` (ticket 048e): bin/squad and squad-ts on copies of one team. A seat's last step: its
+// rules (who may report what), the gates (acceptance rows, the dev check, done_check runs, a candidate's receipt), the
+// commit a verdict covers, the event, the kept notice and the line to the lead (or why it is held).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { compare, day, type Case } from './cmdlib.ts';
+
+const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude tester\nseat rev codex reviewer dev-a\nowner_name Maria\n';
+const AGENTS = (lead: string) => JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: lead }, { name: 'dev-a', agent_status: 'idle' }, { name: 'tester', agent_status: 'idle' }, { name: 'rev', agent_status: 'idle' }] } });
+const env = (lead = 'idle', more: Record<string, string> = {}) => ({ MOCK_AGENTS: AGENTS(lead), ...more });
+const open = () => `${day(40)} dev-a T-1 DISPATCH round=1\n`;
+const BRIEF = '# T-1\n\n## Acceptance\n| # | What |\n|---|---|\n| 1 | a |\n| 2 | b |\n\n## Dev check\nRun `true` first.\n';
+const BRIEF_FAILING_CHECK = BRIEF.replace('`true`', '`echo broken; exit 3`');
+const report = (r1: string, r2: string, extra = '') => `# Report\n\n## Acceptance\n| # | Result | Evidence |\n|---|---|---|\n| 1 | ${r1} | x |\n| 2 | ${r2} | y |\n${extra}`;
+const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+const CHECKS = '# fast\nnpm test\n';
+const CBRIEF = '# CANDIDATE-1\n## Acceptance\n| # | x |\n|---|---|\n| 1 | the checks pass |\n';
+const record = (extra = '') => `sha=abc123\nchecks=${sha(CHECKS)}\nbrief=${sha(CBRIEF)}\ntask=T-1:x\ntask=T-2:y\n${extra}`;
+const receipt = (rec: string, steps = '1', step1 = '0') => `build=${sha(rec)}\nsha=abc123\nchecks=${sha(CHECKS)}\nsteps=${steps}\nstep1=${step1}\nfailed=1 log=step1.log\n`;
+const cand = (extra: Record<string, string> = {}) => { const rec = record(); return { 'candidates/CANDIDATE-1': rec, 'receipts/CANDIDATE-1/receipt': receipt(rec), 'tasks/CANDIDATE-1.checks': CHECKS, 'tasks/CANDIDATE-1.md': CBRIEF, 'reports/CANDIDATE-1-test.md': 'RESULT: PASS\n## Acceptance\n| 1 | pass | ok |\n', ...extra }; };
+const clog = () => `${day(50)} lead CANDIDATE-1 CANDIDATE sha=abc123 tasks=T-1 T-2\n${day(40)} tester CANDIDATE-1 DISPATCH round=1\n`;
+
+test('squad done: squad-ts does what bash does', () => {
+  const cases: Record<string, Case> = {
+    'too few arguments': { args: ['done', 'dev-a', 'T-1'] },
+    'a bad task id': { args: ['done', 'dev-a', 'x/y', 'DONE'] },
+    'a bad status': { args: ['done', 'dev-a', 'T-1', 'done'] },
+    '--task with no id': { args: ['done', 'tester', 'CANDIDATE-1', 'FAIL', '--task'] },
+    'no such seat': { args: ['done', 'dev-z', 'T-1', 'DONE'] },
+    'another seat reports': { args: ['done', 'dev-a', 'T-1', 'DONE'], role: 'tester' },
+    "a dev reports a candidate's PASS": { args: ['done', 'dev-a', 'CANDIDATE-1', 'PASS'] },
+    'a dev gives a verdict': { args: ['done', 'dev-a', 'T-1', 'APPROVE'] },
+    'DONE with no brief: told': { args: ['done', 'dev-a', 'T-1', 'DONE'], role: 'dev-a', log: open, env: env() },
+    'DONE, the lead shows a dialog: held': { args: ['done', 'dev-a', 'T-1', 'DONE'], role: 'dev-a', log: open, env: env('blocked') },
+    'DONE, herdr cannot be reached': { args: ['done', 'dev-a', 'T-1', 'DONE'], role: 'dev-a', log: open, env: env('idle', { MOCK_FAIL_PROMPT: 'lead' }) },
+    'DONE, the brief has no rows': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': '# T-1\nno table\n', 'reports/T-1-dev.md': 'x\n' }) },
+    'DONE, no report': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF }) },
+    'DONE, a row missing': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': '## Acceptance\n| 1 | pass | x |\n' }) },
+    'DONE, a row failed': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('**PASS**', 'not met') }) },
+    'DONE, a row with no valid result': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('pass', 'maybe') }) },
+    'DONE, a row pending, the dev check passes': { wt: ['dev-a'], args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('`met`', 'pending — later') }) },
+    'DONE, the dev check fails': { wt: ['dev-a'], args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF_FAILING_CHECK, 'reports/T-1-dev.md': report('pass', 'pass') }) },
+    'DONE, the dev check prints 2 MiB and passes': { wt: ['dev-a'], args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF.replace('`true`', "`head -c 2097152 /dev/zero | tr '\\0' x`"), 'reports/T-1-dev.md': report('pass', 'pass') }) },
+    'DONE, the dev check fails: both streams in order, a last line with no newline': { wt: ['dev-a'], args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF.replace('`true`', '`echo a; echo b >&2; echo c; printf d >&2; exit 1`'), 'reports/T-1-dev.md': report('pass', 'pass') }) },
+    'DONE, the dev check fails with no output': { wt: ['dev-a'], args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF.replace('`true`', '`exit 1`'), 'reports/T-1-dev.md': report('pass', 'pass') }) },
+    'DONE, a done_check with no run': { args: ['done', 'dev-a', 'T-1', 'DONE'], conf: `${CONF}done_check npm  run   lint\ndone_check yarn knip\n`, log: open, env: env() },
+    'DONE, a done_check ran only as a sample': { args: ['done', 'dev-a', 'T-1', 'DONE'], conf: `${CONF}done_check npm run lint\n`, log: () => `${open()}${day(9)} dev-a T-1 HEAVY_START sha=? limit=20 sample=10 npm run lint\n${day(8)} dev-a T-1 HEAVY_END rc=0\n`, env: env() },
+    'DONE, a done_check ran whole, as a batch step': { args: ['done', 'dev-a', 'T-1', 'DONE'], conf: `${CONF}done_check npm run lint\n`, log: () => `${open()}${day(9)} dev-a T-1 HEAVY_START sha=? limit=20 waited=3 in=a step=2 bash -c npm run lint\n${day(8)} dev-a T-1 HEAVY_END rc=0\n`, env: env() },
+    'DONE after a sent-back candidate: the reviewer next': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: () => `${clog()}${day(30)} lead T-1 SENT_BACK from=CANDIDATE-1\n${day(20)} dev-a T-1 DISPATCH round=2\n`, env: env() },
+    'BLOCKED': { args: ['done', 'dev-a', 'T-1', 'BLOCKED'], log: open, env: env() },
+    'the lead reports: no line': { args: ['done', 'lead', 'T-1', 'WITHDRAWN'], log: open, env: env() },
+    'a reviewer verdict, its report names no commit': { args: ['done', 'rev', 'T-1', 'CHANGES'], log: open, env: env(), files: () => ({ 'reports/T-1-review-1.md': 'Reviewed: nothing\n', 'seats/rev.review': 'T-1 /nowhere\n' }) },
+    'a reviewer verdict, no report yet': { args: ['done', 'rev', 'T-1', 'APPROVE'], log: open, env: env() },
+    'a contract': { args: ['done', 'tester', 'T-1', 'CONTRACT'], log: () => `${day(40)} tester T-1 DISPATCH round=1 contract=1\n`, env: env(), files: () => ({ 'reports/T-1-contract.md': 'tests\n' }) },
+    "a candidate's PASS, all agrees": { args: ['done', 'tester', 'CANDIDATE-1', 'PASS'], log: clog, env: env(), files: () => cand() },
+    "a candidate's PASS, no RESULT line": { args: ['done', 'tester', 'CANDIDATE-1', 'PASS'], log: clog, env: env(), files: () => cand({ 'reports/CANDIDATE-1-test.md': 'all fine\n' }) },
+    "a candidate's PASS, the brief changed": { args: ['done', 'tester', 'CANDIDATE-1', 'PASS'], log: clog, env: env(), files: () => cand({ 'tasks/CANDIDATE-1.md': `${CBRIEF}more\n` }) },
+    "a candidate's PASS, a check failed": { args: ['done', 'tester', 'CANDIDATE-1', 'PASS'], log: clog, env: env(), files: () => { const rec = record(); return cand({ 'receipts/CANDIDATE-1/receipt': receipt(rec, '1', '2') }); } },
+    "a candidate's PASS, no record": { args: ['done', 'tester', 'CANDIDATE-1', 'PASS'], log: clog, env: env(), files: () => ({ 'tasks/CANDIDATE-1.md': CBRIEF, 'reports/CANDIDATE-1-test.md': 'RESULT: PASS\n' }) },
+    "a candidate's FAIL naming its task": { args: ['done', 'tester', 'CANDIDATE-1', 'FAIL', '--task', 'T-2'], log: clog, env: env(), files: () => cand() },
+    "a candidate's FAIL naming another task": { args: ['done', 'tester', 'CANDIDATE-1', 'FAIL', '--task', 'T-9'], log: clog, env: env(), files: () => cand() },
+    '--task on a DONE': { args: ['done', 'dev-a', 'T-1', 'DONE', '--task', 'T-2'], log: open, env: env() },
+  };
+  const { effects, refused } = compare(cases, CONF, assert);
+  assert.ok(effects >= 15 && refused >= 15, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty
+});

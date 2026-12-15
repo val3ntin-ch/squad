@@ -1,0 +1,49 @@
+// squad-ts installed under a non-ASCII path (ticket 048e, CodeRabbit): the templates and presets are found, and the
+// team files name the program by its real path's bytes, as bash's do.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, writeFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const SRC = resolve(import.meta.dirname, '../..');
+
+test('squad-ts under a non-ASCII install path: presets, init, feedback', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'sqts-inst-')));
+  try {
+    const home = join(root, "café o'neil-squad"), prog = join(home, 'ts/dist/squad-ts.mjs');
+    mkdirSync(join(home, 'ts/dist'), { recursive: true });
+    copyFileSync(join(SRC, 'ts/dist/squad-ts.mjs'), prog);
+    for (const d of ['templates', 'presets']) symlinkSync(join(SRC, d), join(home, d));
+    const repo = join(root, 'repo'); mkdirSync(join(root, 'h'));
+    spawnSync('git', ['init', '-q', repo]);
+    const env = { ...process.env, LC_ALL: 'C', HOME: join(root, 'h'), XDG_CONFIG_HOME: '' };
+    delete (env as Record<string, unknown>).SQUAD_HOME; delete (env as Record<string, unknown>).SQUAD_PRESETS;
+    const run = (...a: string[]) => spawnSync(process.execPath, [prog, ...a], { cwd: repo, env, encoding: 'utf8' });
+    const p = run('presets');
+    assert.equal(p.status, 0, p.stderr); assert.match(p.stdout, /seats/, 'the presets are listed');
+    const i = run('init');
+    assert.equal(i.status, 0, `init: ${i.stderr}`);
+    assert.ok(readFileSync(join(repo, '.team/PROTOCOL.md'), 'utf8').includes(prog), 'the protocol names the program by its path');
+    assert.ok(readFileSync(join(repo, '.team/roles/lead.md'), 'utf8').length > 0, 'a role file');
+    rmSync(join(repo, '.team/FEEDBACK.md'), { force: true }); // feedback copies it again from the templates
+    const f = run('feedback', 'a note');
+    assert.equal(f.status, 0, `feedback: ${f.stderr}`);
+    assert.ok(readFileSync(join(repo, '.team/FEEDBACK.md'), 'utf8').includes('a note'), 'feedback wrote its note');
+    // up from outside herdr starts the team in a detached shell: the program's path reaches it whole (a quote, its bytes)
+    const bin = join(root, 'bin'); mkdirSync(bin);
+    writeFileSync(join(bin, 'herdr'), `#!/bin/sh\necho "$*" >>"${join(root, 'herdr.log')}"\nif [ "$1 $2" = "workspace list" ]; then n=$(cat "${join(root, 'n')}" 2>/dev/null || echo 0); echo $((n + 1)) >"${join(root, 'n')}"; [ "$n" -ge 1 ] || exit 1; fi\necho '{"result":{}}'\n`);
+    chmodSync(join(bin, 'herdr'), 0o755);
+    const u = spawnSync(process.execPath, [prog, 'up'], { cwd: repo, env: { ...env, PATH: `${bin}:${process.env.PATH}`, SQUAD_NO_ATTACH: '1', HERDR_ENV: '' }, encoding: 'utf8' });
+    assert.equal(u.status, 0, `up: ${u.stderr}`);
+    const log = join(repo, '.team/up.log');
+    const end = Date.now() + 30_000;
+    const calls = (): string[] => (existsSync(join(root, 'herdr.log')) ? readFileSync(join(root, 'herdr.log'), 'utf8') : '').split('\n').filter((l) => l !== '');
+    const before = calls().length; // up's own calls; then the detached shell's wait and squad-ts up's calls
+    while (Date.now() < end && calls().length < before + 3) spawnSync('sleep', ['0.5']);
+    const up = existsSync(log) ? readFileSync(log, 'utf8') : '';
+    assert.doesNotMatch(up, /unterminated|not found|Cannot find|No such file|Syntax error/i, `the detached shell ran the program: ${up}`);
+    assert.ok(calls().slice(before).some((l) => l !== 'workspace list'), `squad-ts up called herdr from the detached shell: ${up} / herdr: ${readFileSync(join(root, 'herdr.log'), 'utf8')}`);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

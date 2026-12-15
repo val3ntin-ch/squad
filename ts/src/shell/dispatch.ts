@@ -9,7 +9,7 @@ import { basename } from 'node:path';
 import { arg, type Line } from '../core/codec.ts';
 import { dispatchFree, line as dispatchLine, accept, type Ask } from '../core/dispatch.ts';
 import { clearCmd, defaultTaskLine, leadVerdict, reviewFile, reviewRound, seatModelArg, taskGuards, usageTag, type GuardInput, type Reports } from '../core/guards.ts';
-import { allToOs, toOs } from './bytes.ts';
+import { allToOs, toOs, envL } from './bytes.ts';
 import { Die, die } from './die.ts';
 import { agentList, notify } from './herdr.ts';
 import { isPermit, logEvent, permitSync, readLines, transact } from './ledger.ts';
@@ -62,7 +62,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     lines: readLines(teamDir), team: conf, teamDir, planMode: setting('plan', 'optional'), ownerName: setting('owner_name', 'the owner'), taskHead: head,
     brief: isFile(`${teamDir}/tasks/${task}.md`) ? readOr(`${teamDir}/tasks/${task}.md`) ?? '' : undefined, planFile: isFile(`${teamDir}/PLAN.md`),
     approved: (plan) => {
-      const p = `${teamDir}/${plan}`, seal = `${process.env.HOME}/.config/squad/approvals/${session}-${basename(plan)}.sha256`;
+      const p = `${teamDir}/${plan}`, seal = `${envL('HOME')}/.config/squad/approvals/${session}-${basename(plan)}.sha256`;
       if (!isFile(p) || !isFile(seal)) return false;
       return (readOr(seal) ?? '').replace(/\n+$/, '') === createHash('sha256').update(readFileSync(B(p))).digest('hex');
     },
@@ -214,7 +214,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     if (deferred === 1) { // the contract follows: queued for the tester, sent when its run ends
       yield* logEvent(teamDir, conf, seat, task, 'CONTRACT_DEFERRED', 'the tester was in a run');
       if (!isFile(`${teamDir}/reports/${task}-contract.md`) && !contractAsked(readLines(teamDir), lead, tester, task, since)) {
-        const r = spawnSync(self[0]!, [...self.slice(1), ...allToOs(['dispatch', tester, task, '--contract'])], { stdio: 'ignore', env: { ...process.env, SQUAD_DISPATCH_SINCE: String(since), SQUAD_DISPATCH_QUEUED: '0', SQUAD_CONTRACT_DEFERRED: '0' } });
+        const r = spawnSync(toOs(self[0]!), [...allToOs(self.slice(1)), ...allToOs(['dispatch', tester, task, '--contract'])], { stdio: 'ignore', env: { ...process.env, SQUAD_DISPATCH_SINCE: String(since), SQUAD_DISPATCH_QUEUED: '0', SQUAD_CONTRACT_DEFERRED: '0' } });
         if (r.status !== 0 && withdrawnWhy(t, task, since, tester, 1) === '') {
           say(`squad dispatch: the contract for ${task} could not be sent to ${tester}; send it: squad dispatch ${tester} ${task} --contract`);
           leadLine(t, `[squad] the contract for ${task} was not sent to ${tester}: send it again (squad dispatch ${tester} ${task} --contract).`);

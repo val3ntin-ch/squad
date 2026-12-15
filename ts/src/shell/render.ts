@@ -1,0 +1,29 @@
+// render_team_files: the protocol, the task template and the role files of this team, from squad's templates, with the
+// team's values and squad-ts's own path in every command an agent runs.
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { ownerFilter, renderPairs, subst } from '../core/render.ts';
+import type { Team } from './seat.ts';
+import { selfPath } from './start.ts';
+
+const B = (s: string): Buffer => Buffer.from(s, 'latin1');
+
+// the release's own folder (bash's SQUAD_HOME): the bundle sits in <home>/ts/dist
+export const squadHome = (self: readonly string[]): string => resolve(dirname(self[1] ?? '.'), '../..');
+
+// render <template> <dest>: returns a template error, or ''
+export function render(t: Team, self: readonly string[], template: string, dest: string): string {
+  const text = readFileSync(B(template)).toString('latin1');
+  const r = ownerFilter(subst(text, renderPairs(t.conf, t.teamDir, selfPath(self))), t.conf.settings.get('owner') || 'all');
+  writeFileSync(B(dest), B(r.out));
+  return r.error ?? '';
+}
+
+export function renderTeamFiles(t: Team, self: readonly string[]): string {
+  const tpl = `${squadHome(self)}/templates`;
+  mkdirSync(B(`${t.teamDir}/roles`), { recursive: true }); mkdirSync(B(`${t.teamDir}/tasks`), { recursive: true });
+  let err = render(t, self, `${tpl}/PROTOCOL.md`, `${t.teamDir}/PROTOCOL.md`);
+  err ||= render(t, self, `${tpl}/TASK.md`, `${t.teamDir}/tasks/_TEMPLATE.md`);
+  for (const f of (readdirSync(B(`${tpl}/roles`)) as unknown as Buffer[]).map((b) => b.toString('latin1')).filter((n) => n.endsWith('.md') && !n.startsWith('.')).sort()) err ||= render(t, self, `${tpl}/roles/${f}`, `${t.teamDir}/roles/${f}`);
+  return err;
+}

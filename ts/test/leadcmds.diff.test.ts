@@ -1,0 +1,33 @@
+// Differential test of the lead's short commands (ticket 048e): `squad seen`, `squad wait-owner` and `squad notify` of
+// bin/squad and squad-ts on copies of one team (cmdlib.ts compares output, exit, herdr calls, events and files).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compare, day, nowS, type Case } from './cmdlib.ts';
+
+const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat dev-b claude dev\nowner_name Maria\n';
+const IDLE = JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: 'idle' }, { name: 'dev-a', agent_status: 'idle' }, { name: 'dev-b', agent_status: 'blocked' }] } });
+const open = () => `${day(30)} dev-a T-1 DISPATCH round=1\n${day(20)} dev-b T-2 DISPATCH round=1\n`;
+
+test('seen, wait-owner, notify: squad-ts does what bash does', () => {
+  const cases: Record<string, Case> = {
+    'seen: the lead': { args: ['seen', 'T-1'], log: open },
+    'seen: at a terminal': { args: ['seen', 'T-1'], log: open, role: '' },
+    'seen: another seat': { args: ['seen', 'T-1'], role: 'dev-a', log: open },
+    'seen: no task': { args: ['seen'], role: 'lead' },
+    'seen: two tasks': { args: ['seen', 'T-1', 'T-2'], role: 'lead' },
+    'seen: a bad task id': { args: ['seen', '../x'], role: 'lead' },
+    'wait-owner: set': { args: ['wait-owner', 'the design\nof the page'], role: 'lead', log: open },
+    'wait-owner: set again (an old reminder goes)': { args: ['wait-owner', 'prices'], role: 'lead', log: open, files: () => ({ 'owner-wait': `${nowS() - 9000} 1 ${nowS() - 9000}\nold\n`, 'owner-wait.reminded': `${nowS() - 100}\n` }) },
+    'wait-owner: shown': { args: ['wait-owner', 'prices'], role: 'lead', env: { MOCK_NOTIFY: '{"result":{"reason":"shown"}}' } },
+    'wait-owner: no text': { args: ['wait-owner'], role: 'lead' },
+    'wait-owner: a dev': { args: ['wait-owner', 'x'], role: 'dev-a' },
+    'wait-owner --done': { args: ['wait-owner', '--done'], role: 'lead', files: () => ({ 'owner-wait': `${nowS() - 600} 1 ${nowS() - 600}\nprices\n`, 'owner-wait.reminded': '1\n' }) },
+    'wait-owner --done, none set': { args: ['wait-owner', '--done'], role: 'lead' },
+    'notify: two seats at work, one shows a dialog': { args: ['notify', 'AGENTS.md, Tests', 'run only your block'], role: 'lead', log: open, env: { MOCK_AGENTS: IDLE }, unordered: true },
+    'notify: no seat at work': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', env: { MOCK_AGENTS: IDLE } },
+    'notify: herdr refuses the prompt': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', log: open, env: { MOCK_AGENTS: IDLE, MOCK_FAIL_PROMPT: 'dev-a' }, unordered: true },
+    'notify: one argument': { args: ['notify', 'AGENTS.md'], role: 'lead' },
+  };
+  const { effects, refused } = compare(cases, CONF, assert);
+  assert.ok(effects >= 8 && refused >= 5, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty
+});

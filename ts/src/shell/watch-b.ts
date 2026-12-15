@@ -58,8 +58,9 @@ export function ownerWaitTick(t: Team): void {
 
 const onPath = (cmd: string): boolean => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', toOs(cmd)], { stdio: 'ignore' }).status === 0;
 
-// gh_limited: gh in its own process group, in the repository, for at most SQUAD_GH_LIMIT s; its output, or undefined
-function ghLimited(repo: string, gh: string, args: readonly string[]): string | undefined {
+// gh_limited: gh in its own process group, in the repository, for at most SQUAD_GH_LIMIT s. ok: its output; else the
+// first line of its error, or "no answer in N s"
+function ghLimited(repo: string, gh: string, args: readonly string[]): { ok: boolean; out: string } {
   const limit = Number(process.env.SQUAD_GH_LIMIT ?? '30');
   // run_in_group: perl makes the group (macOS has no setsid); without perl, no group
   const group = onPath('perl') ? ['perl', '-e', 'setpgrp(0, 0) or die "setpgrp: $!\\n"; exec { $ARGV[0] } @ARGV or die "squad heavy: cannot run $ARGV[0]: $!\\n"', '--'] : [];
@@ -67,22 +68,37 @@ function ghLimited(repo: string, gh: string, args: readonly string[]): string | 
   const r = spawnSync(argv[0]!, argv.slice(1), { cwd: toOs(repo), encoding: 'latin1', timeout: limit * 1000, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'] });
   if (r.error !== undefined || r.status !== 0) {
     if (group.length > 0 && r.pid) { try { process.kill(-r.pid, 'SIGKILL'); } catch { /* the group is gone */ } }
-    return undefined;
+    const timedOut = (r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT';
+    return { ok: false, out: timedOut ? `no answer in ${limit} s` : (r.stderr ?? '').split('\n')[0]! };
   }
-  return (r.stdout ?? '').replace(/\n+$/, '');
+  return { ok: true, out: (r.stdout ?? '').replace(/\n+$/, '') };
 }
 
-// cmd_nightly without its printed lines (the watch's call): one event, one line and one notification per run
-function nightlyCheck(t: Team, gh: string): void {
+// cmd_nightly: the newest scheduled run of the team's nightly workflow. say: its printed lines (the watch prints none).
+// A run is on record once: one event, one line for the lead and one notification
+export function nightly(t: Team, say: (line: string) => void = () => {}): void {
   const wf = setting(t, 'nightly_workflow', '');
+  const gh = process.env.SQUAD_GH ?? 'gh';
   const repo = dirname(t.teamDir);
+  if (wf === '') { say(`squad nightly: no workflow is set. Name the workflow that runs the full suite at night: nightly_workflow <file name> in ${t.teamDir}/team.conf.`); return; }
+  if (!onPath(gh)) { say("squad nightly: gh (the GitHub CLI) is not installed; the night's result is not read."); return; }
   const list = ghLimited(repo, gh, ['run', 'list', '--workflow', wf, '--event', 'schedule', '--limit', '1', '--json', 'databaseId,headSha,conclusion,status,createdAt,url']);
-  if (list === undefined) return;
-  const r = nightlyRun(list);
-  if (r === undefined || r.status !== 'completed') return;
+  if (!list.ok) {
+    const hint = /[Aa]uth|401|403|[Ll]ogin/.test(list.out) ? ' (see: gh auth status)' : ''; // only for an error about authentication
+    say(`squad nightly: gh could not list the runs of ${wf}${list.out ? `: ${list.out}` : ''}${hint}.`);
+    return;
+  }
+  let arr = false; try { arr = Array.isArray(JSON.parse(list.out)); } catch { /* not JSON */ }
+  if (!arr) { say("squad nightly: the answer of gh is not a list of runs; the night's result is not read."); return; }
+  const r = nightlyRun(list.out);
+  if (r === undefined) { say(`squad nightly: no scheduled run of ${wf} yet.`); return; }
+  if (r.status !== 'completed') { say(`squad nightly: ${r.at}  ${r.status} (not ended yet)  ${r.url}`); return; }
   const res = r.concl === 'success' ? 'PASS' : 'FAIL';
-  const jobs = res === 'FAIL' ? failedJobs(ghLimited(repo, gh, ['run', 'view', r.id, '--json', 'jobs']) ?? '') : [];
+  const view = res === 'FAIL' ? ghLimited(repo, gh, ['run', 'view', r.id, '--json', 'jobs']) : undefined;
+  const jobs = view === undefined ? [] : failedJobs(view.out);
   const old = nightlyOld(r.ts, nowS());
+  say(`squad nightly: ${r.at}${old}  ${res}  ${r.url}  (workflow commit ${r.sha.slice(0, 12)}: the default branch, not the tested commit)`);
+  for (const j of jobs) say(`  failed: ${j}`);
   // the run's marker is made in one step: only the caller that made it logs and tells
   mkdirSync(bytes(`${t.teamDir}/observer/.nightly-runs`), { recursive: true });
   try { writeFileSync(bytes(`${t.teamDir}/observer/.nightly-runs/${r.id}`), '', { flag: 'wx' }); } catch { return; }
@@ -102,7 +118,7 @@ export function nightlyTick(t: Team): void {
   if (now - numIn(read(f)) < Number(process.env.SQUAD_NIGHTLY_POLL ?? '600')) return;
   mkdirSync(bytes(`${t.teamDir}/observer`), { recursive: true });
   put(f, String(now));
-  try { nightlyCheck(t, gh); } catch { /* as bash: ( cmd_nightly ) || true */ }
+  try { nightly(t); } catch { /* as bash: ( cmd_nightly ) || true */ }
 }
 
 // $(cat <file> 2>/dev/null || echo <otherwise>)

@@ -53,3 +53,13 @@ export function hookQuestion(j: unknown, ask: boolean): string {
   const what = or(field(ti, 'command'), field(ti, 'file_path'), field(ti, 'url'));
   return `permission for ${text(or(field(j, 'tool_name'), 'a tool'))}: ${text(what !== undefined ? what : ti ?? null)}`; // tostring of a string is the string
 }
+
+// jq's default output: two spaces a level, an empty array or object on one line
+export function jqPretty(v: unknown, ind = ''): string {
+  if (Array.isArray(v)) return v.length === 0 ? '[]' : `[\n${v.map((x) => `${ind}  ${jqPretty(x, `${ind}  `)}`).join(',\n')}\n${ind}]`;
+  if (v !== null && typeof v === 'object') {
+    const ks = Object.keys(v as object);
+    return ks.length === 0 ? '{}' : `{\n${ks.map((k) => `${ind}  ${jqCompact(k)}: ${jqPretty((v as Record<string, unknown>)[k], `${ind}  `)}`).join(',\n')}\n${ind}}`;
+  }
+  return jqCompact(v);
+}

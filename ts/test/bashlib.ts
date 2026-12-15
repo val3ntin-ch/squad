@@ -28,8 +28,8 @@ export function driver(body: string): string {
   return join(dir, 'drive.sh');
 }
 
-export function teamRepo(conf: string, log: string): string {
-  const dir = mkdtempSync(join(tmpdir(), 'sqts-'));
+export function teamRepo(conf: string, log: string, prefix = 'sqts-'): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
   spawnSync('git', ['init', '-q', dir]);
   mkdirSync(join(dir, '.team'));
   writeFileSync(join(dir, '.team/team.conf'), conf);
@@ -49,3 +49,8 @@ export function answers(drive: string, conf: string, log: string, queries: reado
   assert.equal(parts.length, queries.length, 'one answer per query');
   return parts;
 }
+
+// bash's awk in a UTF-8 locale: does a bracket take "·" as one character (BWK awk, gawk) or as bytes (mawk)? squad-ts
+// follows the first; a UTF-8 case compares with bash only on such a host
+export const awkReadsUtf8 = (): boolean =>
+  spawnSync('awk', ['{ sub(/x[·]/, ""); print }'], { input: 'x·y\n', encoding: 'utf8', env: { ...process.env, LC_ALL: 'en_US.UTF-8' } }).stdout === 'y\n';

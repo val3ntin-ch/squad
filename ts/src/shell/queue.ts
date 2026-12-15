@@ -7,7 +7,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readlinkSync, renameSync, r
 import { queuedSent, accept, type Ask } from '../core/dispatch.ts';
 import { taskState } from '../core/project.ts';
 import { seatState } from '../core/seat.ts';
-import { allToOs } from './bytes.ts';
+import { allToOs, toOs } from './bytes.ts';
 import { die, Die } from './die.ts';
 import { agentList } from './herdr.ts';
 import { logEvent, readLines, transact } from './ledger.ts';
@@ -74,7 +74,7 @@ export const dispatchQueue = (t: Team, repo: string, q: QueueAsk, self: readonly
   let fd: number | undefined;
   try { fd = openSync(B(log), 'a'); } catch { /* no waiter */ }
   if (fd !== undefined) {
-    spawn(self[0]!, [...self.slice(1), ...allToOs(['_queue', q.seat, q.task, from, String(since), String(contract), ...q.args])], { stdio: ['ignore', fd, fd] }).unref(); // in the caller's process group, as bash's ( ... ) & disown
+    spawn(toOs(self[0]!), [...allToOs(self.slice(1)), ...allToOs(['_queue', q.seat, q.task, from, String(since), String(contract), ...q.args])], { stdio: ['ignore', fd, fd] }).unref(); // in the caller's process group, as bash's ( ... ) & disown
     closeSync(fd);
   }
   const shown = log.startsWith(`${repo}/`) ? log.slice(repo.length + 1) : log;
@@ -152,7 +152,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
       if (why !== '') { log('DISPATCH_DROPPED', why); end(0); }
       if (sent()) { log('DISPATCH_DROPPED', 'already sent or done'); end(0); }
       if (st !== 'idle' && st !== 'done') { rmSync(B(lockd), { force: true }); await wait(POLL()); continue; }
-      const r = spawnSync(self[0]!, [...self.slice(1), ...allToOs(['dispatch', ...args])], { stdio: 'inherit', env: { ...process.env, SQUAD_DISPATCH_QUEUED: '1', SQUAD_DISPATCH_SINCE: asked !== '' ? asked : String(since) } });
+      const r = spawnSync(toOs(self[0]!), [...allToOs(self.slice(1)), ...allToOs(['dispatch', ...args])], { stdio: 'inherit', env: { ...process.env, SQUAD_DISPATCH_QUEUED: '1', SQUAD_DISPATCH_SINCE: asked !== '' ? asked : String(since) } });
       await new Promise((r) => setImmediate(r)); // a signal that came during the delivery is handled now
       const rc = r.status ?? 1;
       if (rc === 0) end(0);

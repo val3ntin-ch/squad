@@ -129,7 +129,7 @@ function idleDevCheck(c: Ctx, name: string, state: string, task: string, is: str
   }
 }
 
-function usageLine(now: number): string {
+export function usageLine(now: number): string {
   let line = '';
   for (const [name, json] of [['Claude', usageClaude()], ['Codex', usageCodex()]] as const) {
     if (json === '') { if (name === 'Claude') line += `${name} ${DASH}   `; continue; }

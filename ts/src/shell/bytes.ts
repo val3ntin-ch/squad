@@ -3,3 +3,7 @@
 // not UTF-8 cannot pass through a Node argument; they become U+FFFD (Node's own argv has the same limit).
 export const toOs = (s: string): string => Buffer.from(s, 'latin1').toString('utf8');
 export const allToOs = (a: readonly string[]): string[] => a.map(toOs);
+// an environment variable as the shell holds text (its UTF-8 bytes in a latin1 string); undefined when it is not set
+// bash's awk reads characters in a UTF-8 locale, bytes in the C locale
+export const utf8Locale = (): boolean => /utf-?8/i.test(process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG || '');
+export const envL = (k: string): string | undefined => { const v = process.env[k]; return v === undefined ? undefined : Buffer.from(v, 'utf8').toString('latin1'); };

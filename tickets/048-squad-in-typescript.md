@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) done, awaiting the merge of PR 53; 048e (the other commands) ported on branch ts-048e.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) done, awaiting the merge of PR 53; 048e (the other commands) done, awaiting the merge of PR 54.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -183,6 +183,68 @@ differences. Every test fails with a rule of its tick taken out.
   intent lines in the stall check. Each fixes a lost or doubled message that a test measured; the 7 Dec decision
   (bash defects after parity) holds for every other defect, listed for ticket 051.
 
+### Done in 048e (15 Dec 2026, branch ts-048e-pr)
+Every command of bin/squad is in squad-ts but `_install-release` (only install.sh calls it, and it runs bash's
+bin/squad; squad-ts gets one when a release carries its build, at the cutover; `upgrade` refuses as on a checkout). Each has a differential test against bash on copies of one team (exit, output, herdr
+calls, codex, gh and open stand-ins, events, files), 0 differences, and fails with a rule of it taken out:
+- The seats' commands: `done` (the acceptance gate, done_check runs, the kept notice) 38 cases, `candidate`
+  (`--from`, `--without`, branches and worktrees compared) 22, `seen`, `wait-owner`, `notify` 17, `nightly` 12,
+  `feedback`, `decisions` 12, `queue` 14 (live waiters), `consult` and `plan` (`--check`, `--critique`, `--approve`;
+  a codex stand-in records each call) 32.
+- Tests and reading: `heavy` (the lock and queue, the time limit, hung runs, a dead waiter, the tester first,
+  `--sample`, batches with the flake rule, a dev's snapshot, a candidate's receipt, non-ASCII text and paths) 35, `git`, `herdr` 18,
+  `status`, `usage`, `statusline`, `herdr-line`, `defect`, `tokens`, `metrics` (bash's squad-metrics.py) 20,
+  `report` (the page, `--open`, one `--live` frame, C and UTF-8 locales) 9.
+- The internal commands of the smoke test: `_machine` (the machine's identity, not its network name) and
+  `_owner-filter` (a template's owner sections and their errors) 10.
+- The team: starting a seat and the watch's restart (048d2's "Not yet": done) 41, `start-seat` and the team files
+  from the templates 10, `init`, `new`, `update-conf`, `config`, `presets`, `_render` 21, `up`, `brief`, `down`,
+  `clean`, `timed`, a non-ASCII repository, `--help` 22 (and `timed` under TERM, INT, HUP), `doctor`, `permissions`, `ui-setup` 11.
+- Deliberate differences: the hooks, role files, helper panes, Codex rules and herdr's status line name squad-ts's
+  program; `up` and `init` write the `.team/.runtime` link to squad-ts and refuse a team of bash or an unknown mark.
+- Not tested: `plan --approve` typed by the owner (it needs a terminal); a consult with no codex installed; the brief
+  of a seat that is neither Claude nor Codex; `report --live` once its input ended; the coloured frames.
+- Bash defects found while porting (squad-ts keeps them; ticket 051): `candidate` prints "CHANGESCHANGES";
+  `decisions` with no DECISIONS.md exits 2 silently; a decision title keeps a stray byte of its "·" in the C locale;
+  a reviewer's `done` with no report prints a shell error; `heavy_clear_stale` prints a shell error with no
+  lock.pgid; `heavy --batch` leaves its snapshot file after a refusal; `up` refuses an agent with no workspace_id;
+  `timed` prints "Killed: 9" (on Linux: "Killed" with the subshell's text); `tokens` lists the tasks still open in awk's
+  hash order, which differs between awks (the test compares those rows by task); bash 5.2's `init` shows the full home path; `report --live` redraws in a busy loop on
+  EOF; the watch shows a "**merged**" TASKS.md row as todo; the deep-pass key is recorded before the message is sent;
+  a signal during `heavy`'s snapshot setup leaves the setup running; a consult folder that takes no file makes
+  `consult` try numbers forever;
+  plus the kill orders fixed in 048d2 (trouble mark, notice owner mark, owner_alert mark, lost-request claims).
+- Review (GPT and Claude Opus, 15 Dec): fixed, each with a test that fails without the fix:
+  - `help`, `-h`, `--help`, `version` and an unknown command were missing. A command's `-h` or `--help` now prints
+    the help and changes nothing, as in bash; `herdr` passes it on.
+  - `timed` stopped by TERM, INT or HUP now stops the command's group and exits 130.
+  - `candidate` stops with git's error when git cannot make `candidate/<name>`.
+  - The dev check of `done` writes both streams straight to its log, in order and of any size; the tail on
+    stderr is `tail -15`.
+  - Text and paths reach child processes as their UTF-8 bytes, also for a repository or a home under a non-ASCII
+    path (`heavy`, `timed`, `up`, `clean`, `init`, `start`; the paths from the environment); the heavy lock's
+    target is written as bytes.
+  - Without a test: `heavy` called the stale-lock mutex twice; `plan --approve` took a folder as a proof (it needs a
+    terminal, so it shares the `--check` proof function, which its tests cover).
+- CodeRabbit (PR 54): fixed, each with a test that fails without the fix:
+  - `git` and `herdr` read the team's mark by the folder's bytes: under a non-ASCII path they ran on bash's team.
+  - The stale cleanup of `heavy` stops the run's group again: the leader's start time kept a trailing space and lost
+    its words after the first, so a living leader looked like a reused pid.
+  - A signal during a dev's snapshot setup stops the setup before the lock is free.
+  - A consult folder that takes no file ends the consult with the error; only a taken number moves on.
+  - Installed under a non-ASCII path: the templates, presets and the program's path in the team files are its bytes.
+  - `tokens` on a session of 5,000 calls: the text-to-bytes helpers take any length (no spread into one call).
+  - Without a test (it needs a terminal and a race): `plan --approve` seals the digest of the text it checked and wrote.
+- CodeRabbit (PR 54, second pass on the fixes): fixed, each with a test that fails without the fix:
+  - `brief` keeps a non-ASCII `HERDR_SOCKET_PATH` as its bytes in `herdr.sock` (and `up` compares it as bytes).
+  - `up` from outside herdr starts the team under an install path with a quote or non-ASCII text.
+  - A run cancelled during a setup that ends well on TERM does not start the heavy command.
+  - `decisions` drops the whole "·" of a title in a UTF-8 locale, as bash does there (one byte in the C locale).
+  - Help under a non-ASCII home names the user team file by its bytes (it was encoded twice).
+  - A cancelled run never records a pass, also when its command ends well on TERM: no receipt follows it.
+  - squad-ts reads "·" as one character in a UTF-8 locale, as BWK awk and gawk do; on a host whose awk reads bytes
+    (mawk) bash keeps one byte, and the UTF-8 cases of the decisions and report tests are skipped there.
+
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:
 the property test of refusals. 048b and 048c: the race and kill scripts in CI on Ubuntu and macOS.
@@ -363,4 +425,17 @@ Not verified: a trial with real herdr and agents (048f); `_repair` runs only whe
 | Out of scope and hard rules | PASS | only ci.yml, the ticket and ts/; no secrets, personal or real-team data |
 | Review threads | PASS | 16 of 16 resolved, each answered |
 | CI on 0240f40 | PASS | all jobs green; 129/129 tests; watch-kill 41 kill points, 0 failures; watch-twice 10 rounds, 0 duplicates |
+
+## Verification (048e, fresh verifier, commit 88778a6, 15 Dec 2026): READY once CI is green
+| Item | Result | Evidence |
+|---|---|---|
+| Every bin/squad command in main.ts but `_install-release` | PASS | each dispatch name searched in main.ts; `_install-release` refuses; `upgrade` refuses as on a checkout |
+| Build and types | PASS | `npm run build`, `tsc --noEmit`: no errors |
+| Differential tests and case counts | PASS | 24 related files, 0 failures; counts match (feedback/decisions 12: corrected in this commit) |
+| Review and CodeRabbit fixes with their tests | PASS | consult-dir, heavy-signal (3), install-path, timed-signal (3), runtime non-ASCII path, read.diff long session |
+| Take-out checks | PASS | 4 at 88778a6 (timed traps, consult EEXIST, mark by bytes, tokens Buffer) and 6 at 14577b0 (herdr.sock bytes, launch quoting, toOs, cancel before a step, cancelled run 124, UTF-8 title, help path): each test fails without its fix |
+| Out scope and decided rules | PASS | only `ts/` and the ticket change; `mine` before each team command; `.runtime` link made once, a bash team or unknown mark refused |
+| Hard rules | PASS | no secrets, real names or team data; the fixture owner is the synthetic "Maria" |
+| Review threads | PASS | 19 of 19 resolved, each answered |
+| CI | see PR 54 | 14577b0: all 7 checks green; this commit: its run on PR 54 |
 

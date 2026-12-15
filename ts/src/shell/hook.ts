@@ -11,13 +11,14 @@ import { readLines } from './ledger.ts';
 import { seatLogEvent } from './look.ts';
 import { endWait, nowS, type Team } from './seat.ts';
 import { put } from './watch.ts';
+import { allToOs, toOs } from './bytes.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1').replace(/\n+$/, ''); } catch { return undefined; } };
 const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); } catch { return false; } };
 const rm = (...fs: string[]): void => { for (const f of fs) rmSync(B(f), { force: true }); };
 const utf8 = (s: string): string => new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
-const bytes = (s: string): string => String.fromCharCode(...new TextEncoder().encode(s));
+const bytes = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 const parse = (s: string): unknown => { try { return JSON.parse(utf8(s)); } catch { return undefined; } };
 const clip200 = (s: string): string => bytes([...utf8(s)].slice(0, 200).join(''));
 
@@ -58,7 +59,7 @@ function hookSeat(t: Team, j: unknown, args: () => string): string {
 // detached owner_alert: the seat's dialog does not wait for the notification
 const detachedAlert = (self: readonly string[], key: string, title: string, body: string): void => {
   const os = (a: string): string => Buffer.from(a, 'latin1').toString(); // the texts are latin1-held bytes; self is a native path
-  spawn(self[0]!, [...self.slice(1), '_owner-alert', os(key), os(title), os(body)], { detached: true, stdio: 'ignore' }).unref();
+  spawn(toOs(self[0]!), [...allToOs(self.slice(1)), '_owner-alert', os(key), os(title), os(body)], { detached: true, stdio: 'ignore' }).unref();
 };
 
 // PostToolUse runs after every tool of every seat: it ends at once when no seat has an open wait
@@ -100,7 +101,7 @@ export function seatHook(t: Team, event: string, stdin: string, self: readonly s
     ownerAlertEnd(t, `wait-${seat}`);
     // the owner is told by a process of its own, which reads the seat's open task: the dialog waits for neither
     const os = (a: string): string => Buffer.from(a, 'latin1').toString();
-    spawn(self[0]!, [...self.slice(1), '_wait-alert', os(seat), os(q)], { detached: true, stdio: 'ignore' }).unref();
+    spawn(toOs(self[0]!), [...allToOs(self.slice(1)), '_wait-alert', os(seat), os(q)], { detached: true, stdio: 'ignore' }).unref();
   } else if (ev === 'StopFailure') { // the turn ended on an error of the service: a usage limit, a sign-in error
     const err = str(field('error')) || 'error';
     const task = openTask();
