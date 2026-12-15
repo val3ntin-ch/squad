@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { compare, day, type Case } from './cmdlib.ts';
 
-const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude tester\nseat rev codex reviewer dev-a\nowner_name Val\n';
+const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude tester\nseat rev codex reviewer dev-a\nowner_name Maria\n';
 const AGENTS = (lead: string) => JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: lead }, { name: 'dev-a', agent_status: 'idle' }, { name: 'tester', agent_status: 'idle' }, { name: 'rev', agent_status: 'idle' }] } });
 const env = (lead = 'idle', more: Record<string, string> = {}) => ({ MOCK_AGENTS: AGENTS(lead), ...more });
 const open = () => `${day(40)} dev-a T-1 DISPATCH round=1\n`;

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compare, day, nowS, type Case } from './cmdlib.ts';
 
-const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat dev-b claude dev\nowner_name Val\n';
+const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat dev-b claude dev\nowner_name Maria\n';
 const IDLE = JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: 'idle' }, { name: 'dev-a', agent_status: 'idle' }, { name: 'dev-b', agent_status: 'blocked' }] } });
 const open = () => `${day(30)} dev-a T-1 DISPATCH round=1\n${day(20)} dev-b T-2 DISPATCH round=1\n`;
 

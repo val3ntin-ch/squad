@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { compare, type Case } from './cmdlib.ts';
 import { awkReadsUtf8 } from './bashlib.ts';
 
-const CONF = 'seat lead claude lead\nseat dev-a claude dev\nowner_name Val\n';
+const CONF = 'seat lead claude lead\nseat dev-a claude dev\nowner_name Maria\n';
 const IDLE = (st: string) => JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: st }] } });
 const D = (id: string, status: string, see = '') => `## ${id} · Which DB\n- Time: 1 Dec\n- Question: which\n- Options: a, b\n  or c\n- Claude: a\n- GPT: b\n- Sources: docs\n- Decision: a\n- Why: fast\n- Status: ${status}\n${see ? `- See: ${see}\n` : ''}\n`;
 

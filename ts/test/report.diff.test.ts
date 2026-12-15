@@ -11,7 +11,7 @@ import { awkReadsUtf8, teamRepo } from './bashlib.ts';
 
 const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
 const SQ = join(import.meta.dirname, '../../bin/squad');
-const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat dev-b codex dev\nseat tester claude tester\nseat rev-gpt codex reviewer dev-a,dev-b\nseat observer claude observer\nseat planner claude planner\nowner_name Val\n';
+const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat dev-b codex dev\nseat tester claude tester\nseat rev-gpt codex reviewer dev-a,dev-b\nseat observer claude observer\nseat planner claude planner\nowner_name Maria\n';
 const D = (hm: string): string => `2026-12-01 ${hm}:00`;
 const LOG = [
   `${D('09:00')} lead T-1 DISPATCH round=1`, `${D('09:00')} dev-a T-1 DISPATCH round=1 u=10/20 c=5/6`,
@@ -110,6 +110,6 @@ test('squad report: squad-ts does what bash does', () => {
   const page = run('bash', cases['the page']!);
   assert.ok(page.html.includes('D-1') && page.html.includes('<td>T-1</td><td>yes</td>'), 'the page holds the decisions and the tasks'); // the test is not empty
   const live = run('bash', cases['the live view: one frame']!);
-  assert.match(live.out, /NEEDS YOU/); assert.match(live.out, /WAITS FOR VAL/); assert.match(live.out, /the same for 2 passes/);
+  assert.match(live.out, /NEEDS YOU/); assert.match(live.out, /WAITS FOR MARIA/); assert.match(live.out, /the same for 2 passes/);
   assert.match(run('bash', cases['the page, opened']!).opened, /^open \S*REPO\/\.team\/report\.html\n$/);
 });
