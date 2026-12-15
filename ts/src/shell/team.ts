@@ -280,7 +280,7 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
   for (const s of (process.env.SQUAD_FRESH_SEATS ?? '').split(/\s+/).filter((x) => x !== '')) if (!conf.seats.some((x) => x.name === s)) throw fail(o, `squad up --fresh: '${s}' is not a seat of this team.`);
   if (process.env.HERDR_ENV !== '1') return upFromOutside(o, conf, repo, teamDir, self);
   requireHerdr(o);
-  const here = process.env.HERDR_SOCKET_PATH ?? '';
+  const here = envL('HERDR_SOCKET_PATH') ?? '';
   const name = sessionName(conf, repo);
   if (here !== '' && here !== sessionSocket(name) && (cat(`${teamDir}/herdr.sock`) ?? '').replace(/\n+$/, '') !== here) {
     throw fail(o, `this herdr session is not '${name}', the session of ${basename(repo)}. Each repository runs in its own session: run 'squad up' from a terminal outside herdr, or 'herdr session attach ${name}' and 'squad up' there. (To keep this session, add 'session <its name>' to .team/team.conf.)`);
@@ -429,8 +429,8 @@ function upFromOutside(o: Out, conf: Conf, repo: string, teamDir: string, self: 
   } else {
     o.say(`Starting herdr session '${name}'; the team starts in it (log: .team/up.log).`);
     const log = `${teamDir}/up.log`;
-    const sh = `for _ in $(seq 1 60); do herdr workspace list >/dev/null 2>&1 && break; sleep 1; done; HERDR_ENV=1 SQUAD_HEADLESS=1 ${self.map((w) => `'${w}'`).join(' ')} up`;
-    spawn('sh', ['-c', sh], { env, detached: true, stdio: ['ignore', openSync(B(log), 'w'), openSync(B(log), 'a')] }).unref();
+    const sh = `for _ in $(seq 1 60); do herdr workspace list >/dev/null 2>&1 && break; sleep 1; done; HERDR_ENV=1 SQUAD_HEADLESS=1 ${self.map((w) => `'${w.replace(/'/g, `'\\''`)}'`).join(' ')} up`;
+    spawn('sh', ['-c', toOs(sh)], { env, detached: true, stdio: ['ignore', openSync(B(log), 'w'), openSync(B(log), 'a')] }).unref();
   }
   if (process.env.SQUAD_NO_ATTACH === '1') return 0;
   process.stdout.write(B(o.text)); o.text = '';

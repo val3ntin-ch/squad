@@ -79,6 +79,7 @@ test("a team's life: squad-ts does what bash does", () => {
     'up: a start fails': { steps: [['up']], conf: SMALL, env: { MOCK_FAIL: 'dev-a', MOCK_PANE_TEXT: 'Do you trust the files in this folder?' } },
     'up: from outside herdr': { steps: [['up']], conf: SMALL, outside: true },
     'brief': { steps: [['brief']], conf: SMALL, ws: true, panes: smallSeats, agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])) },
+    'brief: a non-ASCII socket path is kept as its bytes': { steps: [['brief']], conf: SMALL, ws: true, panes: smallSeats, agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])), env: { HERDR_SOCKET_PATH: '/tmp/café.sock' } },
     'down: the workspace closes': { steps: [['down']], conf: SMALL, ws: true },
     'down: no workspace': { steps: [['down']], conf: SMALL },
     'clean: after up, one worktree with a change': { steps: [['up'], ['DIRTY'], ['clean']], conf: SMALL },

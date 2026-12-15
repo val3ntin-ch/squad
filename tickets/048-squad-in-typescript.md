@@ -235,6 +235,11 @@ calls, codex, gh and open stand-ins, events, files), 0 differences, and fails wi
   - Installed under a non-ASCII path: the templates, presets and the program's path in the team files are its bytes.
   - `tokens` on a session of 5,000 calls: the text-to-bytes helpers take any length (no spread into one call).
   - Without a test (it needs a terminal and a race): `plan --approve` seals the digest of the text it checked and wrote.
+- CodeRabbit (PR 54, second pass on the fixes): fixed, each with a test that fails without the fix:
+  - `brief` keeps a non-ASCII `HERDR_SOCKET_PATH` as its bytes in `herdr.sock` (and `up` compares it as bytes).
+  - `up` from outside herdr starts the team under an install path with a quote or non-ASCII text.
+  - A run cancelled during a setup that ends well on TERM does not start the heavy command.
+  - `decisions` drops the whole "·" of a title in a UTF-8 locale, as bash does there (one byte in the C locale).
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:

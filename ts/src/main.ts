@@ -51,7 +51,7 @@ import { ownerAlert } from './shell/alert.ts';
 import { agentList } from './shell/herdr.ts';
 import { nightly, nightlyTick, observeTick, ownerWaitTick } from './shell/watch-b.ts';
 import { lostRequestsTick, uiSyncTick, watchdogTick } from './shell/watch-a.ts';
-import { toOs } from './shell/bytes.ts';
+import { envL, toOs } from './shell/bytes.ts';
 
 const USAGE = 'usage: squad state <task> | squad state --check [log] | squad state --diagram | squad state --seats';
 
@@ -196,7 +196,7 @@ const program = (argv: readonly string[]) => {
     return yield* io((o) => {
       const err = renderTeamFiles(t, self);
       if (err !== '') { process.stderr.write(bytes(`${err}\n`)); throw new Die({ message: '', code: 1, out: o.text }); }
-      writeFileSync(bytes(`${t.teamDir}/herdr.sock`), bytes(`${process.env.HERDR_SOCKET_PATH ?? ''}\n`));
+      writeFileSync(bytes(`${t.teamDir}/herdr.sock`), bytes(`${envL('HERDR_SOCKET_PATH') ?? ''}\n`));
       writeRoster(t.teamDir, t.conf);
       if (brief(o, t, [], [], `${repo}-team`) !== 0) throw new Die({ message: "some seats were not briefed. Fix them, then run 'squad brief' again.", code: 1, out: o.text });
     });

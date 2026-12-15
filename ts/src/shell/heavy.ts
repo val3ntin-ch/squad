@@ -65,7 +65,7 @@ function treeCpu(pg: number, root: number): string {
 
 export class Heavy {
   private readonly dir = heavyDir();
-  private me = ''; private val = ''; private lockMine = false; private cpid = 0; private timer: NodeJS.Timeout | undefined; private log = ''; private pos = 0;
+  private me = ''; private val = ''; private lockMine = false; private cpid = 0; private cancelled = false; private timer: NodeJS.Timeout | undefined; private log = ''; private pos = 0;
   private readonly t: Team; private readonly repo: string;
   constructor(t: Team, repo: string) { this.t = t; this.repo = repo; }
   private setting = (k: string, d: string): string => this.t.conf.settings.get(k) ?? d;
@@ -117,6 +117,9 @@ export class Heavy {
     process.stdout.write(buf); this.pos = size;
     return true;
   }
+
+  // a signal: nothing more starts (a setup that ends well on TERM included), then the run is released
+  cancel(): Promise<void> { this.cancelled = true; return this.release(); }
 
   async release(): Promise<void> {
     if (this.me !== '') rm(this.me);
@@ -291,6 +294,7 @@ export class Heavy {
     const silent = Number(process.env.SQUAD_SILENT_SECONDS ?? Number(this.setting('heavy_silent_minutes', '5')) * 60);
     let cur = cmdv;
     for (;;) {
+      if (this.cancelled) await new Promise<never>(() => {}); // the signal's exit ends the process
       writeFileSync(B(`${dir}/lock.cmd`), `@${sha} (${minutes} min): ${cur.join(' ')}\n`);
       const start = nowS();
       this.event(seat, task, 'HEAVY_START', `sha=${full} limit=${minutes}m${wsecs ? ` waited=${wsecs}s` : ''}${shard ? ` sample=${shard}` : ''}${snapName ? ` in=${snapName}` : ''}${batch ? ` step=${step + 1}/${nsteps}` : ''} ${cur.join(' ')}`);
@@ -400,7 +404,7 @@ export const heavyLockLinkExists = (): boolean => { try { return lstatSync(B(`${
 export const heavyCmd = (t: Team, repo: string, args: readonly string[]) => Effect.gen(function* () {
   const h = new Heavy(t, repo);
   if (args[0] === '--status') return h.status().map((l) => `${l}\n`).join('');
-  const stop = (): void => { void h.release().then(() => process.exit(130)); };
+  const stop = (): void => { void h.cancel().then(() => process.exit(130)); };
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(s, stop);
   const r = yield* Effect.promise(async (): Promise<number | string> => {
     try { return await h.run(args); } catch (e) { await h.release(); if (e instanceof HeavyDie) return e.message; throw e; }
