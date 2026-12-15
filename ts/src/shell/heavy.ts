@@ -181,7 +181,7 @@ export class Heavy {
     if (this.timer) clearTimeout(this.timer); this.timer = undefined;
     if (pg !== 0 && groupAlive(pg)) await stopGroup(pg); // what is left in its group ends before the last output is read
     this.stream();
-    if (existsSync(B(`${this.dir}/stopped.${process.pid}`)) || nowS() - start >= limit) rc = 124; // a stopped run never passes
+    if (this.cancelled || existsSync(B(`${this.dir}/stopped.${process.pid}`)) || nowS() - start >= limit) rc = 124; // a stopped or cancelled run never passes
     rm(`${this.dir}/stopped.${process.pid}`);
     return rc;
   }

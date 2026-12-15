@@ -240,6 +240,10 @@ calls, codex, gh and open stand-ins, events, files), 0 differences, and fails wi
   - `up` from outside herdr starts the team under an install path with a quote or non-ASCII text.
   - A run cancelled during a setup that ends well on TERM does not start the heavy command.
   - `decisions` drops the whole "·" of a title in a UTF-8 locale, as bash does there (one byte in the C locale).
+  - Help under a non-ASCII home names the user team file by its bytes (it was encoded twice).
+  - A cancelled run never records a pass, also when its command ends well on TERM: no receipt follows it.
+  - squad-ts reads "·" as one character in a UTF-8 locale, as BWK awk and gawk do; on a host whose awk reads bytes
+    (mawk) bash keeps one byte, and the UTF-8 cases of the decisions and report tests are skipped there.
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:

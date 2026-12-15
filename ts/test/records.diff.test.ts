@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compare, type Case } from './cmdlib.ts';
+import { awkReadsUtf8 } from './bashlib.ts';
 
 const CONF = 'seat lead claude lead\nseat dev-a claude dev\nowner_name Val\n';
 const IDLE = (st: string) => JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: st }] } });
@@ -23,6 +24,7 @@ test('feedback and decisions: squad-ts does what bash does', () => {
     'decisions --check: all filled, logged once': { args: ['decisions', '--check'], log: () => '2026-12-01 10:00:00 lead - DECISION D-1 final,\n', files: () => ({ 'DECISIONS.md': D('D-1', 'final, 2 Dec') + D('D-2', 'to test on Friday', 'the trial log') }) },
     'decisions --check: a field empty, a bad status, no See': { args: ['decisions', '--check'], files: () => ({ 'DECISIONS.md': D('D-1', 'maybe').replace('- Why: fast', '- Why: ') + D('D-2', 'to test') }) },
   };
+  if (!awkReadsUtf8()) for (const k of Object.keys(cases)) if (cases[k]!.env?.LC_ALL === 'en_US.UTF-8') delete cases[k]; // bash's awk reads bytes here
   const { effects, refused } = compare(cases, CONF, assert);
   assert.ok(effects >= 5 && refused >= 4, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty
 });

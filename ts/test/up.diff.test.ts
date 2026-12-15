@@ -89,6 +89,7 @@ test("a team's life: squad-ts does what bash does", () => {
     'timed: one that ignores TERM': { steps: [['timed', '1', '--', 'sh', '-c', 'trap "" TERM; sleep 30']] },
     'timed: a non-ASCII argument': { steps: [['timed', '5', '--', 'printf', '%s\n', 'café']] },
     'help: -h or --help changes nothing; herdr passes it on': { steps: [['up', '--help'], ['plan', '-h'], ['done', '--help'], ['herdr', '--help']] },
+    'help under a non-ASCII home: the user team file path as its bytes': { steps: [['help'], ['up', '--help'], ['no-such-command']], env: { HOME: '/tmp/café-home' } },
     'up, then clean, in a repository under a non-ASCII path': { steps: [['up'], ['clean']], conf: SMALL, name: 'projé' },
     'timed: bad seconds, no command': { steps: [['timed', 'x', '--', 'true'], ['timed', '5', '--'], ['timed']] },
   };

@@ -41,3 +41,25 @@ async function stopDuringSetup(setupLine: (pidf: string) => string, marker: bool
 test("heavy, stopped by SIGTERM during a dev's setup: the setup ends and the lock is free", () => stopDuringSetup((f) => `echo $$ >${f}; exec sleep 60`, false));
 // a setup that ends well on TERM (its exit 0) must not let the cancelled run start the command
 test('heavy, stopped during a setup that ends well on TERM: the command does not start', () => stopDuringSetup((f) => `trap 'exit 0' TERM; echo $$ >${f}; sleep 60 & wait`, true));
+
+// a command that ends well on TERM: the cancelled run never records a pass (no receipt can follow it)
+test('heavy, stopped while a command that ends well on TERM runs: no passing end is recorded', async () => {
+  const repo = teamRepo('seat lead claude lead\n', '');
+  const heavy = `${repo}-heavy`, pidf = `${repo}-cmd.pid`;
+  let cmd = 0;
+  try {
+    mkdirSync(heavy); symlinkSync('squad-ts', join(repo, '.team/.runtime'));
+    gitc(repo, 'commit', '-q', '--allow-empty', '-m', 'base');
+    const p = spawn(process.execPath, [TS, 'heavy', 'lead', 'T-1', '--', 'sh', '-c', `trap 'exit 0' TERM; echo $$ >${pidf}; sleep 60 & wait`], { cwd: repo, stdio: 'ignore', env: { ...process.env, SQUAD_HEAVY_DIR: heavy, SQUAD_HEAVY_POLL: '1', SQUAD_STOP_GRACE: '1' } });
+    const exit = new Promise<number | null>((res) => p.on('exit', (code) => res(code)));
+    assert.ok(await until(() => existsSync(pidf) && readFileSync(pidf, 'utf8').trim() !== '', 20_000), 'the command started');
+    cmd = Number(readFileSync(pidf, 'utf8').trim());
+    await new Promise((r) => setTimeout(r, 300));
+    p.kill('SIGTERM');
+    assert.equal(await exit, 130, 'exit');
+    assert.doesNotMatch(readFileSync(join(repo, '.team/events.log'), 'utf8'), /HEAVY_END rc=0/, 'no pass recorded');
+  } finally {
+    if (cmd > 0 && alive(cmd)) spawnSync('kill', ['-9', String(cmd)]);
+    for (const d of [repo, heavy, `${repo}-team`, pidf]) rmSync(d, { recursive: true, force: true });
+  }
+});

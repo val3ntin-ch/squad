@@ -291,7 +291,7 @@ const program = (argv: readonly string[]) => {
   if (cmd === '_tick' && rest[0] === 'lost-requests') return Effect.gen(function* () { const { t } = yield* team; lostRequestsTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'ui-sync') return Effect.gen(function* () { const { t } = yield* team; uiSyncTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'watchdog') return Effect.gen(function* () { const { t } = yield* team; watchdogTick(t); return ''; });
-  if (cmd === 'help' || cmd === '-h' || cmd === '--help') return Effect.succeed(helpText(L(userConf())));
+  if (cmd === 'help' || cmd === '-h' || cmd === '--help') return Effect.succeed(helpText(userConf()));
   if (cmd === 'version' || cmd === '-v' || cmd === '--version') return Effect.succeed(`squad ${VERSION} (checkout)\n`); // squad-ts has no release yet
   // bash is named only for a team of bash: a team of squad-ts is changed by squad-ts alone (decision 3)
   if (cmd === '_install-release') return Effect.gen(function* () {
@@ -299,7 +299,7 @@ const program = (argv: readonly string[]) => {
     const bash = repo._tag === 'Success' && owner(`${repo.success}/.team`) === 'bash';
     return yield* die(bash ? `'${cmd}' is not in squad-ts yet; run it with squad.` : `'${cmd}' is not in squad-ts yet.`);
   });
-  return Effect.sync(() => process.stderr.write(bytes(helpText(L(userConf()))))).pipe(Effect.andThen(die(`unknown command '${cmd}'.`)));
+  return Effect.sync(() => process.stderr.write(bytes(helpText(userConf())))).pipe(Effect.andThen(die(`unknown command '${cmd}'.`)));
 };
 
 const argv = process.argv.slice(2).map((a) => Buffer.from(a, 'utf8').toString('latin1'));
@@ -311,7 +311,7 @@ const hook = (f: () => Effect.Effect<unknown, Die>): void => {
 const stdin = (): string => { try { return readFileSync(0).toString('latin1'); } catch { return ''; } };
 // the queue's waiter (squad-ts _queue ...): a long, async loop, outside the synchronous run of the commands
 if (argv[0] !== 'herdr' && (argv[1] === '-h' || argv[1] === '--help')) { // a command's help, and nothing else: 'squad plan --help' is no goal
-  process.stdout.write(bytes(helpText(L(userConf()))));
+  process.stdout.write(bytes(helpText(userConf())));
 } else if (argv[0] === 'seat-hook') {
   const input = stdin();
   hook(() => Effect.gen(function* () {
