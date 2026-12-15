@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync
 import { cksum, hookInput, hookQuestion, hookTool, jqCompact } from '../core/hook.ts';
 import { openTasks } from '../core/project.ts';
 import { limitText } from '../core/seat.ts';
-import { ownerAlertEnd } from './alert.ts';
+import { ownerAlert, ownerAlertEnd } from './alert.ts';
 import { entries } from './busy.ts';
 import { readLines } from './ledger.ts';
 import { seatLogEvent } from './look.ts';
@@ -92,14 +92,15 @@ export function seatHook(t: Team, event: string, stdin: string, self: readonly s
   const str = (v: unknown): string => (v === undefined || v === null || v === false ? '' : bytes(typeof v === 'string' ? v : jqCompact(v)));
   if (ev === 'PermissionRequest' || ev === 'AskUserQuestion') { // the seat waits for the owner: the record, and the owner is told at once
     const n = ev === 'PermissionRequest' ? n0 : 'AskUserQuestion';
-    const task = openTask();
     if (isFile(w) && now - wat < 10 && `${n} ${sum}` === `${wn} ${ws}`) return; // the same wait, reported by both settings files
     const q = j === undefined ? '' : clip200(bytes(hookQuestion(j, ev === 'AskUserQuestion')).split('\n')[0]!);
     mkdirSync(B(sd), { recursive: true });
-    let src = 0; try { src = readFileSync(B(`${t.teamDir}/events.log`)).toString('latin1').split('\n').length - 1; } catch { /* no events.log yet */ }
+    let src = 0; try { for (const c of readFileSync(B(`${t.teamDir}/events.log`))) if (c === 10) src++; } catch { /* no events.log yet */ } // wc -l
     put(w, `${now} ${n || '-'} ${src} ${sum}\n${q}`); // line 1: when, the tool, the length of events.log then, the checksum
     ownerAlertEnd(t, `wait-${seat}`);
-    detachedAlert(self, `wait-${seat}`, `squad: ${seat} waits for you${task ? ` (${task})` : ''}`, q || 'It shows a prompt or a question.');
+    // the owner is told by a process of its own, which reads the seat's open task: the dialog waits for neither
+    const os = (a: string): string => Buffer.from(a, 'latin1').toString();
+    spawn(self[0]!, [...self.slice(1), '_wait-alert', os(seat), os(q)], { detached: true, stdio: 'ignore' }).unref();
   } else if (ev === 'StopFailure') { // the turn ended on an error of the service: a usage limit, a sign-in error
     const err = str(field('error')) || 'error';
     const task = openTask();
@@ -131,6 +132,12 @@ export function seatHook(t: Team, event: string, stdin: string, self: readonly s
 }
 
 // session_id: the SessionStart hook that records the seat's conversation for resume
+// the hook's detached alert of a dialog: the title names the seat's open task, as bash's hook does
+export function waitAlert(t: Team, seat: string, q: string): void {
+  const task = openTasks(readLines(t.teamDir), t.conf.lead).get(seat) ?? '';
+  ownerAlert(t, `wait-${seat}`, `squad: ${seat} waits for you${task ? ` (${task})` : ''}`, q || 'It shows a prompt or a question.');
+}
+
 export function sessionId(teamDir: string, seat: string, stdin: string): void {
   const j = parse(stdin);
   const g = (k: string): string => { const v = j !== null && typeof j === 'object' && !Array.isArray(j) ? (j as Record<string, unknown>)[k] : undefined; return v === undefined || v === null || v === false ? '' : bytes(typeof v === 'string' ? v : jqCompact(v)); };

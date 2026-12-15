@@ -19,7 +19,7 @@ import { intentsTick, leadLinesTick, noticesTick } from './shell/watch.ts';
 import { watchOnce } from './shell/look.ts';
 import { seatsTick } from './shell/seats.ts';
 import { watch } from './shell/loop.ts';
-import { hookNeedsTeam, seatHook, sessionId } from './shell/hook.ts';
+import { hookNeedsTeam, seatHook, sessionId, waitAlert } from './shell/hook.ts';
 import { ownerAlert } from './shell/alert.ts';
 import { agentList } from './shell/herdr.ts';
 import { nightlyTick, observeTick, ownerWaitTick } from './shell/watch-b.ts';
@@ -193,6 +193,8 @@ if (argv[0] === 'seat-hook') {
     yield* mine(teamDir);
     sessionId(teamDir, argv[1] ?? '', input);
   }));
+} else if (argv[0] === '_wait-alert') { // a hook's alert of a dialog, detached from it
+  hook(() => Effect.gen(function* () { const { t } = yield* team; waitAlert(t, argv[1] ?? '', argv[2] ?? ''); }));
 } else if (argv[0] === '_owner-alert') { // a hook's alert, detached from it
   hook(() => Effect.gen(function* () { const { t } = yield* team; ownerAlert(t, argv[1] ?? '', argv[2] ?? '', argv[3] ?? ''); }));
 } else if (argv[0] === '_queue') {
