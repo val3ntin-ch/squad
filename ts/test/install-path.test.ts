@@ -27,7 +27,9 @@ test('squad-ts under a non-ASCII install path: presets, init, feedback', () => {
     assert.equal(i.status, 0, `init: ${i.stderr}`);
     assert.ok(readFileSync(join(repo, '.team/PROTOCOL.md'), 'utf8').includes(prog), 'the protocol names the program by its path');
     assert.ok(readFileSync(join(repo, '.team/roles/lead.md'), 'utf8').length > 0, 'a role file');
+    rmSync(join(repo, '.team/FEEDBACK.md'), { force: true }); // feedback copies it again from the templates
     const f = run('feedback', 'a note');
     assert.equal(f.status, 0, `feedback: ${f.stderr}`);
+    assert.ok(readFileSync(join(repo, '.team/FEEDBACK.md'), 'utf8').includes('a note'), 'feedback wrote its note');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

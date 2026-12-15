@@ -5,7 +5,7 @@
 // commit, a clock time and an epoch are left out).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -146,12 +146,12 @@ test('squad heavy: squad-ts does what bash does', () => {
 
 // The stale cleanup stops the run's group when its leader is the recorded one: the start time from ps has spaces
 test('a stale lock whose run still lives: its group is stopped, as in bash', () => {
-  const alive = (pid: string): boolean => spawnSync('kill', ['-0', pid]).status === 0;
+  const alive = (pid: string): boolean => /^[^Z]/.test(spawnSync('ps', ['-o', 'stat=', '-p', pid], { encoding: 'utf8' }).stdout.trim()); // a zombie has ended
   for (const who of ['bash', 'ts'] as const) {
     let leader = '';
     try {
       const o = run(who, { args: () => ['lead', '--', 'true'], setup: (r) => {
-        leader = spawnSync('sh', ['-c', 'set -m; sleep 60 >/dev/null 2>&1 & echo $!'], { encoding: 'utf8' }).stdout.trim(); // its own group, not this test's child
+        const c = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' }); c.unref(); leader = String(c.pid); // a group of its own, as a run's
         const start = spawnSync('ps', ['-o', 'lstart=', '-p', leader], { encoding: 'utf8' }).stdout.replace(/ +/g, ' ').trim();
         assert.match(start, / /);
         symlinkSync(`dev-b@x:999999:${nowS() - 60}:1200`, join(r.heavy, 'lock')); writeFileSync(join(r.heavy, 'lock.cmd'), '@abc1234 (20 min): npm test\n');
