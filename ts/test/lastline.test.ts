@@ -6,7 +6,11 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { lastLineWith } from '../src/shell/usage.ts';
+
+// the module for a child node: a URL in a JS string, whatever the checkout path holds (a quote, a #)
+const USAGE = JSON.stringify(pathToFileURL(join(import.meta.dirname, '../src/shell/usage.ts')).href);
 
 const whole = (text: string, mark: string): string | undefined => text.split('\n').filter((l) => l.includes(mark)).at(-1);
 
@@ -33,7 +37,7 @@ test('lastLineWith: a read step that starts with a newline (it ended in a loop)'
     const head = '"rate_limits" old\n';
     const text = `${head}${'y'.repeat(step * 2 - head.length - 1)}\n${'z'.repeat(step - 1)}`; // the last step starts with \n
     writeFileSync(f, text);
-    const r = spawnSync(process.execPath, ['-e', `import('${join(import.meta.dirname, '../src/shell/usage.ts')}').then((m) => console.log(m.lastLineWith(${JSON.stringify(f)}, '"rate_limits"')))`], { encoding: 'utf8', timeout: 10_000 });
+    const r = spawnSync(process.execPath, ['-e', `import(${USAGE}).then((m) => console.log(m.lastLineWith(${JSON.stringify(f)}, '"rate_limits"')))`], { encoding: 'utf8', timeout: 10_000 });
     assert.equal(r.signal, null, 'it ends');
     assert.equal(r.stdout, '"rate_limits" old\n');
   } finally { rmSync(d, { recursive: true, force: true }); }
@@ -44,7 +48,7 @@ test('lastLineWith: reads from the end only (a 200 MB file costs no 200 MB)', ()
   try {
     const f = join(d, 'big');
     writeFileSync(f, ''); truncateSync(f, 200 << 20); appendFileSync(f, '\n"rate_limits" last\n'); // sparse: no disk used
-    const r = spawnSync(process.execPath, ['-e', `import('${join(import.meta.dirname, '../src/shell/usage.ts')}').then((m) => { const l = m.lastLineWith(${JSON.stringify(f)}, '"rate_limits"'); console.log(JSON.stringify({ l, rss: process.resourceUsage().maxRSS })); })`], { encoding: 'utf8', timeout: 30_000 });
+    const r = spawnSync(process.execPath, ['-e', `import(${USAGE}).then((m) => { const l = m.lastLineWith(${JSON.stringify(f)}, '"rate_limits"'); console.log(JSON.stringify({ l, rss: process.resourceUsage().maxRSS })); })`], { encoding: 'utf8', timeout: 30_000 });
     const o = JSON.parse(r.stdout) as { l: string; rss: number };
     assert.equal(o.l, '"rate_limits" last');
     assert.ok(o.rss < 150 * 1024, `peak memory ${Math.round(o.rss / 1024)} MB`); // maxRSS is in KB; a whole read is over 200 MB

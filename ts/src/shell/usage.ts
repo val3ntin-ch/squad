@@ -20,22 +20,22 @@ export function lastLineWith(f: string, mark: string): string | undefined {
   try { fd = openSync(f, 'r'); } catch { return undefined; }
   try {
     const step = 1 << 20, m = Buffer.from(mark);
-    let pos = fstatSync(fd).size, tail = Buffer.alloc(0);
+    let pos = fstatSync(fd).size;
+    let frag: Buffer[] = []; // the start of the line that the later steps end: joined once, when its start is read
+    const whole = (head: Buffer): Buffer => (frag.length === 0 ? head : Buffer.concat([head, ...frag]));
     while (pos > 0) {
       const n = Math.min(step, pos); pos -= n;
       const b = Buffer.alloc(n); readSync(fd, b, 0, n, pos);
-      tail = Buffer.concat([b, tail]);
-      let end = tail.length; // the lines after the first newline are whole; the first is whole only at the file's start
-      for (;;) {
-        const i = end === 0 ? -1 : tail.lastIndexOf(10, end - 1); // lastIndexOf(10, -1) would search from the end again
-        if (i < 0 && pos > 0) break;
-        const line = tail.subarray(i + 1, end);
+      let end = b.length;
+      for (let i = end === 0 ? -1 : b.lastIndexOf(10, end - 1); i >= 0; i = end === 0 ? -1 : b.lastIndexOf(10, end - 1)) {
+        const line = whole(b.subarray(i + 1, end)); frag = [];
         if (line.includes(m)) return line.toString('utf8');
-        if (i < 0) break;
         end = i;
       }
-      tail = tail.subarray(0, end);
+      frag.unshift(b.subarray(0, end)); // no newline before it in this step
     }
+    const first = whole(Buffer.alloc(0)); // the file's first line
+    if (first.includes(m)) return first.toString('utf8');
     return undefined;
   } catch { return undefined; } finally { closeSync(fd); }
 }
