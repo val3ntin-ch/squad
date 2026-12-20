@@ -18,12 +18,17 @@ test('a changed team.conf restarts the watch in the same process', async () => {
   symlinkSync('squad-ts', join(repo, '.team/.runtime'));
   const w = spawn(process.execPath, [TS, 'watch', '--observe'], { cwd: repo, stdio: ['ignore', 'pipe', 'ignore'],
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: bin, SQUAD_WATCH_POLL: '1', NO_COLOR: '1' } });
-  let looks = 0;
-  w.stdout.on('data', (d: Buffer) => { looks += (d.toString().match(/\x1b\[H/g) ?? []).length; });
+  let looks = 0, screen = '';
+  w.stdout.on('data', (d: Buffer) => { looks += (d.toString().match(/\x1b\[H/g) ?? []).length; screen = (screen + d.toString()).slice(-20000); });
   const until = async (f: () => boolean): Promise<void> => { for (let i = 0; i < 600 && !f(); i++) await new Promise((r) => setTimeout(r, 200)); };
   try {
     await until(() => looks >= 1);
     for (let i = 0; i < 3; i++) { const n = looks; appendFileSync(join(repo, '.team/team.conf'), `# change ${i}\n`); await until(() => looks >= n + 2); }
+    // a new seat: the watch that started again shows it (a watch that kept the old team.conf does not)
+    const n = looks; screen = '';
+    appendFileSync(join(repo, '.team/team.conf'), 'seat dev-z claude dev\n');
+    await until(() => looks >= n + 2 && /dev-z/.test(screen));
+    assert.match(screen, /dev-z/, 'the watch reads the changed team.conf');
     const ps = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,comm='], { encoding: 'utf8' }).stdout;
     const kids = ps.split('\n').map((l) => l.trim().split(/\s+/)).filter(([, pp, c]) => pp === String(w.pid) && /node/.test(c ?? ''));
     assert.equal(w.exitCode, null, 'the watch runs');
