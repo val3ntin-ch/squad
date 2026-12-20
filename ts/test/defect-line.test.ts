@@ -1,0 +1,22 @@
+// A system error inside a command (review of the typescript branch): one squad line and exit 1, never a Node stack trace.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, rmSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { teamRepo } from './bashlib.ts';
+
+const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
+
+test('done with an events.log that cannot be written: one line, exit 1', (t) => {
+  const repo = teamRepo('seat lead claude lead\nseat dev-a claude dev\n', '2026-12-01 10:00:00 dev-a T-1 DISPATCH round=1\n');
+  try {
+    symlinkSync('squad-ts', join(repo, '.team/.runtime'));
+    chmodSync(join(repo, '.team/events.log'), 0o444);
+    if (process.getuid?.() === 0) { t.skip('root writes a read-only file'); return; }
+    const r = spawnSync(process.execPath, [TS, 'done', 'lead', 'T-1', 'WITHDRAWN'], { cwd: repo, encoding: 'utf8', env: { ...process.env, HERDR_ENV: '' } });
+    assert.equal(r.status, 1, r.stderr);
+    assert.doesNotMatch(r.stderr, /\n +at /, `no stack trace: ${r.stderr}`);
+    assert.match(r.stderr, /^squad: cannot open \S*events\.log: EACCES\.\n$/m);
+  } finally { chmodSync(join(repo, '.team/events.log'), 0o644); for (const d of [repo, `${repo}-team`]) rmSync(d, { recursive: true, force: true }); }
+});

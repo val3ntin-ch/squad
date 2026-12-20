@@ -167,6 +167,15 @@ const team = Effect.gen(function* () {
   return { repo, t: { teamDir, conf } };
 });
 
+// a system error thrown inside a command (a file that cannot be written, the team lock held too long): one squad line, as
+// bash's die; any other defect is a bug, and keeps its stack trace
+function systemDie(d: unknown): Die {
+  const e = d as NodeJS.ErrnoException & { errstr?: string };
+  if (e instanceof Error && /database is locked/.test(e.message)) return new Die({ message: 'the team lock (.team/.lock.db) is held by another squad command for over 2 minutes: try again.', code: 1 });
+  if (e instanceof Error && typeof e.code === 'string' && typeof e.syscall === 'string') return new Die({ message: `cannot ${e.syscall} ${e.path === undefined ? '' : L(e.path)}: ${e.code}.`.replace(' :', ':'), code: 1 });
+  throw d;
+}
+
 const program = (argv: readonly string[]) => {
   const [cmd0, ...rest] = argv;
   const cmd = cmd0 || 'help'; // bash: ${1:-help}
@@ -348,7 +357,7 @@ if (argv[0] !== 'herdr' && (argv[1] === '-h' || argv[1] === '--help')) { // a co
   else { process.stderr.write(bytes(`squad: ${ctx.failure.message}\n`)); process.exitCode = 1; }
 } else {
   // a promise: the merge's branch move talks with git while it runs (moveBranch); the other commands are synchronous
-  process.exitCode = await Effect.runPromise(program(argv).pipe(Effect.match({
+  process.exitCode = await Effect.runPromise(program(argv).pipe(Effect.catchDefect((d) => Effect.fail(systemDie(d))), Effect.match({
     onFailure: (e) => { if (e.out) process.stdout.write(bytes(e.out)); if (e.message !== '') process.stderr.write(bytes(`squad: ${e.message}\n`)); return e.code; },
     onSuccess: (out) => { process.stdout.write(bytes(out)); return 0; },
   })));
