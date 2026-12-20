@@ -6,6 +6,7 @@ export interface Seat { readonly name: string; readonly kind: string; readonly r
 export interface Conf extends Team {
   readonly seats: readonly Seat[];
   readonly settings: ReadonlyMap<string, string>;
+  readonly doneChecks?: readonly string[]; // done_check commands, blanks squeezed, in order
 }
 export type ConfResult = { readonly ok: true; readonly team: Conf } | { readonly ok: false; readonly message: string };
 
@@ -29,13 +30,15 @@ export function parseConf(text: string): ConfResult {
   const seats: Seat[] = [];
   const settings = new Map<string, string>();
   let seatMcp = '';
+  const doneChecks: string[] = [];
   const lines = text.replace(/\0/g, '').split('\n'); // bash's read drops NUL bytes
   if (lines[lines.length - 1] === '') lines.pop();
   const fail = (message: string): ConfResult => ({ ok: false, message });
   for (const [i, full] of lines.entries()) {
     const at = `team.conf line ${i + 1}: `;
     const [kw = '', rest = ''] = readWords(full.split('#')[0]!, 2);
-    if (kw !== '' && kw !== 'seat') settings.set(kw === 'rounds' ? 'round_limit' : kw, rest);
+    if (kw !== '' && kw !== 'seat' && !(kw === 'base' && rest === '')) settings.set( // bash: base with no text keeps the base
+      kw === 'rounds' ? 'round_limit' : kw, rest);
     switch (kw) {
       case '': case 'base': case 'setup': case 'name': case 'notify': case 'step': case 'escalate_model':
       case 'observer_deep_model': case 'limit_fallback':
@@ -79,6 +82,7 @@ export function parseConf(text: string): ConfResult {
         if (/['"]|&&|;|\|/.test(cmd)) {
           return fail(`${at}a 'done_check' command has no quote, &&, ; or |: its run is logged without quotes and could never match. Put the command in a script or a package script, and name that (e.g. done_check yarn check:unit).`);
         }
+        doneChecks.push(cmd);
         break;
       }
       case 'seat_mcp':
@@ -124,5 +128,5 @@ export function parseConf(text: string): ConfResult {
       if (!seats.some((s) => s.name === t && s.role === 'dev')) return fail(`team.conf: reviewer '${r.name}' reviews '${t}', which is not a dev seat.`);
     }
   }
-  return { ok: true, team: { lead: leads[0]!.name, seats, settings } };
+  return { ok: true, team: { lead: leads[0]!.name, seats, settings, doneChecks } };
 }

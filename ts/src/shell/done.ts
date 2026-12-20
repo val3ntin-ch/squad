@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { candidateCheck, checkRan, doneChecks, doneGate, namedCommit } from '../core/done.ts';
+import { candidateCheck, checkRan, doneGate, namedCommit } from '../core/done.ts';
 import { sentBackFrom, taskGuards, usageTag, type GuardInput } from '../core/guards.ts';
 import { allToOs, toOs, envL } from './bytes.ts';
 import { Die, die } from './die.ts';
@@ -152,7 +152,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
     note = gate.note; untested = gate.untested;
   }
   if (role === 'dev' && status === 'DONE') { // ticket 030: a passed, whole 'squad heavy' run of each done_check on the task's commit
-    const checks = doneChecks(readOr(`${teamDir}/team.conf`) ?? '');
+    const checks = t.conf.doneChecks ?? [];
     if (checks.length) {
       const full = git(['-C', `${repo}-team/${seat}`, 'rev-parse', 'HEAD']) || '?';
       const log = readLines(teamDir);

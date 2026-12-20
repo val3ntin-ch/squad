@@ -52,7 +52,7 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   const results = reportRows(report);
   let missing = '', failed = '', open = '';
   for (const n of rows) {
-    const r = results.find(([x]) => x === n)?.[1] ?? '';
+    const r = results.find(([x]) => Number(x) === Number(n))?.[1] ?? ''; // awk's $1 == n: numbers, so 01 is 1
     if (r === '') missing += ` ${n}`;
     else if (r === 'fail') failed += ` ${n}`;
     else if (r === 'unknown') return { why: `${status} refused: acceptance row ${n} has no valid result. Write one of: pass, fail, pending, unavailable, inconclusive.` };
@@ -68,17 +68,6 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
     if (open) return { why: `PASS refused: row(s)${open} are not tested; a candidate passes only when every row passes.` };
   }
   return open ? { note: `not verified: rows${open}`, untested: open.replace(/\([a-z]*\)/g, '').replace(/^ /, '').replace(/ /g, ','), devCheck } : { note: '', untested: '', devCheck };
-}
-
-// the done_check commands of team.conf, one a line, blanks squeezed (bash's load_conf)
-export function doneChecks(conf: string): string[] {
-  const out: string[] = [];
-  for (const raw of conf.split('\n')) {
-    const line = raw.replace(/#.*/, '').replace(/^[ \t\n]+/, '');
-    const m = /^([^ \t\n]+)[ \t\n]*(.*?)[ \t\n]*$/.exec(line);
-    if (m && m[1] === 'done_check' && m[2] !== '') out.push(m[2]!.replace(/[ \t]+/g, ' '));
-  }
-  return out;
 }
 
 // done_checks: a passed, whole 'squad heavy' run of this seat for this task on this commit, for one check
@@ -135,7 +124,7 @@ export function candidateCheck(c: string, f: CandidateFiles): string {
 // the commit a tester's or reviewer's report names ("Tested: task/<task> @ <sha>"), the newest; '' none
 export function namedCommit(report: string, task: string): string {
   const t = task.replace(/\./g, '\\.');
-  const re = new RegExp(`^.*(Tested|Reviewed): *(task/)?${t} *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?$`);
+  const re = new RegExp(`^[\\s\\S]*(Tested|Reviewed): *(task/)?${t} *(@|at) *([0-9a-f]{7,40})([^0-9a-f][\\s\\S]*)?$`); // sed's . matches a CR too
   let out = '';
   for (const l of records(report.replace(/[*`]/g, ''))) { const m = re.exec(l); if (m) out = m[4]!; }
   return out;
