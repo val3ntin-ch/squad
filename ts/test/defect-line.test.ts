@@ -17,7 +17,7 @@ test('done with an events.log that cannot be written: one line, exit 1', (t) => 
     const r = spawnSync(process.execPath, [TS, 'done', 'lead', 'T-1', 'WITHDRAWN'], { cwd: repo, encoding: 'utf8', env: { ...process.env, HERDR_ENV: '' } });
     assert.equal(r.status, 1, r.stderr);
     assert.doesNotMatch(r.stderr, /\n +at /, `no stack trace: ${r.stderr}`);
-    assert.match(r.stderr, /^squad: cannot open \S*events\.log: EACCES\.\n$/m);
+    assert.match(r.stderr, /^squad: cannot open [^\n]*events\.log: EACCES\.\n$/);
   } finally { chmodSync(join(repo, '.team/events.log'), 0o644); for (const d of [repo, `${repo}-team`]) rmSync(d, { recursive: true, force: true }); }
 });
 
@@ -29,7 +29,18 @@ test('init with a team folder that cannot be written: the same one-line form', (
     chmodSync(join(repo, '.team'), 0o555);
     const r = spawnSync(process.execPath, [TS, 'init'], { cwd: repo, encoding: 'utf8' });
     assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr, /^squad: cannot [a-z]+ \S+: EACCES\.\n$/m, r.stderr);
+    assert.match(r.stderr, /^squad: cannot [a-z]+ [^\n]+: EACCES\.\n$/, r.stderr);
     assert.doesNotMatch(r.stderr, /squad: Error:/);
   } finally { chmodSync(join(repo, '.team'), 0o755); for (const d of [repo, `${repo}-team`]) rmSync(d, { recursive: true, force: true }); }
+});
+
+test('the team lock cannot be opened (.lock.db is a folder): one line, exit 1', () => {
+  const repo = teamRepo('seat lead claude lead\nseat dev-a claude dev\n', '2026-12-01 10:00:00 dev-a T-1 DISPATCH round=1\n');
+  try {
+    symlinkSync('squad-ts', join(repo, '.team/.runtime'));
+    mkdirSync(join(repo, '.team/.lock.db'));
+    const r = spawnSync(process.execPath, [TS, 'done', 'lead', 'T-1', 'WITHDRAWN'], { cwd: repo, encoding: 'utf8', env: { ...process.env, HERDR_ENV: '' } });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /^squad: cannot use the team lock \(\.team\/\.lock\.db\): [^\n]+\.\n$/, r.stderr);
+  } finally { for (const d of [repo, `${repo}-team`]) rmSync(d, { recursive: true, force: true }); }
 });

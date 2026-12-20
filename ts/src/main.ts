@@ -173,6 +173,7 @@ function systemDie(d: unknown): Die {
   const e = d as NodeJS.ErrnoException & { errstr?: string };
   if (e instanceof Error && /database is locked/.test(e.message)) return new Die({ message: 'the team lock (.team/.lock.db) is held by another squad command for over 2 minutes: try again.', code: 1 });
   if (e instanceof Error && typeof e.code === 'string' && typeof e.syscall === 'string') return new Die({ message: `cannot ${e.syscall}${e.path === undefined ? '' : ` ${L(e.path)}`}: ${e.code}.`, code: 1 });
+  if (e instanceof Error && e.code === 'ERR_SQLITE_ERROR') return new Die({ message: `cannot use the team lock (.team/.lock.db): ${e.message}.`, code: 1 });
   throw d;
 }
 
