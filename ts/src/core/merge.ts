@@ -109,6 +109,10 @@ export function openMergeIntents(log: readonly Line[]): OpenIntent[] {
 export const mergedAfter = (log: readonly Line[], i: OpenIntent): boolean =>
   log.some((l) => l.nr > i.nr && l.task === i.cand && l.event === 'CANDIDATE_MERGED' && l.fields[l.argStart - 1] === i.sha);
 
+// A task's MERGE of this commit already written after the intent (an append that stopped halfway) is not written again
+export const notLogged = (log: readonly Line[], i: OpenIntent, events: readonly Event[]): Event[] =>
+  events.filter((e) => e.event !== 'MERGE' || !log.some((l) => l.nr > i.nr && l.task === e.task && l.event === 'MERGE' && l.fields[l.argStart - 1] === i.sha));
+
 export const mergedElsewhere = (lead: string, i: OpenIntent): Event =>
   ({ seat: lead, task: i.cand, event: INTENT_ENDED, detail: `id=${i.id} why=merged_by_another_merge` });
 
