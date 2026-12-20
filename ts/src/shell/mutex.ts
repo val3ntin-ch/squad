@@ -49,9 +49,9 @@ function dead(p: string, reuse = false): string | undefined {
       try { process.kill(Number(pid), 0); } catch (e) { alive = (e as NodeJS.ErrnoException).code !== 'ESRCH'; }
       if (alive) {
         if (!reuse) return undefined;
-        const run = runSeconds(pid);
+        const now = Date.now(), run = runSeconds(pid); // the clock first: a pause after ps keeps the owner, never frees it
         let made = 0; try { made = statSync(B(p)).mtimeMs; } catch { return undefined; }
-        if (run === undefined || Date.now() - run * 1000 <= made + 2000) return undefined; // it ran before the claim: the owner
+        if (run === undefined || now - run * 1000 <= made + 2000) return undefined; // it ran before the claim: the owner
       }
     }
   } else {
@@ -63,16 +63,19 @@ function dead(p: string, reuse = false): string | undefined {
 // the text of a claim, or undefined
 export const claimOf = (p: string): string | undefined => { try { return readFileSync(B(p)).toString('latin1'); } catch { return undefined; } };
 
-// Takes the mutex at <p>: '' when held, else bash's message for die. A .break names its cleaner and is held for a moment:
-// one older than a minute is from a cleaner that was killed, and is removed (bash waits for the owner to delete it:
-// ticket 051); a cleaner whose .break is no longer its own removes nothing.
+// Takes the mutex at <p>: '' when held, else bash's message for die. A .break names its cleaner: it is removed when that
+// cleaner's process is gone (a live one keeps it, also when paused; bash waits for the owner to delete it: ticket 051);
+// a cleaner whose .break is no longer its own removes nothing.
 export function mutex(p: string, tries0?: number, reuse = false): string {
   const max = tries0 ?? (Number(process.env.SQUAD_MUTEX_TRIES ?? 600) || 600);
   const me = `${process.pid} ${machineId()} ${Math.floor(Math.random() * 32768)}${Math.floor(Math.random() * 32768)}\n`;
   for (let tries = 0; ; ) {
     if (create(p, me)) return '';
     const d = dead(p, reuse);
-    if (d !== undefined && !create(`${p}.break`, me)) { try { if (Date.now() - statSync(B(`${p}.break`)).mtimeMs > 60_000) rmSync(B(`${p}.break`), { force: true }); } catch { /* gone */ } }
+    if (d !== undefined && !create(`${p}.break`, me)) {
+      const b = dead(`${p}.break`, reuse); // its cleaner is gone; removed only while it is still that cleaner's
+      if (b !== undefined && `${claimOf(`${p}.break`)}.` === b) { try { rmSync(B(`${p}.break`), { force: true }); } catch { /* gone */ } }
+    }
     else if (d !== undefined) {
       const mine = (): boolean => claimOf(`${p}.break`) === me;
       if (mine() && dead(p, reuse) === d) { try { rmdirSync(B(p)); } catch { try { rmSync(B(p), { force: true }); } catch { /* as bash: || true */ } } }

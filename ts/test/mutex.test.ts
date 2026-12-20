@@ -48,3 +48,14 @@ test('mutex: a cleaner whose .break is no longer its own removes no lock', () =>
     assert.equal(readFileSync(`${p}.break`, 'latin1'), 'another cleaner\n', "another cleaner's fresh .break stays");
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
+
+test("mutex: a .break of a live cleaner stays, however old (a cleaner paused before it removes the lock)", () => {
+  const d = mkdtempSync(join(tmpdir(), 'sqts-mx-'));
+  try {
+    const p = join(d, 'lock');
+    writeFileSync(p, `999999 ${machineId()} 1\n`); // left over
+    writeFileSync(`${p}.break`, `${process.pid} ${machineId()} 7\n`); old(`${p}.break`); // its cleaner runs
+    assert.notEqual(mutex(p, 3), '');
+    assert.equal(readFileSync(`${p}.break`, 'latin1'), `${process.pid} ${machineId()} 7\n`);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
