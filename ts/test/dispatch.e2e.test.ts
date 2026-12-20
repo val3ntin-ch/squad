@@ -275,8 +275,11 @@ test('a queued dispatch: its request file is there when the call returns', () =>
     assert.equal(names.length, 1, `one request file at once: ${names.join(' ')}`);
     assert.match(names[0]!, /^2[0-9]+-[0-9]+-T-1$/);
     const waiter = Number(names[0]!.split('-')[1]);
-    const until = Date.now() + 5000; // the waiter takes that file as its own, and writes no second one
-    while (Date.now() < until && !readFileSync(join(repo, '.team/seats/dev-a.queue.log'), 'latin1').includes('waits')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    // the waiter takes that file as its own and writes no second one: wait until it has asked herdr (it runs by then)
+    const calls = (): number => (existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1').split('\n').length : 0);
+    const n0 = calls(), until = Date.now() + 10_000;
+    while (Date.now() < until && calls() <= n0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    assert.ok(calls() > n0, 'the waiter ran');
     assert.deepEqual(readdirSync(join(repo, '.team/seats/dev-a.pending')), names);
     process.kill(waiter, 'SIGKILL'); gone(waiter);
   } finally { rmSync(root, { recursive: true, force: true }); }

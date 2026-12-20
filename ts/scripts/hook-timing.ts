@@ -50,7 +50,7 @@ try {
     const hook = ev.split(' ')[0]!;
     // PermissionRequest: no record before each run, or 49 of 50 runs end at the duplicate check (the same wait within 10 s)
     const back = (repo: string) => (ev === 'PostToolUse' ? () => writeFileSync(join(repo, '.team/seats/dev-a.owner-wait'), kept[repo]!, 'latin1')
-      : ev === 'PermissionRequest' ? () => rmSync(join(repo, '.team/seats/dev-a.owner-wait'), { force: true }) : undefined);
+      : ev === 'PermissionRequest' ? () => { rmSync(join(repo, '.team/seats/dev-a.owner-wait'), { force: true }); spawnSync('sleep', ['0.4']); } : undefined); // and the run's detached alert ends before the next run
     if (ev === 'PostToolUse') kept = { [tsRepo]: record(tsRepo), [shRepo]: record(shRepo) };
     const a = time([process.execPath, ts, 'seat-hook', hook], tsRepo, back(tsRepo));
     const b = time(['bash', sh, 'seat-hook', hook], shRepo, back(shRepo));
