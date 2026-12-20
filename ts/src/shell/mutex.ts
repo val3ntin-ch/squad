@@ -23,14 +23,15 @@ const create = (p: string, text: string): boolean => {
   try { const fd = openSync(B(p), 'wx'); try { writeSync(fd, B(text)); } finally { closeSync(fd); } return true; } catch { return false; }
 };
 
-// mutex_dead: the claim when it is left over, else undefined
-function dead(p: string): string | undefined {
+// mutex_dead: the claim when it is left over, else undefined; a claim older than maxAgeMs is left over too
+function dead(p: string, maxAgeMs = Infinity): string | undefined {
   let c = '';
   try {
     if (statSync(B(p)).isDirectory()) {
       return Date.now() - statSync(B(p)).mtimeMs > 60_000 ? '.' : undefined;
     }
     c = readFileSync(B(p)).toString('latin1');
+    if (Date.now() - statSync(B(p)).mtimeMs > maxAgeMs) return `${c}.`;
   } catch { return undefined; }
   const [pid = '', machine = '', boot = ''] = c.trim().split(/[ \t\n]+/);
   if (/^[0-9]+$/.test(pid) && boot !== '') {
@@ -46,15 +47,17 @@ function dead(p: string): string | undefined {
   return `${c}.`;
 }
 
-// Takes the mutex at <p>: '' when held, else bash's message for die
-export function mutex(p: string, tries0?: number): string {
+// Takes the mutex at <p>: '' when held, else bash's message for die. A .break is held for a moment: one older than a
+// minute is from a cleaner that was killed, and is removed (bash waits for the owner to delete it: ticket 051).
+export function mutex(p: string, tries0?: number, maxAgeMs?: number): string {
   const max = tries0 ?? (Number(process.env.SQUAD_MUTEX_TRIES ?? 600) || 600);
   const me = `${process.pid} ${machineId()} ${Math.floor(Math.random() * 32768)}${Math.floor(Math.random() * 32768)}\n`;
   for (let tries = 0; ; ) {
     if (create(p, me)) return '';
-    const d = dead(p);
-    if (d !== undefined && create(`${p}.break`, '')) {
-      if (dead(p) === d) { try { rmdirSync(B(p)); } catch { try { rmSync(B(p), { force: true }); } catch { /* as bash: || true */ } } }
+    const d = dead(p, maxAgeMs);
+    if (d !== undefined && !create(`${p}.break`, '')) { try { if (Date.now() - statSync(B(`${p}.break`)).mtimeMs > 60_000) rmSync(B(`${p}.break`), { force: true }); } catch { /* gone */ } }
+    else if (d !== undefined) {
+      if (dead(p, maxAgeMs) === d) { try { rmdirSync(B(p)); } catch { try { rmSync(B(p), { force: true }); } catch { /* as bash: || true */ } } }
       try { rmSync(B(`${p}.break`), { force: true }); } catch { /* gone */ }
     }
     tries++;
