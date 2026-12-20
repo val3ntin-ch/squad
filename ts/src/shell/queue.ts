@@ -48,9 +48,7 @@ export function leadKeep(t: Team, text: string): void {
 }
 export function leadLine(t: Team, text: string): boolean {
   if (tellLead(t, text)) return true;
-  const d = `${t.teamDir}/observer/.lead-lines`;
-  mkdirSync(B(d), { recursive: true });
-  writeFileSync(B(`${d}/${nowS()}-${process.pid}-${Math.floor(Math.random() * 32768)}`), B(`${text}\n`));
+  leadKeep(t, text); // bash's lead_line calls lead_keep: a watch never claims a half-written line
   return false;
 }
 
