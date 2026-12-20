@@ -55,7 +55,7 @@ test('squad-ts under a non-ASCII install path: presets, init, feedback', () => {
   } finally { stopGroups(root); rmSync(root, { recursive: true, force: true }); }
 });
 
-// install.sh --link puts a symbolic link on PATH: squad-ts follows it to its folder, as bash does
+// a symbolic link to squad-ts on PATH (as install.sh --link puts one for bash's squad): it follows it to its folder, as bash does
 test('squad-ts run through a symbolic link finds its presets and templates', () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'sqts-link-')));
   try {
@@ -74,5 +74,27 @@ test('squad-ts run through a symbolic link finds its presets and templates', () 
     const i = run('init');
     assert.equal(i.status, 0, `init: ${i.stderr}`);
     assert.ok(readFileSync(join(repo, '.team/PROTOCOL.md'), 'utf8').includes(prog), 'the protocol names the real path, as bash names $SQUAD_HOME/bin/squad');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// a release (ticket 040): every path squad gives away is <share>/current/..., which stays when a new release is installed
+test('squad-ts in a release folder names <share>/current, as bash names <share>/current/bin/squad', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'sqts-rel-')));
+  try {
+    const share = join(root, 'share'), rel = join(share, 'v9.9.9');
+    mkdirSync(join(rel, 'ts/dist'), { recursive: true });
+    copyFileSync(join(SRC, 'ts/dist/squad-ts.mjs'), join(rel, 'ts/dist/squad-ts.mjs'));
+    for (const d of ['templates', 'presets']) symlinkSync(join(SRC, d), join(rel, d));
+    writeFileSync(join(rel, '.tag'), 'v9.9.9\n');
+    symlinkSync('v9.9.9', join(share, 'current'));
+    const repo = join(root, 'repo'); mkdirSync(join(root, 'h'));
+    spawnSync('git', ['init', '-q', repo]);
+    const env = { ...process.env, LC_ALL: 'C', HOME: join(root, 'h'), XDG_CONFIG_HOME: '' };
+    delete (env as Record<string, unknown>).SQUAD_HOME; delete (env as Record<string, unknown>).SQUAD_PRESETS;
+    const i = spawnSync(process.execPath, [join(share, 'current/ts/dist/squad-ts.mjs'), 'init'], { cwd: repo, env, encoding: 'utf8' });
+    assert.equal(i.status, 0, `init: ${i.stderr}`);
+    const p = readFileSync(join(repo, '.team/PROTOCOL.md'), 'utf8');
+    assert.ok(p.includes(join(share, 'current/ts/dist/squad-ts.mjs')), 'the protocol names <share>/current');
+    assert.ok(!p.includes(join(rel, 'ts/dist')), 'and not the release folder itself');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

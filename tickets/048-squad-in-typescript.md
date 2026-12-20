@@ -250,8 +250,9 @@ After 048e, the whole `typescript` branch (048a to 048e, +16,242 lines) had one 
 one for each part (the core; the moves; the watch, hooks and heavy; the commands, install and CI), and one GPT reviewer
 on all of it. 35 findings, 7 major. Each fix has a test that fails without it, except where noted.
 - Major:
-  - squad-ts run through a symbolic link (as `install.sh --link` puts it) found no templates or presets: one
-    `squadHome`, from the program's real path, as bash's.
+  - squad-ts run through a symbolic link found no templates or presets: one `squadHome`, from the program's real path,
+    as bash's; in a release folder it names `<share>/current`, as bash does (a second review found the real path
+    alone would give away the release's own folder).
   - `install.sh` did not install `squad-ts` (in this ticket's scope): it now builds `ts/` and writes `squad-ts`, a
     launcher that runs the bundle with the real path of the node that built it; no Node 24: bash's squad alone, said.
   - `tokens` and `report` ended with V8's "invalid array length" on a session file over 128 MiB (real ones: 150-170 MB).

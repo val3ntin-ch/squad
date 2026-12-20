@@ -105,7 +105,8 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   const pend = `${t.teamDir}/seats/${seat}.pending`;
   // the call that started this waiter writes its request file, and only it: one file a waiter (it is there in microseconds)
   let own: string | undefined;
-  for (let k = 0; k < 50 && (own = entries(pend).find((n) => n.endsWith(`-${me}-${task}`))) === undefined; k++) sleep(0.2);
+  // the newest with my number: an older one is of a stopped waiter whose number this one got again
+  for (let k = 0; k < 50 && (own = entries(pend).filter((n) => n.endsWith(`-${me}-${task}`)).at(-1)) === undefined; k++) sleep(0.2);
   if (own === undefined) { process.stdout.write(B(`squad: no request file of this waiter (${me}) in ${pend}: nothing waits.\n`)); return 1; }
   let mine = `${pend}/${own}`;
   const lockd = `${t.teamDir}/seats/${seat}.dispatching`;
