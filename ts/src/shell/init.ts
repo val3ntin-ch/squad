@@ -21,7 +21,7 @@ const cat = (f: string): string | undefined => { try { return readFileSync(B(f))
 const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); } catch { return false; } };
 const fail = (o: Out, message: string): Die => new Die({ message, code: 1, out: o.text });
 
-export const presetsDir = (self: readonly string[]): string => envL('SQUAD_PRESETS') ?? `${squadHome(self)}/presets`;
+export const presetsDir = (self: readonly string[]): string => envL('SQUAD_PRESETS') ?? `${squadHome()}/presets`;
 export const userConf = (): string => `${envL('XDG_CONFIG_HOME') || `${envL('HOME')}/.config`}/squad/team.conf`;
 
 function presetPath(o: Out, self: readonly string[], name: string): string {
@@ -101,7 +101,7 @@ function copyIfMissing(o: Out, repo: string, src: string, dst: string): void {
 const SP = /^[ \t\n\v\f\r]*plan([ \t\n\v\f\r]|$)/;
 export function init(o: Out, repo: string, args: readonly string[], self: readonly string[], owner: () => string): void {
   const preset = presetFlag(o, args);
-  const teamDir = `${repo}/.team`, tpl = `${squadHome(self)}/templates`, uc = userConf();
+  const teamDir = `${repo}/.team`, tpl = `${squadHome()}/templates`, uc = userConf();
   const src = preset !== '' ? presetPath(o, self, preset) : isFile(uc) ? uc : presetPath(o, self, 'default');
   markNew(o, teamDir, owner);
   for (const d of ['roles', 'reports', 'tasks']) mkdirSync(B(`${teamDir}/${d}`), { recursive: true });

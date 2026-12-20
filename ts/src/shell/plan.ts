@@ -10,7 +10,7 @@ import { allToOs, toOs, envL } from './bytes.ts';
 import { Die } from './die.ts';
 import { transactSync } from './ledger.ts';
 import { leadLine } from './queue.ts';
-import { squadHome } from './records.ts';
+import { squadHome } from './render.ts';
 import { SEAT_NOW, seatMayTypeIO, seatSend, type Team } from './seat.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');

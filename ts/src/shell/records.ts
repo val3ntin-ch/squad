@@ -1,21 +1,19 @@
 // The owner's feedback and the decision record (ticket 048e), as bash's cmd_feedback and cmd_decisions.
 import { Effect } from 'effect';
 import { copyFileSync, appendFileSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
 import { Die } from './die.ts';
 import { readLines, transactSync } from './ledger.ts';
 import { mutex } from './mutex.ts';
 import { leadLine } from './queue.ts';
 import { SEAT_NOW, type Team } from './seat.ts';
-import { envL, utf8Locale } from './bytes.ts';
+import { utf8Locale } from './bytes.ts';
+import { squadHome } from './render.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const readOr = (p: string): string | undefined => { try { return readFileSync(B(p)).toString('latin1'); } catch { return undefined; } };
 const isFile = (p: string): boolean => { try { return statSync(B(p)).isFile(); } catch { return false; } };
 const fail = (message: string, out = '') => Effect.fail(new Die({ message, code: 1, out }));
 const log = (t: Team, seat: string, event: string, detail: string): void => { transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat, task: '-', event, detail }] })); };
-// squad's own folder (bash's SQUAD_HOME): templates/ is there
-export const squadHome = (): string => envL('SQUAD_HOME') ?? Buffer.from(resolve(dirname(process.argv[1] ?? '.'), '../..'), 'utf8').toString('latin1');
 const DOT = Buffer.from('·', 'utf8').toString('latin1');
 const stamp = (): string => { const d = new Date(), p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 

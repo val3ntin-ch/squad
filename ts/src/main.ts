@@ -22,7 +22,7 @@ import { watch } from './shell/loop.ts';
 import { Out, startSeatCmd } from './shell/up.ts';
 import { config, init, newProject, presets, renderCmd, updateConfCmd, userConf, writeRoster } from './shell/init.ts';
 import { brief, clean, down, requireHerdr, timed, up } from './shell/team.ts';
-import { renderTeamFiles, squadHome } from './shell/render.ts';
+import { renderTeamFiles, selfScript, squadHome } from './shell/render.ts';
 import { ownerFilter } from './core/render.ts';
 import { machineId } from './shell/mutex.ts';
 import { doctor, permissions, uiSetup } from './shell/machine.ts';
@@ -157,7 +157,7 @@ const state = (args: readonly string[]) => Effect.gen(function* () {
 });
 
 // how this program runs itself again (the queue's waiter, a queued delivery, a deferred contract)
-const self = [L(process.execPath), L(process.argv[1]!)]; // as the shell holds text: toOs where it starts a process
+const self = [L(process.execPath), selfScript()]; // as the shell holds text: toOs where it starts a process
 
 const team = Effect.gen(function* () {
   const repo = yield* findRepo;
@@ -223,7 +223,7 @@ const program = (argv: readonly string[]) => {
   if (cmd === 'upgrade') return Effect.gen(function* () {
     if (rest.length > 1) return yield* die('usage: squad upgrade [<tag>]');
     if ((process.env.TEAM_ROLE ?? '') !== '') return yield* die('only the owner changes the squad that runs (an agent\'s pane cannot).');
-    return yield* die(`this squad is a checkout, not a release. Install one first: ${squadHome(self)}/install.sh`);
+    return yield* die(`this squad is a checkout, not a release. Install one first: ${squadHome()}/install.sh`);
   });
   if (cmd === '_load') return Effect.gen(function* () { yield* team; return ''; });
   if (cmd === 'start-seat') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* startSeatCmd(t, repo, rest, self); });
@@ -260,7 +260,7 @@ const program = (argv: readonly string[]) => {
   if (cmd === 'metrics') return Effect.gen(function* () { // bash's python program, as bash runs it
     const { repo, t } = yield* team;
     if (spawnSync('sh', ['-c', 'command -v python3'], { stdio: 'ignore' }).status !== 0) return yield* die('squad metrics needs python3.');
-    const home = resolve(dirname(process.argv[1]!), '../..');
+    const home = toOs(squadHome());
     const r = spawnSync('python3', ['-I', `${home}/bin/squad-metrics.py`, ...rest.map((a) => Buffer.from(a, 'latin1').toString())], { stdio: 'inherit',
       env: { ...process.env, TEAM_DIR: toOs(t.teamDir), REPO: toOs(repo), SQUAD_HOME: home, SQUAD_SEATS: t.conf.seats.map((s) => ` ${s.name}=${s.role}=${s.kind}`).join('') } });
     return r.status === 0 ? '' : yield* Effect.fail(new Die({ message: '', code: r.status ?? 1 }));

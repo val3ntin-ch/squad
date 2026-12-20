@@ -47,3 +47,25 @@ test('squad-ts under a non-ASCII install path: presets, init, feedback', () => {
     assert.ok(calls().slice(before).some((l) => l !== 'workspace list'), `squad-ts up called herdr from the detached shell: ${up} / herdr: ${readFileSync(join(root, 'herdr.log'), 'utf8')}`);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// install.sh --link puts a symbolic link on PATH: squad-ts follows it to its folder, as bash does
+test('squad-ts run through a symbolic link finds its presets and templates', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'sqts-link-')));
+  try {
+    const home = join(root, 'share'), prog = join(home, 'ts/dist/squad-ts.mjs'), link = join(root, 'bin/squad-ts');
+    mkdirSync(join(home, 'ts/dist'), { recursive: true }); mkdirSync(join(root, 'bin'));
+    copyFileSync(join(SRC, 'ts/dist/squad-ts.mjs'), prog);
+    for (const d of ['templates', 'presets']) symlinkSync(join(SRC, d), join(home, d));
+    symlinkSync(prog, link);
+    const repo = join(root, 'repo'); mkdirSync(join(root, 'h'));
+    spawnSync('git', ['init', '-q', repo]);
+    const env = { ...process.env, LC_ALL: 'C', HOME: join(root, 'h'), XDG_CONFIG_HOME: '' };
+    delete (env as Record<string, unknown>).SQUAD_HOME; delete (env as Record<string, unknown>).SQUAD_PRESETS;
+    const run = (...a: string[]) => spawnSync(process.execPath, [link, ...a], { cwd: repo, env, encoding: 'utf8' });
+    const p = run('presets');
+    assert.equal(p.status, 0, p.stderr); assert.match(p.stdout, /default/, 'the presets are listed');
+    const i = run('init');
+    assert.equal(i.status, 0, `init: ${i.stderr}`);
+    assert.ok(readFileSync(join(repo, '.team/PROTOCOL.md'), 'utf8').includes(prog), 'the protocol names the real path, as bash names $SQUAD_HOME/bin/squad');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
