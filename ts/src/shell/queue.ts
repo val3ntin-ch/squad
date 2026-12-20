@@ -72,8 +72,10 @@ export const dispatchQueue = (t: Team, repo: string, q: QueueAsk, self: readonly
   let fd: number | undefined;
   try { fd = openSync(B(log), 'a'); } catch { /* no waiter */ }
   if (fd !== undefined) {
-    spawn(toOs(self[0]!), [...allToOs(self.slice(1)), ...allToOs(['_queue', q.seat, q.task, from, String(since), String(contract), ...q.args])], { stdio: ['ignore', fd, fd] }).unref(); // in the caller's process group, as bash's ( ... ) & disown
-    closeSync(fd);
+    const c = spawn(toOs(self[0]!), [...allToOs(self.slice(1)), ...allToOs(['_queue', q.seat, q.task, from, String(since), String(contract), ...q.args])], { stdio: ['ignore', fd, fd] }); // in the caller's process group, as bash's ( ... ) & disown
+    c.unref(); closeSync(fd);
+    // the request, written now (bash's subshell writes it at once): the waiter takes it as its own by its number
+    if (c.pid !== undefined) { try { writeRequest(t, q.seat, q.task, c.pid, from, q.args); } catch { /* the waiter writes it */ } }
   }
   const shown = log.startsWith(`${repo}/`) ? log.slice(repo.length + 1) : log;
   if (q.why === 'dialog') return `${q.seat} shows a dialog or a question: ${q.task} waits and is sent when it is answered (queued; log: ${shown}).\n`;
@@ -85,17 +87,24 @@ export const dispatchQueue = (t: Team, repo: string, q: QueueAsk, self: readonly
 export const refused = (why: string, runs: boolean) =>
   process.env.SQUAD_DISPATCH_QUEUED === '1' && runs ? Effect.fail(new Die({ message: '', code: 75 })) : die(why);
 
+// a waiter's request file, <rank><time in ns>-<waiter's pid>-<task>, NUL-separated: after a restart the lead is told
+// (report_lost_requests). A candidate goes before task tests and contracts (ticket 047a).
+function writeRequest(t: Team, seat: string, task: string, pid: number, asked: string, args: readonly string[]): string {
+  const rank = task.startsWith('CANDIDATE-') ? '0' : '2';
+  const ns = (BigInt(Date.now()) * 1_000_000n + process.hrtime.bigint() % 1_000_000n).toString().slice(0, 19);
+  const f = `${t.teamDir}/seats/${seat}.pending/${rank}${ns}-${pid}-${task}`;
+  writeFileSync(B(f), B([`squad-request ${asked}`, ...args].map((a) => `${a}\0`).join('')));
+  return f;
+}
+
 // The waiter: squad-ts _queue <seat> <task> <asked> <since> <contract> <dispatch arguments...>
 export async function queueWaiter(t: Team, repo: string, argv: readonly string[], self: readonly string[]): Promise<number> {
   const [seat = '', task = '', asked = '', sinceS = '0', con = '0', ...args] = argv;
   const since = Number(sinceS), contract: 0 | 1 = con === '1' ? 1 : 0;
   const me = String(process.pid);
   const pend = `${t.teamDir}/seats/${seat}.pending`;
-  const rank = task.startsWith('CANDIDATE-') ? '0' : '2'; // a candidate goes before task tests and contracts (ticket 047a)
-  const ns = (BigInt(Date.now()) * 1_000_000n + process.hrtime.bigint() % 1_000_000n).toString().slice(0, 19);
-  let mine = `${pend}/${rank}${ns}-${me}-${task}`;
-  // the request, NUL-separated: after a restart the lead is told (report_lost_requests)
-  writeFileSync(B(mine), B([`squad-request ${asked}`, ...args].map((a) => `${a}\0`).join('')));
+  const own = entries(pend).find((n) => n.endsWith(`-${me}-${task}`)); // written by the call that started this waiter
+  let mine = own !== undefined ? `${pend}/${own}` : writeRequest(t, seat, task, process.pid, asked, args);
   const lockd = `${t.teamDir}/seats/${seat}.dispatching`;
   const linked = (): string | undefined => { try { return readlinkSync(B(lockd), { encoding: 'buffer' }).toString('latin1'); } catch { return undefined; } };
   // my file, found by my number: 'squad queue' moves it by renaming it. False: it is gone, or no longer names me
