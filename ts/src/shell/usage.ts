@@ -1,5 +1,5 @@
 // The usage files that bash's usage_claude and usage_codex read, as the JSON text that usageTag formats.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 
 const home = (): string => process.env.HOME ?? '';
 type J = Record<string, unknown>;
@@ -12,6 +12,31 @@ export function usageClaude(): string {
     const j = JSON.parse(readFileSync(f, 'utf8')) as J;
     return JSON.stringify({ p5: pick(j, 'p5'), r5: pick(j, 'r5'), p7: pick(j, 'p7'), r7: pick(j, 'r7') });
   } catch { return ''; }
+}
+
+// grep <mark> <file> | tail -1, read from the end in steps: a session file reaches hundreds of MB, and this runs each look
+export function lastLineWith(f: string, mark: string): string | undefined {
+  let fd: number;
+  try { fd = openSync(f, 'r'); } catch { return undefined; }
+  try {
+    const step = 1 << 20, m = Buffer.from(mark);
+    let pos = fstatSync(fd).size, tail = Buffer.alloc(0);
+    while (pos > 0) {
+      const n = Math.min(step, pos); pos -= n;
+      const b = Buffer.alloc(n); readSync(fd, b, 0, n, pos);
+      tail = Buffer.concat([b, tail]);
+      let end = tail.length; // the lines after the first newline are whole; the first is whole only at the file's start
+      for (let i = tail.lastIndexOf(10, end - 1); ; i = tail.lastIndexOf(10, end - 1)) {
+        if (i < 0 && pos > 0) break;
+        const line = tail.subarray(i + 1, end);
+        if (line.includes(m)) return line.toString('utf8');
+        if (i < 0) break;
+        end = i;
+      }
+      tail = tail.subarray(0, end);
+    }
+    return undefined;
+  } catch { return undefined; } finally { closeSync(fd); }
 }
 
 // usage_codex: the rate limits in the newest Codex session file of the last 7 days
@@ -33,9 +58,7 @@ export function usageCodex(): string {
   };
   walk(dir);
   if (best === undefined) return '';
-  let text: string;
-  try { text = readFileSync(best.f, 'utf8'); } catch { return ''; } // unreadable, or gone meanwhile: no usage
-  const last = text.split('\n').filter((l) => l.includes('"rate_limits"')).at(-1);
+  const last = lastLineWith(best.f, '"rate_limits"'); // unreadable, or gone meanwhile: no usage
   if (last === undefined) return '';
   let rl: J | undefined;
   const find = (v: unknown): void => { // jq's `..`: the value, then its children, in order
