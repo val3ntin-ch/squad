@@ -97,7 +97,7 @@ export async function timed(args: readonly string[]): Promise<number> {
   const groupAlive = (): boolean => { try { process.kill(-c.pid!, 0); return true; } catch { return false; } };
   const stopGroup = async (): Promise<void> => { // TERM, a grace, then KILL: a child that ignored TERM ends too
     kill('SIGTERM');
-    for (let k = 0; groupAlive() && k < Number(process.env.SQUAD_STOP_GRACE ?? 10); k++) await new Promise((r) => setTimeout(r, 1000));
+    for (let k = 0; groupAlive() && k < Number(process.env.SQUAD_STOP_GRACE || 10); k++) await new Promise((r) => setTimeout(r, 1000));
     if (groupAlive()) kill('SIGKILL');
   };
   const t1 = setTimeout(() => { stopped = true; kill('SIGTERM'); }, Number(secs) * 1000);

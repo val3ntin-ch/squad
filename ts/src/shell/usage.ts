@@ -7,7 +7,7 @@ const pick = (j: J | undefined, ...ks: string[]): unknown => ks.reduce<unknown>(
 
 // usage_claude: {p5, r5, p7, r7} of the statusline's cache
 export function usageClaude(): string {
-  const f = `${process.env.XDG_CACHE_HOME ?? `${home()}/.cache`}/squad/claude-usage.json`;
+  const f = `${process.env.XDG_CACHE_HOME || `${home()}/.cache`}/squad/claude-usage.json`;
   try {
     const j = JSON.parse(readFileSync(f, 'utf8')) as J;
     return JSON.stringify({ p5: pick(j, 'p5'), r5: pick(j, 'r5'), p7: pick(j, 'p7'), r7: pick(j, 'r7') });
@@ -16,7 +16,7 @@ export function usageClaude(): string {
 
 // usage_codex: the rate limits in the newest Codex session file of the last 7 days
 export function usageCodex(): string {
-  const dir = `${process.env.CODEX_HOME ?? `${home()}/.codex`}/sessions`;
+  const dir = `${process.env.CODEX_HOME || `${home()}/.codex`}/sessions`;
   const week = Date.now() - 7 * 86400_000;
   let best: { f: string; m: number } | undefined;
   const walk = (d: string): void => {

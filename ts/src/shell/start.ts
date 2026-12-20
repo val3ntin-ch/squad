@@ -65,7 +65,7 @@ function writeLocalHooks(t: Team, p: Paths, dir: string, self: readonly string[]
 const UUID = /^[A-Za-z0-9-]+$/;
 const hasUser = (f: string): boolean => { try { return readFileSync(B(f)).toString('latin1').includes('"type":"user"'); } catch { return true; } }; // unreadable: try it
 function transcripts(id: string): string[] {
-  const root = `${envL('CLAUDE_CONFIG_DIR') ?? `${envL('HOME')}/.claude`}/projects`;
+  const root = `${envL('CLAUDE_CONFIG_DIR') || `${envL('HOME')}/.claude`}/projects`;
   let ds: string[] = [];
   try { ds = readdirSync(B(root), { encoding: 'buffer' }).map((b) => b.toString('latin1')).sort(); } catch { return []; }
   return ds.map((d) => `${root}/${d}/${id}.jsonl`).filter((f) => { try { return statSync(B(f)).isFile(); } catch { return false; } });
@@ -92,7 +92,7 @@ export function seatResumeId(t: Team, s: Seat): string {
   if (s.kind === 'codex') {
     const id = cat(`${seats}.session`)?.replace(/\n+$/, '');
     if (id === undefined || !UUID.test(id)) return '';
-    const r = spawnSync('find', allToOs([`${envL('CODEX_HOME') ?? `${envL('HOME')}/.codex`}/sessions`, '-name', `rollout-*${id}*.jsonl`, '-print']), { encoding: 'latin1' });
+    const r = spawnSync('find', allToOs([`${envL('CODEX_HOME') || `${envL('HOME')}/.codex`}/sessions`, '-name', `rollout-*${id}*.jsonl`, '-print']), { encoding: 'latin1' });
     return (r.stdout ?? '') !== '' ? id : '';
   }
   return '';

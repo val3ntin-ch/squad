@@ -61,7 +61,7 @@ const onPath = (cmd: string): boolean => spawnSync('sh', ['-c', 'command -v "$1"
 // gh_limited: gh in its own process group, in the repository, for at most SQUAD_GH_LIMIT s. ok: its output; else the
 // first line of its error, or "no answer in N s"
 function ghLimited(repo: string, gh: string, args: readonly string[]): { ok: boolean; out: string } {
-  const limit = Number(process.env.SQUAD_GH_LIMIT ?? '30');
+  const limit = Number(process.env.SQUAD_GH_LIMIT || '30');
   // run_in_group: perl makes the group (macOS has no setsid); without perl, no group
   const group = onPath('perl') ? ['perl', '-e', 'setpgrp(0, 0) or die "setpgrp: $!\\n"; exec { $ARGV[0] } @ARGV or die "squad heavy: cannot run $ARGV[0]: $!\\n"', '--'] : [];
   const argv = [...group, toOs(gh), ...allToOs(args)];
@@ -78,7 +78,7 @@ function ghLimited(repo: string, gh: string, args: readonly string[]): { ok: boo
 // A run is on record once: one event, one line for the lead and one notification
 export function nightly(t: Team, say: (line: string) => void = () => {}): void {
   const wf = setting(t, 'nightly_workflow', '');
-  const gh = process.env.SQUAD_GH ?? 'gh';
+  const gh = process.env.SQUAD_GH || 'gh';
   const repo = dirname(t.teamDir);
   if (wf === '') { say(`squad nightly: no workflow is set. Name the workflow that runs the full suite at night: nightly_workflow <file name> in ${t.teamDir}/team.conf.`); return; }
   if (!onPath(gh)) { say("squad nightly: gh (the GitHub CLI) is not installed; the night's result is not read."); return; }
@@ -113,9 +113,9 @@ export function nightly(t: Team, say: (line: string) => void = () => {}): void {
 export function nightlyTick(t: Team): void {
   const f = `${t.teamDir}/observer/.nightly-asked`;
   const now = nowS();
-  const gh = process.env.SQUAD_GH ?? 'gh';
+  const gh = process.env.SQUAD_GH || 'gh';
   if (setting(t, 'nightly_workflow', '') === '' || !onPath(gh)) return;
-  if (now - numIn(read(f)) < Number(process.env.SQUAD_NIGHTLY_POLL ?? '600')) return;
+  if (now - numIn(read(f)) < Number(process.env.SQUAD_NIGHTLY_POLL || '600')) return;
   mkdirSync(bytes(`${t.teamDir}/observer`), { recursive: true });
   put(f, String(now));
   try { nightly(t); } catch { /* as bash: ( cmd_nightly ) || true */ }
@@ -150,7 +150,7 @@ export function observeTick(t: Team): void {
   let due = observeDue({ last, prevMarks: cat(`${dir}/.last-marks`, '0'), lastWork: cat(`${dir}/.last-work`, '-') }, marks, work, now, minutes);
   if (due === '') return;
   const pass = Number(cat(`${dir}/.pass`, '0')) + 1;
-  const wait = Number(process.env.SQUAD_MODEL_WAIT ?? '2');
+  const wait = Number(process.env.SQUAD_MODEL_WAIT || '2');
   const deepModel = setting(t, 'observer_deep_model', '');
   if (existsSync(bytes(`${dir}/.deep`))) { // back to the seat's own model after a deep pass
     seatSend(t, 'command', name, `/model ${seatModelArg(seat.args)}`);

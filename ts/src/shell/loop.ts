@@ -58,7 +58,7 @@ export const watch = (t: Team, repo: string, args: readonly string[], self: read
   // a new strip (squad up, a herdr restart): send herdr everything again; one check leaves the running strip's folder
   if (!observe && !once) rmSync(B(`${t.teamDir}/observer/.ui`), { recursive: true, force: true });
   if (!once) quiet(() => repairMerges(t, repo)); // at start: what a watch that died left
-  const poll = Number(process.env.SQUAD_WATCH_POLL ?? 20);
+  const poll = Number(process.env.SQUAD_WATCH_POLL || 20);
   for (;;) {
     process.stdout.write(B(watchTick(t, repo, observe, self)));
     if (once) return '';

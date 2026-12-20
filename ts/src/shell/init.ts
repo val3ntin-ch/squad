@@ -21,7 +21,7 @@ const cat = (f: string): string | undefined => { try { return readFileSync(B(f))
 const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); } catch { return false; } };
 const fail = (o: Out, message: string): Die => new Die({ message, code: 1, out: o.text });
 
-export const presetsDir = (self: readonly string[]): string => envL('SQUAD_PRESETS') ?? `${squadHome()}/presets`;
+export const presetsDir = (self: readonly string[]): string => envL('SQUAD_PRESETS') || `${squadHome()}/presets`;
 export const userConf = (): string => `${envL('XDG_CONFIG_HOME') || `${envL('HOME')}/.config`}/squad/team.conf`;
 
 function presetPath(o: Out, self: readonly string[], name: string): string {

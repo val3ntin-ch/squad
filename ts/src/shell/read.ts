@@ -18,7 +18,7 @@ const bytes = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 const json = (s: string): unknown => { try { return JSON.parse(utf8(s)); } catch { return undefined; } };
 const get = (o: unknown, ...ks: string[]): unknown => ks.reduce<unknown>((v, k) => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>)[k] : undefined), o);
 const jqr = (v: unknown): string => (v === undefined || v === null ? 'null' : typeof v === 'string' ? bytes(v) : bytes(JSON.stringify(v))); // jq -r
-export const claudeUsageFile = (): string => `${envL('XDG_CACHE_HOME') ?? `${envL('HOME')}/.cache`}/squad/claude-usage.json`;
+export const claudeUsageFile = (): string => `${envL('XDG_CACHE_HOME') || `${envL('HOME')}/.cache`}/squad/claude-usage.json`;
 
 // squad status: the seats, the spec's status, the status table of TASKS.md, and herdr's state of each seat
 export function status(repo: string, teamDir: string, conf: Conf): string {

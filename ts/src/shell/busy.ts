@@ -25,7 +25,7 @@ const first2 = (p: string): [string, string] => {
 // a folder's entries as bash's "$d"/* gives them: sorted, no dot files
 export const entries = (dir: string): string[] => { try { return readdirSync(B(dir), { encoding: 'buffer' }).map((b) => b.toString('latin1')).filter((n) => !n.startsWith('.')).sort(); } catch { return []; } };
 
-export const heavyDir = (): string => envL('SQUAD_HEAVY_DIR') ?? `${envL('XDG_CACHE_HOME') ?? `${envL('HOME')}/.cache`}/squad/heavy`;
+export const heavyDir = (): string => envL('SQUAD_HEAVY_DIR') || `${envL('XDG_CACHE_HOME') || `${envL('HOME')}/.cache`}/squad/heavy`;
 
 // '' when free; else BUSY_WHY: what keeps it busy
 export function seatBusy(t: Team, repo: string, seat: string): string {

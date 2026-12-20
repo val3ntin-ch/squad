@@ -39,7 +39,7 @@ const pidAlive = (pid: number): boolean => { try { process.kill(pid, 0); return 
 const signal = (pid: number, sig: NodeJS.Signals): void => { try { process.kill(pid, sig); } catch { /* gone */ } };
 const children = (pid: number): number[] => (spawnSync('pgrep', ['-P', String(pid)], { encoding: 'latin1' }).stdout ?? '').split('\n').filter((x) => x !== '').map(Number);
 const killTree = (pid: number, sig: NodeJS.Signals): void => { for (const c of children(pid)) killTree(c, sig); signal(pid, sig); };
-const grace = (): number => Number(process.env.SQUAD_STOP_GRACE ?? 10);
+const grace = (): number => Number(process.env.SQUAD_STOP_GRACE || 10);
 
 // stop_tree: the run's group (and any child that left it): TERM, up to the grace, then KILL
 async function stopTree(pid: number): Promise<void> {
@@ -157,7 +157,7 @@ export class Heavy {
     let finished: number | undefined;
     void done.then((c) => { finished = c; });
     let last = nowS(), tick = 0, prev = '';
-    const tickMs = Number(process.env.SQUAD_WATCH_TICK ?? 1) * 1000;
+    const tickMs = Number(process.env.SQUAD_WATCH_TICK || 1) * 1000;
     while (finished === undefined && this.cpid !== 0 && pidAlive(this.cpid)) {
       await sleepMs(tickMs);
       if (this.stream()) last = nowS();
@@ -240,7 +240,7 @@ export class Heavy {
     if (limitOpt !== '') minutes = Number(limitOpt);
     if (crec === '') runDir = realL('.');
     let snapName = '';
-    const limit = Number(process.env.SQUAD_HEAVY_LIMIT_SECONDS ?? minutes * 60);
+    const limit = Number(process.env.SQUAD_HEAVY_LIMIT_SECONDS || minutes * 60);
     const nsteps = batch === '' ? 1 : batchv.length;
     const flake = this.setting('flake_rerun', '1') === '1';
     let budget = limit * nsteps; if (batch !== '' && flake) budget *= 2;
@@ -253,7 +253,7 @@ export class Heavy {
     writeFileSync(B(this.me), '');
     this.val = `${seat}@${base}:${process.pid}:${nowS()}:${budget}`;
     let waited = false;
-    const poll = Number(process.env.SQUAD_HEAVY_POLL ?? 5);
+    const poll = Number(process.env.SQUAD_HEAVY_POLL || 5);
     for (;;) {
       await this.clearStale();
       if (!existsSync(B(this.me))) { this.me = ''; die('your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again.'); }
@@ -291,7 +291,7 @@ export class Heavy {
       for (const f of entries(ldir)) if (/^step-.*\.log$/.test(f)) rm(`${ldir}/${f}`);
       rm(`${ldir}/receipt`);
     }
-    const silent = Number(process.env.SQUAD_SILENT_SECONDS ?? Number(this.setting('heavy_silent_minutes', '5')) * 60);
+    const silent = Number(process.env.SQUAD_SILENT_SECONDS || Number(this.setting('heavy_silent_minutes', '5')) * 60);
     let cur = cmdv;
     for (;;) {
       if (this.cancelled) await new Promise<never>(() => {}); // the signal's exit ends the process

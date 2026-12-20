@@ -25,7 +25,7 @@ const bytes = (s: string): string => Buffer.from(s, 'utf8').toString('latin1'); 
 // token_files: the session's files (Claude: with its subagents' files)
 function tokenFiles(kind: string, id: string): string[] {
   if (kind === 'claude') {
-    const p = `${envL('CLAUDE_CONFIG_DIR') ?? `${home()}/.claude`}/projects`;
+    const p = `${envL('CLAUDE_CONFIG_DIR') || `${home()}/.claude`}/projects`;
     const out: string[] = [];
     for (const d of names(p)) {
       if (isFile(`${p}/${d}/${id}.jsonl`)) out.push(`${p}/${d}/${id}.jsonl`);
@@ -34,7 +34,7 @@ function tokenFiles(kind: string, id: string): string[] {
     return out.sort();
   }
   if (kind === 'codex') {
-    const r = spawnSync('find', allToOs([`${envL('CODEX_HOME') ?? `${home()}/.codex`}/sessions`, '-name', `rollout-*${id}*.jsonl`, '-print']), { encoding: 'latin1', stdio: ['ignore', 'pipe', 'ignore'] });
+    const r = spawnSync('find', allToOs([`${envL('CODEX_HOME') || `${home()}/.codex`}/sessions`, '-name', `rollout-*${id}*.jsonl`, '-print']), { encoding: 'latin1', stdio: ['ignore', 'pipe', 'ignore'] });
     return (r.stdout ?? '').split('\n').filter((x) => x !== '');
   }
   return [];

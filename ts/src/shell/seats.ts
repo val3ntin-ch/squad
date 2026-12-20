@@ -118,7 +118,7 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
   appendFileSync(B(f), `${now}\n`);
   if (st !== 'off') { // the agent runs: end it at its own prompt, then start it again in the same pane
     seatSend(t, 'command', name, kind === 'codex' ? '/quit' : '/exit');
-    if (!waitForState(t, name, Number(process.env.SQUAD_EXIT_WAIT ?? 20), ['off'])) { seatLogEvent(t, name, task || '-', 'SEAT_RESTART_FAILED', `it did not exit: ${why}`); return false; }
+    if (!waitForState(t, name, Number(process.env.SQUAD_EXIT_WAIT || 20), ['off'])) { seatLogEvent(t, name, task || '-', 'SEAT_RESTART_FAILED', `it did not exit: ${why}`); return false; }
   }
   const seat = t.conf.seats.find((x) => x.name === name)!;
   const r = startSeat(t, paths(repo), seat, pane, self);

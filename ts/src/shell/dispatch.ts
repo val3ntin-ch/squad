@@ -33,8 +33,8 @@ const exit = (code: number) => Effect.fail(new Die({ message: '', code }));
 export const dispatch = (t: Team, repo: string, argv: readonly string[], self: readonly string[]) => Effect.gen(function* () {
   const conf = t.conf, teamDir = t.teamDir, lead = conf.lead;
   const setting = (k: string, d: string): string => conf.settings.get(k) ?? d;
-  const DISPATCH_WAIT = Number(process.env.SQUAD_DISPATCH_WAIT ?? 60);
-  const MODEL_WAIT = Number(process.env.SQUAD_MODEL_WAIT ?? 2);
+  const DISPATCH_WAIT = Number(process.env.SQUAD_DISPATCH_WAIT || 60);
+  const MODEL_WAIT = Number(process.env.SQUAD_MODEL_WAIT || 2);
   const queued = process.env.SQUAD_DISPATCH_QUEUED === '1';
   const [seat = '', task = ''] = argv;
   // a queued delivery runs without --reassign: the move is logged once, when this call is accepted
