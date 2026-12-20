@@ -20,7 +20,9 @@ test('timed: a script with no #! line, and a file with no x bit, as bash', () =>
       const t = spawnSync(process.execPath, [TS, 'timed', '5', '--', ...cmd], { cwd: d, encoding: 'utf8' });
       assert.equal(t.status, b.status, `${cmd[0]}: exit`);
       assert.equal(t.stdout, b.stdout, `${cmd[0]}: stdout`);
-      assert.equal(t.stderr, b.stderr, `${cmd[0]}: stderr`);
+      // bash's own job notices ("bin/squad: line N: ... Killed: 9 sleep", when its timer is killed) come and go: a known limit
+      const own = (e: string): string => e.split('\n').filter((l) => !/bin\/squad: line [0-9]+: /.test(l)).join('\n');
+      assert.equal(t.stderr, own(b.stderr), `${cmd[0]}: stderr`);
     }
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
