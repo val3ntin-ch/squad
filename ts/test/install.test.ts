@@ -1,0 +1,45 @@
+// install.sh installs squad-ts next to bash's squad (ticket 048 scope; review of the typescript branch): a launcher that
+// runs the built bundle with the node it was built with, under a path with a quote and a space.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const SRC = resolve(import.meta.dirname, '../..');
+
+test('install.sh --link: squad-ts runs the checkout\'s bundle, by the node that built it', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'sqts-install-')));
+  try {
+    const co = join(root, "o'neil checkout"), bin = join(root, 'bin');
+    mkdirSync(join(co, 'bin'), { recursive: true }); mkdirSync(join(co, 'ts/node_modules'), { recursive: true }); // installed already: no npm ci
+    copyFileSync(join(SRC, 'install.sh'), join(co, 'install.sh'));
+    writeFileSync(join(co, 'bin/squad'), '#!/bin/sh\n');
+    // a stand-in build: the bundle prints its arguments
+    writeFileSync(join(co, 'ts/package.json'), JSON.stringify({ scripts: { build: `mkdir -p dist && printf '%s\\n' 'console.log(JSON.stringify(process.argv.slice(2)))' >dist/squad-ts.mjs` } }));
+    const r = spawnSync('bash', [join(co, 'install.sh'), '--link'], { env: { ...process.env, SQUAD_BIN_DIR: bin, HOME: root }, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const launcher = readFileSync(join(bin, 'squad-ts'), 'utf8');
+    assert.ok(launcher.includes(realpathSync(process.execPath).replace(/'/g, "'\\''")), `the real node path is recorded: ${launcher}`);
+    const s = spawnSync(join(bin, 'squad-ts'), ['a b', "c'd"], { encoding: 'utf8' });
+    assert.equal(s.status, 0, s.stderr);
+    assert.equal(s.stdout, `${JSON.stringify(['a b', "c'd"])}\n`, 'the arguments reach the bundle whole');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('install.sh --link with no node of 24 or newer: squad is installed, squad-ts is not, and it says so', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'sqts-install-')));
+  try {
+    const co = join(root, 'co'), bin = join(root, 'bin'), fake = join(root, 'fake');
+    mkdirSync(join(co, 'bin'), { recursive: true }); mkdirSync(join(co, 'ts'), { recursive: true }); mkdirSync(fake);
+    copyFileSync(join(SRC, 'install.sh'), join(co, 'install.sh'));
+    writeFileSync(join(co, 'bin/squad'), '#!/bin/sh\n'); writeFileSync(join(co, 'ts/package.json'), '{}');
+    writeFileSync(join(fake, 'node'), '#!/bin/sh\necho 18\n'); chmodSync(join(fake, 'node'), 0o755);
+    const r = spawnSync('bash', [join(co, 'install.sh'), '--link'], { env: { ...process.env, SQUAD_BIN_DIR: bin, HOME: root, PATH: `${fake}:/usr/bin:/bin` }, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /squad-ts is not installed: it needs Node 24/);
+    assert.ok(readFileSync(join(bin, 'squad'), 'utf8') !== undefined);
+    assert.throws(() => readFileSync(join(bin, 'squad-ts')));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
