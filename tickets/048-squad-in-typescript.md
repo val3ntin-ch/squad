@@ -266,7 +266,9 @@ on all of it. 35 findings, 7 major. Each fix has a test that fails without it, e
     intent with no task MERGE. Now: the intent stays open for the repair, only missing lines are written, the record
     is waited for and the lead told once.
   - A `.break` left by a killed cleaner blocked a lock for ever (bash too: ticket 051), and the watch's look lock with a
-    reused process number was never broken: a `.break` older than a minute goes, the look lock after 10 minutes.
+    reused process number was never broken: a `.break` is freed when the cleaner it names is gone, and the look lock
+    when its holder's process started after the claim (the final rules; the first fix used ages, see the second
+    review and CodeRabbit below).
   - The hooks' command put the install path in single quotes without escaping one in it, so a path could run a
     command at each hook (bash too: ticket 051).
 - Minor, as bash: an empty environment variable is unset (`${VAR:-default}`); the watch reads HOME and the heavy
@@ -302,7 +304,7 @@ on all of it. 35 findings, 7 major. Each fix has a test that fails without it, e
     repository with no team says no workspace is open;
   - `timed` and `heavy` run a file with no `#!` line in sh and give perl's line and errno when a command cannot run;
   - `install.sh` removes a stale launcher, runs `npm ci` after a lockfile change, and says to run it again after a
-    change of Node (a release folder is no longer built at all: see the CodeRabbit item below);
+    change of Node (a release folder is no longer built at all: see the install item in the Major list);
 - CodeRabbit (PR 55), fixed, each with a test that fails without it unless noted: a waiter matches its request file
   by its number and its task apart (the waiter 123 of T-1 took the file of task T-123-T-1); a request file never
   written is logged (DISPATCH_LOST) and told to the lead; a cleaner's `.break` is freed only when its process is gone
