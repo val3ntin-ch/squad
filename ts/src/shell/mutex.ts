@@ -23,15 +23,21 @@ const create = (p: string, text: string): boolean => {
   try { const fd = openSync(B(p), 'wx'); try { writeSync(fd, B(text)); } finally { closeSync(fd); } return true; } catch { return false; }
 };
 
-// mutex_dead: the claim when it is left over, else undefined; a claim older than maxAgeMs is left over too
-function dead(p: string, maxAgeMs = Infinity): string | undefined {
+// seconds since a process started (ps's etime, [[dd-]hh:]mm:ss), or undefined
+function runSeconds(pid: string): number | undefined {
+  const m = /^\s*(?:([0-9]+)-)?(?:([0-9]+):)?([0-9]+):([0-9]+)\s*$/.exec(spawnSync('ps', ['-o', 'etime=', '-p', pid], { encoding: 'latin1' }).stdout ?? '');
+  return m ? ((Number(m[1] ?? 0) * 24 + Number(m[2] ?? 0)) * 60 + Number(m[3])) * 60 + Number(m[4]) : undefined;
+}
+
+// mutex_dead: the claim when it is left over, else undefined. reuse: a live process that started after the claim was
+// made is another one with the owner's number (squad-ts's own locks; bash's mutex has no such check)
+function dead(p: string, reuse = false): string | undefined {
   let c = '';
   try {
     if (statSync(B(p)).isDirectory()) {
       return Date.now() - statSync(B(p)).mtimeMs > 60_000 ? '.' : undefined;
     }
     c = readFileSync(B(p)).toString('latin1');
-    if (Date.now() - statSync(B(p)).mtimeMs > maxAgeMs) return `${c}.`;
   } catch { return undefined; }
   const [pid = '', machine = '', boot = ''] = c.trim().split(/[ \t\n]+/);
   if (/^[0-9]+$/.test(pid) && boot !== '') {
@@ -39,7 +45,14 @@ function dead(p: string, maxAgeMs = Infinity): string | undefined {
     if (machine !== myMachine) return undefined;
     const otherBoot = boot !== '-' && myBoot !== '-' && boot !== myBoot;
     if (!otherBoot) {
-      try { process.kill(Number(pid), 0); return undefined; } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') return undefined; }
+      let alive = true;
+      try { process.kill(Number(pid), 0); } catch (e) { alive = (e as NodeJS.ErrnoException).code !== 'ESRCH'; }
+      if (alive) {
+        if (!reuse) return undefined;
+        const run = runSeconds(pid);
+        let made = 0; try { made = statSync(B(p)).mtimeMs; } catch { return undefined; }
+        if (run === undefined || Date.now() - run * 1000 <= made + 2000) return undefined; // it ran before the claim: the owner
+      }
     }
   } else {
     try { if (Date.now() - statSync(B(p)).mtimeMs <= 60_000) return undefined; } catch { return undefined; }
@@ -47,18 +60,23 @@ function dead(p: string, maxAgeMs = Infinity): string | undefined {
   return `${c}.`;
 }
 
-// Takes the mutex at <p>: '' when held, else bash's message for die. A .break is held for a moment: one older than a
-// minute is from a cleaner that was killed, and is removed (bash waits for the owner to delete it: ticket 051).
-export function mutex(p: string, tries0?: number, maxAgeMs?: number): string {
+// the text of a claim, or undefined
+export const claimOf = (p: string): string | undefined => { try { return readFileSync(B(p)).toString('latin1'); } catch { return undefined; } };
+
+// Takes the mutex at <p>: '' when held, else bash's message for die. A .break names its cleaner and is held for a moment:
+// one older than a minute is from a cleaner that was killed, and is removed (bash waits for the owner to delete it:
+// ticket 051); a cleaner whose .break is no longer its own removes nothing.
+export function mutex(p: string, tries0?: number, reuse = false): string {
   const max = tries0 ?? (Number(process.env.SQUAD_MUTEX_TRIES ?? 600) || 600);
   const me = `${process.pid} ${machineId()} ${Math.floor(Math.random() * 32768)}${Math.floor(Math.random() * 32768)}\n`;
   for (let tries = 0; ; ) {
     if (create(p, me)) return '';
-    const d = dead(p, maxAgeMs);
-    if (d !== undefined && !create(`${p}.break`, '')) { try { if (Date.now() - statSync(B(`${p}.break`)).mtimeMs > 60_000) rmSync(B(`${p}.break`), { force: true }); } catch { /* gone */ } }
+    const d = dead(p, reuse);
+    if (d !== undefined && !create(`${p}.break`, me)) { try { if (Date.now() - statSync(B(`${p}.break`)).mtimeMs > 60_000) rmSync(B(`${p}.break`), { force: true }); } catch { /* gone */ } }
     else if (d !== undefined) {
-      if (dead(p, maxAgeMs) === d) { try { rmdirSync(B(p)); } catch { try { rmSync(B(p), { force: true }); } catch { /* as bash: || true */ } } }
-      try { rmSync(B(`${p}.break`), { force: true }); } catch { /* gone */ }
+      const mine = (): boolean => claimOf(`${p}.break`) === me;
+      if (mine() && dead(p, reuse) === d) { try { rmdirSync(B(p)); } catch { try { rmSync(B(p), { force: true }); } catch { /* as bash: || true */ } } }
+      if (mine()) { try { rmSync(B(`${p}.break`), { force: true }); } catch { /* gone */ } }
     }
     tries++;
     if (tries >= max) {

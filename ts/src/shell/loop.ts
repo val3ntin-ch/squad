@@ -9,7 +9,7 @@ import { parseConf } from '../core/conf.ts';
 import { watchOnce } from './look.ts';
 import { agentList } from './herdr.ts';
 import { repairMerges } from './merge.ts';
-import { mutex } from './mutex.ts';
+import { claimOf, mutex } from './mutex.ts';
 import type { Team } from './seat.ts';
 import { seatsTick } from './seats.ts';
 import { intentsTick, leadLinesTick, noticesTick } from './watch.ts';
@@ -26,11 +26,11 @@ const sum = (f: string): string => { try { return createHash('sha256').update(re
 export function watchTick(t: Team, repo: string, observe: boolean, self: readonly string[]): string {
   const lock = `${t.teamDir}/observer/.watch.lock`;
   mkdirSync(B(`${t.teamDir}/observer`), { recursive: true });
-  if (mutex(lock, LOOK_WAIT_TRIES, LOOK_MAX_MS) !== '') return ''; // the other watch's look holds it this long: the next tick looks
-  try { return look(t, repo, observe, self); } finally { rmSync(B(lock), { force: true }); }
+  if (mutex(lock, LOOK_WAIT_TRIES, true) !== '') return ''; // the other watch's look holds it this long: the next tick looks
+  const mine = claimOf(lock);
+  try { return look(t, repo, observe, self); } finally { if (claimOf(lock) === mine) rmSync(B(lock), { force: true }); } // only my own claim
 }
 const LOOK_WAIT_TRIES = 300; // x 0.2 s: one minute
-const LOOK_MAX_MS = 10 * 60_000; // a look takes seconds: a claim this old is from a killed watch, whatever its process number
 
 function look(t: Team, repo: string, observe: boolean, self: readonly string[]): string {
   let screen = '';

@@ -2,7 +2,7 @@
 // watch's look lock whose owner's process number is in use again, must not block the lock for ever.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { machineId, mutex } from '../src/shell/mutex.ts';
@@ -19,12 +19,32 @@ test('mutex: a left-over claim under a .break that a killed cleaner left is remo
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
-test('mutex: a claim older than its bound is left over, whatever its process number', () => {
+test('mutex (reuse): a live process that started after the claim is not its owner', () => {
   const d = mkdtempSync(join(tmpdir(), 'sqts-mx-'));
   try {
     const p = join(d, 'lock');
-    writeFileSync(p, `${process.ppid} ${machineId()} 1\n`); old(p); // a live process: its number was used again
-    assert.notEqual(mutex(p, 2), '', 'with no bound the claim holds');
-    assert.equal(mutex(p, 2, 10 * 60_000), '', 'a look holds it for a minute at most');
+    writeFileSync(p, `${process.pid} ${machineId()} 1\n`); old(p); // this test started seconds ago: its number was used again
+    assert.notEqual(mutex(p, 2), '', "bash's rule: a live process holds it");
+    assert.equal(mutex(p, 2, true), '', 'the process started after the claim was made');
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test('mutex (reuse): a live owner that started before its claim keeps it, however old (a Mac asleep during a look)', () => {
+  const d = mkdtempSync(join(tmpdir(), 'sqts-mx-'));
+  try {
+    const p = join(d, 'lock');
+    writeFileSync(p, `${process.pid} ${machineId()} 1\n`); // made now, by a process that runs since before
+    assert.notEqual(mutex(p, 2, true), '');
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test('mutex: a cleaner whose .break is no longer its own removes no lock', () => {
+  const d = mkdtempSync(join(tmpdir(), 'sqts-mx-'));
+  try {
+    const p = join(d, 'lock');
+    writeFileSync(p, `${process.pid} ${machineId()} 1\n`); // live, not left over: nothing to break
+    writeFileSync(`${p}.break`, 'another cleaner\n');
+    assert.notEqual(mutex(p, 2), '');
+    assert.equal(readFileSync(`${p}.break`, 'latin1'), 'another cleaner\n', "another cleaner's fresh .break stays");
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
