@@ -40,3 +40,14 @@ test('a team folder whose path is not UTF-8: the lock is in that folder', (t) =>
   assert.ok(existsSync(Buffer.concat([raw, Buffer.from('/.lock.db')])), 'the lock file is in the team folder');
   assert.equal(readdirSync(base).length, 1, 'no second folder with U+FFFD in its name');
 });
+
+// review of the fix PR (GPT): a log append cut inside a line leaves no newline; the next move's line must not be glued
+// onto it (the merge repair counts lines by their words)
+test('a log whose last line has no newline: the next line starts on a line of its own', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sqts-ledger-'));
+  writeFileSync(join(dir, 'events.log'), '2026-12-01 10:00:00 lead T-1 MERGE abc12');
+  transactSync(dir, team, () => ({ ok: true, events: [event] }));
+  const lines = readFileSync(join(dir, 'events.log'), 'latin1').split('\n');
+  assert.equal(lines[0], '2026-12-01 10:00:00 lead T-1 MERGE abc12');
+  assert.match(lines[1]!, / dev-a T-1 DISPATCH round=1$/);
+});

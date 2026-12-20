@@ -2,7 +2,7 @@
 // the kernel frees it when its process ends, also on kill -9 (report 048, prototype: 0 stuck in 50 rounds).
 import { Effect } from 'effect';
 import { DatabaseSync } from 'node:sqlite';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { parseLog, type Line } from '../core/codec.ts';
 import { ledgerLines, type Decision } from '../core/dispatch.ts';
 import type { Team } from '../core/project.ts';
@@ -22,8 +22,14 @@ export function readLines(teamDir: string): Line[] {
   return existsSync(bytes(log)) ? parseLog(readFileSync(bytes(log)).toString('latin1')) : [];
 }
 
+// in the team lock: a last line cut by an append that stopped (a full disk, a kill) gets its newline first, so a new line
+// is never glued onto it (bash's >> would glue it)
 const append = (teamDir: string, lines: readonly string[]): void => {
-  if (lines.length > 0) appendFileSync(bytes(`${teamDir}/events.log`), bytes(lines.map((l) => `${l}\n`).join('')));
+  if (lines.length === 0) return;
+  const f = bytes(`${teamDir}/events.log`);
+  let torn = false;
+  try { const fd = openSync(f, 'r'); try { const n = fstatSync(fd).size; const b = Buffer.alloc(1); torn = n > 0 && readSync(fd, b, 0, 1, n - 1) === 1 && b[0] !== 10; } finally { closeSync(fd); } } catch { /* no log yet */ }
+  appendFileSync(f, bytes(`${torn ? '\n' : ''}${lines.map((l) => `${l}\n`).join('')}`));
 };
 
 // One move of a task (bash's transact): the lock, the decision on the log as it is now, its lines. The decision reads
