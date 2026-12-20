@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync, lstatSync } from 'node:fs';
 import { acceptanceRows, leadVerdict, reviewerApproved, sentBackFrom } from '../core/guards.ts';
-import { checkLines } from '../core/done.ts';
+import { checkLines } from '../core/heavy.ts';
 import { allToOs } from './bytes.ts';
 import { Die } from './die.ts';
 import { readLines, transactSync } from './ledger.ts';

@@ -3,6 +3,8 @@
 // Pure: the files' texts, their hashes and the log come in; a reason, the events or a plan go out.
 import { arg, type Line } from './codec.ts';
 import type { Event } from './dispatch.ts';
+import { checkLines } from './heavy.ts';
+export { leadVerdict } from './guards.ts'; // bash's one lead_verdict
 
 // sed -n 's/^<k>=//p' <file>: every value of key k, one a line (cmd_merge reads base and sha so)
 export const kvAll = (text: string, k: string): string => text.split('\n').filter((l, i, a) => (i < a.length - 1 || l !== '') && l.startsWith(`${k}=`)).map((l) => l.slice(k.length + 1)).join('\n');
@@ -28,9 +30,6 @@ export interface CandidateFiles {
   readonly briefHash: string;
 }
 
-// check_lines: the commands of a check list, one a line (blank lines and comments are none)
-const checkLines = (text: string): number => text.split('\n').filter((l, i, a) => (i < a.length - 1 || l !== '') && !/^[ \t\n\v\f\r]*(#|$)/.test(l)).length;
-
 // candidate_check: '' when its record, the runner's receipt and today's brief and check list agree, else why not
 export function candidateCheck(c: string, f: CandidateFiles): string {
   if (f.record === undefined) return `${c} was not built with 'squad candidate' (no record).`;
@@ -42,7 +41,7 @@ export function candidateCheck(c: string, f: CandidateFiles): string {
     return `the check list of ${c} changed after it was built or run: build a new candidate with the next free number.`;
   if (f.brief === undefined || kv(f.record, 'brief') !== f.briefHash)
     return `the brief of ${c} changed after it was built: build a new candidate with the next free number.`;
-  const want = checkLines(f.checks);
+  const want = checkLines(f.checks).length;
   const n = kv(f.receipt, 'steps');
   if ((n === '' ? '0' : n) !== String(want)) return `the receipt has ${n === '' ? '0' : n} of ${want} checks: the run did not finish.`;
   // bash's for ((k = 1; k <= n; k++)): n is a number here, it equals want
@@ -65,12 +64,6 @@ export function testerPassed(log: readonly Line[], cand: string, testers: readon
 }
 
 // lead_verdict: "APPROVE <head>" or "CHANGES <head>", the lead's newest verdict on the task; '' when none
-export function leadVerdict(log: readonly Line[], lead: string, task: string): string {
-  let v = '';
-  for (const l of log) if (l.date.includes(' ') && l.seat === lead && l.task === task && (l.event === 'APPROVE' || l.event === 'CHANGES')) v = `${l.event} ${arg(l, 'head')}`;
-  return v;
-}
-
 // The record's tasks: "<task>:<commit>" for each task= line
 export const recordTasks = (record: string): string[] => {
   const v = kvAll(record, 'task');

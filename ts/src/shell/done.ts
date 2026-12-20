@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { candidateCheck, checkRan, doneGate, namedCommit } from '../core/done.ts';
+import { checkRan, doneGate, namedCommit } from '../core/done.ts';
+import { candidateCheck } from '../core/merge.ts';
 import { candidateNext, failedLogs } from './candidate.ts';
 import { sentBackFrom, taskGuards, usageTag, type GuardInput } from '../core/guards.ts';
 import { allToOs, toOs, envL } from './bytes.ts';
@@ -116,10 +117,11 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
       if (!isFile(report)) return yield* refuse(`PASS refused: write ${report} first.`);
       const r = (readOr(report) ?? '').split('\n').find((l) => l.startsWith('RESULT:'));
       if ((r ?? '').replace(/ /g, '') !== 'RESULT:PASS') return yield* refuse(`PASS refused: ${report} does not say RESULT: PASS.`);
+      const fileOr = (p: string): string | undefined => (isFile(p) ? readOr(p) : undefined);
+      const rec = `${teamDir}/candidates/${task}`, checks = `${teamDir}/tasks/${task}.checks`;
       const why = candidateCheck(task, {
-        record: readOr(`${teamDir}/candidates/${task}`), receiptIsFile: isFile(`${teamDir}/receipts/${task}`), receipt: isFile(`${teamDir}/receipts/${task}/receipt`) ? readOr(`${teamDir}/receipts/${task}/receipt`) : undefined,
-        checks: isFile(`${teamDir}/tasks/${task}.checks`) ? readOr(`${teamDir}/tasks/${task}.checks`) : undefined, brief: isFile(brief) ? readOr(brief) : undefined,
-        hash: (w) => hash(w === 'record' ? `${teamDir}/candidates/${task}` : w === 'checks' ? `${teamDir}/tasks/${task}.checks` : brief),
+        record: readOr(rec), recordHash: hash(rec), receiptIsPlainFile: isFile(`${teamDir}/receipts/${task}`), receipt: fileOr(`${teamDir}/receipts/${task}/receipt`),
+        checks: fileOr(checks), checksHash: hash(checks), brief: fileOr(brief), briefHash: hash(brief),
       });
       if (why !== '') return yield* refuse(`PASS refused: ${why}`);
     }

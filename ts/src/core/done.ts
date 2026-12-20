@@ -91,35 +91,6 @@ export function checkRan(log: readonly Line[], seat: string, task: string, full:
   return pass;
 }
 
-// "key=value" lines: the first value of a key ('' none)
-export const kv = (text: string | undefined, key: string): string => records(text ?? '').find((l) => l.startsWith(`${key}=`))?.slice(key.length + 1) ?? '';
-// a check list's commands, one a line
-export const checkLines = (text: string): string[] => records(text).filter((l) => !/^[ \t\n\r\f\v]*(#|$)/.test(l));
-
-export interface CandidateFiles {
-  readonly record: string | undefined; // candidates/<c>
-  readonly receiptIsFile: boolean; // receipts/<c> is a plain file (an older squad)
-  readonly receipt: string | undefined; // receipts/<c>/receipt
-  readonly checks: string | undefined; // tasks/<c>.checks
-  readonly brief: string | undefined; // tasks/<c>.md
-  readonly hash: (which: 'record' | 'checks' | 'brief') => string; // plan_hash of that file
-}
-
-// candidate_check: its record, the runner's receipt and today's brief and check list agree; why not, or ''
-export function candidateCheck(c: string, f: CandidateFiles): string {
-  if (f.record === undefined) return `${c} was not built with 'squad candidate' (no record).`;
-  if (f.receiptIsFile) return `the receipt of ${c} is a plain file from before squad kept the receipt in a folder: run the checks of ${c} again.`;
-  if (f.receipt === undefined) return `no receipt for ${c}: the tester's 'squad heavy <tester> ${c} --batch .team/tasks/${c}.checks' writes it.`;
-  if (kv(f.receipt, 'build') !== f.hash('record')) return `the receipt is from another build of ${c}: run it again.`;
-  if (kv(f.receipt, 'sha') !== kv(f.record, 'sha')) return `the receipt is for another commit than ${c}.`;
-  if (!(f.checks !== undefined && kv(f.record, 'checks') === f.hash('checks') && kv(f.receipt, 'checks') === kv(f.record, 'checks'))) return `the check list of ${c} changed after it was built or run: build a new candidate with the next free number.`;
-  if (!(f.brief !== undefined && kv(f.record, 'brief') === f.hash('brief'))) return `the brief of ${c} changed after it was built: build a new candidate with the next free number.`;
-  const want = String(checkLines(f.checks).length);
-  const n = kv(f.receipt, 'steps');
-  if ((n || '0') !== want) return `the receipt has ${n || '0'} of ${want} checks: the run did not finish.`;
-  for (let k = 1; k <= Number(n); k++) { const r = kv(f.receipt, `step${k}`); if (r !== '0') return `check ${k} of ${c} failed (exit ${r || '?'}).`; }
-  return '';
-}
 
 // the commit a tester's or reviewer's report names ("Tested: task/<task> @ <sha>"), the newest; '' none
 export function namedCommit(report: string, task: string): string {
