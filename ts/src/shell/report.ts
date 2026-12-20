@@ -13,7 +13,7 @@ import { readLines } from './ledger.ts';
 import { nowS, type Team } from './seat.ts';
 import { tokenStats } from './tokens.ts';
 import { agoMin } from './watch-a.ts';
-import { utf8Locale } from './bytes.ts';
+import { utf8Locale, utf8 } from './bytes.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const raw = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1'); } catch { return undefined; } };
@@ -189,7 +189,7 @@ export function reportText(t: Team, repo: string): string {
   out += head('NOW', C.blu, hm());
   const plan = planState(log);
   for (const s of t.conf.seats) {
-    const ag = agents.filter((a) => get(a, 'name') === new TextDecoder().decode(Uint8Array.from(s.name, (c) => c.charCodeAt(0)))).map((a) => get(a, 'agent_status'))[0];
+    const ag = agents.filter((a) => get(a, 'name') === utf8(s.name)).map((a) => get(a, 'agent_status'))[0];
     const st = ag === undefined || ag === null || ag === false ? 'off' : typeof ag === 'string' ? u8(ag) : JSON.stringify(ag);
     const ph = seatPhase(log, s.name, s.role);
     let task = ph?.task ?? '', phase = ph?.phase ?? '', when = agoMin(ph?.when ?? '');

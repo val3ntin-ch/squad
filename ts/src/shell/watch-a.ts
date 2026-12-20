@@ -7,7 +7,7 @@ import { candidateTasks, clip, lastTeamEvent, limitShown, lostDelivered, lostTex
 import { ownerAlert, ownerAlertEnd, vNotify } from './alert.ts';
 import { agentList, herdr } from './herdr.ts';
 import { usageClaude } from './usage.ts';
-import { envL } from './bytes.ts';
+import { envL, utf8 } from './bytes.ts';
 import { heavyDir } from './busy.ts';
 import { logEvent, readLines } from './ledger.ts';
 import { requestKind, tellLead, withdrawnWhy } from './queue.ts';
@@ -64,7 +64,6 @@ export function lostRequestsTick(t: Team): void {
   }
 }
 
-const utf8 = (s: string): string => new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
 const asBytes = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 const DOT = asBytes(' · ');
 const readOr = (p: string): string | undefined => { try { return readFileSync(B(p)).toString('latin1'); } catch { return undefined; } };

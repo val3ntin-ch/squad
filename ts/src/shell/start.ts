@@ -10,12 +10,11 @@ import { herdr } from './herdr.ts';
 import { transactSync } from './ledger.ts';
 import { sleep, type Team } from './seat.ts';
 import { put } from './watch.ts';
-import { allToOs, toOs, envL } from './bytes.ts';
+import { allToOs, toOs, envL, utf8 } from './bytes.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1'); } catch { return undefined; } };
 const rm = (f: string): void => rmSync(B(f), { force: true });
-const utf8 = (s: string): string => new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
 const bytes = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 const logEvent = (t: Team, seat: string, task: string, event: string, detail: string): void => {
   transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat, task, event, detail }] }));

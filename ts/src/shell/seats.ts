@@ -1,5 +1,6 @@
 // The watch's per-seat tick (bash's seats_tick and seat_restart): a seat that waits for the owner, is stuck, is gone or
 // runs without its squad options. The owner is told while it holds; with seat_restart on, the seat is started again.
+import { utf8 } from './bytes.ts';
 import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { defaultTaskLine, type Reports } from '../core/guards.ts';
@@ -38,7 +39,7 @@ function seatQuestion(t: Team, seat: string): string {
     .map((l) => l.replace(/^[ \t\v\f\r\xe2\x94\x82]*/, '').replace(/[ \t\v\f\r\xe2\x94\x82]*$/, '')) // sed's [[:space:]│] in the C locale: bytes
     .filter((l) => l !== '');
   const q = rows.find((l) => l.includes('?')) ?? rows[0] ?? '';
-  const chars = [...new TextDecoder().decode(Uint8Array.from(q, (c) => c.charCodeAt(0)))].slice(0, 200).join('');
+  const chars = [...utf8(q)].slice(0, 200).join('');
   return Buffer.from(chars, 'utf8').toString('latin1');
 }
 

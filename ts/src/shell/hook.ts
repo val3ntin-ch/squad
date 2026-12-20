@@ -11,13 +11,12 @@ import { readLines } from './ledger.ts';
 import { seatLogEvent } from './look.ts';
 import { endWait, nowS, type Team } from './seat.ts';
 import { put } from './watch.ts';
-import { allToOs, toOs } from './bytes.ts';
+import { allToOs, toOs, utf8 } from './bytes.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1').replace(/\n+$/, ''); } catch { return undefined; } };
 const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); } catch { return false; } };
 const rm = (...fs: string[]): void => { for (const f of fs) rmSync(B(f), { force: true }); };
-const utf8 = (s: string): string => new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
 const bytes = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 const parse = (s: string): unknown => { try { return JSON.parse(utf8(s)); } catch { return undefined; } };
 const clip200 = (s: string): string => bytes([...utf8(s)].slice(0, 200).join(''));
