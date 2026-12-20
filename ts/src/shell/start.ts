@@ -23,7 +23,7 @@ const logEvent = (t: Team, seat: string, task: string, event: string, detail: st
 
 // the program that runs the hooks: this squad-ts, quoted as a shell word each
 export const selfPath = (self: readonly string[]): string => self.join(' ');
-export const selfCmd = (self: readonly string[]): string => self.map((w) => `'${w}'`).join(' ');
+export const selfCmd = (self: readonly string[]): string => self.map((w) => `'${w.replace(/'/g, "'\\''")}'`).join(' '); // bash writes them unescaped: ticket 051
 
 export interface Paths { readonly repo: string; readonly teamDir: string; readonly wtRoot: string; readonly gitCommon: string }
 export function paths(repo: string): Paths {
