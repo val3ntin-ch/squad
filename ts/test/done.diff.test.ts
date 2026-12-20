@@ -55,6 +55,7 @@ test('squad done: squad-ts does what bash does', () => {
     'DONE, the report numbers its rows 01 and 02': { wt: ['dev-a'], args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('pass', 'pass').replace('| 1 |', '| 01 |').replace('| 2 |', '| 02 |') }) },
     'a reviewer verdict, its report has CRLF lines': { args: ['done', 'rev', 'T-1', 'CHANGES'], log: open, env: env(), files: () => ({ 'reports/T-1-review-1.md': 'Reviewed: task/T-1 @ abc1234 (looks fine)\r\n', 'seats/rev.review': 'T-1 /nowhere\n' }) },
     'DONE, a done_check line with a CR': { args: ['done', 'dev-a', 'T-1', 'DONE'], conf: `${CONF}done_check npm run lint\r\n`, log: () => `${open()}${day(9)} dev-a T-1 HEAVY_START sha=? limit=20 npm run lint\n${day(8)} dev-a T-1 HEAVY_END rc=0\n`, env: env() },
+    'the lead\'s verdict, a review file that is a dangling link': { args: ['done', 'lead', 'T-1', 'APPROVE'], log: open, env: env(), files: () => ({ 'reports/T-1-review-1.md': 'Reviewed: task/T-1 @ abc1234\n', 'reports/T-1-review-2.md': '-> /no/such/file' }) },
     'a reviewer verdict, no report yet': { args: ['done', 'rev', 'T-1', 'APPROVE'], log: open, env: env() },
     'a contract': { args: ['done', 'tester', 'T-1', 'CONTRACT'], log: () => `${day(40)} tester T-1 DISPATCH round=1 contract=1\n`, env: env(), files: () => ({ 'reports/T-1-contract.md': 'tests\n' }) },
     "a candidate's PASS, all agrees": { args: ['done', 'tester', 'CANDIDATE-1', 'PASS'], log: clog, env: env(), files: () => cand() },
