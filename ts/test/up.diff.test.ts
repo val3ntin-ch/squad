@@ -23,7 +23,8 @@ function walk(root: string, d = ''): string[] {
   if (!existsSync(p)) return [];
   return readdirSync(p).sort().flatMap((n) => {
     const r = d === '' ? n : `${d}/${n}`;
-    if (r === '.runtime' || r.endsWith('.lock') || r === '.lock.db' || r === 'events.log' || r === 'up.lock') return [];
+    if (r === '.runtime' || r === '.lock.db' || r === 'events.log') return [];
+    if (r.endsWith('.lock')) return [`${r} (a lock left behind)`]; // its text names a process: compared by its presence
     const st = lstatSync(join(root, r));
     if (st.isSymbolicLink()) return [`${r} -> ${readlinkSync(join(root, r))}`];
     if (st.isDirectory()) return [`${r}/`, ...walk(root, r)];

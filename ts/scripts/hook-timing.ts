@@ -48,7 +48,9 @@ try {
   // PostToolUse: with the wait its call ends (team.conf read, the record ended), and with no wait (the early return)
   for (const ev of ['Stop', 'PermissionRequest', 'PostToolUse', 'PostToolUse no wait']) {
     const hook = ev.split(' ')[0]!;
-    const back = (repo: string) => (ev === 'PostToolUse' ? () => writeFileSync(join(repo, '.team/seats/dev-a.owner-wait'), kept[repo]!, 'latin1') : undefined);
+    // PermissionRequest: no record before each run, or 49 of 50 runs end at the duplicate check (the same wait within 10 s)
+    const back = (repo: string) => (ev === 'PostToolUse' ? () => writeFileSync(join(repo, '.team/seats/dev-a.owner-wait'), kept[repo]!, 'latin1')
+      : ev === 'PermissionRequest' ? () => rmSync(join(repo, '.team/seats/dev-a.owner-wait'), { force: true }) : undefined);
     if (ev === 'PostToolUse') kept = { [tsRepo]: record(tsRepo), [shRepo]: record(shRepo) };
     const a = time([process.execPath, ts, 'seat-hook', hook], tsRepo, back(tsRepo));
     const b = time(['bash', sh, 'seat-hook', hook], shRepo, back(shRepo));
