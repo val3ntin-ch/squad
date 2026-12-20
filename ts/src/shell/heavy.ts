@@ -3,7 +3,7 @@
 // heavy_silent_minutes, is stopped with its whole process group; a lock or a waiter whose process is gone is cleared
 // by the next caller. A dev's run happens in a snapshot of its commit; a candidate's run writes the receipt.
 import { Effect } from 'effect';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { Die } from './die.ts';
 import { createHash } from 'node:crypto';
 import { appendFileSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -17,6 +17,7 @@ import { mutex } from './mutex.ts';
 import { nowS, type Team } from './seat.ts';
 import { alive, hm } from './watch.ts';
 import { allToOs, toOs } from './bytes.ts';
+import { cannotRun, spawnCommand } from './proc.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const realL = (p: string): string => realpathSync(B(p), { encoding: 'buffer' }).toString('latin1'); // a real path as latin1-held bytes
@@ -137,10 +138,10 @@ export class Heavy {
     const fd = openSync(B(this.log), 'a');
     const start = nowS();
     let rc: number;
-    const child = spawn(toOs(cmdv[0]!), allToOs(cmdv.slice(1)), { cwd: toOs(dir), detached: true, stdio: ['ignore', fd, fd], env: { ...process.env, SQUAD_SHARD: shard } });
+    const child = spawnCommand(cmdv, { cwd: toOs(dir), detached: true, stdio: ['ignore', fd, fd], env: { ...process.env, SQUAD_SHARD: shard } });
     closeSync(fd);
     const done = new Promise<number>((res) => {
-      child.on('error', (e) => { appendFileSync(B(this.log), `squad heavy: cannot run ${cmdv[0]}: ${(e as NodeJS.ErrnoException).code === 'ENOENT' ? 'No such file or directory' : e.message}\n`); res(2); });
+      child.on('error', (e: NodeJS.ErrnoException) => { const f = cannotRun(cmdv[0]!, e); appendFileSync(B(this.log), f.line); res(f.code); });
       child.on('exit', (code, sig) => res(code ?? 128 + (sig ? (sigNum(sig)) : 0)));
     });
     this.cpid = child.pid ?? 0;
@@ -374,12 +375,12 @@ export class Heavy {
   // run_limited: in its own group, recorded for the stale cleanup, stopped at the limit
   private async runLimited(secs: number, d: string, cmd: readonly string[], logf: string): Promise<number> {
     const fd = openSync(B(logf), 'w');
-    const c = spawn(toOs(cmd[0]!), allToOs(cmd.slice(1)), { cwd: toOs(d), detached: true, stdio: ['ignore', fd, fd] });
+    const c = spawnCommand(cmd, { cwd: toOs(d), detached: true, stdio: ['ignore', fd, fd] });
     closeSync(fd);
     this.cpid = c.pid ?? 0; // a signal meanwhile: release() stops its group before the lock is free (bash does not: ticket 051)
     let code: number | undefined;
     c.on('exit', (x, sig) => { code = x ?? 128 + (sig ? sigNum(sig) : 0); });
-    c.on('error', () => { code = 127; });
+    c.on('error', (e: NodeJS.ErrnoException) => { const f = cannotRun(cmd[0]!, e); appendFileSync(B(logf), f.line); code = f.code; });
     writeFileSync(B(`${this.dir}/lock.pgid`), `${c.pid} ${procStart(String(c.pid))}\n`);
     for (let k = 0; code === undefined; k++) {
       if (k >= secs) { await stopGroup(c.pid!); await stopTree(c.pid!); this.cpid = 0; return 124; }

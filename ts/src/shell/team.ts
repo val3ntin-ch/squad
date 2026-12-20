@@ -3,11 +3,11 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, rmdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { getSystemErrorMessage } from 'node:util';
 import type { Conf, Seat } from '../core/conf.ts';
 import { loadsRole, seatCwd } from '../core/start.ts';
 import { Die } from './die.ts';
 import { allToOs, toOs, envL } from './bytes.ts';
+import { cannotRun, spawnCommand } from './proc.ts';
 import { herdr } from './herdr.ts';
 import { init, markNew, updateConfIO, writeRoster } from './init.ts';
 import { transactSync } from './ledger.ts';
@@ -92,7 +92,7 @@ export async function timed(args: readonly string[]): Promise<number> {
   if (cmd[0] === '--') cmd = cmd.slice(1);
   if (cmd.length === 0) return usage();
   if (!has('perl')) { process.stderr.write('squad: squad timed needs perl (it gives the command its own process group, so all of it can be stopped).\n'); return 1; }
-  const c = spawn(toOs(cmd[0]!), allToOs(cmd.slice(1)), { detached: true, stdio: 'inherit' });
+  const c = spawnCommand(cmd, { detached: true, stdio: 'inherit' });
   let stopped = false;
   const kill = (sig: NodeJS.Signals): void => { try { process.kill(-c.pid!, sig); } catch { try { c.kill(sig); } catch { /* gone */ } } };
   const groupAlive = (): boolean => { try { process.kill(-c.pid!, 0); return true; } catch { return false; } };
@@ -107,10 +107,7 @@ export async function timed(args: readonly string[]): Promise<number> {
   const onSignal = (): void => { signalled = true; clearTimeout(t1); clearTimeout(t2); void stopGroup(); };
   for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.once(s, onSignal);
   const rc = await new Promise<number>((res) => {
-    c.on('error', (e: NodeJS.ErrnoException) => { // bash's perl: its die text, and errno as the exit code
-      const n = -(e.errno ?? -127), why = getSystemErrorMessage(e.errno ?? 0);
-      process.stderr.write(B(`squad heavy: cannot run ${cmd[0]}: ${why.charAt(0).toUpperCase()}${why.slice(1)}\n`)); res(n);
-    });
+    c.on('error', (e: NodeJS.ErrnoException) => { const f = cannotRun(cmd[0]!, e); process.stderr.write(B(f.line)); res(f.code); });
     c.on('exit', (code, sig) => res(code ?? 128 + (sig ? ({ SIGHUP: 1, SIGINT: 2, SIGKILL: 9, SIGTERM: 15 } as Record<string, number>)[sig] ?? 0 : 0)));
   });
   clearTimeout(t1); clearTimeout(t2);
