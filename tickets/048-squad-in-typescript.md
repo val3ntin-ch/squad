@@ -256,7 +256,8 @@ on all of it. 35 findings, 7 major. Each fix has a test that fails without it, e
   - `install.sh` did not install `squad-ts` (in this ticket's scope): `install.sh --link` now builds `ts/` and writes
     `squad-ts`, a launcher that runs the bundle with the real path of the node that built it; no Node 24: bash's squad
     alone, said. Not from a release (known limit, CodeRabbit on PR 55): squad-ts has no team pin (ticket 040) and its
-    `upgrade` refuses, so a team's hooks would follow each new release; a release install removes an old launcher.
+    `upgrade` refuses, so a team's hooks would follow each new release; a release install removes an old launcher (no
+    test: it needs a tagged release).
   - `tokens` and `report` ended with V8's "invalid array length" on a session file over 128 MiB (real ones: 150-170 MB).
   - A heavy run stopped by a signal logged `HEAVY_END` and a candidate receipt, and a setup that ended well on TERM was
     recorded as done; bash's trap exits 130 with none of these.
@@ -300,8 +301,8 @@ on all of it. 35 findings, 7 major. Each fix has a test that fails without it, e
   - every system error, also in `init` and the other `io` commands, is one `squad: cannot ...` line; `down` in a
     repository with no team says no workspace is open;
   - `timed` and `heavy` run a file with no `#!` line in sh and give perl's line and errno when a command cannot run;
-  - `install.sh` removes a stale launcher, runs `npm ci` after a lockfile change, builds a release folder once, and
-    says to run it again after a change of Node;
+  - `install.sh` removes a stale launcher, runs `npm ci` after a lockfile change, and says to run it again after a
+    change of Node (a release folder is no longer built at all: see the CodeRabbit item below);
 - CodeRabbit (PR 55), fixed, each with a test that fails without it unless noted: a waiter matches its request file
   by its number and its task apart (the waiter 123 of T-1 took the file of task T-123-T-1); a request file never
   written is logged (DISPATCH_LOST) and told to the lead; a cleaner's `.break` is freed only when its process is gone
