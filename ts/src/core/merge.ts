@@ -63,7 +63,6 @@ export function testerPassed(log: readonly Line[], cand: string, testers: readon
   return p;
 }
 
-// lead_verdict: "APPROVE <head>" or "CHANGES <head>", the lead's newest verdict on the task; '' when none
 // The record's tasks: "<task>:<commit>" for each task= line
 export const recordTasks = (record: string): string[] => {
   const v = kvAll(record, 'task');

@@ -17,7 +17,6 @@ const fail = (o: Out, message: string): Die => new Die({ message, code: 1, out: 
 const codexHome = (): string => envL('CODEX_HOME') || `${envL('HOME')}/.codex`;
 const bytes = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 
-// squad doctor: 1 when a tool is missing. conf: the team's, when there is one ('' : no repository, undefined: no team.conf)
 // doctor's first lines: 1 when a tool is missing
 export function toolLines(o: Out): number {
   let ok = 0;
@@ -25,6 +24,7 @@ export function toolLines(o: Out): number {
   return ok;
 }
 
+// squad doctor: 1 when a tool is missing. conf: the team's, when there is one ('' : no repository, undefined: no team.conf)
 export function doctor(o: Out, conf: Conf | undefined | '', self: readonly string[]): number {
   let ok = toolLines(o);
   if (conf === undefined) o.say("note     no .team/team.conf here yet (run 'squad init')");

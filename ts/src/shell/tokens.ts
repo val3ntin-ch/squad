@@ -13,7 +13,7 @@ const cat = (f: string): string | undefined => { try { return readFileSync(B(f))
 const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); } catch { return false; } };
 const names = (d: string): string[] => { try { return readdirSync(B(d), { encoding: 'buffer' }).map((x) => x.toString('latin1')).filter((x) => !x.startsWith('.')).sort(); } catch { return []; } };
 const home = (): string => envL('HOME') ?? '';
-// a file's lines as text, one line at a time: a session file of 150 MB is too long for one string pass
+// a file's lines as text, one line at a time: no one string of the whole file (V8's longest is about 512 MiB)
 function utf8Lines(f: string): string[] {
   let b: Buffer; try { b = readFileSync(B(f)); } catch { return []; }
   const d = new TextDecoder(), out: string[] = [];

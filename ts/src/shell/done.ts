@@ -146,7 +146,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
     note = gate.note; untested = gate.untested;
   }
   if (role === 'dev' && status === 'DONE') { // ticket 030: a passed, whole 'squad heavy' run of each done_check on the task's commit
-    const checks = t.conf.doneChecks ?? [];
+    const checks = t.conf.doneChecks;
     if (checks.length) {
       const full = git(['-C', `${repo}-team/${seat}`, 'rev-parse', 'HEAD']) || '?';
       const log = readLines(teamDir);

@@ -6,7 +6,7 @@ export interface Seat { readonly name: string; readonly kind: string; readonly r
 export interface Conf extends Team {
   readonly seats: readonly Seat[];
   readonly settings: ReadonlyMap<string, string>;
-  readonly doneChecks?: readonly string[]; // done_check commands, blanks squeezed, in order
+  readonly doneChecks: readonly string[]; // done_check commands, blanks squeezed, in order
 }
 export type ConfResult = { readonly ok: true; readonly team: Conf } | { readonly ok: false; readonly message: string };
 

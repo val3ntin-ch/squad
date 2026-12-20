@@ -1,5 +1,5 @@
-// What `squad done` decides (ticket 048e), pure, as bash's done_gate, done_checks and candidate_check: the report's
-// acceptance rows against the brief's, a dev's done_check runs in the log, and a candidate's record against its receipt.
+// What `squad done` decides (ticket 048e), pure, as bash's done_gate and done_checks: the report's acceptance rows
+// against the brief's, and a dev's done_check runs in the log (a candidate's receipt: merge.ts's candidateCheck).
 // A refusal is bash's die message; '' lets the report through. Texts are bytes as latin1 strings.
 import { type Line } from './codec.ts';
 import { acceptanceRows } from './guards.ts';
