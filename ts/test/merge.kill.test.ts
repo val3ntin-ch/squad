@@ -266,3 +266,70 @@ test('merge: SQUAD_GIT_LOCK_WAIT that is no number, or empty: the repair waits t
     }
   } finally { rmSync(t.root, { recursive: true, force: true }); }
 });
+
+// review of the typescript branch: the three ways the repair could write a wrong log
+const killAtFiles = (t: { root: string }) => { writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh\ncase "$*" in *" read-tree -m -u "*) kill -9 "$PPID"; exit 1 ;; esac\nexec "${realGit}" "$@"\n`); chmodSync(join(t.root, 'bin/git'), 0o755); };
+
+test('merge: git commits the move and then ends badly: the intent stays open and the repair logs the merge', () => {
+  const t = team();
+  try {
+    writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh\ncase "$*" in *"update-ref --stdin"*) "${realGit}" "$@"; exit 137 ;; esac\nexec "${realGit}" "$@"\n`);
+    chmodSync(join(t.root, 'bin/git'), 0o755);
+    const r = node(t, 'merge', 'CANDIDATE-1');
+    rmSync(join(t.root, 'bin/git'));
+    assert.equal(r.status, 1, 'the merge cannot tell whether git moved the branch');
+    assert.equal(sh(t.repo, t.env, 'git', 'rev-parse', 'team/integration'), shaOf(t), 'git did move it');
+    assert.doesNotMatch(logOf(t), /MERGE_INTENT_ENDED/, 'the intent is left to the repair');
+    assert.equal(node(t, '_repair').status, 0);
+    assert.match(logOf(t), / lead T-1 MERGE \S+ repaired=1\n/);
+    assert.match(logOf(t), / lead CANDIDATE-1 CANDIDATE_MERGED \S+ id=\S+ repaired=1\n/);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
+test('merge: a log append stopped after the first MERGE: the repair does not write it twice', () => {
+  const t = team();
+  try {
+    killAtFiles(t);
+    node(t, 'merge', 'CANDIDATE-1');
+    rmSync(join(t.root, 'bin/git'));
+    writeFileSync(join(t.repo, '.team/events.log'), `${logOf(t)}2026-12-01 10:00:00 lead T-1 MERGE ${shaOf(t)}\n`);
+    assert.equal(node(t, '_repair').status, 0);
+    const log = logOf(t);
+    assert.equal((log.match(/ lead T-1 MERGE /g) ?? []).length, 1, log);
+    assert.equal((log.match(/ lead T-2 MERGE /g) ?? []).length, 1, log);
+    assert.match(log, / CANDIDATE_MERGED /);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
+test('merge: the candidate record is gone: the repair takes the tasks from its CANDIDATE line', () => {
+  const t = team();
+  try {
+    killAtFiles(t);
+    node(t, 'merge', 'CANDIDATE-1');
+    rmSync(join(t.root, 'bin/git'));
+    rmSync(join(t.repo, '.team/candidates/CANDIDATE-1'));
+    assert.equal(node(t, '_repair').status, 0);
+    assert.match(logOf(t), / lead T-1 MERGE \S+ repaired=1\n/);
+    assert.match(logOf(t), / lead T-2 MERGE \S+ repaired=1\n/);
+    assert.match(logOf(t), / CANDIDATE_MERGED /);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
+test('merge: no record and no CANDIDATE line: the intent stays open and the lead is told; the record back, it is logged', () => {
+  const t = team();
+  try {
+    killAtFiles(t);
+    node(t, 'merge', 'CANDIDATE-1');
+    rmSync(join(t.root, 'bin/git'));
+    const rec = join(t.repo, '.team/candidates/CANDIDATE-1'), saved = readFileSync(rec);
+    rmSync(rec);
+    writeFileSync(join(t.repo, '.team/events.log'), logOf(t).split('\n').filter((l) => !/ CANDIDATE sha=/.test(l)).join('\n'));
+    assert.equal(node(t, '_repair').status, 0);
+    assert.doesNotMatch(logOf(t), / CANDIDATE_MERGED | MERGE_INTENT_ENDED /, 'no end with no task lines');
+    assert.match(kept(t), /CANDIDATE-1/, 'the lead is told');
+    writeFileSync(rec, saved);
+    assert.equal(node(t, '_repair').status, 0);
+    assert.match(logOf(t), / lead T-1 MERGE \S+ repaired=1\n/);
+    assert.match(logOf(t), / lead T-2 MERGE \S+ repaired=1\n/);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});

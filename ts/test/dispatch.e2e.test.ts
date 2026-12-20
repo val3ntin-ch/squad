@@ -259,3 +259,28 @@ for (const s of SCENARIOS) {
     assert.equal(t.pending, b.pending, 'the requests left in the queue');
   });
 }
+
+// review of the typescript branch: the request file is written by the call, not by its waiter after a node start (about
+// 60 ms, more under load), so a second dispatch right after it sees it (first come, first served, ticket 047a)
+test('a queued dispatch: its request file is there when the call returns', () => {
+  const s: Scenario = { name: 'queued', conf: TEAM, env: { MOCK_DYNAMIC: '1' }, root: { state: 'working' }, args: ['dev-a', 'T-1'] };
+  const root = setup(s), repo = join(root, 'repo');
+  try {
+    symlinkSync('squad-ts', join(repo, '.team/.runtime'));
+    const r = spawnSync(process.execPath, [TS, 'dispatch', 'dev-a', 'T-1'], { cwd: repo, encoding: 'latin1', env: {
+      PATH: `${root}/bin:${process.env.PATH}`, HOME: join(root, 'home'), XDG_CONFIG_HOME: join(root, 'home/.config'), LC_ALL: 'C',
+      MOCK_LOG: join(root, 'log'), SQUAD_MODEL_WAIT: '0', SQUAD_DISPATCH_WAIT: '4', SQUAD_QUEUE_POLL: '1', MOCK_DYNAMIC: '1' } });
+    const names = readdirSync(join(repo, '.team/seats/dev-a.pending'));
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(names.length, 1, `one request file at once: ${names.join(' ')}`);
+    assert.match(names[0]!, /^2[0-9]+-[0-9]+-T-1$/);
+    const waiter = Number(names[0]!.split('-')[1]);
+    // the waiter takes that file as its own and writes no second one: wait until it has asked herdr (it runs by then)
+    const calls = (): number => (existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1').split('\n').length : 0);
+    const n0 = calls(), until = Date.now() + 10_000;
+    while (Date.now() < until && calls() <= n0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    assert.ok(calls() > n0, 'the waiter ran');
+    assert.deepEqual(readdirSync(join(repo, '.team/seats/dev-a.pending')), names);
+    process.kill(waiter, 'SIGKILL'); gone(waiter);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

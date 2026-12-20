@@ -9,7 +9,7 @@ import { parseConf } from '../core/conf.ts';
 import { watchOnce } from './look.ts';
 import { agentList } from './herdr.ts';
 import { repairMerges } from './merge.ts';
-import { mutex } from './mutex.ts';
+import { claimOf, mutex } from './mutex.ts';
 import type { Team } from './seat.ts';
 import { seatsTick } from './seats.ts';
 import { intentsTick, leadLinesTick, noticesTick } from './watch.ts';
@@ -26,8 +26,9 @@ const sum = (f: string): string => { try { return createHash('sha256').update(re
 export function watchTick(t: Team, repo: string, observe: boolean, self: readonly string[]): string {
   const lock = `${t.teamDir}/observer/.watch.lock`;
   mkdirSync(B(`${t.teamDir}/observer`), { recursive: true });
-  if (mutex(lock, LOOK_WAIT_TRIES) !== '') return ''; // the other watch's look holds it this long: the next tick looks
-  try { return look(t, repo, observe, self); } finally { rmSync(B(lock), { force: true }); }
+  if (mutex(lock, LOOK_WAIT_TRIES, true) !== '') return ''; // the other watch's look holds it this long: the next tick looks
+  const mine = claimOf(lock);
+  try { return look(t, repo, observe, self); } finally { if (claimOf(lock) === mine) rmSync(B(lock), { force: true }); } // only my own claim
 }
 const LOOK_WAIT_TRIES = 300; // x 0.2 s: one minute
 
@@ -57,7 +58,7 @@ export const watch = (t: Team, repo: string, args: readonly string[], self: read
   // a new strip (squad up, a herdr restart): send herdr everything again; one check leaves the running strip's folder
   if (!observe && !once) rmSync(B(`${t.teamDir}/observer/.ui`), { recursive: true, force: true });
   if (!once) quiet(() => repairMerges(t, repo)); // at start: what a watch that died left
-  const poll = Number(process.env.SQUAD_WATCH_POLL ?? 20);
+  const poll = Number(process.env.SQUAD_WATCH_POLL || 20);
   for (;;) {
     process.stdout.write(B(watchTick(t, repo, observe, self)));
     if (once) return '';

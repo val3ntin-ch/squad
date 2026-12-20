@@ -1,6 +1,7 @@
 // squad report (bash's src/read.sh), pure parts: HTML escaping, the small Markdown to HTML, the decisions of
 // DECISIONS.md, the minutes and counts per task from the log, and a test report's acceptance rows.
 import type { Line } from './codec.ts';
+import { reportRows as doneReportRows } from './done.ts';
 
 export const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
@@ -122,22 +123,5 @@ export function taskStats(log: readonly Line[], roles: ReadonlyMap<string, strin
   });
 }
 
-// report_rows: "<number> <result>" from a test report's acceptance table; the result is one word
-export function reportRows(text: string): string[] {
-  const out: string[] = [];
-  let on = false, seen = false;
-  for (const l of records(text)) {
-    if (/^#+ .*[Aa]cceptance/.test(l) || /^\**[Aa]cceptance\**:? *$/.test(l)) { on = true; continue; }
-    if (on && /^\| *[0-9]+ *\|/.test(l)) {
-      const a = l.split('|');
-      const n = (a[1] ?? '').replace(/ /g, '');
-      let r = (a[2] ?? '').replace(/[A-Z]/g, (c) => c.toLowerCase()).replace(/[*`_]/g, '').replace(/^ +| +$/g, '');
-      r = /^(not met|not-met|fail|failed)( |$)/.test(r) ? 'fail' : /^(met|pass|passed)( |$)/.test(r) ? 'pass' : /^pending( |$)/.test(r) ? 'pending'
-        : /^unavailable( |$)/.test(r) ? 'unavailable' : /^inconclusive( |$)/.test(r) ? 'inconclusive' : 'unknown';
-      out.push(`${n} ${r}`); continue;
-    }
-    if (on && seen && !l.startsWith('|')) break;
-    if (on && l.startsWith('|')) seen = true;
-  }
-  return out;
-}
+// report_rows: "<number> <result>" from a test report's acceptance table (done.ts's)
+export const reportRows = (text: string): string[] => doneReportRows(text).map(([n, r]) => `${n} ${r}`);

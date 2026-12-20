@@ -10,7 +10,7 @@ import { allToOs, toOs, envL } from './bytes.ts';
 import { Die } from './die.ts';
 import { transactSync } from './ledger.ts';
 import { leadLine } from './queue.ts';
-import { squadHome } from './records.ts';
+import { squadHome } from './render.ts';
 import { SEAT_NOW, seatMayTypeIO, seatSend, type Team } from './seat.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -141,7 +141,7 @@ export const plan = (t: Team, repo: string, args: readonly string[], self: reado
     }
     const s = consultStart(t, repo, ['--wait', 'Critique this plan: list every claim you cannot verify, each source that is not official, each proof that does not show its claim.', p, `${teamDir}/plan/proofs`], 'critique-prompt.md', self);
     if (!s.ok) { process.stderr.write(B(`squad: ${s.why}\n`)); return yield* fail(`the critique failed; see ${teamDir}/consult/`); }
-    if (!s.ok || !consultRun(t, s.c, true)) { process.stderr.write(B(`squad: consult ${s.c.n} failed; see ${s.c.log}\n`)); return yield* fail(`the critique failed; see ${teamDir}/consult/`); }
+    if (!consultRun(t, s.c, true)) { process.stderr.write(B(`squad: consult ${s.c.n} failed; see ${s.c.log}\n`)); return yield* fail(`the critique failed; see ${teamDir}/consult/`); }
     const answer = readOr(s.c.out);
     if (answer === undefined) return yield* fail(`the critique gave no answer file: ${s.c.out}`);
     const lines = answer.split('\n');

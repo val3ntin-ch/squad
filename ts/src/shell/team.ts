@@ -7,6 +7,7 @@ import type { Conf, Seat } from '../core/conf.ts';
 import { loadsRole, seatCwd } from '../core/start.ts';
 import { Die } from './die.ts';
 import { allToOs, toOs, envL } from './bytes.ts';
+import { cannotRun, spawnCommand } from './proc.ts';
 import { herdr } from './herdr.ts';
 import { init, markNew, updateConfIO, writeRoster } from './init.ts';
 import { transactSync } from './ledger.ts';
@@ -48,7 +49,7 @@ const plain = (args: string[]): { ok: boolean; out: string; err: string } => { /
 };
 
 // squad down: close the team's workspace; worktrees, branches and .team stay
-export function down(o: Out, t: Team, repo: string): void {
+export function down(o: Out, t: Pick<Team, 'teamDir'>, repo: string): void {
   const ws = str(at(list(json(plain(['workspace', 'list']).out), 'result', 'workspaces').find((w) => at(w, 'label') === label(repo)), 'workspace_id'));
   try { socketCall(t, 'agent.view.clear', { source: 'squad:view' }); } catch { /* as bash: || true */ }
   rmSync(B(`${t.teamDir}/observer/.ui`), { recursive: true, force: true });
@@ -91,13 +92,13 @@ export async function timed(args: readonly string[]): Promise<number> {
   if (cmd[0] === '--') cmd = cmd.slice(1);
   if (cmd.length === 0) return usage();
   if (!has('perl')) { process.stderr.write('squad: squad timed needs perl (it gives the command its own process group, so all of it can be stopped).\n'); return 1; }
-  const c = spawn(toOs(cmd[0]!), allToOs(cmd.slice(1)), { detached: true, stdio: 'inherit' });
+  const c = spawnCommand(cmd, { detached: true, stdio: 'inherit' });
   let stopped = false;
   const kill = (sig: NodeJS.Signals): void => { try { process.kill(-c.pid!, sig); } catch { try { c.kill(sig); } catch { /* gone */ } } };
   const groupAlive = (): boolean => { try { process.kill(-c.pid!, 0); return true; } catch { return false; } };
   const stopGroup = async (): Promise<void> => { // TERM, a grace, then KILL: a child that ignored TERM ends too
     kill('SIGTERM');
-    for (let k = 0; groupAlive() && k < Number(process.env.SQUAD_STOP_GRACE ?? 10); k++) await new Promise((r) => setTimeout(r, 1000));
+    for (let k = 0; groupAlive() && k < Number(process.env.SQUAD_STOP_GRACE || 10); k++) await new Promise((r) => setTimeout(r, 1000));
     if (groupAlive()) kill('SIGKILL');
   };
   const t1 = setTimeout(() => { stopped = true; kill('SIGTERM'); }, Number(secs) * 1000);
@@ -106,7 +107,7 @@ export async function timed(args: readonly string[]): Promise<number> {
   const onSignal = (): void => { signalled = true; clearTimeout(t1); clearTimeout(t2); void stopGroup(); };
   for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.once(s, onSignal);
   const rc = await new Promise<number>((res) => {
-    c.on('error', () => res(127));
+    c.on('error', (e: NodeJS.ErrnoException) => { const f = cannotRun(cmd[0]!, e); process.stderr.write(B(f.line)); res(f.code); });
     c.on('exit', (code, sig) => res(code ?? 128 + (sig ? ({ SIGHUP: 1, SIGINT: 2, SIGKILL: 9, SIGTERM: 15 } as Record<string, number>)[sig] ?? 0 : 0)));
   });
   clearTimeout(t1); clearTimeout(t2);
@@ -430,7 +431,8 @@ function upFromOutside(o: Out, conf: Conf, repo: string, teamDir: string, self: 
     o.say(`Starting herdr session '${name}'; the team starts in it (log: .team/up.log).`);
     const log = `${teamDir}/up.log`;
     const sh = `for _ in $(seq 1 60); do herdr workspace list >/dev/null 2>&1 && break; sleep 1; done; HERDR_ENV=1 SQUAD_HEADLESS=1 ${self.map((w) => `'${w.replace(/'/g, `'\\''`)}'`).join(' ')} up`;
-    spawn('sh', ['-c', toOs(sh)], { env, detached: true, stdio: ['ignore', openSync(B(log), 'w'), openSync(B(log), 'a')] }).unref();
+    const fd = openSync(B(log), 'w'); // one descriptor for both, as bash's >log 2>&1: no line overwrites another
+    spawn('sh', ['-c', toOs(sh)], { env, detached: true, stdio: ['ignore', fd, fd] }).unref();
   }
   if (process.env.SQUAD_NO_ATTACH === '1') return 0;
   process.stdout.write(B(o.text)); o.text = '';

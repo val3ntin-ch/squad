@@ -16,9 +16,9 @@ import { entries, queueLockHeld, queuePending, seatBusy } from './busy.ts';
 import { SEAT_NOW, nowS, seatMayTypeIO, seatSend, sleep, type Team } from './seat.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
-const env = (k: string, d: string): string => process.env[k] ?? d;
-const QUEUE_WAIT = (): number => Number(env('SQUAD_DISPATCH_QUEUE_WAIT', '7200'));
-const POLL = (): number => Number(env('SQUAD_QUEUE_POLL', '15'));
+const env = (k: string, d: string): string => process.env[k] || d; // bash's ${VAR:-default}: empty is unset
+export const QUEUE_WAIT = (): number => Number(env('SQUAD_DISPATCH_QUEUE_WAIT', '7200'));
+export const POLL = (): number => Number(env('SQUAD_QUEUE_POLL', '15'));
 
 // request_kind: 1 for a contract request (the option after seat, task and --escalate), else 0
 export function requestKind(args: readonly string[]): 0 | 1 {
@@ -48,9 +48,7 @@ export function leadKeep(t: Team, text: string): void {
 }
 export function leadLine(t: Team, text: string): boolean {
   if (tellLead(t, text)) return true;
-  const d = `${t.teamDir}/observer/.lead-lines`;
-  mkdirSync(B(d), { recursive: true });
-  writeFileSync(B(`${d}/${nowS()}-${process.pid}-${Math.floor(Math.random() * 32768)}`), B(`${text}\n`));
+  leadKeep(t, text); // bash's lead_line calls lead_keep: a watch never claims a half-written line
   return false;
 }
 
@@ -74,8 +72,10 @@ export const dispatchQueue = (t: Team, repo: string, q: QueueAsk, self: readonly
   let fd: number | undefined;
   try { fd = openSync(B(log), 'a'); } catch { /* no waiter */ }
   if (fd !== undefined) {
-    spawn(toOs(self[0]!), [...allToOs(self.slice(1)), ...allToOs(['_queue', q.seat, q.task, from, String(since), String(contract), ...q.args])], { stdio: ['ignore', fd, fd] }).unref(); // in the caller's process group, as bash's ( ... ) & disown
-    closeSync(fd);
+    const c = spawn(toOs(self[0]!), [...allToOs(self.slice(1)), ...allToOs(['_queue', q.seat, q.task, from, String(since), String(contract), ...q.args])], { stdio: ['ignore', fd, fd] }); // in the caller's process group, as bash's ( ... ) & disown
+    c.unref(); closeSync(fd);
+    // the request, written now (bash's subshell writes it at once), by this call alone: the waiter finds it by its number
+    if (c.pid !== undefined) { try { writeRequest(t, q.seat, q.task, c.pid, from, q.args); } catch { /* the waiter finds none: it logs DISPATCH_LOST and tells the lead */ } }
   }
   const shown = log.startsWith(`${repo}/`) ? log.slice(repo.length + 1) : log;
   if (q.why === 'dialog') return `${q.seat} shows a dialog or a question: ${q.task} waits and is sent when it is answered (queued; log: ${shown}).\n`;
@@ -87,24 +87,42 @@ export const dispatchQueue = (t: Team, repo: string, q: QueueAsk, self: readonly
 export const refused = (why: string, runs: boolean) =>
   process.env.SQUAD_DISPATCH_QUEUED === '1' && runs ? Effect.fail(new Die({ message: '', code: 75 })) : die(why);
 
+// a waiter's request file, <rank><time in ns>-<waiter's pid>-<task>, NUL-separated: after a restart the lead is told
+// (report_lost_requests). A candidate goes before task tests and contracts (ticket 047a).
+function writeRequest(t: Team, seat: string, task: string, pid: number, asked: string, args: readonly string[]): string {
+  const rank = task.startsWith('CANDIDATE-') ? '0' : '2';
+  const ns = (BigInt(Date.now()) * 1_000_000n + process.hrtime.bigint() % 1_000_000n).toString().slice(0, 19);
+  const f = `${t.teamDir}/seats/${seat}.pending/${rank}${ns}-${pid}-${task}`;
+  writeFileSync(B(f), B([`squad-request ${asked}`, ...args].map((a) => `${a}\0`).join('')));
+  return f;
+}
+
 // The waiter: squad-ts _queue <seat> <task> <asked> <since> <contract> <dispatch arguments...>
 export async function queueWaiter(t: Team, repo: string, argv: readonly string[], self: readonly string[]): Promise<number> {
   const [seat = '', task = '', asked = '', sinceS = '0', con = '0', ...args] = argv;
   const since = Number(sinceS), contract: 0 | 1 = con === '1' ? 1 : 0;
   const me = String(process.pid);
   const pend = `${t.teamDir}/seats/${seat}.pending`;
-  const rank = task.startsWith('CANDIDATE-') ? '0' : '2'; // a candidate goes before task tests and contracts (ticket 047a)
-  const ns = (BigInt(Date.now()) * 1_000_000n + process.hrtime.bigint() % 1_000_000n).toString().slice(0, 19);
-  let mine = `${pend}/${rank}${ns}-${me}-${task}`;
-  // the request, NUL-separated: after a restart the lead is told (report_lost_requests)
-  writeFileSync(B(mine), B([`squad-request ${asked}`, ...args].map((a) => `${a}\0`).join('')));
+  const log = (ev: string, detail: string): void => { Effect.runSync(Effect.ignore(logEvent(t.teamDir, t.conf, seat, task, ev, detail))); };
+  // <rank><ns>-<pid>-<task>: mine by its number and task (a task's name can hold "-<number>-")
+  const isMine = (n: string): boolean => { const [, pid, ...rest] = n.split('-'); return pid === me && rest.join('-') === task; };
+  // the call that started this waiter writes its request file, and only it: one file a waiter (it is there in microseconds)
+  let own: string | undefined;
+  // the newest that is mine: an older one is of a stopped waiter whose number this one got again
+  for (let k = 0; k < 50 && (own = entries(pend).filter(isMine).at(-1)) === undefined; k++) sleep(0.2);
+  if (own === undefined) { // the call died or could not write it: the accepted dispatch is lost, and said so
+    log('DISPATCH_LOST', 'its request file was never written: not sent');
+    leadLine(t, `[squad] ${task} was queued for ${seat}, but its request file was never written, so it was not sent. When it is still needed, send it again: squad dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`);
+    return 1;
+  }
+  let mine = `${pend}/${own}`;
   const lockd = `${t.teamDir}/seats/${seat}.dispatching`;
   const linked = (): string | undefined => { try { return readlinkSync(B(lockd), { encoding: 'buffer' }).toString('latin1'); } catch { return undefined; } };
   // my file, found by my number: 'squad queue' moves it by renaming it. False: it is gone, or no longer names me
   const place = (): boolean => {
     for (let k = 1; k <= 3; k++) {
       if (existsSync(B(mine))) return true;
-      const f = entries(pend).find((n) => n.endsWith(`-${me}-${task}`));
+      const f = entries(pend).filter(isMine).at(-1);
       if (f !== undefined) { mine = `${pend}/${f}`; return true; }
       if (k < 3) sleep(0.2);
     }
@@ -121,7 +139,6 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   };
   for (const [sig, code] of [['SIGHUP', 129], ['SIGTERM', 143], ['SIGINT', 130]] as const) process.on(sig, () => { keep = true; end(code); });
   const wait = (secs: number): Promise<void> => new Promise((r) => setTimeout(r, secs * 1000));
-  const log = (ev: string, detail: string): void => { Effect.runSync(Effect.ignore(logEvent(t.teamDir, t.conf, seat, task, ev, detail))); };
   const sent = (): boolean => (contract === 1 && isFile(`${t.teamDir}/reports/${task}-contract.md`)) || queuedSent(readLines(t.teamDir), seat, task, since, contract);
   const withdrawn = (): string => withdrawnWhy(t, task, asked !== '' ? Number(asked) : since, seat, contract);
   let deadline = nowS() + QUEUE_WAIT(), st = '', heldBy = '', t0 = nowS();

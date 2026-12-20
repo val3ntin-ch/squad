@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) done, awaiting the merge of PR 53; 048e (the other commands) done, awaiting the merge of PR 54.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) done, awaiting the merge of PR 53; 048e (the other commands) merged (PR 54); the review of the merged branch done, awaiting the merge of PR 55.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -245,6 +245,75 @@ calls, codex, gh and open stand-ins, events, files), 0 differences, and fails wi
   - squad-ts reads "·" as one character in a UTF-8 locale, as BWK awk and gawk do; on a host whose awk reads bytes
     (mawk) bash keeps one byte, and the UTF-8 cases of the decisions and report tests are skipped there.
 
+### Review of the merged branch (20 Dec 2026, branch ts-048-review)
+After 048e, the whole `typescript` branch (048a to 048e, +16,242 lines) had one more review: four Claude Opus reviewers,
+one for each part (the core; the moves; the watch, hooks and heavy; the commands, install and CI), and one GPT reviewer
+on all of it. 35 findings, 7 major. Each fix has a test that fails without it, except where noted.
+- Major:
+  - squad-ts run through a symbolic link found no templates or presets: one `squadHome`, from the program's real path,
+    as bash's; in a release folder it names `<share>/current`, as bash does (a second review found the real path
+    alone would give away the release's own folder).
+  - `install.sh` did not install `squad-ts` (in this ticket's scope): `install.sh --link` now builds `ts/` and writes
+    `squad-ts`, a launcher that runs the bundle with the real path of the node that built it; no Node 24: bash's squad
+    alone, said. Not from a release (known limit, CodeRabbit on PR 55): squad-ts has no team pin (ticket 040) and its
+    `upgrade` refuses, so a team's hooks would follow each new release; a release install removes an old launcher (no
+    test: it needs a tagged release).
+  - `tokens` and `report` ended with V8's "invalid array length" on a session file over 128 MiB (real ones: 150-170 MB).
+  - A heavy run stopped by a signal logged `HEAVY_END` and a candidate receipt, and a setup that ended well on TERM was
+    recorded as done; bash's trap exits 130 with none of these.
+  - The merge repair: a git that committed the move and then ended badly ended the intent as "nothing moved"; a log
+    append that stopped halfway made the repair write a task's MERGE twice; an unreadable candidate record closed the
+    intent with no task MERGE. Now: the intent stays open for the repair, only missing lines are written, the record
+    is waited for and the lead told once.
+  - A `.break` left by a killed cleaner blocked a lock for ever (bash too: ticket 051), and the watch's look lock with a
+    reused process number was never broken: a `.break` is freed when the cleaner it names is gone, and the look lock
+    when its holder's process started after the claim (the final rules; the first fix used ages, see the second
+    review and CodeRabbit below).
+  - The hooks' command put the install path in single quotes without escaping one in it, so a path could run a
+    command at each hook (bash too: ticket 051).
+- Minor, as bash: an empty environment variable is unset (`${VAR:-default}`); the watch reads HOME and the heavy
+  folder as bytes, from the same helper as `heavy` (no test of the bytes); `squad ""` is help; `init` checks its options first; `down` reads no
+  team.conf; `doctor` prints its tool lines before a team.conf error; `timed` with a missing command prints perl's
+  line and exits 2; `up.log` has one descriptor for stdout and stderr (no test); an empty `base` line keeps the base; a
+  report row `01` is row 1; a `Tested:` line that ends in CR names its commit; `done_check` lines come from the one
+  team.conf reader; a dangling review link does not crash `done`.
+- Minor, squad-ts's own: `leadLine` writes through `leadKeep` (no test: a race); a system error in a command is one
+  `squad:` line, not a stack trace; the Codex usage is read from the file's end (same line as before; 120 MB file:
+  322 MB to 162 MB at most, and one 1 MiB step when the newest line is at the end); a queued dispatch writes its request
+  file before the call returns, as bash's subshell; one copy of `candidate_check`, `check_lines`, `lead_verdict`,
+  `report_rows`, `subst` and of the UTF-8 helper.
+- Tests made stronger: `up.diff` compares the locks a run leaves; the hook timing measures PermissionRequest's write
+  (median 66.7 ms on the owner's Mac at load 6, each run's detached alert ended first, limit 100; bash 205 ms); `watch-twice.sh` fails when a needed line is
+  not sent; the watch-restart test fails with the restart taken out; `install-path` ends the detached `up` it starts;
+  `heavy-signal` asserts no `HEAVY_END` at all and no recorded setup.
+- Kept: the `readWords` copies (each follows its caller's word split); the program path in `pane run` and in herdr's
+  TOML is unquoted, as bash's. Known limit: the newest review file is chosen by its target's time when it is a link
+  (BSD ls -t, macOS); GNU ls -t takes the link's own time, so bash on Linux can choose another one.
+- A second review of these fixes (the same five reviewers, new agents) found 25 more, fixed, each with a test that
+  fails without it unless noted:
+  - the Codex usage reader looped for ever when a 1 MiB step started with a newline; empty queue variables gave 0;
+  - two request files of one waiter (the call and the waiter both wrote one): the call is now the one writer;
+  - in a release folder squad-ts named `<share>/<tag>`; it names `<share>/current`, as bash;
+  - a line cut by an append that stopped had the next line glued onto it: the append ends a cut line first;
+  - the look lock: taken by its holder's start time (a live holder that started after the claim is another
+    process), never by age, and removed only by its own holder; a `.break` names its cleaner (the race of four
+    cleaners: no test);
+  - the repair takes a candidate's tasks from its CANDIDATE line when its record is gone, and ignores a record of
+    another build;
+  - every system error, also in `init` and the other `io` commands, is one `squad: cannot ...` line; `down` in a
+    repository with no team says no workspace is open;
+  - `timed` and `heavy` run a file with no `#!` line in sh and give perl's line and errno when a command cannot run;
+  - `install.sh` removes a stale launcher, runs `npm ci` after a lockfile change, and says to run it again after a
+    change of Node (a release folder is no longer built at all: see the install item in the Major list);
+- CodeRabbit (PR 55), fixed, each with a test that fails without it unless noted: a waiter matches its request file
+  by its number and its task apart (the waiter 123 of T-1 took the file of task T-123-T-1); a request file never
+  written is logged (DISPATCH_LOST) and told to the lead; a cleaner's `.break` is freed only when its process is gone
+  (a live cleaner paused for a minute lost it); the start-time check reads the clock before `ps` (no test: a pause);
+  SQLite's "unable to open database file" is one `squad:` line; `lastLineWith` scans each step once (a 64 MB last
+  line: 1267 ms to 40 ms; no test of the speed); the tests take a path with a space, a quote or `#`.
+  - tests: the CRLF case names a real commit; the queued-request test waits for the waiter; `lastLineWith` has a
+    memory bound (under 150 MB on a 200 MB file; a whole read: 472 MB); the hook timing lets each alert end.
+
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:
 the property test of refusals. 048b and 048c: the race and kill scripts in CI on Ubuntu and macOS.
@@ -438,4 +507,18 @@ Not verified: a trial with real herdr and agents (048f); `_repair` runs only whe
 | Hard rules | PASS | no secrets, real names or team data; the fixture owner is the synthetic "Maria" |
 | Review threads | PASS | 19 of 19 resolved, each answered |
 | CI | see PR 54 | 14577b0: all 7 checks green; this commit: its run on PR 54 |
+
+## Verification (review of the merged branch, PR 55, fresh verifiers, commit eeb4860, 20 Dec 2026): READY
+| Item | Result | Evidence |
+|---|---|---|
+| Each fix of the section "Review of the merged branch" is in the code | PASS | the full diff of ts/src and install.sh read (bb82546) |
+| A test fails with its fix taken out (except where the section says "no test") | PASS | 17 fixes taken out in a copy at bb82546, 3 at 603392b, 1 at eeb4860: each failed its test |
+| The section and ticket 051 rows 23-24 say what the code does | PASS | 603392b (the lock rules corrected after an earlier NOT READY) |
+| Scope Out: bin/squad and src/*.sh unchanged; no new rule or feature | PASS | `git diff origin/typescript...HEAD -- bin src` is empty |
+| 048 Done-when items this PR touches still hold | PASS | merge.kill 16/16, core-imports 2/2, runtime 6/6, tsc clean |
+| No secrets, no real personal data | PASS | the added lines; owner val3ntin-ch |
+| CI | PASS | run 50653487761 on eeb4860: every job green (Ubuntu; macOS with bash 5 and 3.2) |
+| Review threads | PASS | 7 CodeRabbit threads, all answered and resolved |
+Not verified: the measured numbers (hook timing, memory, speed) by a verifier; Linux-only behaviour by hand; the full
+suite and smoke.sh locally (CI ran them).
 

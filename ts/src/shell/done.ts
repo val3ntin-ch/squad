@@ -3,9 +3,11 @@
 import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { candidateCheck, checkRan, doneChecks, doneGate, namedCommit } from '../core/done.ts';
+import { checkRan, doneGate, namedCommit } from '../core/done.ts';
+import { candidateCheck } from '../core/merge.ts';
+import { candidateNext, failedLogs } from './candidate.ts';
 import { sentBackFrom, taskGuards, usageTag, type GuardInput } from '../core/guards.ts';
 import { allToOs, toOs, envL } from './bytes.ts';
 import { Die, die } from './die.ts';
@@ -17,6 +19,8 @@ import { put } from './watch.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const readOr = (p: string): string | undefined => { try { return readFileSync(B(p)).toString('latin1'); } catch { return undefined; } };
+// ls -t: a link's target time, or the link's own when its target is gone (ls lists it)
+const mtime = (p: string): number => { try { return statSync(B(p)).mtimeMs; } catch { return lstatSync(B(p)).mtimeMs; } };
 const isFile = (p: string): boolean => { try { return statSync(B(p)).isFile(); } catch { return false; } };
 const hash = (p: string): string => { try { return createHash('sha256').update(readFileSync(B(p))).digest('hex'); } catch { return ''; } };
 const git = (args: string[]): string => (spawnSync('git', allToOs(args), { encoding: 'latin1' }).stdout ?? '').trim();
@@ -34,17 +38,6 @@ export const doneArgs = (args: readonly string[]) => Effect.gen(function* () {
   if (args[3] === '--task') { const c = args[4] ?? ''; if (c === '') return yield* die('--task takes a task ID.'); if (!TASK.test(c)) return yield* badTask(c); }
   if (!/^[A-Z_]{2,20}$/.test(status)) return yield* die(`status '${status}' must be one word in capitals (DONE, BLOCKED, PASS, FAIL, APPROVE, CHANGES, CONTRACT).`);
 });
-
-// candidate_next: the first number above every candidate record, receipt and candidate branch ('' none)
-function candidateNext(t: Team, repo: string): string {
-  const names = [...['candidates', 'receipts'].flatMap((d) => { try { return (readdirSync(B(`${t.teamDir}/${d}`)) as unknown as Buffer[]).map((b) => b.toString('latin1')); } catch { return []; } }),
-    ...git(['-C', repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/candidate/']).split('\n')];
-  const ns = names.map((n) => /^(candidate\/)?CANDIDATE-([0-9]+)$/.exec(n)?.[2]).filter((x): x is string => x !== undefined).map(Number);
-  return ns.length ? String(Math.max(...ns) + 1) : '';
-}
-// failed_logs: the log of each failed step of a candidate's run, joined by a comma
-const failedLogs = (t: Team, c: string): string => (readOr(`${t.teamDir}/receipts/${c}/receipt`) ?? '').split('\n')
-  .map((l) => (/^failed=.* log=/.test(l) ? l.replace(/^failed=.* log=/, '') : undefined)).filter((x): x is string => x !== undefined).map((l) => `${t.teamDir}/receipts/${c}/${l}`).join(',');
 
 // notice_keep: the report is kept until the lead acts on its task (the watch's notices tick)
 function noticeKeep(t: Team, seat: string, task: string, status: string, msg: string): void {
@@ -87,7 +80,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
   else if (role === 'reviewer' || role === 'lead') {
     const dir = `${teamDir}/reports`;
     let names: string[] = []; try { names = (readdirSync(B(dir)) as unknown as Buffer[]).map((b) => b.toString('latin1')); } catch { /* none */ }
-    const rev = names.filter((n) => n.startsWith(`${task}-review-`) && n.endsWith('.md')).map((n) => ({ n, m: statSync(B(`${dir}/${n}`)).mtimeMs }))
+    const rev = names.filter((n) => n.startsWith(`${task}-review-`) && n.endsWith('.md')).map((n) => ({ n, m: mtime(`${dir}/${n}`) }))
       .sort((a, b) => b.m - a.m || (a.n < b.n ? -1 : 1));
     report = rev.length ? `${dir}/${rev[0]!.n}` : '';
     if (role !== 'lead') { // its own report, not another reviewer's newer one
@@ -124,10 +117,11 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
       if (!isFile(report)) return yield* refuse(`PASS refused: write ${report} first.`);
       const r = (readOr(report) ?? '').split('\n').find((l) => l.startsWith('RESULT:'));
       if ((r ?? '').replace(/ /g, '') !== 'RESULT:PASS') return yield* refuse(`PASS refused: ${report} does not say RESULT: PASS.`);
+      const fileOr = (p: string): string | undefined => (isFile(p) ? readOr(p) : undefined);
+      const rec = `${teamDir}/candidates/${task}`, checks = `${teamDir}/tasks/${task}.checks`;
       const why = candidateCheck(task, {
-        record: readOr(`${teamDir}/candidates/${task}`), receiptIsFile: isFile(`${teamDir}/receipts/${task}`), receipt: isFile(`${teamDir}/receipts/${task}/receipt`) ? readOr(`${teamDir}/receipts/${task}/receipt`) : undefined,
-        checks: isFile(`${teamDir}/tasks/${task}.checks`) ? readOr(`${teamDir}/tasks/${task}.checks`) : undefined, brief: isFile(brief) ? readOr(brief) : undefined,
-        hash: (w) => hash(w === 'record' ? `${teamDir}/candidates/${task}` : w === 'checks' ? `${teamDir}/tasks/${task}.checks` : brief),
+        record: readOr(rec), recordHash: hash(rec), receiptIsPlainFile: isFile(`${teamDir}/receipts/${task}`), receipt: fileOr(`${teamDir}/receipts/${task}/receipt`),
+        checks: fileOr(checks), checksHash: hash(checks), brief: fileOr(brief), briefHash: hash(brief),
       });
       if (why !== '') return yield* refuse(`PASS refused: ${why}`);
     }
@@ -152,7 +146,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
     note = gate.note; untested = gate.untested;
   }
   if (role === 'dev' && status === 'DONE') { // ticket 030: a passed, whole 'squad heavy' run of each done_check on the task's commit
-    const checks = doneChecks(readOr(`${teamDir}/team.conf`) ?? '');
+    const checks = t.conf.doneChecks;
     if (checks.length) {
       const full = git(['-C', `${repo}-team/${seat}`, 'rev-parse', 'HEAD']) || '?';
       const log = readLines(teamDir);

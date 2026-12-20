@@ -7,6 +7,8 @@ import { candidateTasks, clip, lastTeamEvent, limitShown, lostDelivered, lostTex
 import { ownerAlert, ownerAlertEnd, vNotify } from './alert.ts';
 import { agentList, herdr } from './herdr.ts';
 import { usageClaude } from './usage.ts';
+import { envL, utf8 } from './bytes.ts';
+import { heavyDir } from './busy.ts';
 import { logEvent, readLines } from './ledger.ts';
 import { requestKind, tellLead, withdrawnWhy } from './queue.ts';
 import { CLOCK, SEAT_NOW, nowS, seatPress, seatSend, sleep, type Team } from './seat.ts';
@@ -62,11 +64,10 @@ export function lostRequestsTick(t: Team): void {
   }
 }
 
-const utf8 = (s: string): string => new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
 const asBytes = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 const DOT = asBytes(' · ');
 const readOr = (p: string): string | undefined => { try { return readFileSync(B(p)).toString('latin1'); } catch { return undefined; } };
-const env = (k: string): string => process.env[k] ?? '';
+const env = (k: string): string => envL(k) ?? ''; // the bytes of the value, as the paths it builds
 const jqText = (v: unknown): string | undefined => // jq -r of a value, as bytes
   v === null || v === undefined ? undefined : typeof v === 'string' ? asBytes(v) : typeof v === 'object' ? asBytes(JSON.stringify(v)) : String(v);
 
@@ -91,7 +92,7 @@ const t = setTimeout(() => process.exit(1), 5000);
 s.on('data', (c) => { buf += c; if (!buf.includes('\\n')) return; const line = buf.split('\\n')[0].trim(); clearTimeout(t); s.destroy();
   try { const r = JSON.parse(line); process.exit(r.id === 'squad' && 'result' in r && !('error' in r) ? 0 : 1); } catch { process.exit(1); } });
 s.on('end', () => process.exit(1)); s.on('error', () => process.exit(1));`;
-export function socketCall(t: Team, method: string, params: unknown): boolean {
+export function socketCall(t: Pick<Team, 'teamDir'>, method: string, params: unknown): boolean {
   const sock = (readOr(`${t.teamDir}/herdr.sock`) ?? '').replace(/\n+$/, '') || env('HERDR_SOCKET_PATH') || `${env('HOME')}/.config/herdr/herdr.sock`;
   const req = `${pyDumps({ id: 'squad', method, params })}\n`;
   return spawnSync(process.execPath, ['-e', SOCKET_CALL, Buffer.from(sock, 'latin1').toString(), req], { stdio: 'ignore', timeout: 6000 }).status === 0;
@@ -185,7 +186,7 @@ const anyWorking = (agents: string): boolean => {
   try { const j = JSON.parse(utf8(agents)) as { result: { agents: { agent_status?: unknown }[] } }; return j.result.agents.some((a) => a?.agent_status === 'working'); } catch { return false; }
 };
 const heavyHeld = (): boolean => { try { return readlinkSync(B(heavyLock())).length > 0; } catch { return false; } };
-const heavyLock = (): string => `${env('SQUAD_HEAVY_DIR') || `${env('XDG_CACHE_HOME') || `${env('HOME')}/.cache`}/squad/heavy`}/lock`;
+const heavyLock = (): string => `${heavyDir()}/lock`; // the same folder as squad heavy's
 const today = (): string => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
 // the last 15 lines of a screen, as $(... | tail -15)
 const tail15 = (out: string): string => { const l = out.split('\n'); if (out.endsWith('\n')) l.pop(); return l.slice(-15).join('\n').replace(/\n+$/, ''); };

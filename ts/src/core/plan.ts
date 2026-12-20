@@ -75,7 +75,4 @@ export function planCheck(f: PlanFiles): string[] {
   return out;
 }
 
-// subst: each {{KEY}} of the template replaced, in the order given; every line ends with a newline (awk's print)
-export function subst(template: string, keys: readonly [string, string][]): string {
-  return records(template).map((l) => `${keys.reduce((s, [from, to]) => s.split(from).join(to), l)}\n`).join('');
-}
+export { subst } from './render.ts'; // bash's one subst

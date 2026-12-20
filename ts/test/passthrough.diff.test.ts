@@ -60,6 +60,7 @@ test('squad git and squad herdr: squad-ts does what bash does', () => {
     'git: push from another branch': { args: ['git', 'push'] },
     'git: push of the integration branch': { args: ['git', 'push'], setup: (r) => spawnSync('git', ['-C', r, 'switch', '-q', 'team/integration']) },
     'git: push when the base is main': { args: ['git', 'push'], conf: 'seat lead claude lead\nbase main\n' },
+    'git: push when the base is main, then a base line with no text (bash keeps main)': { args: ['git', 'push'], conf: 'seat lead claude lead\nbase main\nbase\n' },
     'git: push when team.conf does not load': { args: ['git', 'push'], conf: 'seat lead claude lead\nplan maybe\n' },
     'git: from a worktree of the team': { args: ['git', 'commit', '-q', '--allow-empty', '-m', 'in the worktree'], setup: (r) => spawnSync('git', ['-C', r, 'worktree', 'add', '-q', `${r}-team/dev-a`, '-b', 'dev-a']), cwd: (r) => `${r}-team/dev-a` },
     'git: a repository with no team': { args: ['git', 'add', '.'], noTeam: true },

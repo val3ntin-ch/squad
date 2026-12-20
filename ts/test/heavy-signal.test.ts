@@ -32,6 +32,7 @@ async function stopDuringSetup(setupLine: (pidf: string) => string, marker: bool
     assert.equal(alive(setup), false, 'the setup ended before squad-ts did');
     assert.equal(lstatSync(join(heavy, 'lock'), { throwIfNoEntry: false }), undefined, 'the lock is free');
     if (marker) { await new Promise((r) => setTimeout(r, 1500)); assert.equal(existsSync(`${repo}-ran`), false, 'the command did not start'); }
+    assert.equal(existsSync(join(repo, '.team/heavy/dev-a.setup')), false, 'a stopped setup is not recorded as done');
   } finally {
     if (setup > 0 && alive(setup)) spawnSync('kill', ['-9', String(setup)]);
     for (const d of [repo, heavy, `${repo}-team`, pidf, `${repo}-ran`]) rmSync(d, { recursive: true, force: true });
@@ -42,7 +43,7 @@ test("heavy, stopped by SIGTERM during a dev's setup: the setup ends and the loc
 // a setup that ends well on TERM (its exit 0) must not let the cancelled run start the command
 test('heavy, stopped during a setup that ends well on TERM: the command does not start', () => stopDuringSetup((f) => `trap 'exit 0' TERM; echo $$ >${f}; sleep 60 & wait`, true));
 
-// a command that ends well on TERM: the cancelled run never records a pass (no receipt can follow it)
+// a command that ends well on TERM: the cancelled run records no end (as bash's trap), so no receipt can follow it
 test('heavy, stopped while a command that ends well on TERM runs: no passing end is recorded', async () => {
   const repo = teamRepo('seat lead claude lead\n', '');
   const heavy = `${repo}-heavy`, pidf = `${repo}-cmd.pid`;
@@ -57,7 +58,7 @@ test('heavy, stopped while a command that ends well on TERM runs: no passing end
     await new Promise((r) => setTimeout(r, 300));
     p.kill('SIGTERM');
     assert.equal(await exit, 130, 'exit');
-    assert.doesNotMatch(readFileSync(join(repo, '.team/events.log'), 'utf8'), /HEAVY_END rc=0/, 'no pass recorded');
+    assert.doesNotMatch(readFileSync(join(repo, '.team/events.log'), 'utf8'), /HEAVY_END/, 'no end recorded: bash\'s trap exits 130 with none');
   } finally {
     if (cmd > 0 && alive(cmd)) spawnSync('kill', ['-9', String(cmd)]);
     for (const d of [repo, heavy, `${repo}-team`, pidf]) rmSync(d, { recursive: true, force: true });

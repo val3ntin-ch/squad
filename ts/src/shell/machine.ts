@@ -8,20 +8,25 @@ import { jqPretty } from '../core/hook.ts';
 import { Die } from './die.ts';
 import { selfPath } from './start.ts';
 import { Out } from './up.ts';
-import { envL, toOs } from './bytes.ts';
+import { envL, toOs, utf8 } from './bytes.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1'); } catch { return undefined; } };
 const has = (cmd: string): boolean => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', cmd], { stdio: 'ignore' }).status === 0;
 const fail = (o: Out, message: string): Die => new Die({ message, code: 1, out: o.text });
 const codexHome = (): string => envL('CODEX_HOME') || `${envL('HOME')}/.codex`;
-const utf8 = (s: string): string => new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
 const bytes = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
+
+// doctor's first lines: 1 when a tool is missing
+export function toolLines(o: Out): number {
+  let ok = 0;
+  for (const t of ['git', 'jq', 'herdr']) { if (has(t)) o.say(`ok       ${t}`); else { o.say(`MISSING  ${t}`); ok = 1; } }
+  return ok;
+}
 
 // squad doctor: 1 when a tool is missing. conf: the team's, when there is one ('' : no repository, undefined: no team.conf)
 export function doctor(o: Out, conf: Conf | undefined | '', self: readonly string[]): number {
-  let ok = 0;
-  for (const t of ['git', 'jq', 'herdr']) { if (has(t)) o.say(`ok       ${t}`); else { o.say(`MISSING  ${t}`); ok = 1; } }
+  let ok = toolLines(o);
   if (conf === undefined) o.say("note     no .team/team.conf here yet (run 'squad init')");
   else if (conf !== '') {
     const kinds: string[] = [];

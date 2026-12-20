@@ -1,5 +1,5 @@
 // The usage files that bash's usage_claude and usage_codex read, as the JSON text that usageTag formats.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 
 const home = (): string => process.env.HOME ?? '';
 type J = Record<string, unknown>;
@@ -7,16 +7,42 @@ const pick = (j: J | undefined, ...ks: string[]): unknown => ks.reduce<unknown>(
 
 // usage_claude: {p5, r5, p7, r7} of the statusline's cache
 export function usageClaude(): string {
-  const f = `${process.env.XDG_CACHE_HOME ?? `${home()}/.cache`}/squad/claude-usage.json`;
+  const f = `${process.env.XDG_CACHE_HOME || `${home()}/.cache`}/squad/claude-usage.json`;
   try {
     const j = JSON.parse(readFileSync(f, 'utf8')) as J;
     return JSON.stringify({ p5: pick(j, 'p5'), r5: pick(j, 'r5'), p7: pick(j, 'p7'), r7: pick(j, 'r7') });
   } catch { return ''; }
 }
 
+// grep <mark> <file> | tail -1, read from the end in steps: a session file reaches hundreds of MB, and this runs each look
+export function lastLineWith(f: string, mark: string): string | undefined {
+  let fd: number;
+  try { fd = openSync(f, 'r'); } catch { return undefined; }
+  try {
+    const step = 1 << 20, m = Buffer.from(mark);
+    let pos = fstatSync(fd).size;
+    let frag: Buffer[] = []; // the start of the line that the later steps end: joined once, when its start is read
+    const whole = (head: Buffer): Buffer => (frag.length === 0 ? head : Buffer.concat([head, ...frag]));
+    while (pos > 0) {
+      const n = Math.min(step, pos); pos -= n;
+      const b = Buffer.alloc(n); readSync(fd, b, 0, n, pos);
+      let end = b.length;
+      for (let i = end === 0 ? -1 : b.lastIndexOf(10, end - 1); i >= 0; i = end === 0 ? -1 : b.lastIndexOf(10, end - 1)) {
+        const line = whole(b.subarray(i + 1, end)); frag = [];
+        if (line.includes(m)) return line.toString('utf8');
+        end = i;
+      }
+      frag.unshift(b.subarray(0, end)); // no newline before it in this step
+    }
+    const first = whole(Buffer.alloc(0)); // the file's first line
+    if (first.includes(m)) return first.toString('utf8');
+    return undefined;
+  } catch { return undefined; } finally { closeSync(fd); }
+}
+
 // usage_codex: the rate limits in the newest Codex session file of the last 7 days
 export function usageCodex(): string {
-  const dir = `${process.env.CODEX_HOME ?? `${home()}/.codex`}/sessions`;
+  const dir = `${process.env.CODEX_HOME || `${home()}/.codex`}/sessions`;
   const week = Date.now() - 7 * 86400_000;
   let best: { f: string; m: number } | undefined;
   const walk = (d: string): void => {
@@ -33,9 +59,7 @@ export function usageCodex(): string {
   };
   walk(dir);
   if (best === undefined) return '';
-  let text: string;
-  try { text = readFileSync(best.f, 'utf8'); } catch { return ''; } // unreadable, or gone meanwhile: no usage
-  const last = text.split('\n').filter((l) => l.includes('"rate_limits"')).at(-1);
+  const last = lastLineWith(best.f, '"rate_limits"'); // unreadable, or gone meanwhile: no usage
   if (last === undefined) return '';
   let rl: J | undefined;
   const find = (v: unknown): void => { // jq's `..`: the value, then its children, in order

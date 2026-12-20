@@ -10,12 +10,11 @@ import { herdr } from './herdr.ts';
 import { transactSync } from './ledger.ts';
 import { sleep, type Team } from './seat.ts';
 import { put } from './watch.ts';
-import { allToOs, toOs, envL } from './bytes.ts';
+import { allToOs, toOs, envL, utf8 } from './bytes.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1'); } catch { return undefined; } };
 const rm = (f: string): void => rmSync(B(f), { force: true });
-const utf8 = (s: string): string => new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
 const bytes = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 const logEvent = (t: Team, seat: string, task: string, event: string, detail: string): void => {
   transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat, task, event, detail }] }));
@@ -23,7 +22,7 @@ const logEvent = (t: Team, seat: string, task: string, event: string, detail: st
 
 // the program that runs the hooks: this squad-ts, quoted as a shell word each
 export const selfPath = (self: readonly string[]): string => self.join(' ');
-export const selfCmd = (self: readonly string[]): string => self.map((w) => `'${w}'`).join(' ');
+export const selfCmd = (self: readonly string[]): string => self.map((w) => `'${w.replace(/'/g, "'\\''")}'`).join(' '); // bash writes them unescaped: ticket 051
 
 export interface Paths { readonly repo: string; readonly teamDir: string; readonly wtRoot: string; readonly gitCommon: string }
 export function paths(repo: string): Paths {
@@ -65,7 +64,7 @@ function writeLocalHooks(t: Team, p: Paths, dir: string, self: readonly string[]
 const UUID = /^[A-Za-z0-9-]+$/;
 const hasUser = (f: string): boolean => { try { return readFileSync(B(f)).toString('latin1').includes('"type":"user"'); } catch { return true; } }; // unreadable: try it
 function transcripts(id: string): string[] {
-  const root = `${envL('CLAUDE_CONFIG_DIR') ?? `${envL('HOME')}/.claude`}/projects`;
+  const root = `${envL('CLAUDE_CONFIG_DIR') || `${envL('HOME')}/.claude`}/projects`;
   let ds: string[] = [];
   try { ds = readdirSync(B(root), { encoding: 'buffer' }).map((b) => b.toString('latin1')).sort(); } catch { return []; }
   return ds.map((d) => `${root}/${d}/${id}.jsonl`).filter((f) => { try { return statSync(B(f)).isFile(); } catch { return false; } });
@@ -92,7 +91,7 @@ export function seatResumeId(t: Team, s: Seat): string {
   if (s.kind === 'codex') {
     const id = cat(`${seats}.session`)?.replace(/\n+$/, '');
     if (id === undefined || !UUID.test(id)) return '';
-    const r = spawnSync('find', allToOs([`${envL('CODEX_HOME') ?? `${envL('HOME')}/.codex`}/sessions`, '-name', `rollout-*${id}*.jsonl`, '-print']), { encoding: 'latin1' });
+    const r = spawnSync('find', allToOs([`${envL('CODEX_HOME') || `${envL('HOME')}/.codex`}/sessions`, '-name', `rollout-*${id}*.jsonl`, '-print']), { encoding: 'latin1' });
     return (r.stdout ?? '') !== '' ? id : '';
   }
   return '';

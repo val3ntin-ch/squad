@@ -6,7 +6,8 @@ import { Effect } from 'effect';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { candidateCheck, intentEvent, mergedAfter, mergedElsewhere, kv, kvAll, leadVerdict, mergeArg, mergedEvents, openMergeIntents, recordTasks, repairIntent, testerPassed, type CandidateFiles } from '../core/merge.ts';
+import { arg, type Line } from '../core/codec.ts';
+import { candidateCheck, intentEvent, mergedAfter, mergedElsewhere, kv, kvAll, leadVerdict, mergeArg, mergedEvents, notLogged, openMergeIntents, recordTasks, repairIntent, testerPassed, type CandidateFiles } from '../core/merge.ts';
 import { allToOs, toOs } from './bytes.ts';
 import { die } from './die.ts';
 import { isPermit, permitSync, readLines, transactSync, type Permit } from './ledger.ts';
@@ -85,7 +86,9 @@ const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.
     if (isPermit(q)) p = q;
   } catch { /* the lock or the log cannot be used */ }
   if (p === undefined) return yield* die(`merge refused: cannot write ${teamDir}/events.log; nothing moved.`);
-  if (!(yield* Effect.promise(() => moveBranch(p, I, teamBase0, base, sha, record)))) {
+  const moved = yield* Effect.promise(() => moveBranch(p, I, teamBase0, base, sha, record));
+  if (moved === undefined) return yield* die(`git got the move of ${teamBase0} to ${c} and then ended badly: the watch's repair (squad-ts _repair) reads the branch and logs the merge or ends it.`);
+  if (!moved) {
     endIntent(t, c, id, 'the_branch_or_a_task_branch_moved');
     return yield* die(`merge refused: ${teamBase0} or a task branch moved since ${c} was built: build a new candidate.`);
   }
@@ -102,7 +105,8 @@ const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.
 // the branch's lock: a merge that dies before that leaves git at the end of its input, and git aborts (it never moves
 // the branch after its merge is gone, unless it holds the lock, which the repair waits for). git's answers ("start: ok",
 // ...) go to stdout, as in bash.
-export function moveBranch(_p: Permit, I: string, teamBase0: string, base: string, sha: string, record: string): Promise<boolean> {
+// true: moved; false: not moved; undefined: git got "commit" and ended badly, so only the branch tells
+export function moveBranch(_p: Permit, I: string, teamBase0: string, base: string, sha: string, record: string): Promise<boolean | undefined> {
   const verify = recordTasks(record).map((l) => { const i = l.indexOf(':'); return `verify refs/heads/task/${l.slice(0, i)} ${l.slice(i + 1)}\n`; }).join('');
   return new Promise((done) => {
     const g = spawn('git', ['-C', toOs(I), 'update-ref', '--stdin'], { stdio: ['pipe', 'pipe', 'ignore'] });
@@ -113,7 +117,7 @@ export function moveBranch(_p: Permit, I: string, teamBase0: string, base: strin
       if (!committed && /(^|\n)prepare: ok\n/.test(buf)) { committed = true; g.stdin.end(B('commit\n')); }
     });
     g.on('error', () => done(false));
-    g.on('close', (code) => done(code === 0 && committed));
+    g.on('close', (code) => done(code === 0 && committed ? true : committed ? undefined : false));
     g.stdin.on('error', () => { /* git ended first: its exit code tells */ });
     g.stdin.write(B(`start\n${verify}update refs/heads/${teamBase0} ${sha} ${base}\nprepare\n`));
   });
@@ -132,6 +136,23 @@ function staleLockNotice(t: Team, cand: string, id: string, gitLock: string, tb:
   const mark = `${t.teamDir}/observer/.lead-lines/.told-git-lock-${id}`;
   if (existsSync(B(mark))) return;
   leadKeep(t, `[squad] the merge of ${cand} waits: git's lock ${gitLock} is older than 10 minutes, so ${tb} cannot move and the merge cannot be repaired. If no git runs in that repository, delete that file. (Notification: first finish what you were doing.)`);
+  try { writeFileSync(B(mark), B('')); } catch { /* told again at the next tick */ }
+}
+
+// the tasks of the CANDIDATE line of this candidate and commit, as record lines ("task=<task>:"), or undefined
+function candidateLine(log: readonly Line[], cand: string, sha: string): string | undefined {
+  let v: string | undefined;
+  for (const l of log) if (!l.intent && l.date.includes(' ') && l.task === cand && l.event === 'CANDIDATE' && arg(l, 'sha') === sha && /tasks=/.test(l.raw)) v = l.raw.replace(/.*tasks=/, '');
+  const ts = (v ?? '').split(/[ \t]+/).filter((x) => x !== '');
+  return ts.length === 0 ? undefined : ts.map((x) => `task=${x}:`).join('\n');
+}
+
+// the branch is at a candidate whose tasks are known neither from its record nor from the log: its task lines wait for
+// it, and the lead is told once
+function recordNotice(t: Team, cand: string, id: string): void {
+  const mark = `${t.teamDir}/observer/.lead-lines/.told-record-${id}`;
+  if (existsSync(B(mark))) return;
+  leadKeep(t, `[squad] ${teamBase(t)} is at ${cand}, but its record .team/candidates/${cand} cannot be read, so its tasks are not logged as merged yet. Put the record back; the watch then logs them. (Notification: first finish what you were doing.)`);
   try { writeFileSync(B(mark), B('')); } catch { /* told again at the next tick */ }
 }
 
@@ -175,13 +196,17 @@ export function repairMerges(t: Team, repo: string): number {
       const again = mergedAfter(readLines(teamDir), i);
       // at the candidate, the files follow now (a no-op when they did); a branch that moved on was moved by git with its files
       const followed = again || at !== i.sha || (git(I, ['symbolic-ref', '-q', 'HEAD'], { quiet: true }).out === `refs/heads/${tb}` && git(I, ['read-tree', '-m', '-u', i.base, i.sha], { quiet: true }).ok);
-      const record = text(`${teamDir}/candidates/${i.cand}`) ?? '';
-      const r = repairIntent(i, conf.lead, contains, followed, record, tb);
+      // its tasks: from its record when it is this build's, else from its CANDIDATE line (as candidate --from reads them)
+      let record = text(`${teamDir}/candidates/${i.cand}`);
+      if (record !== undefined && kv(record, 'sha') !== i.sha) record = undefined;
+      record ??= candidateLine(readLines(teamDir), i.cand, i.sha);
+      if (contains && !again && record === undefined) { recordNotice(t, i.cand, i.id); continue; }
+      const r = repairIntent(i, conf.lead, contains, followed, record ?? '', tb);
       transactSync(teamDir, conf, (log) => {
         if (!openMergeIntents(log).some((o) => o.id === i.id)) return { ok: false, why: '', runs: false };
         if (mergedAfter(log, i)) return { ok: true, events: [mergedElsewhere(conf.lead, i)] };
         n++;
-        return { ok: true, events: r.events };
+        return { ok: true, events: notLogged(log, i, r.events) };
       }, () => { if (r.lead !== '' && !mergedAfter(readLines(teamDir), i)) leadKeep(t, r.lead); });
     }
     return n;

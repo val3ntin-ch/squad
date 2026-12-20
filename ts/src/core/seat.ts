@@ -268,7 +268,7 @@ export function seatMayType(purpose: string, state: string): boolean {
 }
 
 // ---- herdr's agent list, read as jq reads it ----
-const utf8 = (s: string): string => new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
+const utf8 = (s: string): string => { const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return new TextDecoder().decode(b); };
 
 class JqError extends Error {}
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

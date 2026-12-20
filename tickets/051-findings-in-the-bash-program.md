@@ -35,6 +35,8 @@ Read: the code has the described order or condition. None was reproduced, and no
 | 20 | dispatch `DISPATCH_FAILED` after a send | found in the review of 050b: a send that fails late has no id and frees a newer dispatch of the same task and seat | two dispatches of one task to one seat; 048 ends an attempt by its id |
 | 21 | dispatch, the holder check (`task_holder` on main, `dispatch_free` after 050b) | found in the review of 050b: a log that cannot be read gives an empty answer, and the dispatch goes on | a log that can be written and not read, with `SQUAD_DISPATCH_SINCE` set (a plain dispatch stops at `events_count`) |
 | 22 | dispatch `dispatch_line` | found in the review of 050b: `REASSIGNED` is written and the `DISPATCH` after it fails to append: the task moved with nothing sent | a full disk between two lines |
+| 23 | base `mutex` | found in the review of the typescript branch: a cleaner killed while it holds `<lock>.break` leaves it, and every later `mutex` of that lock fails until the owner deletes it | a kill in a window of milliseconds; squad-ts frees a `.break` when the cleaner it names is gone (an unnamed one, as bash's, after a minute) |
+| 24 | start `seat_hooks` | found in the review of the typescript branch: the hooks' command puts the install path in single quotes without escaping a quote in it | an install path with `'`: the hook fails, or runs a command written into the path; squad-ts escapes it |
 
 ## Assumptions & open questions
 - Decided (val3ntin-ch, 7 Dec 2026, "a and c"): 1 is fixed in 048c (the merge with its intent). 3 and 10 are fixed in

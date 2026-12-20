@@ -1,5 +1,5 @@
-// What `squad done` decides (ticket 048e), pure, as bash's done_gate, done_checks and candidate_check: the report's
-// acceptance rows against the brief's, a dev's done_check runs in the log, and a candidate's record against its receipt.
+// What `squad done` decides (ticket 048e), pure, as bash's done_gate and done_checks: the report's acceptance rows
+// against the brief's, and a dev's done_check runs in the log (a candidate's receipt: merge.ts's candidateCheck).
 // A refusal is bash's die message; '' lets the report through. Texts are bytes as latin1 strings.
 import { type Line } from './codec.ts';
 import { acceptanceRows } from './guards.ts';
@@ -52,7 +52,7 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   const results = reportRows(report);
   let missing = '', failed = '', open = '';
   for (const n of rows) {
-    const r = results.find(([x]) => x === n)?.[1] ?? '';
+    const r = results.find(([x]) => Number(x) === Number(n))?.[1] ?? ''; // awk's $1 == n: numbers, so 01 is 1
     if (r === '') missing += ` ${n}`;
     else if (r === 'fail') failed += ` ${n}`;
     else if (r === 'unknown') return { why: `${status} refused: acceptance row ${n} has no valid result. Write one of: pass, fail, pending, unavailable, inconclusive.` };
@@ -68,17 +68,6 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
     if (open) return { why: `PASS refused: row(s)${open} are not tested; a candidate passes only when every row passes.` };
   }
   return open ? { note: `not verified: rows${open}`, untested: open.replace(/\([a-z]*\)/g, '').replace(/^ /, '').replace(/ /g, ','), devCheck } : { note: '', untested: '', devCheck };
-}
-
-// the done_check commands of team.conf, one a line, blanks squeezed (bash's load_conf)
-export function doneChecks(conf: string): string[] {
-  const out: string[] = [];
-  for (const raw of conf.split('\n')) {
-    const line = raw.replace(/#.*/, '').replace(/^[ \t\n]+/, '');
-    const m = /^([^ \t\n]+)[ \t\n]*(.*?)[ \t\n]*$/.exec(line);
-    if (m && m[1] === 'done_check' && m[2] !== '') out.push(m[2]!.replace(/[ \t]+/g, ' '));
-  }
-  return out;
 }
 
 // done_checks: a passed, whole 'squad heavy' run of this seat for this task on this commit, for one check
@@ -102,40 +91,11 @@ export function checkRan(log: readonly Line[], seat: string, task: string, full:
   return pass;
 }
 
-// "key=value" lines: the first value of a key ('' none)
-export const kv = (text: string | undefined, key: string): string => records(text ?? '').find((l) => l.startsWith(`${key}=`))?.slice(key.length + 1) ?? '';
-// a check list's commands, one a line
-export const checkLines = (text: string): string[] => records(text).filter((l) => !/^[ \t\n\r\f\v]*(#|$)/.test(l));
-
-export interface CandidateFiles {
-  readonly record: string | undefined; // candidates/<c>
-  readonly receiptIsFile: boolean; // receipts/<c> is a plain file (an older squad)
-  readonly receipt: string | undefined; // receipts/<c>/receipt
-  readonly checks: string | undefined; // tasks/<c>.checks
-  readonly brief: string | undefined; // tasks/<c>.md
-  readonly hash: (which: 'record' | 'checks' | 'brief') => string; // plan_hash of that file
-}
-
-// candidate_check: its record, the runner's receipt and today's brief and check list agree; why not, or ''
-export function candidateCheck(c: string, f: CandidateFiles): string {
-  if (f.record === undefined) return `${c} was not built with 'squad candidate' (no record).`;
-  if (f.receiptIsFile) return `the receipt of ${c} is a plain file from before squad kept the receipt in a folder: run the checks of ${c} again.`;
-  if (f.receipt === undefined) return `no receipt for ${c}: the tester's 'squad heavy <tester> ${c} --batch .team/tasks/${c}.checks' writes it.`;
-  if (kv(f.receipt, 'build') !== f.hash('record')) return `the receipt is from another build of ${c}: run it again.`;
-  if (kv(f.receipt, 'sha') !== kv(f.record, 'sha')) return `the receipt is for another commit than ${c}.`;
-  if (!(f.checks !== undefined && kv(f.record, 'checks') === f.hash('checks') && kv(f.receipt, 'checks') === kv(f.record, 'checks'))) return `the check list of ${c} changed after it was built or run: build a new candidate with the next free number.`;
-  if (!(f.brief !== undefined && kv(f.record, 'brief') === f.hash('brief'))) return `the brief of ${c} changed after it was built: build a new candidate with the next free number.`;
-  const want = String(checkLines(f.checks).length);
-  const n = kv(f.receipt, 'steps');
-  if ((n || '0') !== want) return `the receipt has ${n || '0'} of ${want} checks: the run did not finish.`;
-  for (let k = 1; k <= Number(n); k++) { const r = kv(f.receipt, `step${k}`); if (r !== '0') return `check ${k} of ${c} failed (exit ${r || '?'}).`; }
-  return '';
-}
 
 // the commit a tester's or reviewer's report names ("Tested: task/<task> @ <sha>"), the newest; '' none
 export function namedCommit(report: string, task: string): string {
   const t = task.replace(/\./g, '\\.');
-  const re = new RegExp(`^.*(Tested|Reviewed): *(task/)?${t} *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?$`);
+  const re = new RegExp(`^[\\s\\S]*(Tested|Reviewed): *(task/)?${t} *(@|at) *([0-9a-f]{7,40})([^0-9a-f][\\s\\S]*)?$`); // sed's . matches a CR too
   let out = '';
   for (const l of records(report.replace(/[*`]/g, ''))) { const m = re.exec(l); if (m) out = m[4]!; }
   return out;

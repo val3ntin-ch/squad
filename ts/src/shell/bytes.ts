@@ -6,4 +6,6 @@ export const allToOs = (a: readonly string[]): string[] => a.map(toOs);
 // an environment variable as the shell holds text (its UTF-8 bytes in a latin1 string); undefined when it is not set
 // bash's awk reads characters in a UTF-8 locale, bytes in the C locale
 export const utf8Locale = (): boolean => /utf-?8/i.test(process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG || '');
+// latin1-held bytes as UTF-8 text (bad bytes: U+FFFD), with no list of chars in between (a long text is many MB)
+export const utf8 = (s: string): string => new TextDecoder().decode(Buffer.from(s, 'latin1'));
 export const envL = (k: string): string | undefined => { const v = process.env[k]; return v === undefined ? undefined : Buffer.from(v, 'utf8').toString('latin1'); };
