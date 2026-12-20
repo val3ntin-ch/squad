@@ -31,7 +31,7 @@ import type { Conf } from './core/conf.ts';
 // a command that says as it goes and stops with a Die: its output, or the Die with what it said before
 const io = (f: (o: Out) => void) => Effect.try({
   try: () => { const o = new Out(); f(o); return o.text; },
-  catch: (e) => (e instanceof Die ? e : new Die({ message: String(e), code: 1 })),
+  catch: (e) => (e instanceof Die ? e : systemDie(e)), // a bug keeps its stack trace
 });
 import { notifyRule, seen, waitOwner } from './shell/leadcmds.ts';
 import { done, doneArgs } from './shell/done.ts';
@@ -172,7 +172,7 @@ const team = Effect.gen(function* () {
 function systemDie(d: unknown): Die {
   const e = d as NodeJS.ErrnoException & { errstr?: string };
   if (e instanceof Error && /database is locked/.test(e.message)) return new Die({ message: 'the team lock (.team/.lock.db) is held by another squad command for over 2 minutes: try again.', code: 1 });
-  if (e instanceof Error && typeof e.code === 'string' && typeof e.syscall === 'string') return new Die({ message: `cannot ${e.syscall} ${e.path === undefined ? '' : L(e.path)}: ${e.code}.`.replace(' :', ':'), code: 1 });
+  if (e instanceof Error && typeof e.code === 'string' && typeof e.syscall === 'string') return new Die({ message: `cannot ${e.syscall}${e.path === undefined ? '' : ` ${L(e.path)}`}: ${e.code}.`, code: 1 });
   throw d;
 }
 
@@ -212,7 +212,8 @@ const program = (argv: readonly string[]) => {
     });
   });
   if (cmd === 'down') return Effect.gen(function* () { // as bash: no team.conf read, so a team.conf that does not load can still be stopped
-    yield* io(requireHerdr); const repo = yield* findRepo; const teamDir = `${repo}/.team`; yield* mine(teamDir);
+    yield* io(requireHerdr); const repo = yield* findRepo; const teamDir = `${repo}/.team`;
+    if (existsSync(bytes(teamDir))) yield* mine(teamDir); // no team folder: nothing of a team to protect, as bash
     return yield* io((o) => down(o, { teamDir }, repo));
   });
   if (cmd === 'clean') return Effect.gen(function* () {

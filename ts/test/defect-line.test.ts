@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { teamRepo } from './bashlib.ts';
 
@@ -19,4 +19,17 @@ test('done with an events.log that cannot be written: one line, exit 1', (t) => 
     assert.doesNotMatch(r.stderr, /\n +at /, `no stack trace: ${r.stderr}`);
     assert.match(r.stderr, /^squad: cannot open \S*events\.log: EACCES\.\n$/m);
   } finally { chmodSync(join(repo, '.team/events.log'), 0o644); for (const d of [repo, `${repo}-team`]) rmSync(d, { recursive: true, force: true }); }
+});
+
+test('init with a team folder that cannot be written: the same one-line form', (t) => {
+  if (process.getuid?.() === 0) { t.skip('root writes a read-only folder'); return; }
+  const repo = teamRepo('seat lead claude lead\n', '');
+  try {
+    rmSync(join(repo, '.team'), { recursive: true, force: true }); mkdirSync(join(repo, '.team'));
+    chmodSync(join(repo, '.team'), 0o555);
+    const r = spawnSync(process.execPath, [TS, 'init'], { cwd: repo, encoding: 'utf8' });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /^squad: cannot [a-z]+ \S+: EACCES\.\n$/m, r.stderr);
+    assert.doesNotMatch(r.stderr, /squad: Error:/);
+  } finally { chmodSync(join(repo, '.team'), 0o755); for (const d of [repo, `${repo}-team`]) rmSync(d, { recursive: true, force: true }); }
 });

@@ -66,6 +66,7 @@ test('the machine setup: squad-ts does what bash does', () => {
     'ui-setup: the user has an own [ui]': { steps: [['ui-setup']], repo: 'team', home: { '.config/herdr/config.toml': '[ui]\nx = 1\n' } },
     // review of the typescript branch: the commands' order of checks, as bash's
     'doctor with a team.conf that does not load': { steps: [['doctor']], repo: 'bad' },
+    'down in a repository with no team': { steps: [['down']], repo: 'empty', env: { HERDR_ENV: '1' } },
     'down with a team.conf that does not load': { steps: [['down']], repo: 'bad', env: { HERDR_ENV: '1' } },
     'init with a wrong option outside a repository': { steps: [['init', '--bogus'], ['init', '--preset']], repo: 'none' },
     'an empty command is help': { steps: [['']], repo: 'none' },
