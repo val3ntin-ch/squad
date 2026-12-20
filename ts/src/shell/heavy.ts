@@ -301,6 +301,7 @@ export class Heavy {
       wsecs = '';
       rm(`${dir}/stopped.${process.pid}`);
       let rc = await this.step(seat, task, cur, runDir, shard, limit, minutes, silent);
+      if (this.cancelled) await new Promise<never>(() => {}); // as bash's trap: no HEAVY_END, no receipt
       if (ldir !== '') { renameSync(B(this.log), B(`${ldir}/step-${step + 1}.log`)); } else rm(this.log);
       this.log = '';
       this.event(seat, task, 'HEAVY_END', `rc=${rc} ${Math.trunc((nowS() - start + 30) / 60)}m${batch ? ` step=${step + 1}/${nsteps}` : ''}`);
@@ -363,6 +364,7 @@ export class Heavy {
       if (h !== (cat(`${t.teamDir}/heavy/${seat}.setup`) ?? '')) {
         err(`squad heavy: running setup in ${snap.slice(wtRoot.length + 1)} (log: .team/heavy/${seat}.setup.log)\n`);
         if (await this.runLimited(Number(process.env.HV_LIMIT ?? limit) || 1200, snap, ['bash', '-c', setup], `${t.teamDir}/heavy/${seat}.setup.log`) !== 0) return undefined;
+        if (this.cancelled) await new Promise<never>(() => {}); // a stopped setup that exits 0 is not done
         writeFileSync(B(`${t.teamDir}/heavy/${seat}.setup`), `${h}\n`);
       }
     }
