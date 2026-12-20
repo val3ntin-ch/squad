@@ -267,7 +267,7 @@ on all of it. 35 findings, 7 major. Each fix has a test that fails without it, e
   - The hooks' command put the install path in single quotes without escaping one in it, so a path could run a
     command at each hook (bash too: ticket 051).
 - Minor, as bash: an empty environment variable is unset (`${VAR:-default}`); the watch reads HOME and the heavy
-  folder as bytes, from the same helper as `heavy`; `squad ""` is help; `init` checks its options first; `down` reads no
+  folder as bytes, from the same helper as `heavy` (no test of the bytes); `squad ""` is help; `init` checks its options first; `down` reads no
   team.conf; `doctor` prints its tool lines before a team.conf error; `timed` with a missing command prints perl's
   line and exits 2; `up.log` has one descriptor for stdout and stderr (no test); an empty `base` line keeps the base; a
   report row `01` is row 1; a `Tested:` line that ends in CR names its commit; `done_check` lines come from the one
@@ -278,11 +278,30 @@ on all of it. 35 findings, 7 major. Each fix has a test that fails without it, e
   file before the call returns, as bash's subshell; one copy of `candidate_check`, `check_lines`, `lead_verdict`,
   `report_rows`, `subst` and of the UTF-8 helper.
 - Tests made stronger: `up.diff` compares the locks a run leaves; the hook timing measures PermissionRequest's write
-  (median 81.5 ms on the owner's Mac at load 6, limit 100; bash 211 ms); `watch-twice.sh` fails when a needed line is
+  (median 66.7 ms on the owner's Mac at load 6, each run's detached alert ended first, limit 100; bash 205 ms); `watch-twice.sh` fails when a needed line is
   not sent; the watch-restart test fails with the restart taken out; `install-path` ends the detached `up` it starts;
   `heavy-signal` asserts no `HEAVY_END` at all and no recorded setup.
 - Kept: the `readWords` copies (each follows its caller's word split); the program path in `pane run` and in herdr's
-  TOML is unquoted, as bash's.
+  TOML is unquoted, as bash's. Known limit: the newest review file is chosen by its target's time when it is a link
+  (BSD ls -t, macOS); GNU ls -t takes the link's own time, so bash on Linux can choose another one.
+- A second review of these fixes (the same five reviewers, new agents) found 25 more, fixed, each with a test that
+  fails without it unless noted:
+  - the Codex usage reader looped for ever when a 1 MiB step started with a newline; empty queue variables gave 0;
+  - two request files of one waiter (the call and the waiter both wrote one): the call is now the one writer;
+  - in a release folder squad-ts named `<share>/<tag>`; it names `<share>/current`, as bash;
+  - a line cut by an append that stopped had the next line glued onto it: the append ends a cut line first;
+  - the look lock: taken by its holder's start time (a live holder that started after the claim is another
+    process), never by age, and removed only by its own holder; a `.break` names its cleaner (the race of four
+    cleaners: no test);
+  - the repair takes a candidate's tasks from its CANDIDATE line when its record is gone, and ignores a record of
+    another build;
+  - every system error, also in `init` and the other `io` commands, is one `squad: cannot ...` line; `down` in a
+    repository with no team says no workspace is open;
+  - `timed` and `heavy` run a file with no `#!` line in sh and give perl's line and errno when a command cannot run;
+  - `install.sh` removes a stale launcher, runs `npm ci` after a lockfile change, builds a release folder once, and
+    says to run it again after a change of Node;
+  - tests: the CRLF case names a real commit; the queued-request test waits for the waiter; `lastLineWith` has a
+    memory bound (under 150 MB on a 200 MB file; a whole read: 472 MB); the hook timing lets each alert end.
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:
