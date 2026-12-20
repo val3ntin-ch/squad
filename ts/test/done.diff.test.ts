@@ -3,7 +3,10 @@
 // commit a verdict covers, the event, the kept notice and the line to the lead (or why it is held).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { compare, day, type Case } from './cmdlib.ts';
 
 const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude tester\nseat rev codex reviewer dev-a\nowner_name Maria\n';
@@ -53,7 +56,16 @@ test('squad done: squad-ts does what bash does', () => {
     'a reviewer verdict, its report names no commit': { args: ['done', 'rev', 'T-1', 'CHANGES'], log: open, env: env(), files: () => ({ 'reports/T-1-review-1.md': 'Reviewed: nothing\n', 'seats/rev.review': 'T-1 /nowhere\n' }) },
     // review of the typescript branch: awk compares row numbers as numbers; sed's . matches a CR; bash's read keeps a CR
     'DONE, the report numbers its rows 01 and 02': { wt: ['dev-a'], args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('pass', 'pass').replace('| 1 |', '| 01 |').replace('| 2 |', '| 02 |') }) },
-    'a reviewer verdict, its report has CRLF lines': { args: ['done', 'rev', 'T-1', 'CHANGES'], log: open, env: env(), files: () => ({ 'reports/T-1-review-1.md': 'Reviewed: task/T-1 @ abc1234 (looks fine)\r\n', 'seats/rev.review': 'T-1 /nowhere\n' }) },
+    // a real commit on task/T-1 (the same in both copies: fixed dates), named on a line that ends in CR
+    'a reviewer verdict, its report has CRLF lines': { args: ['done', 'rev', 'T-1', 'CHANGES'], log: open, env: env(), setup: (repo) => {
+      const e = { ...process.env, GIT_AUTHOR_DATE: '2026-12-01T10:00:00Z', GIT_COMMITTER_DATE: '2026-12-01T10:00:00Z' };
+      spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'T-1'], { env: e });
+      spawnSync('git', ['-C', repo, 'branch', 'task/T-1']);
+      const sha = spawnSync('git', ['-C', repo, 'rev-parse', '--short=7', 'task/T-1'], { encoding: 'utf8' }).stdout.trim();
+      mkdirSync(join(repo, '.team/reports'), { recursive: true }); mkdirSync(join(repo, '.team/seats'), { recursive: true });
+      writeFileSync(join(repo, '.team/reports/T-1-review-1.md'), `Reviewed: task/T-1 @ ${sha} (looks fine)\r\n`);
+      writeFileSync(join(repo, '.team/seats/rev.review'), 'T-1 /nowhere\n');
+    } },
     'DONE, a done_check line with a CR': { args: ['done', 'dev-a', 'T-1', 'DONE'], conf: `${CONF}done_check npm run lint\r\n`, log: () => `${open()}${day(9)} dev-a T-1 HEAVY_START sha=? limit=20 npm run lint\n${day(8)} dev-a T-1 HEAVY_END rc=0\n`, env: env() },
     'the lead\'s verdict, a review file that is a dangling link': { args: ['done', 'lead', 'T-1', 'APPROVE'], log: open, env: env(), files: () => ({ 'reports/T-1-review-1.md': 'Reviewed: task/T-1 @ abc1234\n', 'reports/T-1-review-2.md': '-> /no/such/file' }) },
     'a reviewer verdict, no report yet': { args: ['done', 'rev', 'T-1', 'APPROVE'], log: open, env: env() },
