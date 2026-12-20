@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) done, awaiting the merge of PR 53; 048e (the other commands) merged (PR 54); the review of the merged branch: branch ts-048-review.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) done, awaiting the merge of PR 53; 048e (the other commands) merged (PR 54); the review of the merged branch done, awaiting the merge of PR 55.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -507,4 +507,18 @@ Not verified: a trial with real herdr and agents (048f); `_repair` runs only whe
 | Hard rules | PASS | no secrets, real names or team data; the fixture owner is the synthetic "Maria" |
 | Review threads | PASS | 19 of 19 resolved, each answered |
 | CI | see PR 54 | 14577b0: all 7 checks green; this commit: its run on PR 54 |
+
+## Verification (review of the merged branch, PR 55, fresh verifiers, commit eeb4860, 20 Dec 2026): READY
+| Item | Result | Evidence |
+|---|---|---|
+| Each fix of the section "Review of the merged branch" is in the code | PASS | the full diff of ts/src and install.sh read (bb82546) |
+| A test fails with its fix taken out (except where the section says "no test") | PASS | 17 fixes taken out in a copy at bb82546, 3 at 603392b, 1 at eeb4860: each failed its test |
+| The section and ticket 051 rows 23-24 say what the code does | PASS | 603392b (the lock rules corrected after an earlier NOT READY) |
+| Scope Out: bin/squad and src/*.sh unchanged; no new rule or feature | PASS | `git diff origin/typescript...HEAD -- bin src` is empty |
+| 048 Done-when items this PR touches still hold | PASS | merge.kill 16/16, core-imports 2/2, runtime 6/6, tsc clean |
+| No secrets, no real personal data | PASS | the added lines; owner val3ntin-ch |
+| CI | PASS | run 50653487761 on eeb4860: every job green (Ubuntu; macOS with bash 5 and 3.2) |
+| Review threads | PASS | 7 CodeRabbit threads, all answered and resolved |
+Not verified: the measured numbers (hook timing, memory, speed) by a verifier; Linux-only behaviour by hand; the full
+suite and smoke.sh locally (CI ran them).
 
