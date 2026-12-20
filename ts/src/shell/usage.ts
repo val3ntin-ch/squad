@@ -26,7 +26,8 @@ export function lastLineWith(f: string, mark: string): string | undefined {
       const b = Buffer.alloc(n); readSync(fd, b, 0, n, pos);
       tail = Buffer.concat([b, tail]);
       let end = tail.length; // the lines after the first newline are whole; the first is whole only at the file's start
-      for (let i = tail.lastIndexOf(10, end - 1); ; i = tail.lastIndexOf(10, end - 1)) {
+      for (;;) {
+        const i = end === 0 ? -1 : tail.lastIndexOf(10, end - 1); // lastIndexOf(10, -1) would search from the end again
         if (i < 0 && pos > 0) break;
         const line = tail.subarray(i + 1, end);
         if (line.includes(m)) return line.toString('utf8');

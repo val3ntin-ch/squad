@@ -16,9 +16,9 @@ import { entries, queueLockHeld, queuePending, seatBusy } from './busy.ts';
 import { SEAT_NOW, nowS, seatMayTypeIO, seatSend, sleep, type Team } from './seat.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
-const env = (k: string, d: string): string => process.env[k] ?? d;
-const QUEUE_WAIT = (): number => Number(env('SQUAD_DISPATCH_QUEUE_WAIT', '7200'));
-const POLL = (): number => Number(env('SQUAD_QUEUE_POLL', '15'));
+const env = (k: string, d: string): string => process.env[k] || d; // bash's ${VAR:-default}: empty is unset
+export const QUEUE_WAIT = (): number => Number(env('SQUAD_DISPATCH_QUEUE_WAIT', '7200'));
+export const POLL = (): number => Number(env('SQUAD_QUEUE_POLL', '15'));
 
 // request_kind: 1 for a contract request (the option after seat, task and --escalate), else 0
 export function requestKind(args: readonly string[]): 0 | 1 {

@@ -2,6 +2,7 @@
 // the whole file, also across the read steps (1 MiB) and with no newline at the end.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,5 +23,18 @@ test('lastLineWith: the last line with the mark, as grep | tail -1', () => {
       assert.equal(lastLineWith(f, '"rate_limits"'), whole(t, '"rate_limits"'), `text ${k}`);
     }
     assert.equal(lastLineWith(join(d, 'none'), '"rate_limits"'), undefined);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test('lastLineWith: a read step that starts with a newline (it ended in a loop)', () => {
+  const d = mkdtempSync(join(tmpdir(), 'sqts-ll-'));
+  try {
+    const f = join(d, 'f'), step = 1 << 20;
+    const head = '"rate_limits" old\n';
+    const text = `${head}${'y'.repeat(step * 2 - head.length - 1)}\n${'z'.repeat(step - 1)}`; // the last step starts with \n
+    writeFileSync(f, text);
+    const r = spawnSync(process.execPath, ['-e', `import('${join(import.meta.dirname, '../src/shell/usage.ts')}').then((m) => console.log(m.lastLineWith(${JSON.stringify(f)}, '"rate_limits"')))`], { encoding: 'utf8', timeout: 10_000 });
+    assert.equal(r.signal, null, 'it ends');
+    assert.equal(r.stdout, '"rate_limits" old\n');
   } finally { rmSync(d, { recursive: true, force: true }); }
 });

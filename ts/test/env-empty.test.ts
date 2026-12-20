@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { heavyDir } from '../src/shell/busy.ts';
 import { claudeUsageFile } from '../src/shell/read.ts';
 import { seatResumeId } from '../src/shell/start.ts';
+import { POLL, QUEUE_WAIT } from '../src/shell/queue.ts';
 
 const withEnv = <T>(vars: Record<string, string>, f: () => T): T => {
   const was = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
@@ -32,4 +33,8 @@ test('empty CLAUDE_CONFIG_DIR: the saved conversation under HOME/.claude is resu
     const id = withEnv({ HOME: h, CLAUDE_CONFIG_DIR: '' }, () => seatResumeId(t, { name: 'lead', kind: 'claude' } as Parameters<typeof seatResumeId>[1]));
     assert.equal(id, 'saved-1');
   } finally { rmSync(h, { recursive: true, force: true }); }
+});
+
+test('empty SQUAD_DISPATCH_QUEUE_WAIT and SQUAD_QUEUE_POLL: bash\'s 7200 and 15', () => {
+  withEnv({ SQUAD_DISPATCH_QUEUE_WAIT: '', SQUAD_QUEUE_POLL: '' }, () => { assert.equal(QUEUE_WAIT(), 7200); assert.equal(POLL(), 15); });
 });
