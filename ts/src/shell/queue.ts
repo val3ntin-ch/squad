@@ -74,8 +74,8 @@ export const dispatchQueue = (t: Team, repo: string, q: QueueAsk, self: readonly
   if (fd !== undefined) {
     const c = spawn(toOs(self[0]!), [...allToOs(self.slice(1)), ...allToOs(['_queue', q.seat, q.task, from, String(since), String(contract), ...q.args])], { stdio: ['ignore', fd, fd] }); // in the caller's process group, as bash's ( ... ) & disown
     c.unref(); closeSync(fd);
-    // the request, written now (bash's subshell writes it at once): the waiter takes it as its own by its number
-    if (c.pid !== undefined) { try { writeRequest(t, q.seat, q.task, c.pid, from, q.args); } catch { /* the waiter writes it */ } }
+    // the request, written now (bash's subshell writes it at once), by this call alone: the waiter finds it by its number
+    if (c.pid !== undefined) { try { writeRequest(t, q.seat, q.task, c.pid, from, q.args); } catch { c.kill('SIGKILL'); } } // no file: no waiter, as no log
   }
   const shown = log.startsWith(`${repo}/`) ? log.slice(repo.length + 1) : log;
   if (q.why === 'dialog') return `${q.seat} shows a dialog or a question: ${q.task} waits and is sent when it is answered (queued; log: ${shown}).\n`;
@@ -103,8 +103,11 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   const since = Number(sinceS), contract: 0 | 1 = con === '1' ? 1 : 0;
   const me = String(process.pid);
   const pend = `${t.teamDir}/seats/${seat}.pending`;
-  const own = entries(pend).find((n) => n.endsWith(`-${me}-${task}`)); // written by the call that started this waiter
-  let mine = own !== undefined ? `${pend}/${own}` : writeRequest(t, seat, task, process.pid, asked, args);
+  // the call that started this waiter writes its request file, and only it: one file a waiter (it is there in microseconds)
+  let own: string | undefined;
+  for (let k = 0; k < 50 && (own = entries(pend).find((n) => n.endsWith(`-${me}-${task}`))) === undefined; k++) sleep(0.2);
+  if (own === undefined) { process.stdout.write(B(`squad: no request file of this waiter (${me}) in ${pend}: nothing waits.\n`)); return 1; }
+  let mine = `${pend}/${own}`;
   const lockd = `${t.teamDir}/seats/${seat}.dispatching`;
   const linked = (): string | undefined => { try { return readlinkSync(B(lockd), { encoding: 'buffer' }).toString('latin1'); } catch { return undefined; } };
   // my file, found by my number: 'squad queue' moves it by renaming it. False: it is gone, or no longer names me
