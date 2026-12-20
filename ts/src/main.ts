@@ -182,7 +182,6 @@ const program = (argv: readonly string[]) => {
   if (cmd === 'state') return state(rest);
   if (cmd === 'dispatch') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* dispatch(t, repo, rest, self); });
   if (cmd === 'merge') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* merge(t, repo, rest); });
-  // the watch's repair of merge intents whose process is gone (the TypeScript watch calls it, 048d)
   if (cmd === 'presets') return io((o) => presets(o, self));
   if (cmd === 'config') return io((o) => config(o, rest, self));
   if (cmd === 'new') return io((o) => newProject(o, rest, self, owner));
@@ -293,6 +292,7 @@ const program = (argv: readonly string[]) => {
     return r === 0 ? '' : yield* Effect.fail(new Die({ message: '', code: r }));
   });
   if (cmd === 'heavy') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* heavyCmd(t, repo, rest); });
+  // the watch's repair of merge intents whose process is gone (the TypeScript watch calls it, 048d)
   if (cmd === '_repair') return Effect.gen(function* () { const { repo, t } = yield* team; repairMerges(t, repo); return ''; });
   // one tick of the watch, alone (the tests; the TypeScript watch runs them in bash's order, 048d2)
   if (cmd === '_tick' && rest[0] === 'intents') return Effect.gen(function* () { const { t } = yield* team; intentsTick(t); return ''; });
@@ -324,7 +324,6 @@ const hook = (f: () => Effect.Effect<unknown, Die>): void => {
   process.exitCode = 0;
 };
 const stdin = (): string => { try { return readFileSync(0).toString('latin1'); } catch { return ''; } };
-// the queue's waiter (squad-ts _queue ...): a long, async loop, outside the synchronous run of the commands
 if (argv[0] !== 'herdr' && (argv[1] === '-h' || argv[1] === '--help')) { // a command's help, and nothing else: 'squad plan --help' is no goal
   process.stdout.write(bytes(helpText(userConf())));
 } else if (argv[0] === 'seat-hook') {
@@ -351,7 +350,7 @@ if (argv[0] !== 'herdr' && (argv[1] === '-h' || argv[1] === '--help')) { // a co
   hook(() => Effect.gen(function* () { const { t } = yield* team; ownerAlert(t, argv[1] ?? '', argv[2] ?? '', argv[3] ?? ''); }));
 } else if (argv[0] === 'timed') {
   process.exitCode = await timed(argv.slice(1));
-} else if (argv[0] === '_queue') {
+} else if (argv[0] === '_queue') { // the queue's waiter: a long, async loop, outside the synchronous run of the commands
   const ctx = Effect.runSync(Effect.result(team));
   if (ctx._tag === 'Success') process.exitCode = await queueWaiter(ctx.success.t, ctx.success.repo, argv.slice(1), self);
   else { process.stderr.write(bytes(`squad: ${ctx.failure.message}\n`)); process.exitCode = 1; }
