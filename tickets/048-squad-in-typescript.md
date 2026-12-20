@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) done, awaiting the merge of PR 53; 048e (the other commands) done, awaiting the merge of PR 54.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) done, awaiting the merge of PR 53; 048e (the other commands) merged (PR 54); the review of the merged branch: branch ts-048-review.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -244,6 +244,44 @@ calls, codex, gh and open stand-ins, events, files), 0 differences, and fails wi
   - A cancelled run never records a pass, also when its command ends well on TERM: no receipt follows it.
   - squad-ts reads "·" as one character in a UTF-8 locale, as BWK awk and gawk do; on a host whose awk reads bytes
     (mawk) bash keeps one byte, and the UTF-8 cases of the decisions and report tests are skipped there.
+
+### Review of the merged branch (20 Dec 2026, branch ts-048-review)
+After 048e, the whole `typescript` branch (048a to 048e, +16,242 lines) had one more review: four Claude Opus reviewers,
+one for each part (the core; the moves; the watch, hooks and heavy; the commands, install and CI), and one GPT reviewer
+on all of it. 35 findings, 7 major. Each fix has a test that fails without it, except where noted.
+- Major:
+  - squad-ts run through a symbolic link (as `install.sh --link` puts it) found no templates or presets: one
+    `squadHome`, from the program's real path, as bash's.
+  - `install.sh` did not install `squad-ts` (in this ticket's scope): it now builds `ts/` and writes `squad-ts`, a
+    launcher that runs the bundle with the real path of the node that built it; no Node 24: bash's squad alone, said.
+  - `tokens` and `report` ended with V8's "invalid array length" on a session file over 128 MiB (real ones: 150-170 MB).
+  - A heavy run stopped by a signal logged `HEAVY_END` and a candidate receipt, and a setup that ended well on TERM was
+    recorded as done; bash's trap exits 130 with none of these.
+  - The merge repair: a git that committed the move and then ended badly ended the intent as "nothing moved"; a log
+    append that stopped halfway made the repair write a task's MERGE twice; an unreadable candidate record closed the
+    intent with no task MERGE. Now: the intent stays open for the repair, only missing lines are written, the record
+    is waited for and the lead told once.
+  - A `.break` left by a killed cleaner blocked a lock for ever (bash too: ticket 051), and the watch's look lock with a
+    reused process number was never broken: a `.break` older than a minute goes, the look lock after 10 minutes.
+  - The hooks' command put the install path in single quotes without escaping one in it, so a path could run a
+    command at each hook (bash too: ticket 051).
+- Minor, as bash: an empty environment variable is unset (`${VAR:-default}`); the watch reads HOME and the heavy
+  folder as bytes, from the same helper as `heavy`; `squad ""` is help; `init` checks its options first; `down` reads no
+  team.conf; `doctor` prints its tool lines before a team.conf error; `timed` with a missing command prints perl's
+  line and exits 2; `up.log` has one descriptor for stdout and stderr (no test); an empty `base` line keeps the base; a
+  report row `01` is row 1; a `Tested:` line that ends in CR names its commit; `done_check` lines come from the one
+  team.conf reader; a dangling review link does not crash `done`.
+- Minor, squad-ts's own: `leadLine` writes through `leadKeep` (no test: a race); a system error in a command is one
+  `squad:` line, not a stack trace; the Codex usage is read from the file's end (same line as before; 120 MB file:
+  322 MB to 162 MB at most, and one 1 MiB step when the newest line is at the end); a queued dispatch writes its request
+  file before the call returns, as bash's subshell; one copy of `candidate_check`, `check_lines`, `lead_verdict`,
+  `report_rows`, `subst` and of the UTF-8 helper.
+- Tests made stronger: `up.diff` compares the locks a run leaves; the hook timing measures PermissionRequest's write
+  (median 81.5 ms on the owner's Mac at load 6, limit 100; bash 211 ms); `watch-twice.sh` fails when a needed line is
+  not sent; the watch-restart test fails with the restart taken out; `install-path` ends the detached `up` it starts;
+  `heavy-signal` asserts no `HEAVY_END` at all and no recorded setup.
+- Kept: the `readWords` copies (each follows its caller's word split); the program path in `pane run` and in herdr's
+  TOML is unquoted, as bash's.
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:
