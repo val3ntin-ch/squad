@@ -13,7 +13,13 @@ const cat = (f: string): string | undefined => { try { return readFileSync(B(f))
 const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); } catch { return false; } };
 const names = (d: string): string[] => { try { return readdirSync(B(d), { encoding: 'buffer' }).map((x) => x.toString('latin1')).filter((x) => !x.startsWith('.')).sort(); } catch { return []; } };
 const home = (): string => envL('HOME') ?? '';
-const utf8 = (s: string): string => new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
+// a file's lines as text, one line at a time: a session file of 150 MB is too long for one string pass
+function utf8Lines(f: string): string[] {
+  let b: Buffer; try { b = readFileSync(B(f)); } catch { return []; }
+  const d = new TextDecoder(), out: string[] = [];
+  for (let i = 0; i <= b.length;) { let j = b.indexOf(10, i); if (j < 0) j = b.length; out.push(d.decode(b.subarray(i, j))); i = j + 1; }
+  return out;
+}
 const bytes = (s: string): string => Buffer.from(s, 'utf8').toString('latin1'); // no spread: a long extract has more bytes than a call takes arguments
 
 // token_files: the session's files (Claude: with its subagents' files)
@@ -50,7 +56,7 @@ const tsv = (v: unknown): string => (typeof v === 'string' ? v.replace(/\\/g, '\
 // token_extract: a line per model call (tabs): key, local time, input, cache read, cache write, output
 function tokenExtract(kind: string, file: string): string {
   const out: string[] = [];
-  for (const raw of utf8(cat(file) ?? '').split('\n')) {
+  for (const raw of utf8Lines(file)) {
     let j: unknown; try { j = JSON.parse(raw); } catch { continue; }
     if (!obj(j)) continue;
     if (kind === 'claude') {
