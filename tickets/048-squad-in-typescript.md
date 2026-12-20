@@ -253,8 +253,10 @@ on all of it. 35 findings, 7 major. Each fix has a test that fails without it, e
   - squad-ts run through a symbolic link found no templates or presets: one `squadHome`, from the program's real path,
     as bash's; in a release folder it names `<share>/current`, as bash does (a second review found the real path
     alone would give away the release's own folder).
-  - `install.sh` did not install `squad-ts` (in this ticket's scope): it now builds `ts/` and writes `squad-ts`, a
-    launcher that runs the bundle with the real path of the node that built it; no Node 24: bash's squad alone, said.
+  - `install.sh` did not install `squad-ts` (in this ticket's scope): `install.sh --link` now builds `ts/` and writes
+    `squad-ts`, a launcher that runs the bundle with the real path of the node that built it; no Node 24: bash's squad
+    alone, said. Not from a release (known limit, CodeRabbit on PR 55): squad-ts has no team pin (ticket 040) and its
+    `upgrade` refuses, so a team's hooks would follow each new release; a release install removes an old launcher.
   - `tokens` and `report` ended with V8's "invalid array length" on a session file over 128 MiB (real ones: 150-170 MB).
   - A heavy run stopped by a signal logged `HEAVY_END` and a candidate receipt, and a setup that ended well on TERM was
     recorded as done; bash's trap exits 130 with none of these.
@@ -300,6 +302,12 @@ on all of it. 35 findings, 7 major. Each fix has a test that fails without it, e
   - `timed` and `heavy` run a file with no `#!` line in sh and give perl's line and errno when a command cannot run;
   - `install.sh` removes a stale launcher, runs `npm ci` after a lockfile change, builds a release folder once, and
     says to run it again after a change of Node;
+- CodeRabbit (PR 55), fixed, each with a test that fails without it unless noted: a waiter matches its request file
+  by its number and its task apart (the waiter 123 of T-1 took the file of task T-123-T-1); a request file never
+  written is logged (DISPATCH_LOST) and told to the lead; a cleaner's `.break` is freed only when its process is gone
+  (a live cleaner paused for a minute lost it); the start-time check reads the clock before `ps` (no test: a pause);
+  SQLite's "unable to open database file" is one `squad:` line; `lastLineWith` scans each step once (a 64 MB last
+  line: 1267 ms to 40 ms; no test of the speed); the tests take a path with a space, a quote or `#`.
   - tests: the CRLF case names a real commit; the queued-request test waits for the waiter; `lastLineWith` has a
     memory bound (under 150 MB on a 200 MB file; a whole read: 472 MB); the hook timing lets each alert end.
 
