@@ -301,7 +301,21 @@ test('merge: a log append stopped after the first MERGE: the repair does not wri
   } finally { rmSync(t.root, { recursive: true, force: true }); }
 });
 
-test('merge: the candidate record cannot be read: the repair leaves the intent open, tells the lead, logs it later', () => {
+test('merge: the candidate record is gone: the repair takes the tasks from its CANDIDATE line', () => {
+  const t = team();
+  try {
+    killAtFiles(t);
+    node(t, 'merge', 'CANDIDATE-1');
+    rmSync(join(t.root, 'bin/git'));
+    rmSync(join(t.repo, '.team/candidates/CANDIDATE-1'));
+    assert.equal(node(t, '_repair').status, 0);
+    assert.match(logOf(t), / lead T-1 MERGE \S+ repaired=1\n/);
+    assert.match(logOf(t), / lead T-2 MERGE \S+ repaired=1\n/);
+    assert.match(logOf(t), / CANDIDATE_MERGED /);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
+test('merge: no record and no CANDIDATE line: the intent stays open and the lead is told; the record back, it is logged', () => {
   const t = team();
   try {
     killAtFiles(t);
@@ -309,6 +323,7 @@ test('merge: the candidate record cannot be read: the repair leaves the intent o
     rmSync(join(t.root, 'bin/git'));
     const rec = join(t.repo, '.team/candidates/CANDIDATE-1'), saved = readFileSync(rec);
     rmSync(rec);
+    writeFileSync(join(t.repo, '.team/events.log'), logOf(t).split('\n').filter((l) => !/ CANDIDATE sha=/.test(l)).join('\n'));
     assert.equal(node(t, '_repair').status, 0);
     assert.doesNotMatch(logOf(t), / CANDIDATE_MERGED | MERGE_INTENT_ENDED /, 'no end with no task lines');
     assert.match(kept(t), /CANDIDATE-1/, 'the lead is told');

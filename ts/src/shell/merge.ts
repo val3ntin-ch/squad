@@ -6,6 +6,7 @@ import { Effect } from 'effect';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { arg, type Line } from '../core/codec.ts';
 import { candidateCheck, intentEvent, mergedAfter, mergedElsewhere, kv, kvAll, leadVerdict, mergeArg, mergedEvents, notLogged, openMergeIntents, recordTasks, repairIntent, testerPassed, type CandidateFiles } from '../core/merge.ts';
 import { allToOs, toOs } from './bytes.ts';
 import { die } from './die.ts';
@@ -138,7 +139,16 @@ function staleLockNotice(t: Team, cand: string, id: string, gitLock: string, tb:
   try { writeFileSync(B(mark), B('')); } catch { /* told again at the next tick */ }
 }
 
-// the branch is at a candidate whose record cannot be read: its task lines wait for it, and the lead is told once
+// the tasks of the CANDIDATE line of this candidate and commit, as record lines ("task=<task>:"), or undefined
+function candidateLine(log: readonly Line[], cand: string, sha: string): string | undefined {
+  let v: string | undefined;
+  for (const l of log) if (!l.intent && l.date.includes(' ') && l.task === cand && l.event === 'CANDIDATE' && arg(l, 'sha') === sha && /tasks=/.test(l.raw)) v = l.raw.replace(/.*tasks=/, '');
+  const ts = (v ?? '').split(/[ \t]+/).filter((x) => x !== '');
+  return ts.length === 0 ? undefined : ts.map((x) => `task=${x}:`).join('\n');
+}
+
+// the branch is at a candidate whose tasks are known neither from its record nor from the log: its task lines wait for
+// it, and the lead is told once
 function recordNotice(t: Team, cand: string, id: string): void {
   const mark = `${t.teamDir}/observer/.lead-lines/.told-record-${id}`;
   if (existsSync(B(mark))) return;
@@ -186,8 +196,11 @@ export function repairMerges(t: Team, repo: string): number {
       const again = mergedAfter(readLines(teamDir), i);
       // at the candidate, the files follow now (a no-op when they did); a branch that moved on was moved by git with its files
       const followed = again || at !== i.sha || (git(I, ['symbolic-ref', '-q', 'HEAD'], { quiet: true }).out === `refs/heads/${tb}` && git(I, ['read-tree', '-m', '-u', i.base, i.sha], { quiet: true }).ok);
-      const record = text(`${teamDir}/candidates/${i.cand}`);
-      if (contains && record === undefined) { recordNotice(t, i.cand, i.id); continue; } // its task lines need the record
+      // its tasks: from its record when it is this build's, else from its CANDIDATE line (as candidate --from reads them)
+      let record = text(`${teamDir}/candidates/${i.cand}`);
+      if (record !== undefined && kv(record, 'sha') !== i.sha) record = undefined;
+      record ??= candidateLine(readLines(teamDir), i.cand, i.sha);
+      if (contains && !again && record === undefined) { recordNotice(t, i.cand, i.id); continue; }
       const r = repairIntent(i, conf.lead, contains, followed, record ?? '', tb);
       transactSync(teamDir, conf, (log) => {
         if (!openMergeIntents(log).some((o) => o.id === i.id)) return { ok: false, why: '', runs: false };
