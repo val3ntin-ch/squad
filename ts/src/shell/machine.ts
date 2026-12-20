@@ -19,9 +19,15 @@ const utf8 = (s: string): string => new TextDecoder().decode(Uint8Array.from(s, 
 const bytes = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 
 // squad doctor: 1 when a tool is missing. conf: the team's, when there is one ('' : no repository, undefined: no team.conf)
-export function doctor(o: Out, conf: Conf | undefined | '', self: readonly string[]): number {
+// doctor's first lines: 1 when a tool is missing
+export function toolLines(o: Out): number {
   let ok = 0;
   for (const t of ['git', 'jq', 'herdr']) { if (has(t)) o.say(`ok       ${t}`); else { o.say(`MISSING  ${t}`); ok = 1; } }
+  return ok;
+}
+
+export function doctor(o: Out, conf: Conf | undefined | '', self: readonly string[]): number {
+  let ok = toolLines(o);
   if (conf === undefined) o.say("note     no .team/team.conf here yet (run 'squad init')");
   else if (conf !== '') {
     const kinds: string[] = [];

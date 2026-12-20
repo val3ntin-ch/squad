@@ -29,7 +29,7 @@ function presetPath(o: Out, self: readonly string[], name: string): string {
   if (!isFile(f)) throw fail(o, `no preset named '${name}'. Run 'squad presets' to list them.`);
   return f;
 }
-function presetFlag(o: Out, args: readonly string[]): string {
+export function presetFlag(o: Out, args: readonly string[]): string {
   let p = '';
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;

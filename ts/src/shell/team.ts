@@ -3,6 +3,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, rmdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
+import { getSystemErrorMessage } from 'node:util';
 import type { Conf, Seat } from '../core/conf.ts';
 import { loadsRole, seatCwd } from '../core/start.ts';
 import { Die } from './die.ts';
@@ -48,7 +49,7 @@ const plain = (args: string[]): { ok: boolean; out: string; err: string } => { /
 };
 
 // squad down: close the team's workspace; worktrees, branches and .team stay
-export function down(o: Out, t: Team, repo: string): void {
+export function down(o: Out, t: Pick<Team, 'teamDir'>, repo: string): void {
   const ws = str(at(list(json(plain(['workspace', 'list']).out), 'result', 'workspaces').find((w) => at(w, 'label') === label(repo)), 'workspace_id'));
   try { socketCall(t, 'agent.view.clear', { source: 'squad:view' }); } catch { /* as bash: || true */ }
   rmSync(B(`${t.teamDir}/observer/.ui`), { recursive: true, force: true });
@@ -106,7 +107,10 @@ export async function timed(args: readonly string[]): Promise<number> {
   const onSignal = (): void => { signalled = true; clearTimeout(t1); clearTimeout(t2); void stopGroup(); };
   for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.once(s, onSignal);
   const rc = await new Promise<number>((res) => {
-    c.on('error', () => res(127));
+    c.on('error', (e: NodeJS.ErrnoException) => { // bash's perl: its die text, and errno as the exit code
+      const n = -(e.errno ?? -127), why = getSystemErrorMessage(e.errno ?? 0);
+      process.stderr.write(B(`squad heavy: cannot run ${cmd[0]}: ${why.charAt(0).toUpperCase()}${why.slice(1)}\n`)); res(n);
+    });
     c.on('exit', (code, sig) => res(code ?? 128 + (sig ? ({ SIGHUP: 1, SIGINT: 2, SIGKILL: 9, SIGTERM: 15 } as Record<string, number>)[sig] ?? 0 : 0)));
   });
   clearTimeout(t1); clearTimeout(t2);
@@ -430,7 +434,8 @@ function upFromOutside(o: Out, conf: Conf, repo: string, teamDir: string, self: 
     o.say(`Starting herdr session '${name}'; the team starts in it (log: .team/up.log).`);
     const log = `${teamDir}/up.log`;
     const sh = `for _ in $(seq 1 60); do herdr workspace list >/dev/null 2>&1 && break; sleep 1; done; HERDR_ENV=1 SQUAD_HEADLESS=1 ${self.map((w) => `'${w.replace(/'/g, `'\\''`)}'`).join(' ')} up`;
-    spawn('sh', ['-c', toOs(sh)], { env, detached: true, stdio: ['ignore', openSync(B(log), 'w'), openSync(B(log), 'a')] }).unref();
+    const fd = openSync(B(log), 'w'); // one descriptor for both, as bash's >log 2>&1: no line overwrites another
+    spawn('sh', ['-c', toOs(sh)], { env, detached: true, stdio: ['ignore', fd, fd] }).unref();
   }
   if (process.env.SQUAD_NO_ATTACH === '1') return 0;
   process.stdout.write(B(o.text)); o.text = '';

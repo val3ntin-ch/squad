@@ -20,12 +20,12 @@ import { watchOnce } from './shell/look.ts';
 import { seatsTick } from './shell/seats.ts';
 import { watch } from './shell/loop.ts';
 import { Out, startSeatCmd } from './shell/up.ts';
-import { config, init, newProject, presets, renderCmd, updateConfCmd, userConf, writeRoster } from './shell/init.ts';
+import { config, init, newProject, presetFlag, presets, renderCmd, updateConfCmd, userConf, writeRoster } from './shell/init.ts';
 import { brief, clean, down, requireHerdr, timed, up } from './shell/team.ts';
 import { renderTeamFiles, selfScript, squadHome } from './shell/render.ts';
 import { ownerFilter } from './core/render.ts';
 import { machineId } from './shell/mutex.ts';
-import { doctor, permissions, uiSetup } from './shell/machine.ts';
+import { doctor, permissions, toolLines, uiSetup } from './shell/machine.ts';
 import type { Conf } from './core/conf.ts';
 
 // a command that says as it goes and stops with a Die: its output, or the Die with what it said before
@@ -168,7 +168,8 @@ const team = Effect.gen(function* () {
 });
 
 const program = (argv: readonly string[]) => {
-  const [cmd = 'help', ...rest] = argv;
+  const [cmd0, ...rest] = argv;
+  const cmd = cmd0 || 'help'; // bash: ${1:-help}
   if (cmd === 'state') return state(rest);
   if (cmd === 'dispatch') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* dispatch(t, repo, rest, self); });
   if (cmd === 'merge') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* merge(t, repo, rest); });
@@ -176,11 +177,12 @@ const program = (argv: readonly string[]) => {
   if (cmd === 'presets') return io((o) => presets(o, self));
   if (cmd === 'config') return io((o) => config(o, rest, self));
   if (cmd === 'new') return io((o) => newProject(o, rest, self, owner));
-  if (cmd === 'init') return Effect.gen(function* () { const repo = yield* findRepo; return yield* io((o) => init(o, repo, rest, self, () => owner(`${repo}/.team`))); });
+  // init: its options are checked before the repository, as bash does
+  if (cmd === 'init') return Effect.gen(function* () { yield* io((o) => { presetFlag(o, rest); }); const repo = yield* findRepo; return yield* io((o) => init(o, repo, rest, self, () => owner(`${repo}/.team`))); });
   if (cmd === 'update-conf') return Effect.gen(function* () { const repo = yield* findRepo; yield* mine(`${repo}/.team`); return yield* io((o) => updateConfCmd(o, repo, self)); });
   if (cmd === '_machine') return Effect.succeed(`${machineId()}\n`); // internal: tests
   if (cmd === '_owner-filter') return Effect.gen(function* () { // internal: tests
-    const r = ownerFilter(readFileSync(0).toString('latin1'), rest[0] ?? 'visual');
+    const r = ownerFilter(readFileSync(0).toString('latin1'), rest[0] || 'visual');
     return r.error === undefined ? r.out : yield* Effect.fail(new Die({ message: r.error.replace(/^squad: /, ''), code: 1, out: r.out }));
   });
   if (cmd === '_render') return Effect.gen(function* () { const { t } = yield* team; return yield* io((o) => renderCmd(o, t.teamDir, t.conf, self)); });
@@ -201,7 +203,10 @@ const program = (argv: readonly string[]) => {
       if (brief(o, t, [], [], `${repo}-team`) !== 0) throw new Die({ message: "some seats were not briefed. Fix them, then run 'squad brief' again.", code: 1, out: o.text });
     });
   });
-  if (cmd === 'down') return Effect.gen(function* () { yield* io(requireHerdr); const { repo, t } = yield* team; return yield* io((o) => down(o, t, repo)); });
+  if (cmd === 'down') return Effect.gen(function* () { // as bash: no team.conf read, so a team.conf that does not load can still be stopped
+    yield* io(requireHerdr); const repo = yield* findRepo; const teamDir = `${repo}/.team`; yield* mine(teamDir);
+    return yield* io((o) => down(o, { teamDir }, repo));
+  });
   if (cmd === 'clean') return Effect.gen(function* () {
     const repo = yield* findRepo; yield* mine(`${repo}/.team`);
     let rc = 0;
@@ -212,7 +217,8 @@ const program = (argv: readonly string[]) => {
     let conf: Conf | undefined | '' = '';
     if (spawnSync('git', ['rev-parse', '--git-dir'], { stdio: 'ignore' }).status === 0) {
       const teamDir = `${yield* findRepo}/.team`;
-      conf = isFile(`${teamDir}/team.conf`) ? yield* loadConf(teamDir) : undefined;
+      // a team.conf that does not load: bash has printed the tool lines before its error
+      conf = isFile(`${teamDir}/team.conf`) ? yield* Effect.mapError(loadConf(teamDir), (e) => new Die({ message: e.message, code: e.code, out: (() => { const o = new Out(); toolLines(o); return o.text; })() })) : undefined;
     }
     let rc = 0;
     const out = yield* io((o) => { rc = doctor(o, conf, self); });
