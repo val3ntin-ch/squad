@@ -11,10 +11,11 @@ bash's squad has too. This ticket brings their fixes to `main`, so that a team o
   - **Work lost or sent twice**
     - Two dispatches to one seat at the same time both clear it and both type their task. Now the seat has a lock from the clear to the send; the second dispatch waits in the queue.
     - Two callers that find the lock of a dead process can both take it. Now one caller at a time clears it.
+    - The line that ends a queued contract did not name it, so squad took it for the line of the task's test. Now it says `contract=1`.
     - A dispatch goes out for a task that was merged while the seat was cleared.
     - `squad git stash show --output=<file>` overwrites any file. It is refused; reads such as `stash list --oneline` still work.
   - **A wrong candidate**
-    - `merge` reads the verdicts, runs its git checks and then moves the branch. A FAIL that comes between is ignored. Now the verdicts are read again just before the move.
+    - `merge` reads the verdicts, runs its git checks and then moves the branch. A FAIL or a CHANGES that comes between is ignored. Now the verdicts are read again just before the move.
     - A candidate can name a task twice, be taken apart after it was merged, or hold a conflict that git's rerere resolved with no review.
     - When a git hook stops the merge of a candidate, squad blames a conflict and sends the task back. Now it gives git's reason.
   - **A gate that opens**
@@ -22,6 +23,7 @@ bash's squad has too. This ticket brings their fixes to `main`, so that a team o
     - `squad feedback` records an agent's words as the owner's when an agent runs it.
   - **The owner is not told, or is told wrongly**
     - A dispatch that was queued before `wait-owner`, or a contract that squad itself had deferred, ends the wait.
+    - A dispatch that was queued before a seat's DONE counts as the lead's answer to that DONE, so the lead is not reminded.
     - A task with the status `stopped` is not counted as waiting for the owner.
     - `squad up` does not put a missing watch strip back, so no alert is sent.
     - A decision's title can carry HTML into the report.
@@ -33,10 +35,10 @@ bash's squad has too. This ticket brings their fixes to `main`, so that a team o
 - Out: `squad-ts` (branch `typescript`, it has these fixes); row 31 of ticket 051 (a late alert of the hook).
 
 ## Done when
-- [x] Each defect above has a check "054: …" in `test/smoke.sh`. 23 checks: 20 fail on `main` (85c417c). The other three are the test's own setup, a counter-check, and a late CHANGES, which `main` refuses already.
-- [x] The 23 checks pass with bash 5 and bash 3.2.
+- [x] Each defect above has a check "054: …" in `test/smoke.sh`. 26 checks: 22 fail on `main` (85c417c). The other four are the test's own setup and three counter-checks.
+- [x] The 26 checks pass with bash 5 and bash 3.2.
 - [ ] `./build.sh --check`, shellcheck and `test/smoke.sh` pass in CI (Ubuntu; macOS with bash 5 and bash 3.2).
-- [ ] One GPT and one Claude review of the full diff; each finding is fixed with a test or answered.
+- [x] One GPT and four Claude reviewers read the full diff (22 Dec 2026): 9 findings, none critical or major, 0 lost or doubled tasks. All are fixed, each one of the program with a check.
 - [ ] A fresh verifier says READY on the final commit.
 
 ## Assumptions

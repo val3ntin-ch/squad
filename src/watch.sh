@@ -329,7 +329,7 @@ D ~ / / { asked = NR
   qc = (index($0, "contract=1") > 0)   # the contract and the test of one task can both wait for the tester
   if (E == "DISPATCH_QUEUED") { if (!((S, K, qc) in qat)) qat[S, K, qc] = NR }
   else if (E ~ /^DISPATCH(_FAILED|_LOST|_DROPPED)?$/) {
-    if (E != "DISPATCH" && !((S, K, qc) in qat)) qc = !qc   # these lines do not name the kind
+    if (E != "DISPATCH" && !qc && !((S, K, qc) in qat)) qc = 1   # an older squad did not name the kind here
     if ((S, K, qc) in qat) asked = qat[S, K, qc]; delete qat[S, K, qc] } }
 '
 notices_tick_1() {
@@ -417,8 +417,9 @@ owner_wait_tick() {
   local f="$TEAM_DIR/owner-wait" at nr last what now r; now=$(date +%s)
   [ -f "$f" ] || return 0
   { read -r at nr last && IFS= read -r what; } <"$f" || return 0
-  # squad sends a deferred contract itself (dispatch): it is no answer
+  # squad sends a deferred contract itself (dispatch): it is no answer. When that one failed in the queue, a later one is the lead's
   if [ -n "$(awk -v n="$nr" "$LEDGER_AWK$ASKED_AWK"'E == "CONTRACT_DEFERRED" { own[K] = 1 }
+      E ~ /^DISPATCH_(FAILED|LOST|DROPPED)$/ && qc && (asked < NR || index($0, "contract=1")) { delete own[K] }
       E == "DISPATCH" && index($0, "contract=1") && (K in own) { delete own[K]; next }
       D ~ / / && asked > n && E == "DISPATCH" { print; exit }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
     rm -f "$f" "$f.reminded"; log_event "$LEAD" - WAIT_OWNER_DONE "a new dispatch"; return 0
