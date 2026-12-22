@@ -1,5 +1,6 @@
 // Differential test of `squad nightly` (ticket 048e): bin/squad and squad-ts on copies of one team, with a gh stand-in.
 // It prints the newest scheduled run of the nightly workflow, and puts a run on record once (event, lead line, owner).
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compare, nowS, type Case } from './cmdlib.ts';

@@ -3,6 +3,8 @@
 // oldest first; each is claimed (renamed with the watch's pid) before it is sent, so two watches send it once; a line
 // that is not sent gets its name back and ends the tick; a claim whose watch is gone gets its name back first.
 // Compared: exit, the herdr calls, and the files left in observer/.lead-lines (a claim's pid is left out).
+import './env.ts';
+import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -31,7 +33,7 @@ function run(cmd: 'bash' | 'ts', files: Record<string, string>, env: Record<stri
     const r = cmd === 'bash'
       ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env: e })
       : spawnSync('node', [TS, '_tick', 'lead-lines'], { cwd: repo, encoding: 'latin1', env: e });
-    const herdr = existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1').replace(/ sock=\S*/g, '') : '';
+    const herdr = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')) : '';
     const left = readdirSync(d).map((n) => n.replace(/^\.claim\.\d+\./, '.claim.PID.')).sort();
     return { code: r.status, herdr, left };
   } finally { rmSync(repo, { recursive: true, force: true }); rmSync(root, { recursive: true, force: true }); }

@@ -1,5 +1,6 @@
 // `squad timed` runs a command as bash's perl exec does (review of the fix PR): a file with no #! line runs in sh, and
 // a file that cannot run gives perl's line and errno as the exit code. Compared with bash: exit, stdout, stderr.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

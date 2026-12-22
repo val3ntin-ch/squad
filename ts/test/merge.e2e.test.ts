@@ -3,6 +3,7 @@
 // `squad candidate`; the runner's receipt is written here (`squad heavy` takes a machine-wide lock). Compared: exit
 // code, stdout, stderr, the lines added to events.log, where the branches point, and the integration worktree's files.
 // squad-ts writes its intent (MERGE_INTENT) and an id on CANDIDATE_MERGED; bash has neither: they are taken out first.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

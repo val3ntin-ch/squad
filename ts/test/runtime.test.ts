@@ -1,6 +1,7 @@
 // Decision 3 (12 Dec 2026): a team names the program that runs it, `.team/.runtime`, a symbolic link to `squad-ts`; no
 // link is a team of bash. `squad-ts` changes only a team of `squad-ts`: on any other team its commands that change
 // something exit 1 before they touch a file, the lock, git or herdr. `state` reads every team.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

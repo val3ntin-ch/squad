@@ -1,5 +1,6 @@
 // A consult whose folder takes no new file (ticket 048e, CodeRabbit): squad-ts stops with the error. Only a number
 // already taken moves on to the next. bash tries the next number forever (ticket 051).
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

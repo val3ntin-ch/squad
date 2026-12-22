@@ -1,4 +1,5 @@
 // The typed table is bash's TASK_TABLE, row for row: a change to one without the other fails here.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

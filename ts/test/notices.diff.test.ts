@@ -2,6 +2,8 @@
 // copies of the same team, with the smoke test's herdr stand-in. A kept notice (a DONE, a verdict, a BLOCKED) goes away
 // when the lead acted on its task after it; else it is sent again after 15 min and the owner is told once after 30.
 // Compared: exit, the herdr calls, the files left in observer/.notices (an epoch of now is left out), the new events.
+import './env.ts';
+import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -37,7 +39,7 @@ function run(cmd: 'bash' | 'ts', c: Case, livePid: number): Out {
     const r = cmd === 'bash'
       ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env: e })
       : spawnSync('node', [TS, '_tick', 'notices'], { cwd: repo, encoding: 'latin1', env: e });
-    const herdr = existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1').replace(/ sock=\S*/g, '') : '';
+    const herdr = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')) : '';
     const left = readdirSync(d).sort().map((n) => {
       const p = join(d, n);
       const v = lstatSync(p).isSymbolicLink() ? `-> ${readlinkSync(p) === String(livePid) ? 'LIVE' : readlinkSync(p)}` : readFileSync(p, 'latin1');

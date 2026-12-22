@@ -1,5 +1,6 @@
 // The hooks' command names squad-ts by its path, a shell word each (review of the typescript branch): a path with a
 // quote must reach the program whole and run nothing else.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

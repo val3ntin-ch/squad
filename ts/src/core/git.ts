@@ -12,9 +12,10 @@ function forbids([sub = '', ...args]: readonly string[]): boolean {
   let skip = false;
   for (const a of args) {
     if (skip) { skip = false; continue; }
-    if (a === '--') return false;
-    if (a === '--message') { skip = true; continue; }
+    if (a === '--' && sub !== 'switch' && sub !== 'branch') return false; // these two take no paths: a -- there can be an option's value
+    if (a === '--message' || a === '--sort') { skip = true; continue; }
     if (/^--fo(r|rc|rce.*)?$/s.test(a)) return true;
+    if (sub === 'switch' && a.startsWith('--di')) return true; // --discard-changes is switch's -f
     if (sub === 'branch' && /^--(d|de.*|mo.*)$/s.test(a)) return true;
     if (a.startsWith('--') || !/^-./s.test(a)) continue;
     for (let i = 1; i < a.length; i++) {

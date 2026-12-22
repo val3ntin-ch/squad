@@ -1,5 +1,6 @@
 // The mutex's left-over claims (review of the typescript branch): a cleaner killed while it held <lock>.break, and the
 // watch's look lock whose owner's process number is in use again, must not block the lock for ever.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';

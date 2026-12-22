@@ -1,5 +1,6 @@
 // Differential test of the lead's short commands (ticket 048e): `squad seen`, `squad wait-owner` and `squad notify` of
 // bin/squad and squad-ts on copies of one team (cmdlib.ts compares output, exit, herdr calls, events and files).
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compare, day, nowS, type Case } from './cmdlib.ts';

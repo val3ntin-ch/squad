@@ -2,6 +2,7 @@
 // evidence_gate), review_round, lead_verdict, sent_back_from, reviewer_approved, default_task_line, review_file,
 // request_kind, clear_cmd, seat_model_arg and usage_tag, against the core's guards.ts, on the same logs, team.conf
 // variants and files. Compared byte for byte: the output as $(...) takes it, and the exit code (a guard's die message too).
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';

@@ -1,6 +1,7 @@
 // Differential test: `squad-ts state ...` answers as `bin/squad state ...` does, on the same repository and log.
 // Compared: exit code and stdout; stderr when squad itself dies (exit 1). Where bash prints in awk's hash order
 // (the holders, the reviewer lines, the COUNT lines), the two are compared as sorted sets.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

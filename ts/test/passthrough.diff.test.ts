@@ -2,6 +2,7 @@
 // the same team. squad git runs only a Codex seat's git writes, only inside the team, pushes only the integration
 // branch and never forces or deletes; squad herdr is herdr bound to the team's session. Compared: exit, stdout,
 // stderr, what herdr was called with, the commits and the branches of the repository and of its remote.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -60,6 +61,11 @@ test('squad git and squad herdr: squad-ts does what bash does', () => {
     'git: refused: force cut short': { args: ['git', 'branch', '--forc', 'team/integration', 'HEAD'] },
     'git: refused: switch resets a branch': { args: ['git', 'switch', '-C', 'team/integration'] },
     'git: refused: switch, joined': { args: ['git', 'switch', '-qf', 'team/integration'] },
+    'git: refused: switch throws changes away': { args: ['git', 'switch', '--discard-changes', 'team/integration'] },
+    'git: refused: switch throws changes away, cut short': { args: ['git', 'switch', '--di', 'team/integration'] },
+    'git: refused: delete after a value that looks like the end of options': { args: ['git', 'branch', '--format', '--', '-D', 'team/integration'] },
+    'git: refused: force after a value that looks like the end of options': { args: ['git', 'switch', '--conflict', '--', '-f', 'team/integration'] },
+    'git: branch sorted, newest first': { args: ['git', 'branch', '--sort', '-committerdate'] },
     'git: refused: add, joined': { args: ['git', 'add', '-vf', '.'] },
     'git: refused: force after a message': { args: ['git', 'stash', 'push', '-m', 'x', '-f'] },
     'git: a message that names -f': { args: ['git', 'commit', '-q', '--allow-empty', '-m', 'drop -f from the script'] },

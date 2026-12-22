@@ -1,5 +1,6 @@
 // `squad heavy` stopped by a signal while a dev's snapshot setup runs (ticket 048e, CodeRabbit): the setup's group ends
 // before the lock is free, or a later run resets the snapshot under it. bash leaves the setup running (ticket 051).
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';

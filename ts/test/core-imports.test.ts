@@ -1,5 +1,6 @@
 // The core decides and the shell acts (architecture 1): no file in src/core imports a module of Node, effect or the
 // shell, or reads the clock, the process or Buffer. A rule broken here fails this test, with the file and the line.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';

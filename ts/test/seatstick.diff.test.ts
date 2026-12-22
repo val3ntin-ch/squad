@@ -3,6 +3,8 @@
 // runs without its squad options: the owner is told (owner_alert), the case is logged once, a restart note goes out;
 // with seat_restart on, every path up to the start itself (the start is `squad up`'s, ticket 048e).
 // Compared: exit, the herdr calls, the new events and the files kept (an epoch of now and a log date are left out).
+import './env.ts';
+import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -63,7 +65,7 @@ function run(cmd: 'bash' | 'ts', c: Case, live: number): Out {
     const r = cmd === 'bash'
       ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env: e })
       : spawnSync('node', [TS, '_tick', 'seats'], { cwd: repo, encoding: 'latin1', env: e });
-    const herdr = existsSync(join(root, 'log')) ? norm(readFileSync(join(root, 'log'), 'latin1').replace(/ sock=\S*/g, '').replaceAll(join(repo, '.team'), 'TEAMDIR').replaceAll(repo, 'REPO')) : '';
+    const herdr = existsSync(join(root, 'log')) ? norm(herdrLog(readFileSync(join(root, 'log'), 'latin1')).replaceAll(join(repo, '.team'), 'TEAMDIR').replaceAll(repo, 'REPO')) : '';
     const all = readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '');
     const events = all.slice(log.split('\n').filter((l) => l !== '').length).map((l) => l.slice(20));
     const kept = [...walk(join(repo, '.team/observer')), ...walk(join(repo, '.team/seats')).map((x) => `seats/${x}`)].map((x) => norm(x.replaceAll(join(repo, '.team'), 'TEAMDIR').replaceAll(repo, 'REPO').replace(String(live), 'LIVE')));

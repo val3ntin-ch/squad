@@ -1,4 +1,5 @@
 // The oracle for the core: bash's own functions, sourced from bin/squad without its command switch, in a team folder.
+import './env.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';

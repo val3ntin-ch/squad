@@ -2,6 +2,7 @@
 // queued copy with its move) and `transact dispatch_line` (the DISPATCH), against the core's accept and line plus
 // ledgerLines. Compared: refused or not, MOVE_WHY, MOVE_RUNS, and the exact lines appended to events.log (log_event
 // with its ILLEGAL_TRANSITION lines). Each query starts from the same log.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

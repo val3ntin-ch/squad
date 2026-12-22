@@ -1,5 +1,6 @@
 // An environment variable set to '' is unset for bash's ${VAR:-default} (review of the typescript branch): squad-ts
 // must use the same default, not the empty value.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

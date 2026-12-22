@@ -1,4 +1,5 @@
 // A system error inside a command (review of the typescript branch): one squad line and exit 1, never a Node stack trace.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

@@ -3,6 +3,7 @@
 // observer its tab with the observer watch, the team's files are rendered from the templates, each seat's file and
 // settings are written. squad-ts names itself where bash names bin/squad (the hooks, the rendered commands): those
 // paths are compared as PROG. Compared: exit, stdout, stderr, herdr calls, new events, the team's files.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

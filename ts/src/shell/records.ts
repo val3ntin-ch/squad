@@ -7,7 +7,7 @@ import { mutex } from './mutex.ts';
 import { leadLine } from './queue.ts';
 import { SEAT_NOW, type Team } from './seat.ts';
 import { clip, utf8Locale } from './bytes.ts';
-import { squadHome } from './render.ts';
+import { squadHome } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const readOr = (p: string): string | undefined => { try { return readFileSync(B(p)).toString('latin1'); } catch { return undefined; } };

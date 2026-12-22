@@ -52,7 +52,7 @@ One smoke test per code item; the measurement is a script with its output in the
     T-161, T-162, T-164.
   - 1 is approved and in a candidate: T-160i.
   - 2 are placeholders: T-2xx, T-3xx.
-- Commands (read 23 Nov 2026 on `the live team's TASKS.md`, changed 22 Nov 22:31):
+- Commands (read 23 Nov 2026 on the live team's TASKS.md, changed 22 Nov 22:31):
   - squad's old count: `awk -F'|' '/^\| *T-[0-9]/ { st = $5; gsub(/^ +| +$/, "", st); if (st != "merged") n++ } END { print n }'` → 125
   - rows not merged in any form: `awk -F'|' '/^\| *T-[0-9]/ { if (tolower($5) !~ /merged/) n++ } END { print n }'` → 21
 - Known limit: TASKS.md has no history (it is not in git), so this is one reading of the table

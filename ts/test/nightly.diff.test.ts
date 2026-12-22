@@ -3,6 +3,8 @@
 // newest scheduled run of the team's nightly workflow; a run is on record once (its marker), with one NIGHTLY event, and
 // a failed run is told to the lead and to the owner. Compared: exit, the herdr and gh calls, the watch's files (the
 // time "now" as NOW), the lines kept for the lead, and the new events (no date).
+import './env.ts';
+import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -42,7 +44,7 @@ function run(cmd: 'bash' | 'ts', c: Case, start: number): Out {
       ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env: e })
       : spawnSync('node', [TS, '_tick', 'nightly'], { cwd: repo, encoding: 'latin1', env: e });
     const name = repo.split('/').pop()!; // the copies' folders differ: the repository's name is REPO
-    const calls = existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1').replace(/ sock=\S*/g, '').replaceAll(name, 'REPO') : '';
+    const calls = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')).replaceAll(name, 'REPO') : '';
     const now = (s: string): string => s.replace(/\b[0-9]{10}\b/g, (n) => (Number(n) >= start ? 'NOW' : n));
     const files: string[] = [];
     const walk = (d: string, p: string): void => {

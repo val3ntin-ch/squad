@@ -1,5 +1,6 @@
 // squad-ts installed under a non-ASCII path (ticket 048e, CodeRabbit): the templates and presets are found, and the
 // team files name the program by its real path's bytes, as bash's do.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

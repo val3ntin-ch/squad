@@ -5,6 +5,8 @@
 // Escape and /model. 3. Claude's week at 80 %: the owner is told once a day.
 // Compared: exit, the herdr calls, the new events (without their date) and the files left in observer/.watchdog and
 // seats/. The minutes of "no event for N min" come from the clock: they are compared within the time the two runs took.
+import './env.ts';
+import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -67,7 +69,7 @@ function run(cmd: 'bash' | 'ts', c: Case, log: string): Out {
     const r = cmd === 'bash'
       ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env: e })
       : spawnSync('node', [TS, '_tick', 'watchdog'], { cwd: repo, encoding: 'latin1', env: e });
-    const herdr = existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1').replace(/ sock=\S*/g, '').replaceAll(repo.split('/').pop()!, 'REPO') : '';
+    const herdr = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')).replaceAll(repo.split('/').pop()!, 'REPO') : '';
     const n = log.split('\n').filter((l) => l !== '').length;
     const events = readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '').slice(n).map((l) => `${l.slice(20)}\n`).join('').replaceAll(repo.split('/').pop()!, 'REPO');
     return { code: r.status, herdr, events, left: [...tree(join(repo, '.team/observer/.watchdog'), 'watchdog/'), ...tree(join(repo, '.team/seats'), 'seats/')] };

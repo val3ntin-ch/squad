@@ -1,5 +1,6 @@
 // install.sh installs squad-ts next to bash's squad (ticket 048 scope; review of the typescript branch): a launcher that
 // runs the built bundle with the node it was built with, under a path with a quote and a space.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

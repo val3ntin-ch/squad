@@ -1,6 +1,7 @@
 // One writer of a queued request (reviews of the fix PR): the call that starts the waiter writes its request file. A
 // waiter that finds none (the call died) writes none, logs DISPATCH_LOST and tells the lead; it takes no file of another
 // waiter whose task name ends like its own number and task.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

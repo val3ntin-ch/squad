@@ -12,6 +12,7 @@ import { herdr } from './herdr.ts';
 import { init, markNew, updateConfIO, writeRoster } from './init.ts';
 import { transactSync } from './ledger.ts';
 import { mutex } from './mutex.ts';
+import { exec } from './passthrough.ts';
 import { renderTeamFiles } from './render.ts';
 import { SEAT_NOW, seatSend, type Team } from './seat.ts';
 import { seatOptions, restartNote } from './seats.ts';
@@ -271,7 +272,7 @@ function bareSeat(t: Team, o: Out, agents: string, s: Seat): boolean {
 const load = (o: Out, teamDir: string): Conf => { const r = parseConf(cat(`${teamDir}/team.conf`) ?? ''); if (!r.ok) throw fail(o, r.message); return r.team; };
 
 // squad up: start or resume the team in this repository's own herdr session
-export function up(o: Out, repo: string, args: readonly string[], self: readonly string[], owner: () => string): number {
+export function up(o: Out, repo: string, args: readonly string[], self: readonly string[], owner: () => string): number | Promise<number> {
   if (args[0] === '--fresh') { if (args.length > 1) process.env.SQUAD_FRESH_SEATS = ` ${args.slice(1).join(' ')} `; else process.env.SQUAD_FRESH = '1'; }
   const teamDir = `${repo}/.team`;
   o.live = true;
@@ -372,7 +373,7 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
       continue;
     }
     // an agent herdr detected in the seat's pane but never named (its start timed out on a dialog answered later)
-    const det = str(at(A.find((a) => at(a, 'pane_id') === pane && at(a, 'name') === null), 'agent'));
+    const det = str(at(A.find((a) => at(a, 'pane_id') === pane && (at(a, 'name') ?? null) === null), 'agent'));
     if (det !== '' && plain(['agent', 'rename', pane, s.name]).ok) {
       o.say(`  adopted the running ${det} in ${s.name}'s pane`);
       const j = json(agents) as { result?: { agents?: Record<string, unknown>[] } } | undefined;
@@ -414,7 +415,7 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
 }
 
 // up from a terminal outside herdr: the team starts inside its own herdr session, which then opens here
-function upFromOutside(o: Out, conf: Conf, repo: string, teamDir: string, self: readonly string[]): number {
+function upFromOutside(o: Out, conf: Conf, repo: string, teamDir: string, self: readonly string[]): number | Promise<number> {
   if (!has('herdr')) throw fail(o, 'herdr is required but not installed. See https://herdr.dev');
   if (!has('jq')) throw fail(o, 'jq is required but not installed. (brew install jq / apt install jq)');
   const name = sessionName(conf, repo), sock = sessionSocket(name);
@@ -437,5 +438,5 @@ function upFromOutside(o: Out, conf: Conf, repo: string, teamDir: string, self: 
   }
   if (process.env.SQUAD_NO_ATTACH === '1') return 0;
   process.stdout.write(B(o.text)); o.text = '';
-  return spawnSync('herdr', ['session', 'attach', toOs(name)], { stdio: 'inherit' }).status ?? 1;
+  return exec('herdr', ['session', 'attach', name]);
 }

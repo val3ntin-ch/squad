@@ -2,6 +2,7 @@
 // Random team states (another dev holds the task, a tester and no contract, a dispatch of the task runs in a live
 // process, --contract to a dev) are refused; the command that the message names is run, and it is accepted: exit 0 and
 // a DISPATCH of the task to the seat it names. A refusal that names no command must be one of the known kinds.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

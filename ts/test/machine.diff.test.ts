@@ -2,6 +2,7 @@
 // `ui-setup`, each in its own home folder, with the smoke test's herdr stand-in and a PATH that names which tools exist.
 // The Codex rules and herdr's status line name the program (bash: bin/squad; squad-ts: its own): compared as PROG.
 // Compared: exit, stdout, stderr, the files in the home folder.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

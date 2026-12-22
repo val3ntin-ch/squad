@@ -2,6 +2,8 @@
 // owner-wait` on two copies of the same team, with the smoke test's herdr stand-in. A wait for the owner ends at the
 // first dated DISPATCH after it; else the owner is reminded every owner_reminder_hours, and the reminder's time has its
 // own file. Compared: exit, the herdr calls, the files of the wait (the time "now" as NOW), the new events (no date).
+import './env.ts';
+import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -33,7 +35,7 @@ function run(cmd: 'bash' | 'ts', c: Case, start: number): Out {
       ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env: e })
       : spawnSync('node', [TS, '_tick', 'owner-wait'], { cwd: repo, encoding: 'latin1', env: e });
     const name = repo.split('/').pop()!; // the copies' folders differ: the repository's name is REPO
-    const herdr = existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1').replace(/ sock=\S*/g, '').replaceAll(name, 'REPO') : '';
+    const herdr = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')).replaceAll(name, 'REPO') : '';
     const now = (s: string): string => s.replace(/\b[0-9]{10}\b/g, (n) => (Number(n) >= start ? 'NOW' : n));
     const files = readdirSync(join(repo, '.team')).filter((n) => n.startsWith('owner-wait')).sort()
       .map((n) => `${n}: ${now(readFileSync(join(repo, '.team', n), 'latin1'))}`);

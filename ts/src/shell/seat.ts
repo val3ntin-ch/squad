@@ -8,6 +8,7 @@ import type { Conf } from '../core/conf.ts';
 import { hasMenu, inputLine, lookReady, OWNER_WAIT_SCREEN, ownerWaitOpen, screenLook, seatMayType, seatNow, seatState, waitEnd, type LocalClock, type SeatFiles } from '../core/seat.ts';
 import { agentList, herdr, paneText } from './herdr.ts';
 import { readLines } from './ledger.ts';
+import { typed } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const readOr = (p: string): string | undefined => { try { return readFileSync(B(p)).toString('latin1'); } catch { return undefined; } };
@@ -47,7 +48,7 @@ export function seatNowIO(t: Team, seat: string, agents?: string, text?: string,
   else if (r.step.kind === 'unmark') rm(`${w}.free`);
   else if (r.step.kind === 'end') {
     const first = (files.ownerWait ?? '').split('\n')[0]!;
-    if (endWait(w, first)) rm(`${t.teamDir}/observer/.watchdog/held-wait-${seat}`);
+    if (endWait(w, first)) ownerAlertEnd(t, `wait-${seat}`);
     else if (existsSync(B(w))) return 'dialog'; // a new dialog's record took its place: it counts
   }
   if (r.dropLimit) rm(`${t.teamDir}/seats/${seat}.limit`);
@@ -71,11 +72,16 @@ export function ownerWaitOpenIO(t: Team, seat: string, agents: string): boolean 
   if (r.step.kind === 'mark') writeFileSync(B(`${w}.free`), B(r.step.free));
   else if (r.step.kind === 'unmark') rm(`${w}.free`);
   else if (r.step.kind === 'end') {
-    if (endWait(w, ownerWait.split('\n')[0]!)) { rm(`${t.teamDir}/observer/.watchdog/held-wait-${seat}`); return false; }
+    if (endWait(w, ownerWait.split('\n')[0]!)) { ownerAlertEnd(t, `wait-${seat}`); return false; }
     return existsSync(B(w)); // another process ended it, or a new dialog's record took its place
   }
   return r.open;
 }
+
+// owner_alert_end: the condition is over; the claim of a caller that tells the owner now goes with its mark (alert.ts)
+export const ownerAlertEnd = (t: Team, key: string): void => {
+  for (const f of ['.telling', 'held']) rm(`${t.teamDir}/observer/.watchdog/${f}-${key}`);
+};
 
 // wait_end: remove the hook's record, but only the one with that first line; a newer record goes back
 export function endWait(w: string, first: string): boolean {
@@ -99,14 +105,14 @@ export function seatMayTypeIO(t: Team, purpose: string, seat: string, agents?: s
 // a command or a message; a task goes only through seatSendTask, with its permit
 export function seatSend(t: Team, purpose: 'command' | 'message', seat: string, text: string, extra: readonly string[] = []): 0 | 1 | 2 {
   if (!seatMayTypeIO(t, purpose, seat)) return 2;
-  return herdr(t.teamDir, ['agent', 'prompt', seat, text, ...extra]).ok ? 0 : 1;
+  return herdr(t.teamDir, ['agent', 'prompt', seat, typed(text), ...extra]).ok ? 0 : 1;
 }
 // The task prompt of a dispatch: typed only with the Permit of its DISPATCH line (architecture point 4); permit() writes
 // that line in the lock and returns the permit, or false when the move is refused
 export function seatSendTask(t: Team, seat: string, text: string, permit: () => Permit | false): 0 | 1 | 2 | 3 {
   if (!seatMayTypeIO(t, 'task', seat)) return 2;
   if (permit() === false) return 3;
-  return herdr(t.teamDir, ['agent', 'prompt', seat, text]).ok ? 0 : 1;
+  return herdr(t.teamDir, ['agent', 'prompt', seat, typed(text)]).ok ? 0 : 1;
 }
 export function seatPress(t: Team, purpose: string, seat: string, key: string): 0 | 1 | 2 {
   if (!seatMayTypeIO(t, purpose, seat)) return 2;

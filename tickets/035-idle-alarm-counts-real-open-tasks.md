@@ -39,6 +39,6 @@ with an open decision, `reopened (was merged …)`): the count is 5 and two IDs 
 
 ## Assumptions & open questions
 - A row whose first word is "done" is not open, also when it says "waits for" later (the live team's
-  T-148: "**done** … waits for V!"); it is not named.
+  T-148: "**done** … waits for val3ntin-ch"); it is not named.
 - "Waits for the owner" is read from the status words that the live team's lead uses today; a row
   written another way is counted as open but not named.

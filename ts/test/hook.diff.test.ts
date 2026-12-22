@@ -3,6 +3,8 @@
 // seat is found by TEAM_ROLE, by its seat file in an ancestor's arguments, or by its recorded conversation. A hook
 // prints nothing and exits 0; its owner alert runs detached, so the test waits until herdr's log is quiet.
 // Compared: exit, output, the herdr calls, the new events and the files in seats/ and observer/.
+import './env.ts';
+import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -59,7 +61,7 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
     const sh = c.args ? `: ${join(repo, '.team/seats/dev-a.md')}; ${inner}; exit $?` : `${inner}; exit $?`; // the shell stays the hook's parent
     const r = spawnSync('sh', ['-c', sh], { cwd: repo, encoding: 'latin1', env: e, input: typeof c.json === 'string' ? c.json : JSON.stringify(c.json) });
     quiet(join(root, 'log'), join(repo, '.team/events.log'));
-    const herdr = existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1').replace(/ sock=\S*/g, '') : '';
+    const herdr = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')) : '';
     const all = readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '');
     const events = all.slice(log.split('\n').filter((l) => l !== '').length).map((l) => l.slice(20));
     const kept = [...walk(join(repo, '.team/observer')), ...walk(join(repo, '.team/seats')).map((x) => `seats/${x}`)];

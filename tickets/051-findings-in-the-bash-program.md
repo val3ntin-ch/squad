@@ -4,12 +4,14 @@ Size: L if all in bash (split by module)
 
 ## Goal
 CodeRabbit read the whole program in the pull request of 050a (1 Dec 2026), because every line moved. 19 of its 22 findings are older than that
-pull request. Rows 20 to 22 came from the reviews of 050b (1 Dec 2026), in code that 050b did not change. Each one was read against the code and is listed here, so none is lost. 050a moves
+pull request. Rows 20 to 22 came from the reviews of 050b (1 Dec 2026), in code that 050b did not change. Rows 23 and 24 came from the
+review of the typescript branch, rows 25 to 29 from the audit of 22 Dec 2026. Each one was read against the code and is listed here, so none is lost. 050a moves
 text only (its "Done when"); its one change of behaviour, the fetch of the releases under the install lock (Q22), is in `release_fetch` and
 `release_install`, and none of the 19 is there. The bash program is frozen except step A and the queue defects (val3ntin-ch, 30 Nov 2026).
 
 ## The list
-Read: the code has the described order or condition. None was reproduced, and no live team's log was searched for them.
+Read: the code has the described order or condition. Rows 1 to 26 were not reproduced in bash; the dialog of row 27 was seen in the trial of
+22 Dec 2026, and rows 28 and 29 are read only. No live team's log was searched for them.
 
 | # | Where | What goes wrong | Reach |
 |---|---|---|---|
@@ -37,9 +39,11 @@ Read: the code has the described order or condition. None was reproduced, and no
 | 22 | dispatch `dispatch_line` | found in the review of 050b: `REASSIGNED` is written and the `DISPATCH` after it fails to append: the task moved with nothing sent | a full disk between two lines |
 | 23 | base `mutex` | found in the review of the typescript branch: a cleaner killed while it holds `<lock>.break` leaves it, and every later `mutex` of that lock fails until the owner deletes it | a kill in a window of milliseconds; squad-ts frees a `.break` when the cleaner it names is gone (an unnamed one, as bash's, after a minute) |
 | 24 | start `seat_hooks` | found in the review of the typescript branch: the hooks' command puts the install path in single quotes without escaping a quote in it | an install path with `'`: the hook fails, or runs a command written into the path; squad-ts escapes it |
-| 25 | watch `cmd_nightly` | found in the audit of 22 Dec 2026: the mark of a failed nightly run is written before the lead is told | a kill between the two: the failure is never told; squad-ts tells first |
+| 25 | watch `cmd_nightly` | found in the audit of 22 Dec 2026: the mark of a failed nightly run is written before the lead is told | a kill between the two: the failure is never told; squad-ts keeps the lead's line first; a kill then can still lose the owner's notification |
 | 26 | base `log_event` | found in the audit of 22 Dec 2026: a line that a full disk cut still counts as an event (squad-ts too) | disk full; the next append ends the cut line |
-| 27 | agents `agent_args`, templates, `squad git` | found in the audit of 22 Dec 2026: the trust dialog for the folder above the worktrees, role files with bare commands, joined options past the git guard | fixed in `src/` and `templates/` on the typescript branch; `main` still has them |
+| 27 | agents `start_seat`, templates, `squad git` | found in the audit of 22 Dec 2026: the trust dialog for the folder above the worktrees, role files with bare commands, joined options past the git guard | fixed in `src/` and `templates/` on the typescript branch; `main` still has them |
+| 28 | config `cmd_init` | found in the audit of 22 Dec 2026: team.conf is copied and then edited with no lock | two `init` at the same moment in a new repository; squad-ts makes it under the conf lock |
+| 29 | git `cmd_git` | found in the audit of 22 Dec 2026: `squad git rebase --exec <command>` runs any command, and a Codex rule allows `squad git` outside the sandbox (squad-ts too); `squad git stash drop` and `clear` pass, and all worktrees share the stash | a Codex seat that types it |
 
 ## Assumptions & open questions
 - Decided (val3ntin-ch, 7 Dec 2026, "a and c"): 1 is fixed in 048c (the merge with its intent). 3 and 10 are fixed in

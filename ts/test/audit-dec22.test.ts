@@ -1,13 +1,16 @@
 // Defects found by the audit of 22 Dec 2026 where squad-ts does better than bash, or where a stand-in has to fail.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ownCommands } from '../src/core/render.ts';
 import { teamRepo } from './bashlib.ts';
+import { sh as mustRun, team as mergeTeam, tsTeam } from './mergeteam.ts';
 
 const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
-const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude tester\n';
+const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude tester\nnotify_os off\n'; // no real macOS notification from a test
 const read = (f: string): string => (existsSync(f) ? readFileSync(f, 'latin1') : '');
 
 // a team of squad-ts with stand-ins on PATH, removed at the end
@@ -21,6 +24,9 @@ function team(conf: string, log: string, bins: Record<string, string>, f: (repo:
   } finally { for (const d of [repo, bin, `${repo}-team`]) rmSync(d, { recursive: true, force: true }); }
 }
 const leadLines = (repo: string): string => { const d = join(repo, '.team/observer/.lead-lines'); return existsSync(d) ? readdirSync(d).map((n) => read(join(d, n))).join('') : ''; };
+// the lines a watch would send: no claim, no line being written
+const openLines = (repo: string): string[] => { const d = join(repo, '.team/observer/.lead-lines'); return existsSync(d) ? readdirSync(d).filter((n) => !n.startsWith('.')) : []; };
+const GH_FAILED = `#!/bin/sh\ncase "$2" in list) echo '[{"databaseId":4711,"headSha":"abc","conclusion":"failure","status":"completed","createdAt":"2026-12-01T02:00:00Z","url":"https://example.test/4711"}]' ;; *) echo '{"jobs":[{"name":"unit","conclusion":"failure","url":"https://example.test/j"}]}' ;; esac\n`;
 const NO_HERDR = '#!/bin/sh\nexit 1\n';
 
 test('a reader that leaves early (| head -1): no stack trace', () => {
@@ -47,6 +53,7 @@ test('a consult whose answer cannot be written: the lead is told', () => {
     assert.equal(run(['consult', 'q']).status, 0);
     for (let i = 0; i < 100 && leadLines(repo) === ''; i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
     assert.match(leadLines(repo), /consult 1 failed \(EISDIR/);
+    assert.match(read(join(repo, '.team/events.log')), / CONSULT_FAILED n=1 /);
   });
 });
 
@@ -61,13 +68,25 @@ test('init that stops at a system error still says what it did before', () => {
 });
 
 test('a failed nightly run is told also when squad is killed while it tells', () => {
-  const gh = `#!/bin/sh\ncase "$2" in list) echo '[{"databaseId":4711,"headSha":"abc","conclusion":"failure","status":"completed","createdAt":"2026-12-01T02:00:00Z","url":"https://example.test/4711"}]' ;; *) echo '{"jobs":[{"name":"unit","conclusion":"failure","url":"https://example.test/j"}]}' ;; esac\n`;
-  team(`${CONF}nightly_workflow n.yml\n`, '', { gh, herdr: '#!/bin/sh\nkill -9 $PPID\n' }, (repo, run) => {
+  team(`${CONF}nightly_workflow n.yml\n`, '', { gh: GH_FAILED, herdr: '#!/bin/sh\nkill -9 $PPID\n' }, (repo, run) => {
     assert.equal(run(['nightly']).signal, 'SIGKILL'); // at its first herdr call
     writeFileSync(`${repo}-bin/herdr`, NO_HERDR);
     assert.equal(run(['nightly']).status, 0);
+    assert.equal(run(['_tick', 'lead-lines']).status, 0); // the watch gives the line of a killed sender back
+    assert.equal(openLines(repo).length, 1);
     assert.equal(read(join(repo, '.team/events.log')).split(' NIGHTLY FAIL run=4711 ').length - 1, 1, 'logged once');
     assert.match(leadLines(repo), /The nightly run of .* failed: 1 failed job: unit/);
+  });
+});
+
+test('a failed nightly run: while squad sends its line, no watch can send the same line', () => {
+  // each herdr call of the send lists the lines that a watch would take now (the owner's notification comes after it)
+  const herdr = '#!/bin/sh\n[ "$1" != notification ] || exit 1\nls "$REPO/.team/observer/.lead-lines" >>"$SEEN" 2>/dev/null\necho call >>"$SEEN"\nexit 1\n';
+  team(`${CONF}nightly_workflow n.yml\n`, '', { gh: GH_FAILED, herdr }, (repo, run) => {
+    const seen = `${repo}-bin/seen`;
+    assert.equal(run(['nightly'], { REPO: repo, SEEN: seen }).status, 0);
+    assert.match(read(seen), /^call\n(call\n)*$/);
+    assert.equal(openLines(repo).length, 1, 'not sent: the line waits for the watch');
   });
 });
 
@@ -130,10 +149,23 @@ test('a new dialog while the owner is told of the one before: the owner is told 
     const log = `${repo}-bin/told`;
     const ask = (command: string): void => { spawnSync(process.execPath, [TS, 'seat-hook', 'PermissionRequest'], { cwd: repo, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), env: { ...process.env, TEAM_ROLE: 'dev-a', TOLD: log, PATH: `${repo}-bin:${process.env.PATH}` } }); };
     ask('first'); for (let i = 0; i < 100 && told(log).length < 1; i++) sleepMs(50);
+    for (let i = 0; i < 4; i++) spawn(process.execPath, [TS, '_owner-alert', 'wait-dev-a', 'dev-a waits', 'first'], { cwd: repo, stdio: 'ignore', env: { ...process.env, TOLD: log, PATH: `${repo}-bin:${process.env.PATH}` } }); // looks that see the first dialog
+    sleepMs(600);
     ask('second'); for (let i = 0; i < 100 && told(log).length < 2; i++) sleepMs(50);
     assert.equal(told(log).length, 2, read(log));
     assert.match(told(log)[1]!, /second/);
     for (let i = 0; i < 60 && existsSync(join(repo, '.team/observer/.watchdog/.telling-wait-dev-a')); i++) sleepMs(100); // the detached tellers end
+  });
+});
+
+test('a dialog that ends while the owner is told of it leaves no mark', () => {
+  team(CONF, '', { herdr: SLOW_HERDR }, (repo) => {
+    const log = `${repo}-bin/told`, env = { ...process.env, TEAM_ROLE: 'dev-a', TOLD: log, PATH: `${repo}-bin:${process.env.PATH}` };
+    const hook = (ev: string): void => { spawnSync(process.execPath, [TS, 'seat-hook', ev], { cwd: repo, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'x' } }), env }); };
+    hook('PermissionRequest'); for (let i = 0; i < 100 && told(log).length < 1; i++) sleepMs(50);
+    hook('PostToolUse'); sleepMs(2500); // the teller has ended
+    const d = join(repo, '.team/observer/.watchdog');
+    assert.deepEqual(readdirSync(d).filter((n) => n.includes('wait-dev-a')), []);
   });
 });
 
@@ -167,14 +199,21 @@ test('up killed halfway has printed what it did so far', () => {
   });
 });
 
-test('two inits of a new repository at the same moment both end well', () => {
+test('inits of a new repository at the same moment all end well, with the team.conf of one init', () => {
   team(CONF, '', {}, (repo) => {
-    const ln = `'${process.execPath}' '${TS}' init`;
-    for (let i = 0; i < 6; i++) {
+    writeFileSync(join(repo, 'package-lock.json'), '{}');
+    const init = `'${process.execPath}' '${TS}' init`, env = { ...process.env, HOME: `${repo}-bin` };
+    const fresh = (cmd: string): { out: string; conf: string } => {
       rmSync(join(repo, '.team'), { recursive: true, force: true });
-      const r = spawnSync('bash', ['-c', `${ln} & a=$!; ${ln} & b=$!; wait $a; x=$?; wait $b; echo "exit $x $?"`], { cwd: repo, encoding: 'latin1', env: { ...process.env, HOME: `${repo}-bin` } });
-      assert.doesNotMatch(r.stderr, /EEXIST/);
-      assert.match(r.stdout, /exit 0 0\n$/, r.stderr);
+      const r = spawnSync('bash', ['-c', cmd], { cwd: repo, encoding: 'latin1', env });
+      return { out: r.stdout + r.stderr, conf: read(join(repo, '.team/team.conf')) };
+    };
+    const one = fresh(init).conf;
+    assert.match(one, /^setup npm ci$/m);
+    for (let i = 0; i < 8; i++) {
+      const r = fresh(`for i in 1 2 3; do (${init}; echo "exit $?") & done; wait`);
+      assert.equal(r.out.split('exit 0\n').length - 1, 3, r.out);
+      assert.equal(r.conf, one);
     }
   });
 });
@@ -195,5 +234,110 @@ test("a child's output over 1 MB is read whole: the hook finds its agent at the 
     writeFileSync(`${repo}-bin/ps`, ps); chmodSync(`${repo}-bin/ps`, 0o755);
     spawnSync(process.execPath, [TS, 'seat-hook', 'SessionStart'], { cwd: repo, input: '{"source":"resume"}', env: { ...process.env, TEAM_ROLE: 'dev-a', PATH: `${repo}-bin:${process.env.PATH}` } });
     assert.doesNotMatch(read(join(repo, '.team/events.log')), /SEAT_NO_OPTIONS/);
+  });
+});
+
+test('a queued dispatch whose waiter cannot start (an error that Node throws): it is recorded as lost and the lead is told', () => {
+  const herdr = `#!/bin/sh\ncase "$1 $2" in "agent list") echo '{"result":{"agents":[{"name":"dev-a","agent_status":"working","pane_id":"w1:p2"}]}}' ;; *) exit 1 ;; esac\n`;
+  const preload = `import cp from 'node:child_process'; import { syncBuiltinESMExports } from 'node:module';
+const s = cp.spawn; cp.spawn = (f, a, o) => { if (a.includes('_queue')) throw Object.assign(new Error('spawn ENOMEM'), { code: 'ENOMEM', syscall: 'spawn' }); return s(f, a, o); }; syncBuiltinESMExports();`;
+  team(CONF, '', { herdr }, (repo, run) => {
+    const g = (...a: string[]) => spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...a]);
+    g('commit', '-q', '--allow-empty', '-m', 'base'); g('branch', 'team/integration'); g('worktree', 'add', '-q', '-b', 'dev-a', `${repo}-team/dev-a`);
+    mkdirSync(join(repo, '.team/tasks'), { recursive: true });
+    writeFileSync(join(repo, '.team/tasks/T-1.md'), '# T-1\n\n## Acceptance\n\n| # | Check |\n|---|---|\n| 1 | passes |\n');
+    mkdirSync(join(repo, '.team/reports'), { recursive: true }); writeFileSync(join(repo, '.team/reports/T-1-contract.md'), 'contract\n');
+    const r = run(['dispatch', 'dev-a', 'T-1'], { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}` });
+    assert.match(read(join(repo, '.team/events.log')), / dev-a T-1 DISPATCH_LOST its waiter did not start/, `${r.stdout}${r.stderr}`);
+    assert.match(String(r.stderr), /T-1 was not queued for dev-a/);
+  });
+});
+
+test('merge whose reader leaves early (| head -1): the branch moves and the merge is on record', () => {
+  const t = tsTeam(mergeTeam());
+  try {
+    spawnSync('bash', ['-c', `'${process.execPath}' '${TS}' merge CANDIDATE-1 | head -1`], { cwd: t.repo, env: t.env });
+    const sha = /^sha=(.*)$/m.exec(read(join(t.repo, '.team/candidates/CANDIDATE-1')))![1];
+    assert.equal(mustRun(t.repo, t.env, 'git', 'rev-parse', 'team/integration'), sha);
+    assert.match(read(join(t.repo, '.team/events.log')), / CANDIDATE-1 CANDIDATE_MERGED /);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
+// runs a command on a terminal of its own; what then happens to the terminal is the test's
+const PTY = `import os, pty, sys, time
+pid, fd = pty.fork()
+if pid == 0: os.execvp(sys.argv[2], sys.argv[2:])
+time.sleep(2)
+if sys.argv[1] == 'close': os.close(fd)
+else:
+    os.write(fd, b'\\x03')
+    try:
+        while os.read(fd, 999): pass
+    except OSError: pass
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+`;
+
+test('heavy on a terminal that closes, with a command that ignores the signals: the command ends and the lock is free', () => {
+  team('seat lead claude lead\n', '', {}, (repo) => {
+    const heavy = `${repo}-bin/heavy`; mkdirSync(heavy);
+    writeFileSync(`${repo}-bin/cmd.sh`, 'trap "" TERM HUP\nfor i in $(seq 1 60); do echo line; sleep 0.3; done\necho end >"$1"\n');
+    const r = spawnSync('python3', ['-c', PTY, 'close', process.execPath, TS, 'heavy', 'lead', 'T-1', '--', 'bash', `${repo}-bin/cmd.sh`, `${repo}-bin/ran`],
+      { cwd: repo, encoding: 'latin1', env: { ...process.env, SQUAD_HEAVY_DIR: heavy, SQUAD_HEAVY_POLL: '0.2' } });
+    assert.equal(r.status, 130, r.stderr);
+    assert.equal(lstatSync(join(heavy, 'lock'), { throwIfNoEntry: false }), undefined, 'the lock is free');
+    assert.equal(read(`${repo}-bin/ran`), '', 'the command was stopped');
+  });
+});
+
+test('squad herdr: a reader that leaves early does not change the exit code; Ctrl-C reaches herdr once', () => {
+  const herdr = `#!/bin/bash\nif [ "$1" = slow ]; then echo a; sleep 1; exit 0; fi\ntrap 'echo INT >>"$SEEN"' INT\nfor i in $(seq 1 15); do sleep 0.2; done\n`;
+  team(CONF, '', { herdr }, (repo) => {
+    const env = { ...process.env, SEEN: `${repo}-bin/seen`, PATH: `${repo}-bin:${process.env.PATH}` };
+    const r = spawnSync('bash', ['-c', `'${process.execPath}' '${TS}' herdr slow | head -1; echo "exit \${PIPESTATUS[0]}"`], { cwd: repo, encoding: 'latin1', env });
+    assert.equal(r.stdout, 'a\nexit 0\n');
+    spawnSync('python3', ['-c', PTY, 'int', process.execPath, TS, 'herdr', 'wait'], { cwd: repo, env });
+    assert.equal(read(env.SEEN), 'INT\n');
+  });
+});
+
+test('up outside herdr: a signal ends the attached session too', () => {
+  const herdr = '#!/bin/sh\ncase "$1 $2" in "session attach") echo $$ >"$SEEN"; exec sleep 30 ;; "session list") echo "{}" ;; *) exit 1 ;; esac\n';
+  team(CONF, '', { herdr }, (repo) => {
+    const seen = `${repo}-bin/seen`;
+    const r = spawnSync('bash', ['-c', `'${process.execPath}' '${TS}' up >/dev/null 2>&1 & p=$!; for i in $(seq 1 100); do [ -s "$SEEN" ] && break; sleep 0.1; done; kill -TERM $p; wait $p; echo "exit $?"; sleep 0.3; kill -0 "$(cat "$SEEN")" 2>/dev/null && { echo left; kill "$(cat "$SEEN")"; }; true`],
+      { cwd: repo, encoding: 'latin1', env: { ...process.env, HERDR_ENV: '', HOME: `${repo}-bin`, SEEN: seen, PATH: `${repo}-bin:${process.env.PATH}` } });
+    assert.equal(r.stdout, 'exit 143\n', r.stderr);
+  });
+});
+
+test('the squad commands in a line typed to a seat name the program; other text stays', () => {
+  const p = (text: string): string => ownCommands(text, 'NODE $& PROG');
+  assert.equal(p('send it: squad dispatch dev-a T-1. (No action: squad seen T-1)'), 'send it: NODE $& PROG dispatch dev-a T-1. (No action: NODE $& PROG seen T-1)');
+  for (const same of ['squad: T-1 waits', '/x/bin/squad dispatch dev-a T-1', 'my-squad plan F-1', 'the squad plan is approved', 'run squad up', 'squad planning', '[squad] done']) assert.equal(p(same), same);
+});
+
+test("dispatch, the watch and notify: each herdr call goes to the team's own herdr, and a typed command names this program", () => {
+  const agents = JSON.stringify({ result: { agents: ['lead', 'dev-a', 'tester'].map((name, i) => ({ name, agent_status: 'idle', pane_id: `w1:p${i + 1}`, workspace_id: 'w1' })) } });
+  const herdr = `#!/bin/sh\nprintf '%s\\037%s\\036' "\${HERDR_SOCKET_PATH:-none}" "$*" >>"$LOG"\ncase "$1 $2" in "agent list") echo '${agents}' ;; "agent read") printf 'Claude Code\\n❯ \\n' ;; *) echo '{}' ;; esac\n`;
+  const open = '2026-12-01 10:00:00 lead T-2 DISPATCH dev-a\n2026-12-01 10:01:00 dev-a T-2 DONE x\n';
+  team(CONF, open, { herdr }, (repo, run) => {
+    const log = `${repo}-bin/log`, sock = `${repo}-bin/team.sock`;
+    writeFileSync(join(repo, '.team/herdr.sock'), `${sock}\n`);
+    mkdirSync(join(repo, '.team/tasks'));
+    writeFileSync(join(repo, '.team/tasks/T-1.md'), '# T-1\n');
+    const calls = (args: string[]): string[] => {
+      rmSync(log, { force: true });
+      run(args, { LOG: log, HERDR_SOCKET_PATH: '/nonexistent/other.sock', SQUAD_DISPATCH_WAIT: '1' });
+      const l = read(log).split('\x1e').filter((x) => x !== '').map((x) => x.split('\x1f'));
+      assert.ok(l.length > 0, `${args[0]} calls herdr`);
+      for (const [s, a] of l) assert.equal(s, sock, `${args[0]}: ${a}`);
+      return l.map((x) => x[1]!);
+    };
+    calls(['notify', 'AGENTS.md', 'a rule']);
+    calls(['dispatch', 'dev-a', 'T-1']);
+    mkdirSync(join(repo, '.team/observer/.lead-lines'), { recursive: true });
+    writeFileSync(join(repo, '.team/observer/.lead-lines/1'), '[squad] send it again: squad dispatch dev-a T-1.\n');
+    const typed = calls(['_tick', 'lead-lines']).find((a) => a.startsWith('agent prompt lead '));
+    assert.ok(typed?.includes(`send it again: ${process.execPath} ${realpathSync(TS)} dispatch dev-a T-1.`), typed);
   });
 });

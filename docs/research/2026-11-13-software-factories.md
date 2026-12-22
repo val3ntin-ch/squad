@@ -4,6 +4,8 @@ Research of 13 Nov 2026. A research agent opened each source itself (GitHub file
 `gh api`, web pages through WebFetch or curl). Quotes from the Anthropic, Cursor, GitHub,
 OpenHands, Devin, Factory and Bazel pages come from WebFetch's extraction, not raw HTML.
 
+The column "In squad" is the state of 13 Nov 2026, before ticket 008.
+
 | # | Solution | Verdict | Sources and quotes | In squad |
 |---|---|---|---|---|
 | 1 | Verify a frozen, known state | Confirmed | agent-engineering `references/workflow-contract.md` (2026-10-27): "record the candidate: revision plus content identities (hashes or diffs) … and dirty files"; "HEAD and Git status alone do not establish unchanged contents." superpowers `subagent-driven-development` (2026-11-03): "Record BASE (`git rev-parse HEAD`) before dispatching". Gas Town README: "a Bors-style merge queue — polecats never push directly to main". | 007: a dev's heavy run refuses uncommitted changes and records the commit. **Stronger option (open):** run from a detached snapshot of the commit. |

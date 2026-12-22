@@ -316,7 +316,7 @@ on all of it. 35 findings, 7 major. Each fix has a test that fails without it, e
 
 ### Audit of the whole branch (22 Dec 2026, branch ts-048-audit)
 Four Claude Opus reviewers (core and moves; watch, hooks, heavy and team; tests, CI and real tools; documents) and one GPT reviewer read
-the program at 219b49c. A real team ran it for the first time (048f). Each fix has a test that fails on the old program, unless noted.
+the program at 219b49c. A throwaway team with real agents ran it for the first time (048f). Each fix has a test that fails on the old program, unless noted.
 - Critical: `plan --approve` ended at once on a real terminal, so a team that needs a plan could start no work. `process.stdin.isTTY`
   opened the terminal without blocking. A test types the word on a pseudo-terminal, in bash and in squad-ts.
 - Critical, found by the trial, also in bash: the lead and the observer got `--add-dir` for the folder above the worktrees. Claude Code
@@ -328,12 +328,30 @@ the program at 219b49c. A real team ran it for the first time (048f). Each fix h
   - `heavy ... | head` ended squad and left the machine's lock, with the command running and no limit on it;
   - a hook and a look that saw the same dialog told the owner twice. One claim per alert now; the end of a dialog takes the claim away,
     so a new dialog is always told.
-- Minor: a signal left the child of `squad git` or `squad herdr` running; feedback was cut inside a character; a reader that left early got a
+- Minor: a signal left the child of `squad git` or `squad herdr` running; feedback was cut inside a character
+  (squad-ts cuts at a character on every system; bash on Linux, with GNU cut, still cuts bytes); a reader that left early got a
   stack trace; `candidate --from` left copies after a kill; `report --live` did not end on Ctrl-C; `up` printed nothing until its end; two
   `init` at once failed; `clean` skipped a folder with a non-ASCII name; a child's output was cut at 1 MB; a consult that could not
   write its answer told nobody; the test of a cleaner that lost its `.break` could not fail.
-- No test: a queued dispatch whose waiter cannot start (it needs a process limit).
 - 116 wrong or old statements in the documents, templates, presets and comments are corrected.
+- Second round: four new Claude Opus reviewers and GPT read the fixes. No critical defect. Fixed, each with a test that fails on 7075ee2:
+  - the git guard, also in bash: `switch --discard-changes` threw uncommitted work away; an option after a value `--` was not looked at;
+    `branch --sort -committerdate` was refused by mistake;
+  - `merge ... | head` ended squad after the branch moved and before the merge was recorded;
+  - `heavy` on a terminal that closed left the lock and the running command;
+  - `init` twice at once could write a broken team.conf: one process makes it now, under the conf lock;
+  - a caller that waited for the alert's claim could tell an old dialog in the place of a new one: nobody waits for the claim now;
+  - a failed nightly run could be told twice (by squad and by a watch); a waiter that Node could not start (ENOMEM) left its task queued
+    for ever; a consult that broke had no `CONSULT_FAILED` line; Ctrl-C reached herdr twice; `squad herdr ... | head` gave exit 141;
+    a signal to `up` outside herdr left the attached session; `squad report` in the lead's role had no full path.
+- A line that squad types to a seat ("send it again: squad dispatch ...") names the program's full path; before, a team of squad-ts was told to run
+  a bare `squad`, which is bash's program and refuses that team. An agent without a name (herdr 0.9.5 leaves the key out) is adopted again. The
+  tests run in an empty home folder with no herdr, team or settings variable of the person who runs them, so none can reach a real herdr. New tests:
+  the socket of every herdr call of `dispatch`, `notify` and the watch's lead lines, and nine `up` cases (resumes, a failed resume, `--fresh <seat>`,
+  a pane in use, a name taken, a Gemini seat).
+- Known limits of the audit: what a command prints (its refusals and hints) still names `squad`, not the program's path. A dev or tester seat added
+  to a running team is not in the lead's and the observer's folder list until they start again. A resumed Claude seat keeps the role text
+  that its conversation started with (Claude Code records it, see `--system-prompt-snapshot`): `squad up --fresh <seat>` gives it the new text.
 - The trial so far: 7 real seats (5 Claude, 2 Codex) started in 33 s; `down` left no process; the second `up` briefed the lead, which wrote the
   specification, the decisions and the briefs; the planner and its critic wrote the plan, and `plan --check` accepts it. The steps after the
   owner's approval (contract, build, review, candidate, merge, restart) are not proven yet.
@@ -400,8 +418,8 @@ below comes after parity, one at a time, each with a test that fails without it,
 - Assumed: the log format of `main` after 050b is the contract; `squad-ts` reads and writes it unchanged.
 - Known limits of 048a (GPT review, 2 Dec 2026): a NUL byte inside a log line has no one answer in bash (BWK awk ends
   the line there, mawk keeps it); `squad-ts` keeps it, as mawk does. `state --check name=value` reads standard input as
-  awk does, but does not set the awk variable. `squad state -h` prints the usage in bash; `squad-ts` gets the usage text
-  with the other commands (048e). An unreadable team.conf: both exit 1, with different text (bash's names its script
+  awk does, but does not set the awk variable. `squad state -h` prints the usage in bash; `squad-ts` does too
+  since 048e. An unreadable team.conf: both exit 1, with different text (bash's names its script
   line). In a UTF-8 locale, BWK awk (macOS) stops with exit 2 at a log byte that is not UTF-8, so bash's `squad state`
   fails on such a log there; `squad-ts` reads it (Claude review, 2 Dec 2026).
 - Known limit of 048b: when two other dev seats hold a task (a team with three devs or more), bash's refusal names
@@ -417,7 +435,7 @@ below comes after parity, one at a time, each with a test that fails without it,
   `usage_codex` print it, and writes numbers as jq 1.8 does; another jq version can write a number another way. Briefs
   and review files with NUL bytes are not modelled.
 - Known limit of 048b: `squad-ts dispatch` does not run `ui_sync` after the start (the seat's herdr sidebar entry);
-  the watch does it at its next tick, and the TypeScript watch with `ui_sync` is 048d.
+  the watch does it at its next tick, the TypeScript watch has `ui_sync` since 048d2.
 - Known limit of 048b: where bash prints a shell error of its own (its script name and line, e.g. a failed write of
   `seats/<seat>.review`) or the error of a tool it runs (`rm`, `grep` on a folder or an unreadable file, worded by BSD
   or GNU), squad-ts prints nothing; the outcome (lines, prompts, exit code) is the same.

@@ -1,6 +1,7 @@
 // Differential test of `squad done` (ticket 048e): bin/squad and squad-ts on copies of one team. A seat's last step: its
 // rules (who may report what), the gates (acceptance rows, the dev check, done_check runs, a candidate's receipt), the
 // commit a verdict covers, the event, the kept notice and the line to the lead (or why it is held).
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

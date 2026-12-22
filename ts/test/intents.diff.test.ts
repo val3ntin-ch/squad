@@ -2,6 +2,7 @@
 // copies of the same team. A dispatch whose process died between its intent and its send: the intent ends with a
 // DISPATCH_FAILED line, and a line for the lead is kept first; nothing else is touched. The order of several ended
 // intents is awk's hash order in bash, so the lines are compared as sets. The date of a line is left out.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';

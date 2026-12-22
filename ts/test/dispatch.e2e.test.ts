@@ -3,6 +3,7 @@
 // stdout, stderr, the lines added to events.log, and every prompt, key and notification sent to herdr. Dates, process
 // ids and the temp folders are normalized; reads of herdr (agent list, agent read) may differ in number and are not
 // compared.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -171,7 +172,7 @@ const SCENARIOS: readonly Scenario[] = [
     args: ['dev-a', 'T-1'],
   },
   {
-    name: '--escalate on a seat with its model', conf: 'seat lead claude lead\nseat dev-a claude dev - --model claude-opus-5-5\nescalate_model claude-test-tier\n',
+    name: '--escalate on a seat with its model', conf: 'seat lead claude lead\nseat dev-a claude dev - --model claude-opus-5-6\nescalate_model claude-test-tier\n',
     env: { MOCK_DYNAMIC: '1' }, args: ['dev-a', 'T-1', '--escalate'],
   },
   { name: 'herdr cannot be reached', conf: TEAM, env: { MOCK_DOWN: '1' }, args: ['dev-a', 'T-1'] },

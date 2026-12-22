@@ -2,6 +2,7 @@
 // dates, so both build the same commits. One commit from the base and the lead's approved task commits; --from/--without
 // rebuilds an earlier candidate without a failed task, which goes back to its dev. Compared too: the candidate branches,
 // the worktrees, and the record.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

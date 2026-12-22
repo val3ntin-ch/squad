@@ -105,7 +105,7 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
       hold = `it is not at an empty prompt (a dialog, a menu, its usage limit or text in its input line; ${SEAT_NOW})`;
     }
   } else if (st === 'off') { // as 'squad up': an agent without a name in the pane is not gone; only a bare shell is typed into
-    if (list(json(agents), 'result', 'agents').some((a) => field(a, 'pane_id') === pane && field(a, 'name') === null)) hold = 'an agent without a name runs in its pane';
+    if (list(json(agents), 'result', 'agents').some((a) => field(a, 'pane_id') === pane && (field(a, 'name') ?? null) === null)) hold = 'an agent without a name runs in its pane';
     else if (!paneShell(t, pane)) hold = 'its pane does not show a bare shell';
   } else hold = `it is ${st || 'not readable'} now`;
   if (hold !== '') { // nothing is typed; the next tick looks again, and the owner is told when it stays so

@@ -108,11 +108,12 @@ export function nightly(t: Team, say: (line: string) => void = () => {}): void {
   let kept = '';
   const first = transactSync(t.teamDir, t.conf, (l) => (l.some((x) => x.event === 'NIGHTLY' && x.raw.includes(` run=${r.id} `)) ? { ok: false, why: '', runs: false }
     : { ok: true, events: [{ seat: t.conf.lead, task: '-', event: 'NIGHTLY', detail: `${res} run=${r.id} workflow_commit=${r.sha} date=${r.at} url=${r.url}${names === '' ? '' : ` failed: ${names}`}` }] }),
-  () => { if (res === 'FAIL') kept = leadKeep(t, text); });
+  () => { if (res === 'FAIL') kept = leadKeep(t, text, true); });
   mkdirSync(bytes(dirname(mark)), { recursive: true });
   writeFileSync(bytes(mark), '');
   if (!first.ok || res === 'PASS') return;
   if (tellLead(t, text)) rmSync(bytes(kept), { force: true });
+  else renameSync(bytes(kept), bytes(kept.replace(`/.claim.${process.pid}.`, '/')));
   vNotify(t, 'squad: the nightly run failed', `${repoName(t)}, ${r.at}: ${names || 'see the run'}. ${r.url}`);
 }
 

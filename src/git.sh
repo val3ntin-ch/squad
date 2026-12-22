@@ -53,9 +53,10 @@ git_forbids() { # <subcommand> <args...>: true when an option forces, deletes or
   for a in "$@"; do
     [ "$skip" = 0 ] || { skip=0; continue; }
     case "$a" in
-      --) return 1 ;;
-      --message) skip=1 ;;
+      --) case "$sub" in switch|branch) ;; *) return 1 ;; esac ;;   # these two take no paths: a -- there can be an option's value
+      --message|--sort) skip=1 ;;
       --fo|--for|--forc|--force*) return 0 ;;
+      --di*) [ "$sub" != switch ] || return 0 ;;   # --discard-changes is switch's -f
       --d|--de*|--mo*) [ "$sub" != branch ] || return 0 ;;
       --*) ;;
       -?*) a=${a#-}

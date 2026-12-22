@@ -1,5 +1,6 @@
 // The commands in the files that a team's agents read (templates, rendered): each one names the team's own program by its
 // full path. A bare `squad` can be another program: on a team of squad-ts, bash's refuses it. Both programs render alike.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -22,7 +23,7 @@ test('every command of an agent has the full path, once', () => {
     assert.doesNotMatch(text, /squad \/bin\/PROG/, `${f}: 'squad' before the path is an unknown command`);
     assert.doesNotMatch(text, /PROG [^`\n]{0,20}\/bin\/PROG/, `${f}: the path twice in one command`);
     // `squad done` alone names the command in a sentence; with words after it, or one that needs none, an agent runs it
-    for (const m of text.matchAll(/`squad ([a-z-]+) |`squad (nightly)`/g)) assert.ok(HUMAN.has(m[1] ?? m[2]!), `${f}: bare \`squad ${m[1] ?? m[2]}\``);
+    for (const m of text.matchAll(/`squad ([a-z-]+) |`squad (nightly|report)`/g)) assert.ok(HUMAN.has(m[1] ?? m[2]!), `${f}: bare \`squad ${m[1] ?? m[2]}\``);
   }
   assert.ok(seen > 40, `${seen} commands`);
 });

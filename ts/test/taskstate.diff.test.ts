@@ -1,6 +1,7 @@
 // Differential test of the dispatch's view of a task: bash's `task_state <task> <seat> <line> <contract>` (the fields
 // that dispatch_free and request_withdrawn read: sending, gone, sent) against the core's taskState, on the same logs.
 // bash has no command that prints it, so the test sources bin/squad without its command switch and calls the function.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

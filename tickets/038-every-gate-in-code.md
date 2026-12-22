@@ -1,5 +1,5 @@
 # 038 · Every gate in code: an APPROVE needs evidence, rounds count verdicts, a brief needs rows
-Status: items 1 to 3: Done — merged (PR 38, 30 Nov 2026); items 4 to 6 wait (open decisions, 037). Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
+Status: items 1 to 3: Done — merged (PR 38, 30 Nov 2026); items 4 and 5 wait (open decisions); item 6, the proof, is not done (037, which it needed, merged in PR 38). Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
 Size: M (≤ 1 day)
 
 ## Goal
@@ -69,7 +69,7 @@ checked on the pull request before the merge.
 | Guards are rows of `TASK_TABLE`; the README diagram is equal | PASS |
 | Tests fail without each rule (mutations; one survivor is equivalent) | PASS |
 | 4, 5 and a reviewer that is down | open decisions for val3ntin-ch |
-| 6: proof on the trial team | waits for 037 |
+| 6: proof on the trial team | not done |
 | No secrets, no personal data, no data of a live team | PASS |
 
 The CodeRabbit fixes after that commit are verified on the combined pull request #38, which holds this branch.

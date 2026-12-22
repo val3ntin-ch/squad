@@ -11,7 +11,7 @@ import { allToOs, toOs, envL } from './bytes.ts';
 import { Die } from './die.ts';
 import { transactSync } from './ledger.ts';
 import { leadLine } from './queue.ts';
-import { squadHome } from './render.ts';
+import { squadHome } from './self.ts';
 import { SEAT_NOW, seatMayTypeIO, seatSend, type Team } from './seat.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -89,6 +89,7 @@ export function consultDetached(t: Team, json: string): void {
 }
 // a detached consult that could not start, or could not write its files: nobody reads its error, so the lead is told
 function consultBroke(t: Team, c: Consult, e: Error): void {
+  try { log(t, t.conf.lead, '-', 'CONSULT_FAILED', `n=${c.n} ${e.message}`); } catch { /* the lead is still told */ }
   leadLine(t, `[squad] consult ${c.n} failed (${e.message}): ${c.log}. Decide without it and write 'GPT: consult failed' in the decision.`);
 }
 

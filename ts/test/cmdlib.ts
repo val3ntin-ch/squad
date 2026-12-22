@@ -1,6 +1,7 @@
 // A command of bin/squad and of squad-ts on two copies of one team, with the smoke test's herdr stand-in (ticket 048e):
 // what each printed, its exit, the herdr calls, the new events and the files of .team. Epochs near now, minutes
 // before the run, clock times and the team's temporary folder name are written alike, so two runs compare.
+import { herdrLog } from './herdrlog.ts';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -86,7 +87,7 @@ export function run(who: 'bash' | 'ts', c: Case, conf: string): Out {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
       }
     }
-    const herdr = existsSync(join(root, 'log')) ? norm(readFileSync(join(root, 'log'), 'latin1').replace(/ sock=\S*/g, '')) : '';
+    const herdr = existsSync(join(root, 'log')) ? norm(herdrLog(readFileSync(join(root, 'log'), 'latin1'))) : '';
     const all = readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '');
     const events = all.slice(log.split('\n').filter((l) => l !== '').length).map((l) => norm(l.slice(20)));
     return { code: r.status, out: norm(r.stdout), err: norm(r.stderr), herdr, events, kept: [...walk(join(repo, '.team')), ...(c.probe ? [norm(c.probe(repo))] : [])] };

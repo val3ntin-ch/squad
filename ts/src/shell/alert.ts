@@ -22,10 +22,11 @@ export function ownerAlert(t: Team, key: string, title: string, body: string): v
   const f = `${d}/held-${key}`;
   mkdirSync(bytes(d), { recursive: true });
   if (due(f) === undefined) return;
-  // one teller at a time: a hook and a look see the same dialog. ownerAlertEnd takes the claim away, so the mark of an
-  // old dialog never hides a new one.
+  // one teller at a time, and no wait for it: it tells the same dialog, and a caller that waited could tell an old dialog
+  // in the place of a new one. ownerAlertEnd takes the claim away, so the mark of an old dialog never hides a new one.
   const claim = `${d}/.telling-${key}`;
-  const why = mutex(claim, 50, true);
+  let why = mutex(claim, 1, true);
+  if (why !== '' && claimOf(claim) === undefined) why = mutex(claim, 1, true); // a dead teller's claim: removed just now
   if (why !== '' && claimOf(claim) !== undefined) return;
   const mine = (): boolean => claimOf(claim)?.startsWith(`${process.pid} `) === true;
   try {
@@ -50,7 +51,4 @@ function due(f: string): number | undefined {
   return n <= OWNER_REPEATS && nowS() - (/^[0-9]+$/.test(b) ? Number(b) : 0) >= OWNER_REPEAT_MINUTES * 60 ? n : undefined;
 }
 
-export const ownerAlertEnd = (t: Team, key: string): void => {
-  const d = `${t.teamDir}/observer/.watchdog`;
-  for (const f of [`.telling-${key}`, `held-${key}`]) rmSync(bytes(`${d}/${f}`), { force: true });
-};
+export { ownerAlertEnd } from './seat.ts';

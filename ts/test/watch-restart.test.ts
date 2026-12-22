@@ -1,5 +1,6 @@
 // A changed team.conf starts the watch again (ticket 048d2) as bash's exec does: the same process becomes the new
 // watch, so a long watch stays one process however often the file changes.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';

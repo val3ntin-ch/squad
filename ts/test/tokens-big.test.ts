@@ -1,5 +1,6 @@
 // `squad tokens` on a session file of over 128 MiB (review of the typescript branch): real Claude session files reach
 // 150 MB. squad-ts must read it as bash's jq does, not end with V8's "invalid array length".
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

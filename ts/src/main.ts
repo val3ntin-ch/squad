@@ -22,7 +22,8 @@ import { watch } from './shell/loop.ts';
 import { Out, startSeatCmd } from './shell/up.ts';
 import { config, init, newProject, presetFlag, presets, renderCmd, updateConfCmd, userConf, writeRoster } from './shell/init.ts';
 import { brief, clean, down, requireHerdr, timed, up } from './shell/team.ts';
-import { renderTeamFiles, selfScript, squadHome } from './shell/render.ts';
+import { renderTeamFiles } from './shell/render.ts';
+import { selfScript, squadHome } from './shell/self.ts';
 import { ownerFilter } from './core/render.ts';
 import { machineId } from './shell/mutex.ts';
 import { doctor, permissions, toolLines, uiSetup } from './shell/machine.ts';
@@ -200,8 +201,9 @@ const program = (argv: readonly string[]) => {
   if (cmd === '_render') return Effect.gen(function* () { const { t } = yield* team; return yield* io((o) => renderCmd(o, t.teamDir, t.conf, self)); });
   if (cmd === 'up') return Effect.gen(function* () {
     const repo = yield* findRepo;
-    let rc = 0;
-    const out = yield* io((o) => { rc = up(o, repo, rest, self, () => owner(`${repo}/.team`)); });
+    let end: number | Promise<number> = 0;
+    const out = yield* io((o) => { end = up(o, repo, rest, self, () => owner(`${repo}/.team`)); });
+    const rc = yield* Effect.promise(async () => end);
     return rc === 0 ? out : yield* Effect.fail(new Die({ message: '', code: rc, out }));
   });
   if (cmd === 'brief') return Effect.gen(function* () {
@@ -323,11 +325,12 @@ const program = (argv: readonly string[]) => {
   return Effect.sync(() => process.stderr.write(bytes(helpText(userConf())))).pipe(Effect.andThen(die(`unknown command '${cmd}'.`)));
 };
 
-// a reader that left (squad ... | head): end without a word, as bash does on SIGPIPE
-// but a heavy run goes on: it holds the machine's lock, and its end must be recorded
+// a reader that left (squad ... | head; EIO: a closed terminal): end without a word, as bash does on SIGPIPE. heavy and
+// merge go on: one holds the machine's lock, the other has moved the branch, and their end must be recorded
 for (const s of [process.stdout, process.stderr]) s.on('error', (e: NodeJS.ErrnoException) => {
-  if (e.code !== 'EPIPE') throw e;
-  if (process.argv[2] !== 'heavy') process.exit(141);
+  if (process.argv[2] === 'heavy' || process.argv[2] === 'merge') return;
+  if (e.code !== 'EPIPE' && e.code !== 'EIO') throw e;
+  process.exit(141);
 });
 
 const argv = process.argv.slice(2).map((a) => Buffer.from(a, 'utf8').toString('latin1'));
@@ -371,6 +374,6 @@ if (argv[0] !== 'herdr' && (argv[1] === '-h' || argv[1] === '--help')) { // a co
   // a promise: the merge's branch move talks with git while it runs (moveBranch); the other commands are synchronous
   process.exitCode = await Effect.runPromise(program(argv).pipe(Effect.catchDefect((d) => Effect.fail(systemDie(d))), Effect.match({
     onFailure: (e) => { if (e.out) process.stdout.write(bytes(e.out)); if (e.message !== '') process.stderr.write(bytes(`squad: ${e.message}\n`)); return e.code; },
-    onSuccess: (out) => { process.stdout.write(bytes(out)); return 0; },
+    onSuccess: (out) => { if (out !== '') process.stdout.write(bytes(out)); return 0; },
   })));
 }

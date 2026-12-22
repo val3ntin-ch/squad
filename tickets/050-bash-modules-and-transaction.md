@@ -99,4 +99,4 @@ READY apart from one item for val3ntin-ch, which val3ntin-ch decided on 2 Dec 20
 | 12 | The newest test fails with its rule taken out | PASS | Without `\|\| return 1` after the `DISPATCH` append: 52 passed, 1 failed, that check. |
 | 13 | Real-agent trial (41dc4c5) | PASS | By the seats' transcripts each task reached the expected seat once. The changes after 41dc4c5 touch only paths the trial did not take. The script's 2 pane-look FAIL lines come from a look whose control also fails. |
 
-Not shown: a real Linux clock step, a full disk, the full smoke test on this Mac. Open, doc only: the Reach of ticket 051 row 1 still says "050c builds it".
+Not shown: a real Linux clock step, a full disk, the full smoke test on this Mac. The Reach of ticket 051 row 1 was corrected on 22 Dec 2026.

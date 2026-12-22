@@ -1,5 +1,6 @@
 // squad plan --approve on a real terminal (python3's pty): the owner's typed word approves and seals the plan, in bash
 // and in squad-ts alike. A presets' team starts no task before it.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

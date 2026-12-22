@@ -1,6 +1,7 @@
 // Differential test of the seat rules: bash's input_line, screen_look, has_menu, look_ready, pane_ready, limit_text,
 // limit_end, limit_now, wait_end, seat_now, seat_may_type, agents_read and seat_state against the core's seat.ts, on the
 // same inputs. bash runs bin/squad without its command switch; `date +%s` is a stand-in function that prints NOW.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

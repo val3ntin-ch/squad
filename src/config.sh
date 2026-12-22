@@ -243,8 +243,8 @@ render() { # <template> <dest>
     "\$HEAVY_TIMEOUT" "$HEAVY_TIMEOUT"  "\$STALL_MINUTES" "$STALL_MINUTES"  "\$OWNER" "$OWNER_NAME"
     "herdr agent " "$sq herdr agent ")
   # every squad command an agent runs: the absolute path, so one permission rule covers it
-  for sub in "done" heavy dispatch queue merge consult notify decisions report wait-owner seen candidate plan timed; do pairs+=("squad $sub " "$sq $sub "); done
-  pairs+=("squad git push" "$sq git push" "squad nightly" "$sq nightly")
+  for sub in "done" heavy dispatch queue merge consult notify decisions wait-owner seen candidate plan timed; do pairs+=("squad $sub " "$sq $sub "); done
+  pairs+=("squad git push" "$sq git push" "squad nightly" "$sq nightly" "squad report" "$sq report")
   for sub in switch add commit merge rebase restore stash; do pairs+=("git $sub " "$sq git $sub "); done
   (
     while [ "$k" -lt "${#pairs[@]}" ]; do

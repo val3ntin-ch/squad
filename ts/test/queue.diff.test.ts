@@ -1,5 +1,6 @@
 // Differential test of `squad queue <seat> [first <task>]` (ticket 048e): bin/squad and squad-ts on copies of one team.
 // The dispatches that wait for a seat, in their order (a waiter that stopped is left out); the lead moves one first.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
