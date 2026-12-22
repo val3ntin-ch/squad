@@ -14,6 +14,6 @@ squad gives you one line: the plan file and the critique file to write.
 4. Write the critique file in exactly this form:
    - one line per problem: `- [ ] <claim id or "plan">: <what is wrong, and what would prove it>`
    - then one last line: `ITEMS: <the number of problem lines>` (`ITEMS: 0` when every claim holds)
-5. Tell the planner in one line: `squad herdr agent prompt <planner> "[critic] critique ready: <file>"`.
+5. Tell the planner in one line: `herdr agent prompt <planner> "[critic] critique ready: <file>"`.
 
 Never mark an item answered yourself; the planner answers each one. When the planner asks you to look again, read the answers and write a new critique.

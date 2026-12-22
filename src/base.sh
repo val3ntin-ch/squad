@@ -61,7 +61,7 @@ Usage:
   squad version                     the release that runs
   squad doctor                      check that everything needed is installed
   squad presets                     list the built-in team presets
-  squad permissions                 once per machine: Claude's usage status line
+  squad permissions                 once per machine: Claude's usage status line, Codex's rules for squad's commands
   squad herdr <args>                herdr, bound to this team's session (used by agents)
   squad watch [--observe]           live board: usage, tasks, seats and their trouble (team tab);
                                     --observe also starts the observer's passes (observer tab)

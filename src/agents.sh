@@ -543,8 +543,6 @@ seat_resume_id() { # <index> -> the conversation to resume, or nothing
       done < <(ls -t "${files[@]}")
       ;;
     codex)
-      # the newest interactive Codex session started in this seat's folder; only
-      # when no other Codex seat shares that folder (it could be the other's)
       # the id squad recorded for this seat (from herdr, while it ran); its rollout file must still exist
       id=$(cat "$TEAM_DIR/seats/${S_NAME[$i]}.session" 2>/dev/null) || return 0
       [ -n "$id" ] || return 0
@@ -572,8 +570,11 @@ start_seat() { # <index> <pane>
   # …and the repository's git directory: a worktree's commits and merges write
   # there, outside the worktree, so without it every commit asks first.
   case "$kind" in claude|codex) agent_args+=(--add-dir "$TEAM_DIR" --add-dir "$GIT_COMMON") ;; esac
-  # the lead reviews each task where it was built: the devs' worktrees
-  case "${S_ROLE[$i]}:$kind" in lead:claude|observer:claude) agent_args+=(--add-dir "$WT_ROOT") ;; esac
+  # the lead reviews each task where it was built. Each worktree by name: the repository's trust covers it; for the folder
+  # above them Claude Code (2.1.326 and later) stops the seat with a trust dialog at every start.
+  case "${S_ROLE[$i]}:$kind" in lead:claude|observer:claude)
+    local j; for ((j = 0; j < $(seat_count); j++)); do case "${S_ROLE[$j]}" in dev|tester) agent_args+=(--add-dir "$(seat_cwd "$j")") ;; esac; done ;;
+  esac
   # the seat's identity, protocol and role as a system prompt
   if loads_role "$kind"; then
     local seat_file; seat_file=$(write_seat_file "$i")

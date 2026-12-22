@@ -44,6 +44,34 @@ wt_changes() { # <worktree>: its staged, unstaged and untracked changes; a statu
 # dir a worktree points to), so switch/add/commit/merge fail inside it. This
 # command, allowed by one Codex rule, runs only those writes, only inside a
 # squad team; it pushes only the integration branch and never forces or deletes.
+git_forbids() { # <subcommand> <args...>: true when an option forces, deletes or renames, also joined (-Df) or cut (--forc)
+  local sub=$1 a c skip=0 vals="" bad=f; shift
+  case "$sub" in   # vals: the letters that take a value (the rest of the word, or the next word)
+    commit) vals=mFcCtuS ;; merge) vals=mFsXS ;; rebase) vals=sXxCS ;; stash) vals=m ;; restore) vals=sU ;;
+    switch) vals=c bad=fC ;; branch) vals=u bad=fdDmMC ;;
+  esac
+  for a in "$@"; do
+    [ "$skip" = 0 ] || { skip=0; continue; }
+    case "$a" in
+      --) case "$sub" in switch|branch) ;; *) return 1 ;; esac ;;   # these two take no paths: a -- there can be an option's value
+      --message|--sort) skip=1 ;;
+      --fo|--for|--forc|--force*) return 0 ;;
+      --di*) [ "$sub" != switch ] || return 0 ;;   # --discard-changes is switch's -f
+      --d|--de*|--mo*) [ "$sub" != branch ] || return 0 ;;
+      --*) ;;
+      -?*) a=${a#-}
+        while [ -n "$a" ]; do
+          c=${a%"${a#?}"}; a=${a#?}
+          case "$bad" in *"$c"*) return 0 ;; esac
+          case "$vals" in *"$c"*)   # -S and commit's -u take a value only in the same word
+            [ -n "$a" ] || case "$sub$c" in *S|commitu) ;; *) skip=1 ;; esac
+            break ;;
+          esac
+        done ;;
+    esac
+  done
+  return 1
+}
 cmd_git() {
   find_repo
   [ -f "$TEAM_DIR/team.conf" ] || die "squad git only runs inside a repository with a squad team."
@@ -57,10 +85,10 @@ cmd_git() {
       case "$TEAM_BASE" in main|master|production|prod) die "squad git push: the team's base is $TEAM_BASE; main and production stay the owner's." ;; esac
       [ "$(git symbolic-ref -q --short HEAD)" = "$TEAM_BASE" ] || die "squad git push: only $TEAM_BASE is pushed (run it in the integration worktree). main and production stay the owner's."
       exec git push --no-follow-tags origin "refs/heads/$TEAM_BASE:refs/heads/$TEAM_BASE" ;;
-    branch) case " $* " in *" -d "*|*" -D "*|*" --delete "*|*" -m "*|*" -M "*|*" --force "*) die "squad git branch: deleting, renaming or forcing branches is not allowed." ;; esac ;;
+    branch) ! git_forbids "$@" || die "squad git branch: deleting, renaming or forcing branches is not allowed." ;;
     *) die "squad git: '${1:-}' is not allowed. Allowed: switch add commit merge rebase restore stash branch push. Read-only git (status, diff, log, show) runs as plain git." ;;
   esac
-  case " $* " in *" --force "*|*" -f "*|*" --force-with-lease"*) die "squad git: forcing is not allowed." ;; esac
+  ! git_forbids "$@" || die "squad git: forcing is not allowed."
   exec git "$@"
 }
 
