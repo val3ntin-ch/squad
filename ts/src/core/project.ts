@@ -25,7 +25,7 @@ export function check(lines: readonly Line[], team: Team): string {
     if (!old.has(k)) old.set(k, !l.date.includes(' ')); // a task that began before dates were logged
     const before = fold.state.get(k) ?? 'new';
     const r = role.get(l.seat) ?? '?';
-    let v: string = fold.step(k, r, l.seat, l.event);
+    let v: string = fold.step(k, r, l.seat, l.event, contractKind(l, '') !== '');
     if (v !== '') {
       if (old.get(k) && v === 'illegal') v = 'history';
       out.push(`${v.toUpperCase()} ${l.nr} ${k} ${before} ${r}:${l.event}`);
@@ -68,7 +68,7 @@ export function taskState(lines: readonly Line[], team: Team, t: string, me?: As
       const x = at < 0 ? l.raw : l.raw.slice(at + 'tasks='.length);
       if (` ${x} `.includes(` ${t} `)) batch = K;
     }
-    if (K === t) fold.step(t, role.get(S) ?? '?', S, E);
+    if (K === t) fold.step(t, role.get(S) ?? '?', S, E, contractKind(l, '') !== '');
     const a = att.get(S);
     if (!ATTEMPT_KEEPS.test(E)) att.set(S, '');
     if (K !== t) continue;
@@ -104,7 +104,7 @@ export function taskState(lines: readonly Line[], team: Team, t: string, me?: As
     if (isDev(S)) {
       if (E === 'DISPATCH') { w.set(S, true); q.set(S, false); }
       else if (E === 'DISPATCH_QUEUED') q.set(S, true);
-      else if (E === 'DISPATCH_FAILED') { if (q.get(S)) q.set(S, false); else w.set(S, false); }
+      else if (E === 'DISPATCH_FAILED') { if (!q.get(S) || contractKind(l, '') !== '') w.set(S, false); q.set(S, false); }
       else if (E === 'DISPATCH_NOT_STARTED') w.set(S, false);
       else if (E === 'DISPATCH_LOST') q.set(S, false);
       else if (E === 'DONE' || E === 'BLOCKED') { w.set(S, false); q.set(S, false); if (S === rf) rf = ''; }

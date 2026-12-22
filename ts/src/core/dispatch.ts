@@ -47,7 +47,7 @@ export function taskWarn(lines: readonly Line[], team: Team, task: string, line:
     if (l.task !== task) continue; // an intent's task is '-'
     const before = fold.state.get(task) ?? 'new';
     const r = role.get(l.seat) ?? '?';
-    const v = fold.step(task, r, l.seat, l.event);
+    const v = fold.step(task, r, l.seat, l.event, contractKind(l, '') !== '');
     if (l.raw === line) last = v !== '' ? `${l.date} ${l.seat} ${task} ILLEGAL_TRANSITION ${v} from=${before} event=${r}:${l.event}` : '';
   }
   return last;

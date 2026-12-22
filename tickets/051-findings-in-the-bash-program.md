@@ -46,7 +46,7 @@ Read: the code has the described order or condition. Rows 1 to 26 were not repro
 | 29 | git `cmd_git` | found in the audit of 22 Dec 2026: `squad git stash drop` passes, and all worktrees share the stash (squad-ts too). `rebase --exec`, `rebase --update-refs`, `stash clear` and `stash export` passed as well: refused since ticket 053 | a Codex seat that types it |
 | 30 | the defects of ticket 048, "Third and fourth review", that name no program | found on 22 Dec 2026 | fixed in `src/` on the typescript branch; `main` still has them (ticket 054) |
 | 31 | agents `seat_hook` | found on 22 Dec 2026, by reading: a late alert of an old dialog can hide the alert of the next one | a dialog that ends and a new one within milliseconds; squad-ts binds the alert to its dialog |
-| 32 | the readers of `DISPATCH_FAILED` (`LEDGER_FOLD`, `open_tasks`) | found on 22 Dec 2026 (GPT): a dispatch that fails after the clear leaves the seat's earlier task open: another task's always, the same task's when it came from the queue. Both programs | the lead is told that the dispatch failed; `--reassign` or a WITHDRAWN frees the task |
+| 32 | the readers of `DISPATCH_FAILED` (`open_tasks`) | found on 22 Dec 2026 (GPT): a dispatch that fails after the clear leaves the seat's earlier task open when it is another task. Both programs | the lead is told that the dispatch failed; `--reassign` or a WITHDRAWN frees the task |
 | 33 | agents: the watch strip's command | found on 22 Dec 2026 (CodeRabbit): squad's own path is not quoted in it. Both programs | a squad installed in a folder whose name has a space: no watch strip |
 
 ## Assumptions & open questions

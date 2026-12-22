@@ -222,7 +222,7 @@ test("a seat's queue: first come, first served, but a candidate goes before a ta
   pend('dev-a'); pend('tester');
   assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], FAST).code, 0);
   assert.equal(run(['dispatch', 'tester', 'CANDIDATE-1', 'do C'], FAST).code, 0);
-  const ends = [/ dev-a T-7 DISPATCH(_LOST still busy.*|) /, / tester CANDIDATE-1 DISPATCH(_LOST|_NOT_STARTED)/];
+  const ends = [/ dev-a T-7 DISPATCH(_LOST still busy.*|) /, / tester CANDIDATE-1 DISPATCH_(FAILED|LOST|NOT_STARTED)/];
   for (const end = Date.now() + 40_000; !ends.every((e) => e.test(log())) && Date.now() < end;) spawnSync('sleep', ['0.2']);
   spawnSync('sleep', ['1']);
   assert.equal(typed(t), '', 'T-1 waits before T-7'); assert.match(log(), / dev-a T-7 DISPATCH_LOST still busy/);
