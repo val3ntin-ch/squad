@@ -218,7 +218,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     }
     // started = the pane shows a running turn, or the task left the input line (Gas Town: submit_verify.go)
     if (!waitStarted(t, seat, text, DISPATCH_WAIT)) {
-      yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_NOT_STARTED', `no running turn in ${DISPATCH_WAIT}s`);
+      yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_NOT_STARTED', `no running turn in ${DISPATCH_WAIT}s${contractTag(contract)}`);
       return yield* die(`${seat} did not start on ${task} within ${DISPATCH_WAIT}s (${seatNowIO(t, seat)}). Read its pane: squad herdr agent read ${seat} --source visible`);
     }
     say(`${seat} started on ${task} (round ${round}${model !== '' ? `, ${model}` : ''}).`);

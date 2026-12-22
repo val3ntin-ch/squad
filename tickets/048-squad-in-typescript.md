@@ -375,6 +375,9 @@ part for `main` (ticket 054): 9 minor findings, no lost or doubled task, all fix
   - a dispatch that waited in the queue since before a notice or `wait-owner` is no answer to it, nor is a contract that squad sends itself. Every
     line that ends a dispatch now says `contract=1` or `contract=0`: without it, a contract that timed out right after the test of its task
     was sent made squad send that test again (found by the verifier of ticket 054).
+  - a contract that gave up in the queue closed the tester's running test, and the next dispatch cleared the seat in the middle of its work. A
+    request that ends before anything is typed into the seat now ends with `DISPATCH_LOST` or `DISPATCH_DROPPED`; `DISPATCH_FAILED` and
+    `DISPATCH_NOT_STARTED` mean that the seat was cleared (found by the second verifier of ticket 054).
 - Code that reaches the main branch:
   - `merge` reads the tester's and the lead's verdicts again right before the branch moves (squad-ts: in the lock that gives the permit; bash:
     a FAIL in the last milliseconds can still be missed);

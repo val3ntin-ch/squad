@@ -174,7 +174,7 @@ test('two dispatches of two tasks to one seat at once: the second waits, the sea
   assert.match(readFileSync(join(t.root, 'second'), 'latin1'), /dev-a is busy: T-8 waits/);
   assert.match(log(), / dev-a T-8 DISPATCH_QUEUED/);
   assert.throws(() => readlinkSync(join(t.repo, '.team/seats/dev-a.dispatching')), /ENOENT/, 'the lock is free again');
-  for (const end = Date.now() + 20_000; !/ T-8 DISPATCH_FAILED still busy/.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']); // the waiter ends before the folder goes
+  for (const end = Date.now() + 20_000; !/ T-8 DISPATCH_LOST still busy/.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']); // the waiter ends before the folder goes
   spawnSync('sleep', ['1']);
   return [r.code, r.out];
 }));
@@ -199,10 +199,10 @@ test("a seat's queue: first come, first served, but a candidate goes before a ta
   pend('dev-a'); pend('tester');
   assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], FAST).code, 0);
   assert.equal(run(['dispatch', 'tester', 'CANDIDATE-1', 'do C'], FAST).code, 0);
-  const ends = [/ dev-a T-7 DISPATCH(_FAILED still busy.*|) /, / tester CANDIDATE-1 DISPATCH(_FAILED|_NOT_STARTED)/];
+  const ends = [/ dev-a T-7 DISPATCH(_LOST still busy.*|) /, / tester CANDIDATE-1 DISPATCH(_LOST|_NOT_STARTED)/];
   for (const end = Date.now() + 40_000; !ends.every((e) => e.test(log())) && Date.now() < end;) spawnSync('sleep', ['0.2']);
   spawnSync('sleep', ['1']);
-  assert.equal(typed(t), '', 'T-1 waits before T-7'); assert.match(log(), / dev-a T-7 DISPATCH_FAILED still busy/);
+  assert.equal(typed(t), '', 'T-1 waits before T-7'); assert.match(log(), / dev-a T-7 DISPATCH_LOST still busy/);
   assert.match(log(), / tester CANDIDATE-1 DISPATCH_FAILED not at its prompt/, 'the candidate had its turn before T-1 (this stand-in shows no Codex prompt)');
 }));
 
@@ -226,7 +226,7 @@ test('herdr types the task but answers too late: the pane decides, the dispatch 
     idleTeam(t, `    case "$3:$4" in "dev-a:do T-7") : >"$R/working"; exec sleep 15 ;; esac`);
     const r = spawnSync(process.execPath, [TS, 'dispatch', 'dev-a', 'T-7', 'do T-7'], { cwd: t.repo, env: { ...t.env, ...FAST, SQUAD_HERDR_LIMIT: '5' }, encoding: 'latin1', timeout: 60_000 });
     assert.equal(r.status, 0, r.stderr);
-    assert.doesNotMatch(readFileSync(join(t.repo, '.team/events.log'), 'latin1'), /DISPATCH_FAILED/);
+    assert.doesNotMatch(readFileSync(join(t.repo, '.team/events.log'), 'latin1'), /DISPATCH_(FAILED|LOST)/);
   } finally { rmSync(t.root, { recursive: true, force: true }); }
 });
 

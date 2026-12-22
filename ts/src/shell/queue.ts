@@ -4,6 +4,7 @@
 import { Effect } from 'effect';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { contractKind } from '../core/codec.ts';
 import { queuedSent, accept, type Ask } from '../core/dispatch.ts';
 import { taskState } from '../core/project.ts';
 import { seatState } from '../core/seat.ts';
@@ -22,7 +23,8 @@ export const QUEUE_WAIT = (): number => Number(env('SQUAD_DISPATCH_QUEUE_WAIT', 
 export const POLL = (): number => Number(env('SQUAD_QUEUE_POLL', '15'));
 
 // request_kind: 1 for a contract request (the option after seat, task and --escalate), else 0
-// every line that ends a dispatch says which one: 1 a contract, 0 the task
+// every line that ends a dispatch says which one: 1 a contract, 0 the task. DISPATCH_FAILED
+// and DISPATCH_NOT_STARTED: the seat was cleared, so its earlier DISPATCH ends too; DISPATCH_LOST and DISPATCH_DROPPED: nothing was typed
 export const contractTag = (contract: 0 | 1): string => ` contract=${contract}`;
 export function requestKind(args: readonly string[]): 0 | 1 {
   let i = args.length >= 2 ? 2 : 0; // bash's shift 2 shifts nothing when there are fewer
@@ -189,8 +191,8 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
       if (rc === 0) end(0);
       if (rc === 75) { rmSync(B(lockd), { force: true }); await wait(POLL()); continue; } // the seat cannot take it now: the task waits on
       // refused before it was sent (a gate, the round limit): the queued copy ends here, so it holds the task no longer (ticket 033)
-      if (!readLines(t.teamDir).some((l) => l.nr > since && !l.intent && l.date.includes(' ') && l.seat === seat && l.task === task && /^DISPATCH(_FAILED|_NOT_STARTED|_DROPPED)?$/.test(l.event))) {
-        log('DISPATCH_FAILED', `queued dispatch refused (exit ${rc})`);
+      if (!readLines(t.teamDir).some((l) => l.nr > since && !l.intent && l.date.includes(' ') && l.seat === seat && l.task === task && /^DISPATCH(_FAILED|_NOT_STARTED|_DROPPED|_LOST)?$/.test(l.event) && contractKind(l, l.event === 'DISPATCH' ? 0 : contract) === contract)) {
+        log('DISPATCH_LOST', `queued dispatch refused (exit ${rc})`);
       }
       if (!tellLead(t, `[squad] the queued dispatch of ${task} to ${seat} failed: ${t.teamDir}/seats/${seat}.queue.log`)) keep = true; // the watch tells the lead
       end(1);
@@ -198,7 +200,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     await wait(POLL()); // working, a dialog, a usage limit, off: wait
   }
   const mins = Math.trunc(QUEUE_WAIT() / 60), held = `${st !== '' ? st : SEAT_NOW}${heldBy !== '' ? `: ${heldBy}` : ''}`;
-  log('DISPATCH_FAILED', `still busy after ${mins} min in the queue (${held})`);
+  log('DISPATCH_LOST', `still busy after ${mins} min in the queue (${held})`);
   if (!tellLead(t, `[squad] ${task} waited ${mins} min for ${seat} (${held}) and was not sent.`)) keep = true;
   return end(0);
 }
