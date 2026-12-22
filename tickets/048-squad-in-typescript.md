@@ -372,8 +372,9 @@ part for `main` (ticket 054): 9 minor findings, no lost or doubled task, all fix
   - a queued dispatch of a task that was merged meanwhile is dropped (`DISPATCH_DROPPED merged`);
   - a refused `/model` after an escalated round no longer loses the mark, and the log no longer names a model the seat does not run;
   - herdr that answers too late: the pane decides whether the task started; it was logged as failed and sent twice (squad-ts only);
-  - a dispatch that waited in the queue since before a notice or `wait-owner` is no answer to it, nor is a contract that squad sends itself. The
-    line that ends a contract's dispatch now says `contract=1`: without it, squad took it for the line of the task's test.
+  - a dispatch that waited in the queue since before a notice or `wait-owner` is no answer to it, nor is a contract that squad sends itself. Every
+    line that ends a dispatch now says `contract=1` or `contract=0`: without it, a contract that timed out right after the test of its task
+    was sent made squad send that test again (found by the verifier of ticket 054).
 - Code that reaches the main branch:
   - `merge` reads the tester's and the lead's verdicts again right before the branch moves (squad-ts: in the lock that gives the permit; bash:
     a FAIL in the last milliseconds can still be missed);
@@ -387,7 +388,8 @@ part for `main` (ticket 054): 9 minor findings, no lost or doubled task, all fix
   the idle notice.
 - Proof: 21 guards were taken out of squad-ts one at a time, each with the test files nearest to it. Every guard that no test caught has a test
   now. `done` had a copy of the plan-seal check that nothing used: removed. The compiler refuses unused names (`noUnusedLocals`).
-- Known limits: a process killed in the milliseconds between an event and its follow-up (a deferred contract, the notice, the waiter) leaves the
+- `race.sh` waits until each task has left the queue: since the seat's lock, a call that loses the race is queued, not refused.
+- Known limits: `wait-owner` stays open for one more dispatch when squad's own contract fails before its send; a process killed in the milliseconds between an event and its follow-up (a deferred contract, the notice, the waiter) leaves the
   stall alarm as the net; a kept line can be typed twice while herdr hangs; a waiter's process number used again after a reboot; WITHDRAWN
   does not stop a merge; the lead is not told when a merge drops a queued dispatch of that task (`squad state <task>` and events.log show it);
   a dispatch sent directly after its waiter died, before the next look of the watch, does not end `wait-owner`; the order of the COUNT

@@ -22,8 +22,8 @@ export const QUEUE_WAIT = (): number => Number(env('SQUAD_DISPATCH_QUEUE_WAIT', 
 export const POLL = (): number => Number(env('SQUAD_QUEUE_POLL', '15'));
 
 // request_kind: 1 for a contract request (the option after seat, task and --escalate), else 0
-// <1: a contract>: the end of a line that ends a dispatch
-export const contractTag = (contract: 0 | 1): string => (contract === 1 ? ' contract=1' : '');
+// every line that ends a dispatch says which one: 1 a contract, 0 the task
+export const contractTag = (contract: 0 | 1): string => ` contract=${contract}`;
 export function requestKind(args: readonly string[]): 0 | 1 {
   let i = args.length >= 2 ? 2 : 0; // bash's shift 2 shifts nothing when there are fewer
   if (args[i] === '--escalate') i++;

@@ -19,14 +19,17 @@ git init -q "$root/repo"
 printf 'seat lead claude lead\nseat dev-a claude dev\nseat dev-b claude dev\n' >"$root/repo/.team/team.conf"
 : >"$root/repo/.team/events.log"
 [ -n "${RACE_CMD:-}" ] || ln -s squad-ts "$root/repo/.team/.runtime"   # decision 3: squad-ts changes only its own team
-export PATH="$root/bin:$PATH" HOME="$root/home" MOCK_LOG="$root/log" SQUAD_MODEL_WAIT=0 SQUAD_DISPATCH_WAIT=5 SQUAD_DISPATCH_SINCE=0
+export PATH="$root/bin:$PATH" HOME="$root/home" MOCK_LOG="$root/log" SQUAD_MODEL_WAIT=0 SQUAD_DISPATCH_WAIT=5 SQUAD_DISPATCH_SINCE=0 SQUAD_QUEUE_POLL=0.2
 export MOCK_AGENTS='{"result":{"agents":[{"name":"dev-a","agent_status":"idle"},{"name":"dev-b","agent_status":"idle"},{"name":"lead","agent_status":"idle"}]}}'
 export MOCK_PANE_TEXT='✻ Working… (esc to interrupt)
 ❯ '
 cd "$root/repo"
-racer() { # <seat>: waits for the start, then dispatches every task
+racer() { # <seat>: waits for the start, then dispatches every task; one that finds the seat taken waits in its queue, and so does the racer
   while [ ! -e "$root/go" ]; do sleep 0.05; done
-  local i; for ((i = 1; i <= N; i++)); do "${cmd[@]}" dispatch "$1" "T-$i" >/dev/null 2>&1 || true; done
+  local i k; for ((i = 1; i <= N; i++)); do
+    "${cmd[@]}" dispatch "$1" "T-$i" >/dev/null 2>&1 || true
+    for ((k = 0; k < 300; k++)); do compgen -G ".team/seats/$1.pending/*-T-$i" >/dev/null || break; sleep 0.1; done
+  done
 }
 for ((p = 1; p <= P; p++)); do if [ $((p % 2)) = 1 ]; then racer dev-a & else racer dev-b & fi; done
 sleep 1; t0=$(date +%s); : >"$root/go"; wait; t1=$(date +%s)

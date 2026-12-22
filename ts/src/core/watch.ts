@@ -1,5 +1,5 @@
 // The watch's decisions (ticket 048d2), pure: what the log and the facts the shell read say must happen now.
-import type { Line } from './codec.ts';
+import { contractKind, type Line } from './codec.ts';
 import { Attempts } from './attempt.ts';
 import type { Decision } from './dispatch.ts';
 
@@ -28,12 +28,12 @@ export class QueuedAt {
   contract = false; // the kind of the last dispatch line
   step(l: Line): number {
     const key = (contract: boolean): string => `${l.seat} ${l.task} ${contract ? 1 : 0}`; // the contract and the test of one task can both wait for the tester
-    const contract = l.raw.includes('contract=1');
+    const contract = contractKind(l, 0) === 1;
     this.contract = contract;
     let k = key(contract);
     if (l.event === 'DISPATCH_QUEUED') { if (!this.at.has(k)) this.at.set(k, l.nr); return l.nr; }
     if (!/^DISPATCH(_FAILED|_LOST|_DROPPED)?$/.test(l.event)) return l.nr;
-    if (l.event !== 'DISPATCH' && !contract && !this.at.has(k)) { this.contract = true; k = key(true); } // an older squad did not name the kind here
+    if (l.event !== 'DISPATCH' && !this.at.has(k)) { this.contract = contractKind(l, 1) === 1; k = key(this.contract); }
     const nr = this.at.get(k) ?? l.nr;
     this.at.delete(k);
     return nr;

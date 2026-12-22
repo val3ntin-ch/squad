@@ -1085,10 +1085,12 @@ transact() { # <decide> [args]: one move of a task: the lock, the decision, its 
 # ---- the task ledger: the one reader of events.log (ticket 039) ---------------------------------
 # A line is "<date> <time> <seat> <task> <EVENT> [k=v...]", or, before 13 Nov 2026, the same with no date.
 # LEDGER_AWK is the only code that knows that: every reader runs it first and uses S, K, E and arg().
+# ckind(<k>): 1 for a contract's dispatch, 0 for the task's; k when the line does not say it (the end of a dispatch in an older squad)
 LEDGER_AWK='
 function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = $4 ""; E = $5; A = 6 } else { D = $1; S = $2; K = $3 ""; E = $4; A = 5 }
   hid = (E ~ /^DISPATCH_(QUEUED|FAILED)$/ && arg("intent") != ""); if (hid) { IK = K; K = "-"; E = "-" } }
 function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
+function ckind(k) { return index($0, "contract=1") ? 1 : index($0, "contract=0") ? 0 : k }
 { lp() }
 hid { if (arg("contract") == 1) asks[arg("id")] = 1
   if (arg("intent") == "dispatch") sending[arg("id")] = S " " IK; else delete sending[arg("id")]; next }'
@@ -1249,7 +1251,7 @@ task_state() { # <task> [<seat> <line of events.log> <1: a contract>] -> one "ke
       if (S == l && E == "WITHDRAWN") gone = "withdrawn"; else if (S == l && E == "REASSIGNED" && $A == me) gone = "moved to " $(A + 2)
       else if (S == l && E == "MERGE") gone = "merged"
       else if (con == 1 && E == "DONE" && index(devs, " " S " ")) gone = "its dev reported DONE"
-      if (S == me && E ~ /^DISPATCH(_FAILED|_NOT_STARTED)?$/) { if (E == "DISPATCH") sc = (arg("contract") == 1); if (sc == con) sent = (E == "DISPATCH") } }
+      if (S == me && E ~ /^DISPATCH(_FAILED|_NOT_STARTED)?$/) { if (E == "DISPATCH") sc = ckind(0); if (ckind(sc) == con) sent = (E == "DISPATCH") } }
     E != "ILLEGAL_TRANSITION" { last = E; lastd = D }
     E == "DISPATCH" && arg("round") != "" { round = arg("round") }
     E == "REASSIGNED" { rf = (($A in w) && w[$A]) ? $A : ""; split("", w); split("", q); rt = $(A + 2); next }   # <from> -> <to>; a copy that only waited is dropped
@@ -2905,7 +2907,7 @@ dispatch_accept() { # <the arguments of dispatch_free> <send or queue>: in trans
   [ "$6:${INTENT:+1}" != queue:1 ] || log_event "$1" "$2" DISPATCH_QUEUED "id=$INTENT intent=ended it waits in the queue"
 }
 
-contract_tag() { [ "$1" != 1 ] || printf ' contract=1'; }   # <1: a contract>: the end of a line that ends a dispatch
+contract_tag() { printf ' contract=%s' "$1"; }   # <1: a contract>: every line that ends a dispatch says which one
 WITHDRAWN_WHY=""
 request_withdrawn() { # <task> <line of events.log> [<seat> [<1: a contract>]]: after that line the task was merged, the lead withdrew it or moved it away
   # from the seat (REASSIGNED), or, for a contract, a dev reported it DONE; WITHDRAWN_WHY says which
@@ -2943,7 +2945,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       [ "$contract" = 1 ] && [ -f "$TEAM_DIR/reports/$task-contract.md" ] && return 0
       tail -n +"$((since + 1))" "$TEAM_DIR/events.log" 2>/dev/null | awk -v s="$seat" -v t="$task" -v c="$contract" "$LEDGER_AWK"'
         D ~ / / && S == s && K == t && E == "DISPATCH" { k = (index($0, "contract=1") > 0) ? 1 : 0; if (k == c) ok = 1 }
-        D ~ / / && S == s && K == t && (E == "DISPATCH_NOT_STARTED" || E == "DISPATCH_FAILED") && k == c { ok = 0 }
+        D ~ / / && S == s && K == t && (E == "DISPATCH_NOT_STARTED" || E == "DISPATCH_FAILED") && ckind(k) == c { ok = 0 }
         END { exit !ok }' 
     }
     withdrawn() { request_withdrawn "$task" "${asked:-$since}" "$seat" "$contract"; }
@@ -3051,7 +3053,7 @@ report_lost_requests() { # a queued request whose waiter is gone (a restart): th
     if awk -v s="${args[0]}" -v t="${args[1]}" -v c="$kc" "$LEDGER_AWK"'D ~ / / && S == s && K == t {
          if (E == "DISPATCH") { k = (index($0, "contract=1") > 0) ? 1 : 0; if (k == c) ok = 1 }
          else if (E == "DISPATCH_QUEUED") { if (((index($0, "contract=1") > 0) ? 1 : 0) == c) ok = 0 }   # queued again: a new request
-         else if (E ~ /^DISPATCH_(NOT_STARTED|FAILED)$/ && k == c) ok = 0 } END { exit !ok }' "$TEAM_DIR/events.log" 2>/dev/null; then
+         else if (E ~ /^DISPATCH_(NOT_STARTED|FAILED)$/ && ckind(k) == c) ok = 0 } END { exit !ok }' "$TEAM_DIR/events.log" 2>/dev/null; then
       rm -f "$c"; continue
     fi
     if tell_lead "[squad] ${args[1]} waited for ${args[0]} and was not sent when squad checked (its waiter stopped, for example at a herdr restart). Check the seat first; if it does not have the task, send it again: squad dispatch ${args[*]:0:2}$( [ "$kc" = 1 ] && printf ' --contract' ). (Notification: first finish what you were doing.)"; then
@@ -4349,10 +4351,10 @@ notices_tick() { # one watch at a time: two watches (the strip, and squad watch 
 # asked: the line at which this line's dispatch was asked for: its DISPATCH_QUEUED line when it waited in the queue
 ASKED_AWK='
 D ~ / / { asked = NR
-  qc = (index($0, "contract=1") > 0)   # the contract and the test of one task can both wait for the tester
+  qc = ckind(0)   # the contract and the test of one task can both wait for the tester
   if (E == "DISPATCH_QUEUED") { if (!((S, K, qc) in qat)) qat[S, K, qc] = NR }
   else if (E ~ /^DISPATCH(_FAILED|_LOST|_DROPPED)?$/) {
-    if (E != "DISPATCH" && !qc && !((S, K, qc) in qat)) qc = 1   # an older squad did not name the kind here
+    if (E != "DISPATCH" && !((S, K, qc) in qat)) qc = ckind(1)
     if ((S, K, qc) in qat) asked = qat[S, K, qc]; delete qat[S, K, qc] } }
 '
 notices_tick_1() {

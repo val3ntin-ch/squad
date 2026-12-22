@@ -1,8 +1,8 @@
 // The watch's decisions (ticket 048d2), pure: the lost-requests check, the watchdog and the herdr view.
-import type { Line } from './codec.ts';
+import { contractKind, type Line } from './codec.ts';
 
 const dated = (l: Line): boolean => l.date.includes(' '); // awk's D ~ / /: an intent's task and event are '-'
-const contractOf = (l: Line): 0 | 1 => (l.raw.includes('contract=1') ? 1 : 0);
+const contractOf = (l: Line): 0 | 1 => contractKind(l, 0);
 
 // report_lost_requests: the newest send of this seat, task and purpose is a DISPATCH that did not fail afterwards; a
 // DISPATCH_QUEUED of the same purpose is a new request
@@ -12,7 +12,7 @@ export function lostDelivered(log: readonly Line[], seat: string, task: string, 
     if (!dated(l) || l.seat !== seat || l.task !== task) continue;
     if (l.event === 'DISPATCH') { k = contractOf(l); if (k === contract) ok = true; }
     else if (l.event === 'DISPATCH_QUEUED') { if (contractOf(l) === contract) ok = false; }
-    else if ((l.event === 'DISPATCH_NOT_STARTED' || l.event === 'DISPATCH_FAILED') && k === contract) ok = false;
+    else if ((l.event === 'DISPATCH_NOT_STARTED' || l.event === 'DISPATCH_FAILED') && contractKind(l, k) === contract) ok = false;
   }
   return ok;
 }

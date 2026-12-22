@@ -148,7 +148,7 @@ task_state() { # <task> [<seat> <line of events.log> <1: a contract>] -> one "ke
       if (S == l && E == "WITHDRAWN") gone = "withdrawn"; else if (S == l && E == "REASSIGNED" && $A == me) gone = "moved to " $(A + 2)
       else if (S == l && E == "MERGE") gone = "merged"
       else if (con == 1 && E == "DONE" && index(devs, " " S " ")) gone = "its dev reported DONE"
-      if (S == me && E ~ /^DISPATCH(_FAILED|_NOT_STARTED)?$/) { if (E == "DISPATCH") sc = (arg("contract") == 1); if (sc == con) sent = (E == "DISPATCH") } }
+      if (S == me && E ~ /^DISPATCH(_FAILED|_NOT_STARTED)?$/) { if (E == "DISPATCH") sc = ckind(0); if (ckind(sc) == con) sent = (E == "DISPATCH") } }
     E != "ILLEGAL_TRANSITION" { last = E; lastd = D }
     E == "DISPATCH" && arg("round") != "" { round = arg("round") }
     E == "REASSIGNED" { rf = (($A in w) && w[$A]) ? $A : ""; split("", w); split("", q); rt = $(A + 2); next }   # <from> -> <to>; a copy that only waited is dropped
