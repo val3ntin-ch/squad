@@ -22,6 +22,8 @@ export const QUEUE_WAIT = (): number => Number(env('SQUAD_DISPATCH_QUEUE_WAIT', 
 export const POLL = (): number => Number(env('SQUAD_QUEUE_POLL', '15'));
 
 // request_kind: 1 for a contract request (the option after seat, task and --escalate), else 0
+// <1: a contract>: the end of a line that ends a dispatch
+export const contractTag = (contract: 0 | 1): string => (contract === 1 ? ' contract=1' : '');
 export function requestKind(args: readonly string[]): 0 | 1 {
   let i = args.length >= 2 ? 2 : 0; // bash's shift 2 shifts nothing when there are fewer
   if (args[i] === '--escalate') i++;
@@ -83,7 +85,7 @@ export const dispatchQueue = (t: Team, repo: string, q: QueueAsk, self: readonly
     } catch { /* some system errors are thrown (ENOMEM), others come as an event (EAGAIN) */ }
     closeSync(fd);
     if (c?.pid === undefined) { // no process could start: nothing would ever send it
-      yield* logEvent(t.teamDir, t.conf, q.seat, q.task, 'DISPATCH_LOST', 'its waiter did not start: not sent');
+      yield* logEvent(t.teamDir, t.conf, q.seat, q.task, 'DISPATCH_LOST', `its waiter did not start: not sent${contractTag(contract)}`);
       return yield* die(`${q.task} was not queued for ${q.seat}: the process that waits for the seat did not start. Send it again.`);
     }
     // the request, written now (bash's subshell writes it at once), by this call alone: the waiter finds it by its number
@@ -115,7 +117,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   const since = Number(sinceS), contract: 0 | 1 = con === '1' ? 1 : 0;
   const me = String(process.pid);
   const pend = `${t.teamDir}/seats/${seat}.pending`;
-  const log = (ev: string, detail: string): void => { Effect.runSync(Effect.ignore(logEvent(t.teamDir, t.conf, seat, task, ev, detail))); };
+  const log = (ev: string, detail: string): void => { Effect.runSync(Effect.ignore(logEvent(t.teamDir, t.conf, seat, task, ev, `${detail}${contractTag(contract)}`))); };
   // <rank><ns>-<pid>-<task>: mine by its number and task (a task's name can hold "-<number>-")
   const isMine = (n: string): boolean => { const [, pid, ...rest] = n.split('-'); return pid === me && rest.join('-') === task; };
   // the call that started this waiter writes its request file, and only it: one file a waiter (it is there in microseconds)

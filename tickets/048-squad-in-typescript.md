@@ -364,14 +364,16 @@ the program at 219b49c. A throwaway team with real agents ran it for the first t
 ### Third and fourth review of the whole program (22 Dec 2026, branch ts-048-merge-main)
 Round 3 divided the program by scenario, not by file: messages to seats; code that reaches the main branch and security; a team's life; the
 proof (tests, CI, documents). Four Claude Opus reviewers and one GPT reviewer read 54fcb58. Round 4, five new reviewers, read the fixes of
-round 3. No critical defect in either. Most were in bash's program too; both are fixed, each with a test that fails without the fix.
+round 3. No critical defect in either. Most were in bash's program too; both are fixed, each with a test that fails without the fix. Round 5, five new reviewers, read the fixes of round 4 and their
+part for `main` (ticket 054): 9 minor findings, no lost or doubled task, all fixed.
 - Messages to seats:
   - two direct dispatches of two tasks to one seat at once typed both into it; a dispatch now holds the seat's delivery lock, and the second one
     waits in the queue. A lock whose owner is gone is cleared by one caller at a time (three callers at once, 100 tries: two owners in 31 before, in 0 now);
   - a queued dispatch of a task that was merged meanwhile is dropped (`DISPATCH_DROPPED merged`);
   - a refused `/model` after an escalated round no longer loses the mark, and the log no longer names a model the seat does not run;
   - herdr that answers too late: the pane decides whether the task started; it was logged as failed and sent twice (squad-ts only);
-  - a dispatch that waited in the queue since before a notice or `wait-owner` is no answer to it, nor is a contract that squad sends itself.
+  - a dispatch that waited in the queue since before a notice or `wait-owner` is no answer to it, nor is a contract that squad sends itself. The
+    line that ends a contract's dispatch now says `contract=1`: without it, squad took it for the line of the task's test.
 - Code that reaches the main branch:
   - `merge` reads the tester's and the lead's verdicts again right before the branch moves (squad-ts: in the lock that gives the permit; bash:
     a FAIL in the last milliseconds can still be missed);
@@ -381,7 +383,7 @@ round 3. No critical defect in either. Most were in bash's program too; both are
   - `squad git stash` refuses `--output`: it writes any file.
 - A team's life: a setup command that failed in a worktree runs again at the next `up`; a watch strip that is gone comes back; `up --fresh` for a
   Codex seat does not resume its old conversation, and the attached session does not inherit the word; the pane's exports are quoted; a late
-  alert is told only for its own dialog; `feedback` is the owner's word (refused in an agent's pane); a `stopped` task waits for the owner in
+  alert is told only for its own dialog (squad-ts only; bash: ticket 051, row 31); `feedback` is the owner's word (refused in an agent's pane); a `stopped` task waits for the owner in
   the idle notice.
 - Proof: 21 guards were taken out of squad-ts one at a time, each with the test files nearest to it. Every guard that no test caught has a test
   now. `done` had a copy of the plan-seal check that nothing used: removed. The compiler refuses unused names (`noUnusedLocals`).

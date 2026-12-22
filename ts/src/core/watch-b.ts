@@ -41,6 +41,7 @@ export function waitDispatched(log: readonly Line[], nr: string): boolean {
   return log.some((l) => {
     const at = asked.step(l);
     if (l.event === 'CONTRACT_DEFERRED') own.add(l.task);
+    if (/^DISPATCH_(FAILED|LOST|DROPPED)$/.test(l.event) && asked.contract && (at < l.nr || l.raw.includes('contract=1'))) own.delete(l.task); // it was never sent: a later one is the lead's
     if (l.event !== 'DISPATCH' || (l.raw.includes('contract=1') && own.delete(l.task))) return false;
     return l.date.includes(' ') && after(at, nr);
   });

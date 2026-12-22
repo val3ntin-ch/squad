@@ -25,13 +25,15 @@ export const intentLostText = (i: Intent, sq = 'squad'): string =>
 // when each dispatch was asked for: a DISPATCH that waited in the queue was asked for at its DISPATCH_QUEUED line
 export class QueuedAt {
   private readonly at = new Map<string, number>();
+  contract = false; // the kind of the last dispatch line
   step(l: Line): number {
     const key = (contract: boolean): string => `${l.seat} ${l.task} ${contract ? 1 : 0}`; // the contract and the test of one task can both wait for the tester
     const contract = l.raw.includes('contract=1');
+    this.contract = contract;
     let k = key(contract);
     if (l.event === 'DISPATCH_QUEUED') { if (!this.at.has(k)) this.at.set(k, l.nr); return l.nr; }
     if (!/^DISPATCH(_FAILED|_LOST|_DROPPED)?$/.test(l.event)) return l.nr;
-    if (l.event !== 'DISPATCH' && !this.at.has(k)) k = key(!contract); // these lines do not name the kind
+    if (l.event !== 'DISPATCH' && !contract && !this.at.has(k)) { this.contract = true; k = key(true); } // an older squad did not name the kind here
     const nr = this.at.get(k) ?? l.nr;
     this.at.delete(k);
     return nr;

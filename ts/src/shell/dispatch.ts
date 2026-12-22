@@ -16,7 +16,7 @@ import { isPermit, logEvent, permitSync, readLines, transact } from './ledger.ts
 import { procId, procRuns } from './proc.ts';
 import { usageClaude, usageCodex } from './usage.ts';
 import { entries, queueLockHeld, queuePending, seatBusy } from './busy.ts';
-import { link, dispatchQueue, eventsCount, leadLine, refused, withdrawnWhy } from './queue.ts';
+import { contractTag, link, dispatchQueue, eventsCount, leadLine, refused, withdrawnWhy } from './queue.ts';
 import { SEAT_NOW, seatMayTypeIO, seatNowIO, seatSend, seatSendTask, sleep, stateNow, waitForState, waitReady, waitStarted, type Team } from './seat.ts';
 import { seatState } from '../core/seat.ts';
 import { sq } from './self.ts';
@@ -134,7 +134,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     const why = withdrawnWhy(t, task, since, seat, contract);
     if (why === '') return;
     if (!queued) return yield* die(`not sent: ${task}, ${why} meanwhile.`);
-    yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_DROPPED', why);
+    yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_DROPPED', `${why}${contractTag(contract)}`);
     return yield* exit(0);
   });
   // SEAT_TABLE said no (SEAT_NOW): the queued text when the task waits for the seat; '' for the caller's own answer
@@ -209,11 +209,11 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     }
     if (rc === 2) {
       const q = yield* held(); if (q !== '') return q;
-      yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_FAILED', `not at its prompt (${SEAT_NOW})`);
+      yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_FAILED', `not at its prompt (${SEAT_NOW})${contractTag(contract)}`);
       return yield* die(`${seat} is not at its prompt (a menu, a dialog or its start screen). Read its pane: squad herdr agent read ${seat} --source visible`);
     }
     if (rc !== 0) {
-      yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_FAILED', `could not send (${SEAT_NOW})`);
+      yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_FAILED', `could not send (${SEAT_NOW})${contractTag(contract)}`);
       return yield* die(`could not send the task to ${seat} (${SEAT_NOW}).`);
     }
     // started = the pane shows a running turn, or the task left the input line (Gas Town: submit_verify.go)
@@ -235,7 +235,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     return '';
   });
   return yield* body.pipe(Effect.ensuring(Effect.sync(unlock)), Effect.tapError((e) => (onDie && e.code === 1
-    ? Effect.ignore(logEvent(teamDir, conf, seat, task, 'DISPATCH_FAILED', `id=${INTENT} intent=ended ${e.message}`))
+    ? Effect.ignore(logEvent(teamDir, conf, seat, task, 'DISPATCH_FAILED', `id=${INTENT} intent=ended ${e.message}${contractTag(contract)}`))
     : Effect.void)));
 });
 

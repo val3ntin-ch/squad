@@ -61,6 +61,8 @@ test('the owner-wait tick: squad-ts does what bash does', () => {
     'a dispatch that waited in the queue since before the wait does not end it': { log: `${D} dev-a T-2 DISPATCH_QUEUED\n${log2}${D} dev-a T-2 DISPATCH round=1\n`, wait: `${h(1)} 3 ${h(1)}\nthe logo\n` },
     'a contract that squad itself sends after a queued dispatch does not end it': { log: `${D} dev-a T-2 DISPATCH_QUEUED\n${log2}${D} dev-a T-2 DISPATCH round=1\n${D} dev-a T-2 CONTRACT_DEFERRED the tester was in a run\n${D} tester T-2 DISPATCH round=1 contract=1\n`, wait: `${h(1)} 3 ${h(1)}\nthe logo\n` },
     'the contract and the test of a task both waited since before the wait: neither ends it': { log: `${D} tester T-2 DISPATCH_QUEUED contract=1 busy\n${D} tester T-2 DISPATCH_QUEUED busy\n${log2}${D} tester T-2 DISPATCH round=1 contract=1\n${D} tester T-2 DISPATCH round=1\n`, wait: `${h(1)} 4 ${h(1)}\nthe logo\n` },
+    'squad\'s own contract failed in the queue; the lead sends one: that ends it': { log: `${D} dev-a T-2 DISPATCH round=1\n${D} dev-a T-2 CONTRACT_DEFERRED the tester was in a run\n${D} tester T-2 DISPATCH_QUEUED contract=1 busy\n${D} tester T-2 DISPATCH_FAILED still busy after 120 min in the queue\n${log2}${D} tester T-2 DISPATCH contract=1 round=1\n`, wait: `${h(1)} 6 ${h(1)}\nthe logo\n` },
+    'a contract dropped while the test of its task waits: the test, queued before the wait, does not end it': { log: `${D} tester T-2 DISPATCH_QUEUED contract=1 busy\n${D} tester T-2 DISPATCH_QUEUED busy\n${D} tester T-2 DISPATCH_DROPPED its dev reported DONE contract=1\n${log2}${D} tester T-2 DISPATCH round=1\n`, wait: `${h(1)} 5 ${h(1)}\nthe logo\n` },
     'an undated dispatch does not end it': { log: log2 + '10:00:01 dev-a T-2 DISPATCH round=1\n', wait: `${h(1)} 2 ${h(1)}\nthe logo\n` },
     'an intent does not end it': { log: log2 + `${D} dev-a T-2 DISPATCH_QUEUED sending id=1-1 intent=dispatch\n`, wait: `${h(1)} 2 ${h(1)}\nthe logo\n` },
     'a wait of one line: nothing': { log: log2, wait: `${h(5)} 2 ${h(5)}\n` },
@@ -78,5 +80,5 @@ test('the owner-wait tick: squad-ts does what bash does', () => {
     ended += b.events.filter((l) => l.includes('WAIT_OWNER_DONE')).length;
   }
   assert.equal(reminded, 5, 'bash reminded the owner in 5 cases'); // the test is not empty
-  assert.equal(ended, 1, 'bash ended 1 wait');
+  assert.equal(ended, 2, 'bash ended 2 waits');
 });
