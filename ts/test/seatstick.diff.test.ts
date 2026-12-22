@@ -4,7 +4,7 @@
 // with seat_restart on, every path up to the start itself (the start is `squad up`'s, ticket 048e).
 // Compared: exit, the herdr calls, the new events and the files kept (an epoch of now and a log date are left out).
 import './env.ts';
-import { herdrLog } from './herdrlog.ts';
+import { asBash, herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -30,7 +30,7 @@ const PANES = JSON.stringify({ result: { panes: [{ label: 'lead', pane_id: 'w1:p
 interface Case { log?: string; files?: Record<string, string>; home?: Record<string, string>; env?: Record<string, string>; conf?: string; ws?: boolean }
 interface Out { code: number | null; herdr: string; events: string[]; kept: string[] }
 
-const norm = (s: string): string => s.replace(/'[^'\n]*\/bin\/squad'|'[^'\n]*\/node' '[^'\n]*\/squad-ts\.mjs'/g, "'PROG'").replace(/\.lead-lines\/[0-9]+-[0-9]+-[0-9]+/g, '.lead-lines/LINE').replace(/\b1[0-9]{9}\b/g, (x) => (Math.abs(Number(x) - nowS()) < 120 ? 'NOW' : x)).replace(/[0-9]{2}:[0-9]{2}(?=[^0-9]|$)/g, 'HH:MM');
+const norm = (s: string): string => asBash(s).replace(/'[^'\n]*\/bin\/squad'|'[^'\n]*\/node' '[^'\n]*\/squad-ts\.mjs'/g, "'PROG'").replace(/\.lead-lines\/[0-9]+-[0-9]+-[0-9]+/g, '.lead-lines/LINE').replace(/\b1[0-9]{9}\b/g, (x) => (Math.abs(Number(x) - nowS()) < 120 ? 'NOW' : x)).replace(/[0-9]{2}:[0-9]{2}(?=[^0-9]|$)/g, 'HH:MM');
 function walk(root: string, d = ''): string[] {
   const p = join(root, d);
   if (!existsSync(p)) return [];

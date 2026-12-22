@@ -5,9 +5,9 @@ export type GitRule = { readonly run: 'git' | 'push' } | { readonly die: string 
 
 // the letters that take a value (the rest of the word, or the next word), and the letters that force, delete or rename
 const VALUES: Record<string, string> = { commit: 'mFcCtuS', merge: 'mFsXS', rebase: 'sXxCS', stash: 'm', restore: 'sU', switch: 'c', branch: 'u' };
-const BAD: Record<string, string> = { switch: 'fC', branch: 'fdDmMC' };
+const BAD: Record<string, string> = { switch: 'fC', branch: 'fdDmMC', rebase: 'fx' };
 
-// true when an option forces, deletes or renames, also joined (-Df) or cut (--forc)
+// true when an option forces, deletes, renames or runs a command, also joined (-Df) or cut (--forc)
 function forbids([sub = '', ...args]: readonly string[]): boolean {
   let skip = false;
   for (const a of args) {
@@ -15,6 +15,7 @@ function forbids([sub = '', ...args]: readonly string[]): boolean {
     if (a === '--' && sub !== 'switch' && sub !== 'branch') return false; // these two take no paths: a -- there can be an option's value
     if (a === '--message' || a === '--sort') { skip = true; continue; }
     if (/^--fo(r|rc|rce.*)?$/s.test(a)) return true;
+    if (sub === 'rebase' && a.startsWith('--ex')) return true; // --exec runs any command
     if (sub === 'switch' && a.startsWith('--di')) return true; // --discard-changes is switch's -f
     if (sub === 'branch' && /^--(d|de.*|mo.*)$/s.test(a)) return true;
     if (a.startsWith('--') || !/^-./s.test(a)) continue;
@@ -43,6 +44,7 @@ export function gitRule(args: readonly string[], base: () => string): GitRule {
     default:
       return { die: `squad git: '${args[0] ?? ''}' is not allowed. Allowed: switch add commit merge rebase restore stash branch push. Read-only git (status, diff, log, show) runs as plain git.` };
   }
-  if (forbids(args)) return { die: 'squad git: forcing is not allowed.' };
+  if (args[0] === 'stash' && args[1] === 'clear') return { die: 'squad git: stash clear is not allowed: every worktree of the repository shares the stash.' };
+  if (forbids(args)) return { die: 'squad git: forcing is not allowed, nor a command run by rebase (--exec).' };
   return { run: 'git' };
 }

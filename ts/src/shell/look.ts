@@ -12,6 +12,7 @@ import { tellLead } from './queue.ts';
 import { nowS, seatNowIO, type Team } from './seat.ts';
 import { usageClaude, usageCodex } from './usage.ts';
 import { alive, hm, numIn, put } from './watch.ts';
+import { sq } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1').replace(/\n+$/, ''); } catch { return undefined; } };
@@ -97,7 +98,7 @@ function alertTrouble(c: Ctx, name: string, kind: Trouble, task: string): void {
   if (name === c.t.conf.lead) { rm(`${f}.untold`); return; }
   // seat_restart on: the watch starts a gone seat again itself, so the line waits until squad has stopped restarting it
   if (kind === 'dead' && setting(c.t, 'seat_restart', 'off') === 'on' && !existsSync(B(`${c.t.teamDir}/observer/.watchdog/restart-${name}.stopped`))) { touch(`${f}.untold`); return; }
-  const hint = troubleHint(kind, name, c.owner, Number(setting(c.t, 'stall_minutes', '15')));
+  const hint = troubleHint(kind, name, c.owner, Number(setting(c.t, 'stall_minutes', '15')), sq());
   if (tellLead(c.t, `[squad] ${name} is ${kind}${task ? ` on ${task}` : ''}: ${hint}. (Notification: first finish what you were doing.)`)) rm(`${f}.untold`);
   else touch(`${f}.untold`);
 }
@@ -113,7 +114,7 @@ function idleDevCheck(c: Ctx, name: string, state: string, task: string, is: str
   const since = Number(cat(f) ?? '0');
   const m = Math.trunc((c.now - since) / 60);
   if (c.now - since >= Number(setting(c.t, 'idle_minutes', '5')) * 60 && !isFile(a)
-    && tellLead(c.t, `[squad] ${name} has had no task for ${m} min: write its next brief and dispatch it (squad dispatch ${name} <ID>). (Notification: first finish what you were doing.)`)) {
+    && tellLead(c.t, `[squad] ${name} has had no task for ${m} min: write its next brief and dispatch it (${sq()} dispatch ${name} <ID>). (Notification: first finish what you were doing.)`)) {
     touch(a); // told; a lead that shows a dialog is told at a later tick
     logEvent(c.t, name, '-', 'IDLE', `no task for ${m} min`);
   }

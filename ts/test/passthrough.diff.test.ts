@@ -73,6 +73,9 @@ test('squad git and squad herdr: squad-ts does what bash does', () => {
     'git: a message in the same word, with an f': { args: ['git', 'commit', '-q', '--allow-empty', '-mfix it'] },
     'git: a new branch': { args: ['git', 'branch', 'feature'] },
     'git: force': { args: ['git', 'switch', '-f', 'team/integration'] },
+    'git: refused: rebase runs a command': { args: ['git', 'rebase', '--exec', 'git branch -D x', 'HEAD'] },
+    'git: refused: rebase runs a command, joined': { args: ['git', 'rebase', '-qx', 'true', 'HEAD'] },
+    'git: refused: stash clear': { args: ['git', 'stash', 'clear'] },
     'git: force with lease': { args: ['git', 'rebase', '--force-with-lease=x'] },
     'git: push with arguments': { args: ['git', 'push', 'origin', 'main'] },
     'git: push from another branch': { args: ['git', 'push'] },
@@ -92,7 +95,7 @@ test('squad git and squad herdr: squad-ts does what bash does', () => {
     assert.equal(t.err, b.err, `${name}: stderr`);
     assert.equal(t.herdr, b.herdr, `${name}: herdr`);
     assert.equal(t.refs, b.refs, `${name}: the repository`);
-    if (name.startsWith('git: refused: ')) assert.match(t.err, /is not allowed\.|forcing is not allowed/, `${name}: refused by squad, not by git`);
+    if (name.startsWith('git: refused: ')) assert.match(t.err, / is not allowed/, `${name}: refused by squad, not by git`);
     if (name.startsWith('git: a message')) assert.equal(t.code, 0, `${name}: ${t.err}`);
     if (b.code === 0) ran++;
   }

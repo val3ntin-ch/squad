@@ -1,7 +1,7 @@
 // A command of bin/squad and of squad-ts on two copies of one team, with the smoke test's herdr stand-in (ticket 048e):
 // what each printed, its exit, the herdr calls, the new events and the files of .team. Epochs near now, minutes
 // before the run, clock times and the team's temporary folder name are written alike, so two runs compare.
-import { herdrLog } from './herdrlog.ts';
+import { asBash, herdrLog } from './herdrlog.ts';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -34,7 +34,7 @@ export interface Out { code: number | null; out: string; err: string; herdr: str
 
 let t0 = 0;
 let repoName = '';
-export const norm = (s: string): string => (repoName ? s.split(repoName).join('REPO') : s)
+export const norm = (s: string): string => (repoName ? asBash(s).split(repoName).join('REPO') : asBash(s))
   .replace(/\b1[0-9]{9}\b/g, (x) => (Math.abs(Number(x) - nowS()) < 120 ? 'NOW' : Math.abs(Number(x) - t0) < 30 * 86400 ? `T-${Math.round((t0 - Number(x)) / 60)}m` : x))
   .replace(/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}/g, 'DATE').replace(/\b[0-9]{2}:[0-9]{2}\b/g, 'HH:MM');
 const SKIP = new Set(['events.log', '.runtime', '.lock.db', '.lock.db-journal', '.lock.db-wal', '.lock.db-shm', 'team.conf']);
@@ -46,7 +46,7 @@ function walk(root: string, d = ''): string[] {
     const st = lstatSync(join(root, r));
     if (st.isSymbolicLink()) return [norm(`${r} -> ${readlinkSync(join(root, r))}`)];
     if (st.isDirectory()) return walk(root, r);
-    return [norm(`${r.replace(/^(observer\/\.lead-lines\/[0-9]+)-[0-9]+-[0-9]+$/, '$1-PID-N')}: ${readFileSync(join(root, r), 'latin1')}`)]; // a kept line's name has its process and a random number
+    return [norm(`${r.replace(/^(observer\/\.lead-lines\/[0-9]+)-[0-9]+-[0-9]+$/, '$1-PID-N')}: ${asBash(readFileSync(join(root, r), 'latin1'))}`)]; // a kept line's name has its process and a random number
   });
 }
 

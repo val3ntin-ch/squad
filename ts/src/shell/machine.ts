@@ -6,7 +6,7 @@ import { basename, dirname } from 'node:path';
 import type { Conf } from '../core/conf.ts';
 import { jqPretty } from '../core/hook.ts';
 import { Die } from './die.ts';
-import { selfPath } from './start.ts';
+import { selfPath } from './self.ts';
 import { Out } from './up.ts';
 import { envL, toOs, utf8 } from './bytes.ts';
 

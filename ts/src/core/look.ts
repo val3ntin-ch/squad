@@ -13,11 +13,11 @@ export const signInError = (text: string): boolean => {
   return LOGIN.some((w) => tail.includes(w));
 };
 
-export function troubleHint(kind: Trouble, seat: string, owner: string, stallMinutes: number): string {
+export function troubleHint(kind: Trouble, seat: string, owner: string, stallMinutes: number, sq = 'squad'): string {
   switch (kind) {
-    case 'dead': return "its agent is gone (closed pane or crash): run 'squad up' to start it again";
+    case 'dead': return `its agent is gone (closed pane or crash): run '${sq} up' to start it again`;
     case 'login': return `it shows a sign-in error: ${owner} must run /login in its pane`;
-    case 'blocked': return `it shows a prompt or a question and waits for ${owner}'s answer: squad queues any dispatch to it and sends it after the answer (read it with squad herdr agent read ${seat} --source visible)`;
+    case 'blocked': return `it shows a prompt or a question and waits for ${owner}'s answer: squad queues any dispatch to it and sends it after the answer (read it with ${sq} herdr agent read ${seat} --source visible)`;
     case 'stalled': return `it has an open task and has not worked for ${stallMinutes} min: read its pane, then re-send or re-dispatch`;
     default: return '';
   }

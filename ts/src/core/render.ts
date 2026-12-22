@@ -45,7 +45,3 @@ export function renderPairs(conf: Conf, teamDir: string, sq: string): [string, s
   for (const s of ['switch', 'add', 'commit', 'merge', 'rebase', 'restore', 'stash']) pairs.push([`git ${s} `, `${sq} git ${s} `]);
   return pairs;
 }
-
-// the squad commands in a line that squad types to a seat, by the program's path (bash types a bare `squad`)
-export const ownCommands = (text: string, sq: string): string =>
-  text.replace(/(?<![\w./-]|\bthe )squad (?=(?:done|heavy|dispatch|queue|merge|consult|notify|decisions|report|wait-owner|seen|candidate|plan|timed|nightly)\b)/g, () => `${sq} `);

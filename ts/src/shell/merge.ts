@@ -15,6 +15,7 @@ import { mutex } from './mutex.ts';
 import { procId, procRuns } from './proc.ts';
 import { leadKeep } from './queue.ts';
 import type { Team } from './seat.ts';
+import { sq } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const isFile = (p: string): boolean => { try { return statSync(B(p)).isFile(); } catch { return false; } };
@@ -201,7 +202,7 @@ export function repairMerges(t: Team, repo: string): number {
       if (record !== undefined && kv(record, 'sha') !== i.sha) record = undefined;
       record ??= candidateLine(readLines(teamDir), i.cand, i.sha);
       if (contains && !again && record === undefined) { recordNotice(t, i.cand, i.id); continue; }
-      const r = repairIntent(i, conf.lead, contains, followed, record ?? '', tb);
+      const r = repairIntent(i, conf.lead, contains, followed, record ?? '', tb, sq());
       transactSync(teamDir, conf, (log) => {
         if (!openMergeIntents(log).some((o) => o.id === i.id)) return { ok: false, why: '', runs: false };
         if (mergedAfter(log, i)) return { ok: true, events: [mergedElsewhere(conf.lead, i)] };

@@ -344,14 +344,17 @@ the program at 219b49c. A throwaway team with real agents ran it for the first t
   - a failed nightly run could be told twice (by squad and by a watch); a waiter that Node could not start (ENOMEM) left its task queued
     for ever; a consult that broke had no `CONSULT_FAILED` line; Ctrl-C reached herdr twice; `squad herdr ... | head` gave exit 141;
     a signal to `up` outside herdr left the attached session; `squad report` in the lead's role had no full path.
-- A line that squad types to a seat ("send it again: squad dispatch ...") names the program's full path; before, a team of squad-ts was told to run
-  a bare `squad`, which is bash's program and refuses that team. An agent without a name (herdr 0.9.5 leaves the key out) is adopted again. The
-  tests run in an empty home folder with no herdr, team or settings variable of the person who runs them, so none can reach a real herdr. New tests:
-  the socket of every herdr call of `dispatch`, `notify` and the watch's lead lines, and nine `up` cases (resumes, a failed resume, `--fresh <seat>`,
-  a pane in use, a name taken, a Gemini seat).
+- A command in a line that squad writes to a seat ("send it again: ... dispatch ...") names the program's full path, quoted when it has to be;
+  before, a team of squad-ts was told to run a bare `squad`, which is bash's program and refuses that team. The words of the lead or the owner
+  in a dispatch, a rule or feedback are typed as they are. An agent without a name (herdr 0.9.5 leaves the key out) is adopted again.
+  `squad git` refuses `rebase --exec` and `stash clear`. The tests run in an empty home folder with no herdr, team or settings variable of the
+  person who runs them, so none can reach a real herdr. New tests: the socket of every herdr call of `dispatch`, `notify` and the watch's lead
+  lines, and nine `up` cases (resumes, a failed resume, `--fresh <seat>`, a pane in use, a name taken, a Gemini seat).
 - Known limits of the audit: what a command prints (its refusals and hints) still names `squad`, not the program's path. A dev or tester seat added
   to a running team is not in the lead's and the observer's folder list until they start again. A resumed Claude seat keeps the role text
   that its conversation started with (Claude Code records it, see `--system-prompt-snapshot`): `squad up --fresh <seat>` gives it the new text.
+  An interrupt sent only to `squad-ts up` (`kill -INT <pid>`) while a terminal is attached does nothing: Ctrl-C there reaches herdr itself;
+  `kill <pid>` works. When a dialog ends in the same moment in which the next one starts, the owner can be told of the new one twice.
 - The trial so far: 7 real seats (5 Claude, 2 Codex) started in 33 s; `down` left no process; the second `up` briefed the lead, which wrote the
   specification, the decisions and the briefs; the planner and its critic wrote the plan, and `plan --check` accepts it. The steps after the
   owner's approval (contract, build, review, candidate, merge, restart) are not proven yet.

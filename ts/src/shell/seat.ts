@@ -8,7 +8,6 @@ import type { Conf } from '../core/conf.ts';
 import { hasMenu, inputLine, lookReady, OWNER_WAIT_SCREEN, ownerWaitOpen, screenLook, seatMayType, seatNow, seatState, waitEnd, type LocalClock, type SeatFiles } from '../core/seat.ts';
 import { agentList, herdr, paneText } from './herdr.ts';
 import { readLines } from './ledger.ts';
-import { typed } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const readOr = (p: string): string | undefined => { try { return readFileSync(B(p)).toString('latin1'); } catch { return undefined; } };
@@ -105,14 +104,14 @@ export function seatMayTypeIO(t: Team, purpose: string, seat: string, agents?: s
 // a command or a message; a task goes only through seatSendTask, with its permit
 export function seatSend(t: Team, purpose: 'command' | 'message', seat: string, text: string, extra: readonly string[] = []): 0 | 1 | 2 {
   if (!seatMayTypeIO(t, purpose, seat)) return 2;
-  return herdr(t.teamDir, ['agent', 'prompt', seat, typed(text), ...extra]).ok ? 0 : 1;
+  return herdr(t.teamDir, ['agent', 'prompt', seat, text, ...extra]).ok ? 0 : 1;
 }
 // The task prompt of a dispatch: typed only with the Permit of its DISPATCH line (architecture point 4); permit() writes
 // that line in the lock and returns the permit, or false when the move is refused
 export function seatSendTask(t: Team, seat: string, text: string, permit: () => Permit | false): 0 | 1 | 2 | 3 {
   if (!seatMayTypeIO(t, 'task', seat)) return 2;
   if (permit() === false) return 3;
-  return herdr(t.teamDir, ['agent', 'prompt', seat, typed(text)]).ok ? 0 : 1;
+  return herdr(t.teamDir, ['agent', 'prompt', seat, text]).ok ? 0 : 1;
 }
 export function seatPress(t: Team, purpose: string, seat: string, key: string): 0 | 1 | 2 {
   if (!seatMayTypeIO(t, purpose, seat)) return 2;

@@ -16,6 +16,7 @@ import { leadLine } from './queue.ts';
 import { nowS, SEAT_NOW, seatSend, type Team } from './seat.ts';
 import { usageClaude, usageCodex } from './usage.ts';
 import { put } from './watch.ts';
+import { sq } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const readOr = (p: string): string | undefined => { try { return readFileSync(B(p)).toString('latin1'); } catch { return undefined; } };
@@ -72,7 +73,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
     if (!tasks.includes(culprit)) return yield* die(`${culprit} is not a task of ${task} (its tasks: ${tasks.map((x) => `${x} `).join('')}).`);
     let h = failedLogs(t, task);
     h = /,\//.test(h) ? `; the logs of the failed steps: ${h.replaceAll(',/', ', /')}` : h !== '' ? `; the log of the failed step: ${h}` : '';
-    hint = ` The tester names ${culprit}${h}. The next candidate without it: squad candidate CANDIDATE-${candidateNext(t, repo)} --from ${task} --without ${culprit}.`;
+    hint = ` The tester names ${culprit}${h}. The next candidate without it: ${sq()} candidate CANDIDATE-${candidateNext(t, repo)} --from ${task} --without ${culprit}.`;
   }
   let report = '';
   if (role === 'dev') report = `${teamDir}/reports/${task}-dev.md`;

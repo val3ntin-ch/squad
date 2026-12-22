@@ -44,10 +44,10 @@ wt_changes() { # <worktree>: its staged, unstaged and untracked changes; a statu
 # dir a worktree points to), so switch/add/commit/merge fail inside it. This
 # command, allowed by one Codex rule, runs only those writes, only inside a
 # squad team; it pushes only the integration branch and never forces or deletes.
-git_forbids() { # <subcommand> <args...>: true when an option forces, deletes or renames, also joined (-Df) or cut (--forc)
+git_forbids() { # <subcommand> <args...>: true when an option forces, deletes, renames or runs a command, also joined (-Df) or cut (--forc)
   local sub=$1 a c skip=0 vals="" bad=f; shift
   case "$sub" in   # vals: the letters that take a value (the rest of the word, or the next word)
-    commit) vals=mFcCtuS ;; merge) vals=mFsXS ;; rebase) vals=sXxCS ;; stash) vals=m ;; restore) vals=sU ;;
+    commit) vals=mFcCtuS ;; merge) vals=mFsXS ;; rebase) vals=sXxCS bad=fx ;; stash) vals=m ;; restore) vals=sU ;;
     switch) vals=c bad=fC ;; branch) vals=u bad=fdDmMC ;;
   esac
   for a in "$@"; do
@@ -56,6 +56,7 @@ git_forbids() { # <subcommand> <args...>: true when an option forces, deletes or
       --) case "$sub" in switch|branch) ;; *) return 1 ;; esac ;;   # these two take no paths: a -- there can be an option's value
       --message|--sort) skip=1 ;;
       --fo|--for|--forc|--force*) return 0 ;;
+      --ex*) [ "$sub" != rebase ] || return 0 ;;   # --exec runs any command
       --di*) [ "$sub" != switch ] || return 0 ;;   # --discard-changes is switch's -f
       --d|--de*|--mo*) [ "$sub" != branch ] || return 0 ;;
       --*) ;;
@@ -88,7 +89,8 @@ cmd_git() {
     branch) ! git_forbids "$@" || die "squad git branch: deleting, renaming or forcing branches is not allowed." ;;
     *) die "squad git: '${1:-}' is not allowed. Allowed: switch add commit merge rebase restore stash branch push. Read-only git (status, diff, log, show) runs as plain git." ;;
   esac
-  ! git_forbids "$@" || die "squad git: forcing is not allowed."
+  [ "$1 ${2:-}" != "stash clear" ] || die "squad git: stash clear is not allowed: every worktree of the repository shares the stash."
+  ! git_forbids "$@" || die "squad git: forcing is not allowed, nor a command run by rebase (--exec)."
   exec git "$@"
 }
 

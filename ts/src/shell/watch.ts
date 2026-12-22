@@ -7,6 +7,7 @@ import type { Team } from './seat.ts';
 import { readLines, transactSync } from './ledger.ts';
 import { procRuns } from './proc.ts';
 import { leadKeep, tellLead } from './queue.ts';
+import { sq } from './self.ts';
 
 const bytes = (s: string): Buffer => Buffer.from(s, 'latin1');
 const TICK_LOCK_MS = 5_000; // bash: SQUAD_MUTEX_TRIES 25 x 0.2 s; a lock that stays ends this look, not the watch
@@ -19,7 +20,7 @@ export function intentsTick(t: Team): void {
     try {
       accessSync(bytes(`${t.teamDir}/events.log`), constants.W_OK);
       // as bash: an intent that another watch ended meanwhile ends this look too
-      if (!transactSync(t.teamDir, t.conf, (log) => intentEnd(log, t.conf.lead, i), () => leadKeep(t, intentLostText(i)), TICK_LOCK_MS).ok) return;
+      if (!transactSync(t.teamDir, t.conf, (log) => intentEnd(log, t.conf.lead, i), () => leadKeep(t, intentLostText(i, sq())), TICK_LOCK_MS).ok) return;
     } catch { return; } // the log cannot be written, or the lock stays: the next look goes on
   }
 }
@@ -103,7 +104,7 @@ function noticesTick1(t: Team, d: string): void {
       }
     } else if (now - sent >= redeliver * 60) {
       if (existsSync(bytes(owner)) && numIn(owner) >= NOTICE_RESENDS) { /* the owner knows: no line for ever */ }
-      else if (tellLead(t, noticeAgainText(line, task, hm(at)))) {
+      else if (tellLead(t, noticeAgainText(line, task, hm(at), sq()))) {
         put(`${d}/.sent-${b}`, String(now));
         if (existsSync(bytes(owner))) put(owner, String(numIn(owner) + 1));
       }

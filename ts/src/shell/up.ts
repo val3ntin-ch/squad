@@ -6,7 +6,8 @@ import { Die } from './die.ts';
 import { herdr } from './herdr.ts';
 import { renderTeamFiles } from './render.ts';
 import type { Team } from './seat.ts';
-import { paths, selfPath, startSeat, type Paths } from './start.ts';
+import { paths, startSeat, type Paths } from './start.ts';
+import { selfPath } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const json = (s: string): unknown => { try { return JSON.parse(s.split('\n').find((l) => l.trim() !== '') ?? ''); } catch { return undefined; } };

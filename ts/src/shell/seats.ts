@@ -16,6 +16,7 @@ import { paths, startSeat } from './start.ts';
 import { seatLogEvent, upRuns } from './look.ts';
 import { endWait, nowS, ownerWaitOpenIO, SEAT_NOW, seatMayTypeIO, seatSend, waitForState, waitReady, type Team } from './seat.ts';
 import { alive, hm, numIn, put } from './watch.ts';
+import { sq } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1').replace(/\n+$/, ''); } catch { return undefined; } };
@@ -155,7 +156,7 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
 
 // restart_note: what a lead that came back in its conversation checks first
 export const restartNote = (teamDir: string, wtRoot: string): string =>
-  `squad restarted the team at ${hm(nowS())}; your conversation is resumed. Before you go on, check what the stop left behind: squad heavy --status (the lock and the queue), uncommitted work in each worktree under ${wtRoot}, and ${teamDir}/events.log since the stop. Then continue from the files.`;
+  `squad restarted the team at ${hm(nowS())}; your conversation is resumed. Before you go on, check what the stop left behind: ${sq()} heavy --status (the lock and the queue), uncommitted work in each worktree under ${wtRoot}, and ${teamDir}/events.log since the stop. Then continue from the files.`;
 
 export function seatsTick(t: Team, repo: string, agents: string, self: readonly string[]): void {
   const mk = `${t.teamDir}/observer/.watchdog`;

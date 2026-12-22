@@ -11,6 +11,7 @@ import { transactSync } from './ledger.ts';
 import { sleep, type Team } from './seat.ts';
 import { put } from './watch.ts';
 import { allToOs, toOs, envL, utf8 } from './bytes.ts';
+import { selfPath } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1'); } catch { return undefined; } };
@@ -21,7 +22,6 @@ const logEvent = (t: Team, seat: string, task: string, event: string, detail: st
 };
 
 // the program that runs the hooks: this squad-ts, quoted as a shell word each
-export const selfPath = (self: readonly string[]): string => self.join(' ');
 export const selfCmd = (self: readonly string[]): string => self.map((w) => `'${w.replace(/'/g, "'\\''")}'`).join(' '); // bash writes them unescaped: ticket 051
 
 export interface Paths { readonly repo: string; readonly teamDir: string; readonly wtRoot: string; readonly gitCommon: string }

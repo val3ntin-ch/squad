@@ -19,6 +19,7 @@ import { entries, queueLockHeld, queuePending, seatBusy } from './busy.ts';
 import { dispatchQueue, eventsCount, leadLine, refused, withdrawnWhy } from './queue.ts';
 import { SEAT_NOW, seatMayTypeIO, seatNowIO, seatSend, seatSendTask, sleep, stateNow, waitForState, waitReady, waitStarted, type Team } from './seat.ts';
 import { seatState } from '../core/seat.ts';
+import { sq } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const say = (s: string): void => { process.stdout.write(B(`${s}\n`)); };
@@ -217,7 +218,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
         const r = spawnSync(toOs(self[0]!), [...allToOs(self.slice(1)), ...allToOs(['dispatch', tester, task, '--contract'])], { stdio: 'ignore', env: { ...process.env, SQUAD_DISPATCH_SINCE: String(since), SQUAD_DISPATCH_QUEUED: '0', SQUAD_CONTRACT_DEFERRED: '0' } });
         if (r.status !== 0 && withdrawnWhy(t, task, since, tester, 1) === '') {
           say(`squad dispatch: the contract for ${task} could not be sent to ${tester}; send it: squad dispatch ${tester} ${task} --contract`);
-          leadLine(t, `[squad] the contract for ${task} was not sent to ${tester}: send it again (squad dispatch ${tester} ${task} --contract).`);
+          leadLine(t, `[squad] the contract for ${task} was not sent to ${tester}: send it again (${sq()} dispatch ${tester} ${task} --contract).`);
         }
       }
     }

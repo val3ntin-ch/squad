@@ -14,6 +14,7 @@ import { logEvent, readLines, transact } from './ledger.ts';
 import { procRuns } from './proc.ts';
 import { entries, queueLockHeld, queuePending, seatBusy } from './busy.ts';
 import { SEAT_NOW, nowS, seatMayTypeIO, seatSend, sleep, type Team } from './seat.ts';
+import { sq } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const env = (k: string, d: string): string => process.env[k] || d; // bash's ${VAR:-default}: empty is unset
@@ -123,7 +124,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   for (let k = 0; k < 50 && (own = entries(pend).filter(isMine).at(-1)) === undefined; k++) sleep(0.2);
   if (own === undefined) { // the call died or could not write it: the accepted dispatch is lost, and said so
     log('DISPATCH_LOST', 'its request file was never written: not sent');
-    leadLine(t, `[squad] ${task} was queued for ${seat}, but its request file was never written, so it was not sent. When it is still needed, send it again: squad dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`);
+    leadLine(t, `[squad] ${task} was queued for ${seat}, but its request file was never written, so it was not sent. When it is still needed, send it again: ${sq()} dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`);
     return 1;
   }
   let mine = `${pend}/${own}`;
@@ -161,7 +162,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     try { statSync(B(t.teamDir)); } catch { end(0); } // the team is gone: nothing to send to
     if (!place()) { // without its place it would wait for itself, and every later waiter behind it
       log('DISPATCH_LOST', 'its place in the queue was removed or renamed: not sent');
-      leadLine(t, `[squad] ${task} waits no longer for ${seat}: its file in the queue was removed or renamed, so it was not sent. When it is still needed, send it again: squad dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`);
+      leadLine(t, `[squad] ${task} waits no longer for ${seat}: its file in the queue was removed or renamed, so it was not sent. When it is still needed, send it again: ${sq()} dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`);
       end(0);
     }
     let why = withdrawn();

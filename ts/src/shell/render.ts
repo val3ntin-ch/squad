@@ -3,8 +3,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { ownerFilter, renderPairs, subst } from '../core/render.ts';
 import type { Team } from './seat.ts';
-import { squadHome } from './self.ts';
-import { selfPath } from './start.ts';
+import { selfPath, squadHome } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 

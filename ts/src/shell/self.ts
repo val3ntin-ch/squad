@@ -1,7 +1,6 @@
 // Where this program is, as squad gives it away in files, hooks and typed lines.
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { ownCommands } from '../core/render.ts';
 
 // the program's path as squad gives it away: links followed, as bash follows them, to <home>/ts/dist/squad-ts.mjs; in a
 // release (<share>/<tag>/.tag, ticket 040) it is <share>/current/..., which stays when a new release is installed
@@ -12,5 +11,7 @@ export const selfScript = (): string => {
 };
 // the release's own folder (bash's SQUAD_HOME)
 export const squadHome = (): string => resolve(dirname(selfScript()), '../..');
-// a line typed to a seat: each squad command in it names this program (bash's squad refuses a team of squad-ts)
-export const typed = (text: string): string => ownCommands(text, `${Buffer.from(process.execPath, 'utf8').toString('latin1')} ${selfScript()}`);
+// the program as a command that an agent or a pane's shell runs; a word is quoted only when it needs it
+export const selfPath = (self: readonly string[]): string => self.map((w) => (/[\t\n !-*;<>?[-^`{-~]/.test(w) ? `'${w.replace(/'/g, "'\\''")}'` : w)).join(' ');
+// the same, for a command in a line that squad writes to a seat: a bare `squad` can be bash's, which refuses this team
+export const sq = (): string => selfPath([Buffer.from(process.execPath, 'utf8').toString('latin1'), selfScript()]);

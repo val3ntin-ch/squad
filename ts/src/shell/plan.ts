@@ -11,7 +11,7 @@ import { allToOs, toOs, envL } from './bytes.ts';
 import { Die } from './die.ts';
 import { transactSync } from './ledger.ts';
 import { leadLine } from './queue.ts';
-import { squadHome } from './self.ts';
+import { sq, squadHome } from './self.ts';
 import { SEAT_NOW, seatMayTypeIO, seatSend, type Team } from './seat.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -205,7 +205,7 @@ export const plan = (t: Team, repo: string, args: readonly string[], self: reado
   else if (cur !== undefined) say(`the plan exists: ${rel(p)} (the planner goes on with it; an edit voids an approval)`);
   else writeFileSync(B(p), B(draft()));
   log(t, planner, feature || '-', 'PLAN_START', goal);
-  if (seatSend(t, 'message', planner, `[squad] Plan this: ${goal}. Write ${p} by your role file (${roleFile('planner')}): official sources, proofs in ${teamDir}/plan/proofs/, then 'squad plan --critique${feature ? ` ${feature}` : ''}' and 'squad plan --check${feature ? ` ${feature}` : ''}'.`) !== 0) {
+  if (seatSend(t, 'message', planner, `[squad] Plan this: ${goal}. Write ${p} by your role file (${roleFile('planner')}): official sources, proofs in ${teamDir}/plan/proofs/, then '${sq()} plan --critique${feature ? ` ${feature}` : ''}' and '${sq()} plan --check${feature ? ` ${feature}` : ''}'.`) !== 0) {
     return yield* fail("the planner seat did not take the prompt: is the team up? ('squad up')");
   }
   say(`the planner works on ${rel(p)}; it tells the lead when it passes the check. Then: squad plan --approve${feature ? ` ${feature}` : ''}`);

@@ -404,7 +404,7 @@ Idle agents cost nothing. For a one-file change, use one agent; a team pays off 
 
 ## First run of a project
 
-Claude asks once whether to trust a new repository. `squad up` starts one seat, holds the others while the dialog is open, and names the pane. Answer it, then run `squad up` again; it starts the rest. After that the project starts with no dialogs: squad gives every seat write access to `.team/` and the repository's `.git`, and gives the lead and the observer access to the worktrees of the devs and the tester.
+Claude asks once whether to trust a new repository. `squad up` starts one seat, holds the others while the dialog is open, and names the pane. Answer it, then run `squad up` again; it starts the rest. After that the project starts with no dialogs: squad gives every seat write access to `.team/` and the repository's `.git`, and gives the lead and the observer access to the worktrees of the devs and the tester. A dev or tester that you add to a running team is not in their list yet: end the lead and the observer in their panes, then run `squad up` again (they resume).
 
 ## Troubleshooting
 

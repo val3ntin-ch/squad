@@ -120,7 +120,7 @@ squad keeps each of these lines until you act on its task: a dispatch of the tas
 squad seen <ID>
 ```
 
-Only you set the team's wait for the human and run `squad seen`; squad refuses both from another seat. squad never answers a seat's question or permission prompt; it tells the human. For a seat that is gone or that runs without its squad options it tells the human to run `squad up`; with `seat_restart on` in `team.conf` it starts that seat again itself.
+Only you set the team's wait for the human and run `squad seen <ID>`; squad refuses both from another seat. squad never answers a seat's question or permission prompt; it tells the human. For a seat that is gone or that runs without its squad options it tells the human to run `squad up`; with `seat_restart on` in `team.conf` it starts that seat again itself.
 
 **When the team can only wait for the human** (an answer, an access or an approval that nothing else replaces, and no other task can go on), say so with one command:
 
@@ -129,7 +129,7 @@ squad wait-owner "<what you need from the human, in one sentence>"
 squad wait-owner --done        # the answer is there (a new dispatch ends the wait too)
 ```
 
-squad tells the human at once and reminds them until the wait ends; the stall alarm is silent meanwhile. Never use it while other work can go on. A dev's `BLOCKED` that only the human can resolve is such a wait: run `squad wait-owner` with the dev's question.
+squad tells the human at once and reminds them until the wait ends; the stall alarm is silent meanwhile. Never use it while other work can go on. A dev's `BLOCKED` that only the human can resolve is such a wait: run `squad wait-owner "<the dev's question>"`.
 
 **Dispatch** every hand-out with one command. It clears the seat, waits until it is idle, sends the task line, checks that the seat started, and writes the event:
 

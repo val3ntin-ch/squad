@@ -5,7 +5,11 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ownCommands } from '../src/core/render.ts';
+import { troubleHint } from '../src/core/look.ts';
+import { repairIntent } from '../src/core/merge.ts';
+import { intentLostText, noticeAgainText } from '../src/core/watch.ts';
+import { lostText } from '../src/core/watch-a.ts';
+import { selfPath } from '../src/shell/self.ts';
 import { teamRepo } from './bashlib.ts';
 import { sh as mustRun, team as mergeTeam, tsTeam } from './mergeteam.ts';
 
@@ -310,13 +314,30 @@ test('up outside herdr: a signal ends the attached session too', () => {
   });
 });
 
-test('the squad commands in a line typed to a seat name the program; other text stays', () => {
-  const p = (text: string): string => ownCommands(text, 'NODE $& PROG');
-  assert.equal(p('send it: squad dispatch dev-a T-1. (No action: squad seen T-1)'), 'send it: NODE $& PROG dispatch dev-a T-1. (No action: NODE $& PROG seen T-1)');
-  for (const same of ['squad: T-1 waits', '/x/bin/squad dispatch dev-a T-1', 'my-squad plan F-1', 'the squad plan is approved', 'run squad up', 'squad planning', '[squad] done']) assert.equal(p(same), same);
+const BARE = /squad (done|heavy|dispatch|queue|merge|consult|notify|decisions|wait-owner|seen|candidate|plan|timed|nightly|herdr|state|up)\b/;
+test('a command in a line that squad writes to a seat names the program', () => {
+  const intent = { task: 'T-1', seat: 'dev-a', cand: 'CANDIDATE-1', sha: 'a'.repeat(40), id: '1' };
+  const lines = [
+    intentLostText(intent as unknown as Parameters<typeof intentLostText>[0], 'PROG'), noticeAgainText('x', 'T-1', '10:00', 'PROG'), lostText('dev-a', 'T-1', 1, 'PROG'),
+    troubleHint('dead', 'dev-a', 'the owner', 15, 'PROG'), troubleHint('blocked', 'dev-a', 'the owner', 15, 'PROG'),
+    repairIntent(intent as unknown as Parameters<typeof repairIntent>[0], 'lead', false, false, '', 'main', 'PROG').lead,
+  ];
+  for (const l of lines) { assert.match(l, /PROG [a-z]/, l); assert.doesNotMatch(l, BARE, l); }
+  const dir = join(import.meta.dirname, '../src/shell');
+  for (const f of readdirSync(dir)) for (const l of read(join(dir, f)).split('\n')) {
+    if (/\b(tellLead|leadLine|leadKeep|seatSend)\(/.test(l)) assert.doesNotMatch(l, BARE, `${f}: ${l}`);
+    if (/(intentLostText|noticeAgainText|lostText|repairIntent)\(/.test(l) && !l.startsWith('import')) assert.match(l, /sq\(\)/, `${f}: ${l}`);
+  }
 });
 
-test("dispatch, the watch and notify: each herdr call goes to the team's own herdr, and a typed command names this program", () => {
+test('the program as a command: a word is quoted only when it needs it', () => {
+  assert.equal(selfPath(['/usr/bin/node', '/r/ts/dist/squad-ts.mjs']), '/usr/bin/node /r/ts/dist/squad-ts.mjs');
+  for (const w of ["/tmp/a copy/x.mjs", "/tmp/it's/x.mjs", '/tmp/$HOME/`x`;(y)', '/tmp/~x&*?[!|<>"#\\']) {
+    assert.equal(spawnSync('sh', ['-c', `printf '%s\\n' ${selfPath(['a', w])}`], { encoding: 'utf8' }).stdout, `a\n${w}\n`);
+  }
+});
+
+test("dispatch, the watch and notify: each herdr call goes to the team's own herdr; the lead's own words are typed as they are", () => {
   const agents = JSON.stringify({ result: { agents: ['lead', 'dev-a', 'tester'].map((name, i) => ({ name, agent_status: 'idle', pane_id: `w1:p${i + 1}`, workspace_id: 'w1' })) } });
   const herdr = `#!/bin/sh\nprintf '%s\\037%s\\036' "\${HERDR_SOCKET_PATH:-none}" "$*" >>"$LOG"\ncase "$1 $2" in "agent list") echo '${agents}' ;; "agent read") printf 'Claude Code\\n❯ \\n' ;; *) echo '{}' ;; esac\n`;
   const open = '2026-12-01 10:00:00 lead T-2 DISPATCH dev-a\n2026-12-01 10:01:00 dev-a T-2 DONE x\n';
@@ -325,6 +346,8 @@ test("dispatch, the watch and notify: each herdr call goes to the team's own her
     writeFileSync(join(repo, '.team/herdr.sock'), `${sock}\n`);
     mkdirSync(join(repo, '.team/tasks'));
     writeFileSync(join(repo, '.team/tasks/T-1.md'), '# T-1\n');
+    mkdirSync(join(repo, '.team/reports'));
+    writeFileSync(join(repo, '.team/reports/T-1-contract.md'), '# T-1\n');
     const calls = (args: string[]): string[] => {
       rmSync(log, { force: true });
       run(args, { LOG: log, HERDR_SOCKET_PATH: '/nonexistent/other.sock', SQUAD_DISPATCH_WAIT: '1' });
@@ -334,10 +357,10 @@ test("dispatch, the watch and notify: each herdr call goes to the team's own her
       return l.map((x) => x[1]!);
     };
     calls(['notify', 'AGENTS.md', 'a rule']);
-    calls(['dispatch', 'dev-a', 'T-1']);
+    const text = 'Run squad heavy dev-a T-1 -- npm test, then fix the heading "squad report page"';
+    assert.ok(calls(['dispatch', 'dev-a', 'T-1', text]).some((a) => a.startsWith('agent prompt dev-a ') && a.includes(text)));
     mkdirSync(join(repo, '.team/observer/.lead-lines'), { recursive: true });
-    writeFileSync(join(repo, '.team/observer/.lead-lines/1'), '[squad] send it again: squad dispatch dev-a T-1.\n');
-    const typed = calls(['_tick', 'lead-lines']).find((a) => a.startsWith('agent prompt lead '));
-    assert.ok(typed?.includes(`send it again: ${process.execPath} ${realpathSync(TS)} dispatch dev-a T-1.`), typed);
+    writeFileSync(join(repo, '.team/observer/.lead-lines/1'), 'a line that waits\n');
+    assert.ok(calls(['_tick', 'lead-lines']).includes('agent prompt lead a line that waits'));
   });
 });
