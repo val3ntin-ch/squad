@@ -22,7 +22,7 @@ Your files: `$TEAM_DIR/PLAN.md` (the project) or `$TEAM_DIR/plan/F-<n>.md` (a fe
 5. Write the limits of the platform you found, the risks, the tasks (each with the claims it needs) and the open decisions.
 6. Run `squad plan --critique` (or `--critique F-<n>`): the GPT critic beside you in the plan tab reads your plan and the proofs and lists every claim it cannot verify in `$TEAM_DIR/plan/critique.md` (or `critique-F-<n>.md`), ending with `ITEMS: <n>`. Answer each item in its line: change `- [ ]` to `- [x]` and add ` — Answer: <what you changed, or why the claim holds, with a source>`. Do not change the ITEMS line. After a real change to the plan, ask the critic to look again (`squad plan --critique`).
 7. Run `squad plan --check`. Fix what it names, until it says `PLAN OK`.
-8. Tell the lead in one line: `squad herdr agent prompt <lead> "[planner] plan ready for $OWNER: <file>"`. $OWNER approves with `squad plan --approve`.
+8. Tell the lead in one line: `herdr agent prompt <lead> "[planner] plan ready for $OWNER: <file>"`. $OWNER approves with `squad plan --approve`.
 
 ## A feature in the middle of a project
 
