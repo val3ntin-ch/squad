@@ -974,15 +974,16 @@ wt_changes() { # <worktree>: its staged, unstaged and untracked changes; a statu
 # command, allowed by one Codex rule, runs only those writes, only inside a
 # squad team; it pushes only the integration branch and never forces or deletes.
 git_forbids() { # <subcommand> <args...>: true when an option forces, deletes, renames or runs a command, also joined (-Df) or cut (--forc)
-  local sub=$1 a c skip=0 vals="" bad=f; shift
+  local sub=$1 a c skip=0 vals="" bad=f prev="" last; shift
   case "$sub" in   # vals: the letters that take a value (the rest of the word, or the next word)
     commit) vals=mFcCtuS ;; merge) vals=mFsXS ;; rebase) vals=sXxCS bad=fx ;; stash) vals=m ;; restore) vals=sU ;;
     switch) vals=c bad=fC ;; branch) vals=u bad=fdDmMC ;;
   esac
   for a in "$@"; do
-    [ "$skip" = 0 ] || { skip=0; continue; }
+    last=$prev; prev=$a
+    [ "$skip" = 0 ] || { skip=0; prev=""; continue; }
     case "$a" in
-      --) case "$sub" in switch|branch) ;; *) return 1 ;; esac ;;   # these two take no paths: a -- there can be an option's value
+      --) case "$last" in --*=*) return 1 ;; --?*) ;; *) return 1 ;; esac ;;   # after a long option it can be that option's value
       --message|--sort) skip=1 ;;
       --fo|--for|--forc|--force*) return 0 ;;
       --ex*) [ "$sub" != rebase ] || return 0 ;;   # --exec runs any command
