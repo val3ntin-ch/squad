@@ -93,10 +93,11 @@ function move(t, to) { st[t] = to; if (E != "DISPATCH") by[t] = "" }
 function step(t, r,   cur, k, rs, j, x, nf, from, to, q, first) {
   cur = (t in st) ? st[t] : "new"
   if (!(E in known)) return "unknown"
-  # a dispatch that never ran leaves the task as it was; a failed copy from the queue leaves the dispatch that runs
+  # a dispatch that never ran leaves the task as it was; a copy that ended in the queue leaves the dispatch that runs
+  # (an older squad wrote DISPATCH_FAILED for that too, with no contract=)
   if (E == "DISPATCH_QUEUED") qd[t, S] = 1
   else if (E == "DISPATCH") { qd[t, S] = 0; if (r == "dev") { was[t] = cur; by[t] = S } }
-  else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_LOST") && qd[t, S]) qd[t, S] = 0
+  else if (qd[t, S] && (E == "DISPATCH_LOST" || (E == "DISPATCH_FAILED" && ckind("") == ""))) qd[t, S] = 0
   else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && by[t] == S) { st[t] = was[t]; by[t] = "" }
   for (q = 1; q <= 2; q++) { k = (q == 1 ? r : "*") ":" E; if (!(k in rows)) continue
     nf = split(rows[k], rs, " ")
@@ -161,7 +162,7 @@ task_state() { # <task> [<seat> <line of events.log> <1: a contract>] -> one "ke
       h = arg("head"); if (S == l) lv = E " " h; if (index(revs, " " S " ")) rv[S] = E " head=" h " line=" NR }
     index(devs, " " S " ") {
       if (E == "DISPATCH") { w[S] = 1; q[S] = 0 } else if (E == "DISPATCH_QUEUED") q[S] = 1
-      else if (E == "DISPATCH_FAILED") { if (q[S]) q[S] = 0; else w[S] = 0 }
+      else if (E == "DISPATCH_FAILED") { if (!q[S] || ckind("") != "") w[S] = 0; q[S] = 0 }
       else if (E == "DISPATCH_NOT_STARTED") w[S] = 0
       else if (E == "DISPATCH_LOST") q[S] = 0
       else if (E == "DONE" || E == "BLOCKED") { w[S] = 0; q[S] = 0; if (S == rf) rf = "" }

@@ -4437,6 +4437,12 @@ wait54() { # <lines after the wait...>: owner-wait begins after the log's first 
   [ -e "$r54/.team/owner-wait" ]; local rc=$?; cat "$tmp/r54/keep" >"$L54"; rm -f "$r54/.team/owner-wait"; return $rc
 }
 check "054: a dispatch that was queued before the wait, and its own contract, do not end the wait for the owner" wait54 'dev-a T-9 DISPATCH round=1' 'dev-a T-9 CONTRACT_DEFERRED x' 'tester T-9 DISPATCH round=1 contract=1' 'tester T-8 DISPATCH round=1 contract=1' 'tester T-8 DISPATCH round=1'
+held54() { # <holder after the lines, or nothing> <lines>: who holds T-7
+  local h=$1; shift; cp "$L54" "$tmp/r54/l"; grep -v ' T-7 ' "$tmp/r54/l" >"$L54"; printf "$D54 dev-a T-7 %s\n" "$@" >>"$L54"
+  s54 state T-7; cp "$tmp/r54/l" "$L54"; grep -qxE "holders ?$h" "$tmp/r54/out"
+}
+check "054: a failed send frees its task, also when a second request of it ends in the queue" held54 '' 'DISPATCH round=1' 'DISPATCH_QUEUED busy' 'DISPATCH_FAILED could not send contract=0' 'DISPATCH_LOST still busy contract=0'
+check "054: a request that an older squad ended in the queue leaves the dispatch that runs" held54 dev-a 'DISPATCH round=1' 'DISPATCH_QUEUED busy' 'DISPATCH_FAILED still busy'
 own54() { # squad's own contract for T-5 is refused before its send
   echo "# T-5" >"$r54/.team/tasks/T-5.md"; cp "$r54/.team/team.conf" "$tmp/r54/conf"
   echo "case \"\$4\" in 'do T-'*) grep -v '^seat tester' '$tmp/r54/conf' >'$r54/.team/team.conf' ;; esac" >"$tmp/r54/on"
