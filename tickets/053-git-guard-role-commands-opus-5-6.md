@@ -10,7 +10,8 @@ their fixes to `main`, so that a team of bash's squad gets them. And every Opus 
 - In:
   - `squad git` refuses force, delete and rename also when the option is joined (`-qf`), cut (`branch --forc`), `--discard-changes` or `-C`. Before,
     each of these passed the guard. It also refuses `rebase --exec` (it runs any command, with no question to the owner in a Codex seat)
-    and `stash clear` (every worktree of the repository shares the stash).
+    `rebase --update-refs` (it moves other branches), `stash clear` (every worktree of the repository shares the stash) and `stash export` (it
+    can overwrite a branch).
   - The lead and the observer get each worktree of the devs and the tester by name (`--add-dir`), not the folder above them: Claude Code
     2.1.326 and later stops the seat with a trust dialog for that folder at every start.
   - The role files name `squad candidate`, `plan`, `timed`, `nightly`, `report` and `git push` by the program's full path, as the other commands.
@@ -38,5 +39,6 @@ and `report`, commands with no words after them in the role files, and a wrong s
 twice that a value (`rebase --strategy -- --exec ...`) hid the options after it. The guard no longer guesses which word is a value: in `add`,
 `rebase`, `switch` and `branch` every word with a `-` counts as an option. The cost: `branch --sort -key` and `add -- -f` are refused
 (`--sort=-key` and `./-f` work). 10,000 random commands
-run against git 2.56: none that the guard lets through forced, deleted, moved a branch or ran a command.
+run against git 2.56: none that the guard lets through forced, deleted, moved a branch or ran a command. A later run of the
+verifier found `stash export` and `rebase --update-refs`; both are refused. `rebase --trailer` stays: it changes only the commits being rebased.
 CodeRabbit: `squad notify` left a seat out of its "not told" list when herdr refused the message; the seat is named now.
