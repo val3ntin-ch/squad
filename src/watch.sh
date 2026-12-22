@@ -326,10 +326,10 @@ notices_tick() { # one watch at a time: two watches (the strip, and squad watch 
 # asked: the line at which this line's dispatch was asked for: its DISPATCH_QUEUED line when it waited in the queue
 ASKED_AWK='
 D ~ / / { asked = NR
-  qc = (index($0, "contract=1") > 0)   # the contract and the test of one task can both wait for the tester
+  qc = ckind(0)   # the contract and the test of one task can both wait for the tester
   if (E == "DISPATCH_QUEUED") { if (!((S, K, qc) in qat)) qat[S, K, qc] = NR }
   else if (E ~ /^DISPATCH(_FAILED|_LOST|_DROPPED)?$/) {
-    if (E != "DISPATCH" && !qc && !((S, K, qc) in qat)) qc = 1   # an older squad did not name the kind here
+    if (E != "DISPATCH" && !((S, K, qc) in qat)) qc = ckind(1)
     if ((S, K, qc) in qat) asked = qat[S, K, qc]; delete qat[S, K, qc] } }
 '
 notices_tick_1() {
