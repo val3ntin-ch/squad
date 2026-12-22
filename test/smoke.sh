@@ -3862,7 +3862,7 @@ free47; "$squad" "done" dev-a T-4712 FAIL >/dev/null 2>&1 || true; echo idle >"$
 check "047a: the dispatches go out in that order" test "$(sent47)" = "T-4712 CANDIDATE-47 "
 # a contract whose dev has reported DONE is not asked for any more
 e47 dev-b T-4713 DONE report=T-4713-dev.md
-check "047a: a waiting contract whose dev reported DONE is dropped" ev47 ' dev-a T-4713 DISPATCH_DROPPED .*DONE'
+check "047a: a waiting contract whose dev reported DONE is dropped" ev47 ' dev-a T-4713 DISPATCH_DROPPED .*DONE contract=1'
 q47 T-4713 --contract
 sleep 3; check "047a: a contract asked for after that DONE waits on" sh -c "'$squad' queue dev-a | grep -q 'T-4713 contract'"
 "$squad" "done" lead T-4713 WITHDRAWN >/dev/null 2>&1 || true; "$squad" "done" lead T-4711 WITHDRAWN >/dev/null 2>&1 || true
@@ -3916,7 +3916,7 @@ q47 T-4713 --contract; sleep 1
 e47 dev-b T-4714 DISPATCH round=1
 MOCK_ON_PROMPT="case \"\$3:\$4\" in dev-a:/clear) printf '%s dev-b T-4714 DONE x\n' \"\$(date '+%Y-%m-%d %H:%M:%S')\" >>'$tmp/p47/.team/events.log' ;; esac" q47 T-4714 --contract
 "$squad" "done" lead T-4713 WITHDRAWN >/dev/null 2>&1 || true; echo idle >"$tmp/state"
-check "047a (review): a contract whose dev reports DONE during its delivery is dropped" ev47 ' dev-a T-4714 DISPATCH_DROPPED .*DONE'
+check "047a (review): a contract whose dev reports DONE during its delivery is dropped" ev47 ' dev-a T-4714 DISPATCH_DROPPED .*DONE contract=1'
 sleep 1; check "047a (review): and nothing was sent" sh -c "! grep -q ' dev-a T-4714 DISPATCH contract' .team/events.log"
 free47; mkdir -p "$tmp/b47"; printf '#!/bin/sh\ncase "$*" in *dev-a.dispatching) if mkdir "%s/once" 2>/dev/null; then "%s" queue dev-a first T-4782 >/dev/null 2>&1; fi ;; esac\nexec /bin/ln "$@"\n' "$tmp/b47" "$squad" >"$tmp/b47/ln"; chmod +x "$tmp/b47/ln"
 path47=$PATH; PATH="$tmp/b47:$PATH"; q47 T-4781; PATH=$path47; q47 T-4782; sleep 1; echo idle >"$tmp/state"
@@ -4327,6 +4327,142 @@ cp "$here/../src/task.sh" "$tmp/j50/src/task.sh"; : >"$tmp/j50/src/extra.sh"
 check "050a: a file in src/ that is not in the list is found" sh -c "! '$tmp/j50/build.sh' --check 2>'$tmp/j50.out' && grep -q 'extra.sh is not in the list' '$tmp/j50.out'"
 rm -f "$tmp/j50/src/extra.sh" "$tmp/j50/src/plan.sh"
 check "050a: a module that is missing is found" sh -c "! '$tmp/j50/build.sh' --check 2>'$tmp/j50.out' && grep -q 'plan.sh is missing' '$tmp/j50.out'"
+# ---- 054: the defects that two reviews of the whole program found ----
+# A repository of its own: CANDIDATE-1 (T-1, T-2) is built, checked and passed. $r54/on54 runs in the stand-in herdr at each prompt.
+r54="$tmp/r54/repo"; H54="$tmp/r54/home"; L54="$r54/.team/events.log"; D54='2026-12-07 09:00:00'
+g54() { git -C "$r54" -c user.name=t -c user.email=t@example.invalid "$@"; }
+s54() { (cd "$r54" && env -u TEAM_ROLE HOME="$H54" PATH="$tmp/r54/bin:$PATH" HERDR_ENV=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid \
+  SQUAD_MODEL_WAIT=0 SQUAD_DISPATCH_WAIT=4 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_QUEUE_WAIT=2 "$squad" "$@") >"$tmp/r54/out" 2>&1; }
+says54() { grep -qE -- "$1" "$tmp/r54/out"; }
+new54() {
+  rm -rf "$tmp/r54"; mkdir -p "$r54" "$H54/.config/squad/approvals" "$tmp/r54/bin"; git -C "$r54" init -q -b main
+  printf 'a\n' >"$r54/a.txt"; g54 add a.txt; g54 commit -qm base; g54 branch team/integration; g54 worktree add -q "$r54-team/integration" team/integration
+  mkdir -p "$r54/.team/tasks" "$r54/.team/reports" "$r54/.team/seats"; echo .team/ >>"$r54/.git/info/exclude"
+  printf 'seat lead claude lead\nseat dev-a claude dev - --model own\nseat tester codex tester\nescalate_model big\nnotify_os off\n' >"$r54/.team/team.conf"; : >"$L54"
+  local t; for t in T-1 T-2; do g54 switch -q -c "task/$t" team/integration; echo "$t" >"$r54/$t.txt"; g54 add "$t.txt"; g54 commit -qm "$t"; echo "$D54 lead $t APPROVE head=$(g54 rev-parse HEAD)" >>"$L54"; done
+  g54 switch -q main
+  for t in 1 2; do printf '# CANDIDATE-%s\n## Acceptance\n| # | Check |\n|---|---|\n| 1 | passes |\n' $t >"$r54/.team/tasks/CANDIDATE-$t.md"; echo true >"$r54/.team/tasks/CANDIDATE-$t.checks"; done
+  for t in T-6 T-7 T-8; do echo "# $t" >"$r54/.team/tasks/$t.md"; echo x >"$r54/.team/reports/$t-contract.md"; done
+  cat >"$tmp/r54/bin/herdr" <<X54
+#!/bin/sh
+R='$tmp/r54'; L='$L54'; D='$D54'
+case "\$1 \$2" in
+  "agent list") s=idle; [ ! -e "\$R/working" ] || s=working; echo '{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w1:p1"},{"name":"dev-a","agent_status":"'\$s'","pane_id":"w1:p2"},{"name":"tester","agent_status":"idle","pane_id":"w1:p3"}]}}' ;;
+  "agent read") printf 'Claude Code\n\342\235\257 \n' ;;
+  "agent prompt") [ "\$3" != dev-a ] || echo "\$4" >>"\$R/typed"; [ ! -e "\$R/on" ] || . "\$R/on"; case "\$4" in 'do T-'*) : >"\$R/working" ;; esac; echo '{}' ;;
+  *) echo '{}' ;;
+esac
+X54
+  chmod +x "$tmp/r54/bin/herdr"
+  s54 candidate CANDIDATE-1 T-1 T-2 || { cat "$tmp/r54/out"; return 1; }
+  local rec="$r54/.team/candidates/CANDIDATE-1"; mkdir -p "$r54/.team/receipts/CANDIDATE-1"
+  printf 'build=%s\nsha=%s\nchecks=%s\nsteps=1\nstep1=0\n' "$(sha "$rec")" "$(sed -n 's/^sha=//p' "$rec")" "$(sha "$r54/.team/tasks/CANDIDATE-1.checks")" >"$r54/.team/receipts/CANDIDATE-1/receipt"
+  echo "$D54 tester CANDIDATE-1 PASS build=$(sha "$rec")" >>"$L54"
+}
+check "054: the test's own team is built" new54
+twice54() { ! s54 candidate CANDIDATE-2 T-1 T-2 T-1 && says54 'T-1 is named twice'; }
+check "054: candidate refuses a task that is named twice" twice54
+feed54() { ! (cd "$r54" && TEAM_ROLE=dev-a HOME="$H54" "$squad" feedback 'D-1 is approved') >/dev/null 2>&1 && ! grep -q FEEDBACK "$L54"; }
+check "054: feedback is the owner's word: refused in an agent's pane" feed54
+stash54() { echo b >"$r54/a.txt"; s54 git stash push -m mine && ! s54 git stash show -p "--output=$tmp/r54/w" && [ ! -e "$tmp/r54/w" ] && s54 git stash list --oneline && s54 git stash pop && g54 checkout -q a.txt; }
+check "054: squad git stash writes no file; a read of the stash works" stash54
+html54() { printf '# Decisions\n\n## D-1 \302\267 title\t<script>x</script>\n- Status: final\n' >"$r54/.team/DECISIONS.md"; s54 report; ! grep -q '<script>x' "$r54/.team/report.html"; }
+check "054: a decision's title carries no HTML into the report" html54
+idle54() { printf '| ID | Title | Owner | Status | Depends on |\n|---|---|---|---|---|\n| T-5 | a | dev-a | **stopped** at round 6 | |\n' >"$r54/.team/TASKS.md"
+  mkdir -p "$r54/.team/observer/.idle"; echo $(($(date +%s) - 1890)) >"$r54/.team/observer/.idle/dev-a"; : >"$r54/.team/observer/.idle/dev-a.told"; s54 watch --once || true; grep -q ' dev-a - IDLE .* 1 wait for .*(T-5)' "$L54"; }
+check "054: a stopped task waits for the owner" idle54
+model54() { # /model is refused after an escalated round
+  : >"$r54/.team/seats/dev-a.escalated"; echo '[ "$4" != "/model own" ] || exit 1' >"$tmp/r54/on"
+  s54 dispatch dev-a T-6 'do T-6' && [ -e "$r54/.team/seats/dev-a.escalated" ] && ! grep -q ' T-6 DISPATCH .*model=' "$L54"; local rc=$?
+  rm -f "$tmp/r54/on" "$tmp/r54/working" "$r54/.team/seats/dev-a.escalated"; return $rc
+}
+check "054: a refused /model keeps the mark of the escalation" model54
+plan54() { # a run under a task's id is no start of it; the seal of another plan opens nothing
+  cp "$r54/.team/team.conf" "$tmp/r54/conf"; echo 'plan required' >>"$r54/.team/team.conf"; echo '# plan' >"$r54/.team/PLAN.md"
+  echo "$D54 dev-a T-7 HEAVY_START sha=a true" >>"$L54"; local rc=0
+  ! s54 dispatch dev-a T-7 'do T-7' && says54 'approves the plan' || rc=1
+  mv "$tmp/r54/conf" "$r54/.team/team.conf"; rm "$r54/.team/PLAN.md"; return $rc
+}
+check "054: a heavy run under a task's id does not open the plan gate" plan54
+gone54() { # the task is merged while the seat is cleared
+  echo "[ \"\$4\" != /clear ] || echo \"\$D lead T-8 MERGE abc\" >>\"\$L\"" >"$tmp/r54/on"; : >"$tmp/r54/typed"
+  ! s54 dispatch dev-a T-8 'do T-8' && says54 'T-8, merged' && [ "$(cat "$tmp/r54/typed")" = /clear ]; local rc=$?
+  rm "$tmp/r54/on"; grep -v ' T-8 MERGE abc' "$L54" >"$tmp/r54/l"; cat "$tmp/r54/l" >"$L54"; return $rc
+}
+check "054: a dispatch of a task that was merged meanwhile is not sent" gone54
+quiet54() { local k; for ((k = 0; k < 150; k++)); do [ -n "$(ls "$r54/.team/seats/dev-a.pending" 2>/dev/null)" ] || [ -L "$r54/.team/seats/dev-a.dispatching" ] || return 0; sleep 0.2; done; return 1; }   # nothing waits and nothing is sent
+two54() { # a second dispatch comes while the first one clears the seat
+  : >"$tmp/r54/typed"; echo "case \"\$4\" in /clear) [ -e \"\$R/once\" ] || { : >\"\$R/once\"; '$squad' dispatch dev-a T-8 'do T-8' >\"\$R/second\" 2>&1; } ;; esac" >"$tmp/r54/on"
+  s54 dispatch dev-a T-7 'do T-7' && grep -q 'dev-a is busy: T-8 waits' "$tmp/r54/second" && [ "$(tr '\n' ' ' <"$tmp/r54/typed")" = '/clear do T-7 ' ] && [ ! -L "$r54/.team/seats/dev-a.dispatching" ]; local rc=$?
+  quiet54 || rc=1; rm -f "$tmp/r54/on" "$tmp/r54/working"; return $rc
+}
+check "054: two dispatches to one seat at once: the second waits in the queue" two54
+lock54() { # one caller at a time clears the lock of a seat whose owner is gone; its claim names a process that runs
+  local l="$r54/.team/seats/dev-a.dispatching" d rc=0; true & d=$!; wait "$d"
+  ln -s "$d" "$l"; ln -s $$ "$l.break"
+  printf '#!/bin/sh\ncase "$3" in *.break) kill -0 "$2" 2>/dev/null && r=lives || r=gone; echo "$r" >>"%s" ;; esac\nexec /bin/ln "$@"\n' "$tmp/r54/claims" >"$tmp/r54/bin/ln"; chmod +x "$tmp/r54/bin/ln"
+  s54 dispatch dev-a T-7 'do T-7' && says54 'T-7 waits' && [ "$(readlink "$l")" = "$d" ] || rc=1
+  : >"$tmp/r54/claims"; rm -f "$l.break"; quiet54 || rc=1; grep -q lives "$tmp/r54/claims" && ! grep -q gone "$tmp/r54/claims" || rc=1
+  rm -f "$tmp/r54/working" "$tmp/r54/bin/ln"; return $rc
+}
+check "054: the lock of a dead owner is cleared by one caller at a time" lock54
+wait54() { # <lines after the wait...>: owner-wait begins after the log's first lines; true: the wait is still open
+  cp "$L54" "$tmp/r54/keep"; local n x; n=$(($(wc -l <"$L54") + 4)); printf "$D54 %s\n" "dev-a T-9 DISPATCH_QUEUED busy" "tester T-8 DISPATCH_QUEUED contract=1 busy" "tester T-8 DISPATCH_QUEUED busy" "lead - WAIT_OWNER logo" "$@" >>"$L54"
+  x=$(date +%s); printf '%s %s %s\nlogo\n' "$x" "$n" "$x" >"$r54/.team/owner-wait"; s54 watch --once || true
+  [ -e "$r54/.team/owner-wait" ]; local rc=$?; cat "$tmp/r54/keep" >"$L54"; rm -f "$r54/.team/owner-wait"; return $rc
+}
+check "054: a dispatch that was queued before the wait, and its own contract, do not end the wait for the owner" wait54 'dev-a T-9 DISPATCH round=1' 'dev-a T-9 CONTRACT_DEFERRED x' 'tester T-9 DISPATCH round=1 contract=1' 'tester T-8 DISPATCH round=1 contract=1' 'tester T-8 DISPATCH round=1'
+check "054: a new dispatch ends it" refuses wait54 'dev-a T-6 DISPATCH round=1'
+check "054: a contract that the lead sends after squad's own one failed ends it" refuses wait54 'dev-a T-6 CONTRACT_DEFERRED x' 'tester T-6 DISPATCH_QUEUED contract=1 busy' 'tester T-6 DISPATCH_FAILED still busy' 'tester T-6 DISPATCH contract=1 round=1'
+notice54() { # <event before the DONE>: a kept notice of a DONE, then a dispatch of the task; true: the notice stays
+  cp "$L54" "$tmp/r54/keep"; local n d="$r54/.team/observer/.notices"; n=$(($(wc -l <"$L54") + 2)); mkdir -p "$d"
+  printf "$D54 %s\n" "$1" "dev-a T-9 DONE" "tester T-9 DISPATCH round=1" >>"$L54"; printf '%s %s dev-a DONE T-9\n[squad] dev-a DONE T-9\n' "$(date +%s)" "$n" >"$d/T-9.dev-a"
+  s54 watch --once || true; [ -e "$d/T-9.dev-a" ]; local rc=$?; rm -f "$d"/T-9.dev-a "$d"/.*-T-9.dev-a; cat "$tmp/r54/keep" >"$L54"; return $rc
+}
+check "054: a dispatch that was queued before a DONE is no answer to its notice" notice54 'tester T-9 DISPATCH_QUEUED busy'
+check "054: a dispatch that was asked for after it is one" refuses notice54 'tester T-9 CONTRACT x'
+hook54() { mkdir -p "$r54/.git/hooks"; printf '#!/bin/sh\necho "the linter is missing" >&2; exit 1\n' >"$r54/.git/hooks/commit-msg"; chmod +x "$r54/.git/hooks/commit-msg"
+  ! s54 candidate CANDIDATE-2 T-1 T-2 && says54 'the linter is missing' && ! says54 'send it back'; local rc=$?; rm "$r54/.git/hooks/commit-msg"; return $rc; }
+check "054: a candidate that git cannot merge for another reason than a conflict names that reason" hook54
+rerere54() { local k rc; g54 config rerere.enabled true; g54 config rerere.autoupdate true
+  for k in T-3 T-4; do g54 switch -q -c "task/$k" team/integration; echo "$k" >"$r54/a.txt"; g54 commit -qam "$k"; echo "$D54 lead $k APPROVE head=$(g54 rev-parse HEAD)" >>"$L54"; done
+  g54 switch -q --detach task/T-3; g54 merge -q task/T-4 >/dev/null 2>&1 || true; echo both >"$r54/a.txt"; g54 commit -qam both; g54 switch -q main
+  ! s54 candidate CANDIDATE-2 T-3 T-4 && says54 'T-4 does not merge cleanly'; rc=$?; g54 config rerere.enabled false; return $rc; }
+check "054: a conflict that git resolved before is still a conflict" rerere54
+late54() { # <line>: the verdict comes during merge's checks
+  local real; real=$(command -v git); printf '#!/bin/sh\ncase "$*" in *"read-tree -n "*) echo "%s %s" >>"%s" ;; esac\nexec "%s" "$@"\n' "$D54" "$1" "$L54" "$real" >"$tmp/r54/bin/git"; chmod +x "$tmp/r54/bin/git"
+  cp "$L54" "$tmp/r54/keep"; ! s54 merge CANDIDATE-1 && says54 'merge refused' && ! grep -q ' T-1 MERGE ' "$L54"; local rc=$?; rm "$tmp/r54/bin/git"; cat "$tmp/r54/keep" >"$L54"; return $rc
+}
+check "054: a FAIL that comes while merge checks stops the merge" late54 'tester CANDIDATE-1 FAIL late'
+changes54() { new54 && late54 'lead T-1 CHANGES late'; }   # a new team: without the fix, the check above has merged the candidate
+check "054: a CHANGES that comes while merge checks stops the merge" changes54
+from54() { # the candidate is merged while the call waits for the lock
+  s54 merge CANDIDATE-1 || return 1; ! s54 candidate CANDIDATE-2 --from CANDIDATE-1 --without T-1 && says54 'CANDIDATE-1 is merged' || return 1
+  grep -v CANDIDATE_MERGED "$L54" >"$tmp/r54/l"; cat "$tmp/r54/l" >"$L54"; local rc k
+  printf '#!/bin/sh\n: >"%s"\nexec /bin/sleep "$@"\n' "$tmp/r54/slept" >"$tmp/r54/bin/sleep"; chmod +x "$tmp/r54/bin/sleep"   # it sleeps: it waits for the lock
+  mkdir "$r54/.team/.candidate.lock"
+  s54 candidate CANDIDATE-2 --from CANDIDATE-1 --without T-1 & local c=$!
+  for ((k = 0; k < 150; k++)); do [ ! -e "$tmp/r54/slept" ] || break; sleep 0.2; done; echo "$D54 lead CANDIDATE-1 CANDIDATE_MERGED x" >>"$L54"; rmdir "$r54/.team/.candidate.lock"
+  ! wait "$c" && says54 'CANDIDATE-1 is merged' && ! grep -q SENT_BACK "$L54"; rc=$?; rm "$tmp/r54/bin/sleep"; return $rc
+}
+check "054: a merged candidate is not taken apart, also when it is merged during the wait for the lock" from54
+# squad up, in a repository whose folder has a quote in its name
+q54="$tmp/r54q/it's"; mkdir -p "$q54/.team" "$tmp/r54q/bin"; git -C "$q54" init -q -b main; git -C "$q54" commit -q --allow-empty -m base
+printf 'seat lead claude lead\nseat dev-a claude dev\nseat tester codex tester\nnotify_os off\nsetup echo ran >>%s; test -e %s-$(basename $PWD) || test $(basename $PWD) = tester\n' "$tmp/r54q/runs" "$tmp/r54q/ok" >"$q54/.team/team.conf"
+up54() { (cd "$q54" && env -u TEAM_ROLE HERDR_ENV=1 MOCK_WIDTH=160 "$squad" up "$@") >"$tmp/r54q/out" 2>&1 || true; }
+runs54() { wc -l <"$tmp/r54q/runs" | tr -d ' '; }
+up54; r54q=$(runs54); : >"$tmp/r54q/ok-integration"; up54; r54q="$r54q $(runs54)"; : >"$tmp/r54q/ok-dev-a"   # the setup fails in integration, then in dev-a
+mkdir -p "$q54/.team/seats"; echo cdx-old >"$q54/.team/seats/tester.session"
+ws54='{"result":{"workspaces":[{"workspace_id":"w5","label":"'"it's"' team"}]}}'; panes54='{"result":{"panes":[{"pane_id":"w5:p1","label":"lead"},{"pane_id":"w5:p2","label":"dev-a"},{"pane_id":"w5:p3","label":"tester"},{"pane_id":"w5:p4","label":"report"}]}}'
+reset_log; MOCK_WS="$ws54" MOCK_PANES="$panes54" up54 --fresh tester; strip54=$(grep -cE '^herdr pane rename [^ ]+ watch ' "$MOCK_LOG" || true); up54
+check "054: up runs a setup that failed again, and not once more after it passed" test "$r54q $(runs54)" = "1 3 5"
+quoted54() { local l; l=$(sed -n "s/^herdr pane run [^ ]* \(export TEAM_ROLE='dev-a' .*\); clear.*/\1/p" "$MOCK_LOG" | head -1); [ -n "$l" ] && (eval "$l" && [ "$TEAM_DIR" -ef "$q54/.team" ]); }
+check "054: a seat's pane gets the right path when it has a quote" quoted54
+check "054: up puts a missing watch strip back" test "$strip54" = 1
+check "054: up --fresh of a Codex seat forgets its old session" refuses grep -qs cdx-old "$q54/.team/seats/tester.session"
+printf '#!/bin/sh\n[ "$1 $2" != "session attach" ] || env >"%s"\nexec "%s" "$@"\n' "$tmp/r54q/attach" "$tmp/bin/herdr" >"$tmp/r54q/bin/herdr"; chmod +x "$tmp/r54q/bin/herdr"
+(cd "$q54" && env -u TEAM_ROLE -u HERDR_ENV PATH="$tmp/r54q/bin:$PATH" MOCK_WIDTH=160 "$squad" up --fresh tester) >/dev/null 2>&1 || true
+check "054: up --fresh from outside herdr gives the session no --fresh for later starts" sh -c "test -s '$tmp/r54q/attach' && ! grep -q '^SQUAD_FRESH' '$tmp/r54q/attach'"
 finished=1
 echo
 echo "$pass passed, $fail failed"
