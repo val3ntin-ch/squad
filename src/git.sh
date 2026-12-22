@@ -45,30 +45,22 @@ wt_changes() { # <worktree>: its staged, unstaged and untracked changes; a statu
 # command, allowed by one Codex rule, runs only those writes, only inside a
 # squad team; it pushes only the integration branch and never forces or deletes.
 git_forbids() { # <subcommand> <args...>: true when an option forces, deletes, renames or runs a command, also joined (-Df) or cut (--forc)
-  local sub=$1 a c skip=0 vals="" bad=f prev="" last; shift
-  case "$sub" in   # vals: the letters that take a value (the rest of the word, or the next word)
-    commit) vals=mFcCtuS ;; merge) vals=mFsXS ;; rebase) vals=sXxCS bad=fx ;; stash) vals=m ;; restore) vals=sU ;;
-    switch) vals=c bad=fC ;; branch) vals=u bad=fdDmMC ;;
+  local sub=$1 a c vals="" bad; shift
+  case "$sub" in   # vals: the letters whose value can be in the same word (-cfix)
+    add) bad=f ;; rebase) bad=fx vals=sXCS ;; switch) bad=fC vals=c ;; branch) bad=fdDmMC vals=u ;;
+    *) return 1 ;;   # commit, merge, restore and stash have no such option, and a message may start with -f
   esac
+  # every word with a - is read as an option, also after a -- and where git takes it as a value: which of them git reads as
+  # options depends on all the words before, and a wrong guess lets a forced command through (use --sort=-key, ./-file)
   for a in "$@"; do
-    last=$prev; prev=$a
-    [ "$skip" = 0 ] || { skip=0; prev=""; continue; }
-    case "$a" in
-      --) case "$last" in --*=*) return 1 ;; --?*) ;; *) return 1 ;; esac ;;   # after a long option it can be that option's value
-      --message|--sort) skip=1 ;;
-      --fo|--for|--forc|--force*) return 0 ;;
-      --ex*) [ "$sub" != rebase ] || return 0 ;;   # --exec runs any command
-      --di*) [ "$sub" != switch ] || return 0 ;;   # --discard-changes is switch's -f
-      --d|--de*|--mo*) [ "$sub" != branch ] || return 0 ;;
-      --*) ;;
-      -?*) a=${a#-}
+    case "$sub:$a" in
+      *:--fo|*:--for|*:--forc|*:--force*|rebase:--ex*|rebase:--no-ff|switch:--di*|branch:--d|branch:--de*|branch:--mo*) return 0 ;;
+      *:--*) ;;
+      *:-?*) a=${a#-}
         while [ -n "$a" ]; do
           c=${a%"${a#?}"}; a=${a#?}
           case "$bad" in *"$c"*) return 0 ;; esac
-          case "$vals" in *"$c"*)   # -S and commit's -u take a value only in the same word
-            [ -n "$a" ] || case "$sub$c" in *S|commitu) ;; *) skip=1 ;; esac
-            break ;;
-          esac
+          case "$vals" in *"$c"*) break ;; esac
         done ;;
     esac
   done

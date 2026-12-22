@@ -33,6 +33,10 @@ their fixes to `main`, so that a team of bash's squad gets them. And every Opus 
 
 ## Review (22 Dec 2026)
 GPT and Claude Opus 5.6 on the full branch diff; the bash changes were also in the two audit rounds of ticket 048. No critical defect.
-Fixed: `rebase --exec`, `stash clear`, the check that could not see `git push`, `nightly` and `report`, commands with no words after them in
-the role files, a `--` that is a long option's value and hid the options after it (the verifier), and a wrong sentence about `--` in this ticket. Not changed: `rebase --no-ff` (a rebase writes new commits in any case and
-this option throws nothing away); a cut `--mess` whose text starts with `-f` is refused with a clear message (`--message` works).
+Fixed: `rebase --exec` and `rebase --no-ff` (the same as `--force-rebase`), `stash clear`, the check that could not see `git push`, `nightly`
+and `report`, commands with no words after them in the role files, and a wrong sentence about `--` in this ticket. The verifier then showed
+twice that a value (`rebase --strategy -- --exec ...`) hid the options after it. The guard no longer guesses which word is a value: in `add`,
+`rebase`, `switch` and `branch` every word with a `-` counts as an option. The cost: `branch --sort -key` and `add -- -f` are refused
+(`--sort=-key` and `./-f` work). 10,000 random commands
+run against git 2.56: none that the guard lets through forced, deleted, moved a branch or ran a command.
+CodeRabbit: `squad notify` left a seat out of its "not told" list when herdr refused the message; the seat is named now.

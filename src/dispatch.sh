@@ -413,7 +413,7 @@ cmd_notify() {
   while read -r seat task; do
     [ -n "$seat" ] || continue
     rc=0; seat_send message "$seat" "[squad] Rule changed at $(date +%H:%M) in $where: $rule (Finish your current step, then follow it.)" || rc=$?
-    case "$rc" in 0) n=$((n + 1)) ;; 2) skipped="$skipped $seat ($SEAT_NOW)" ;; esac   # 2: nothing is typed into a seat that shows a dialog or its limit
+    case "$rc" in 0) n=$((n + 1)) ;; 2) skipped="$skipped $seat ($SEAT_NOW)" ;; *) skipped="$skipped $seat (herdr refused the message)" ;; esac   # 2: nothing is typed into a seat that shows a dialog or its limit
   done < <(open_tasks)
   log_event "$LEAD" - RULE "$where: $rule"
   say "told $n seat(s) at work."
