@@ -47,6 +47,16 @@ test('install.sh --link with no node of 24 or newer: squad is installed, squad-t
     assert.match(r.stderr, /squad-ts is not installed: it needs Node 24/);
     assert.ok(readFileSync(join(bin, 'squad'), 'utf8') !== undefined);
     assert.throws(() => readFileSync(join(bin, 'squad-ts')), 'the old launcher is gone: it would run another squad-ts');
+    // a launcher of this checkout whose node still runs stays; one whose node is gone does not
+    const install = (): ReturnType<typeof spawnSync> => spawnSync('bash', [join(co, 'install.sh'), '--link'], { env: { ...process.env, SQUAD_BIN_DIR: bin, HOME: root, PATH: `${fake}:/usr/bin:/bin` }, encoding: 'utf8' });
+    mkdirSync(join(co, 'ts/dist')); writeFileSync(join(co, 'ts/dist/squad-ts.mjs'), '');
+    const own = (node: string): string => `#!/bin/sh\nexec '${node}' '${join(co, 'ts/dist/squad-ts.mjs')}' "$@"\n`;
+    writeFileSync(join(bin, 'squad-ts'), own(process.execPath)); chmodSync(join(bin, 'squad-ts'), 0o755);
+    assert.match(String(install().stderr), /Kept .*squad-ts/);
+    assert.equal(readFileSync(join(bin, 'squad-ts'), 'utf8'), own(process.execPath));
+    writeFileSync(join(bin, 'squad-ts'), own('/nonexistent/node'));
+    install();
+    assert.throws(() => readFileSync(join(bin, 'squad-ts')));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

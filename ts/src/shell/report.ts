@@ -103,7 +103,7 @@ export function reportHtml(t: Team, repo: string): string {
         if (v === '') continue;
         const i = v.indexOf('=');
         const dd = mdHtml(`${i >= 0 ? v.slice(i + 1) : v}\n`).split('\n').map((x) => x.replace(/^<p>/, '').replace(/<\/p>$/, '')).join('\n').replace(/\n+$/, '');
-        h += `<dt>${i >= 0 ? v.slice(0, i) : v}</dt><dd>${dd}</dd>\n`;
+        h += `<dt>${esc(i >= 0 ? v.slice(0, i) : v)}</dt><dd>${dd}</dd>\n`;
       }
       h += '</dl>\n';
       for (const g of fields.split('\t').filter((x) => x.startsWith('GPT=')).map((x) => x.slice(4))) {

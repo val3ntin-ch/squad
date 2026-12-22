@@ -4,12 +4,11 @@ import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename } from 'node:path';
 import { checkRan, doneGate, namedCommit } from '../core/done.ts';
 import { candidateCheck } from '../core/merge.ts';
 import { candidateNext, failedLogs } from './candidate.ts';
 import { sentBackFrom, taskGuards, usageTag, type GuardInput } from '../core/guards.ts';
-import { allToOs, toOs, envL } from './bytes.ts';
+import { allToOs, toOs } from './bytes.ts';
 import { Die, die } from './die.ts';
 import { readLines, transactSync } from './ledger.ts';
 import { leadLine } from './queue.ts';
@@ -92,11 +91,10 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
   }
   // one look at the task's commit: the one the guard checks is the one a verdict records
   const taskHead = git(['-C', repo, 'rev-parse', '-q', '--verify', `refs/heads/task/${task}`]);
-  const session = setting('session', basename(repo).replace(/[^A-Za-z0-9._\n-]/g, '-'));
   const gi: GuardInput = {
     lines: readLines(teamDir), team: conf, teamDir, planMode: setting('plan', 'optional'), ownerName: setting('owner_name', 'the owner'), taskHead,
     brief: isFile(`${teamDir}/tasks/${task}.md`) ? readOr(`${teamDir}/tasks/${task}.md`) ?? '' : undefined, planFile: isFile(`${teamDir}/PLAN.md`),
-    approved: (plan) => { const p = `${teamDir}/${plan}`, seal = `${envL('HOME')}/.config/squad/approvals/${session}-${basename(plan)}.sha256`; return isFile(p) && isFile(seal) && (readOr(seal) ?? '').replace(/\n+$/, '') === hash(p); },
+    approved: () => false, // no status of done has the plan gate (TASK_TABLE): only a dispatch asks
   };
   const g = taskGuards(role, status, task, gi);
   if (g !== '') return yield* Effect.fail(new Die({ message: g, code: 1, out }));

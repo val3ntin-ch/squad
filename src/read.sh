@@ -257,7 +257,7 @@ HEAD
         printf '<div class="card dec" data-k=%s><h3>%s · %s<span class="badge %s">%s</span></h3><dl>\n' "$k" "$(html_escape <<<"$id")" "$(html_escape <<<"$title")" "$k" "$(html_escape <<<"${status:-no status}")"
         while IFS= read -r v; do
           [ -n "$v" ] || continue
-          printf '<dt>%s</dt><dd>%s</dd>\n' "${v%%=*}" "$(printf '%s\n' "${v#*=}" | md_html | sed 's#^<p>##; s#</p>$##')"
+          printf '<dt>%s</dt><dd>%s</dd>\n' "$(html_escape <<<"${v%%=*}")" "$(printf '%s\n' "${v#*=}" | md_html | sed 's#^<p>##; s#</p>$##')"
         done < <(tr '\t' '\n' <<<"$fields")
         echo '</dl>'
         for cf in $(tr '\t' '\n' <<<"$fields" | sed -n 's/^GPT=//p' | grep -oE 'consult/[0-9]+\.md' || true); do

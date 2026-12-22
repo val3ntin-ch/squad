@@ -3,18 +3,20 @@
 import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { machineId, mutex } from '../src/shell/mutex.ts';
 
+const GONE = spawnSync('true').pid; // a process that has ended
 const old = (p: string): void => { const t = new Date(Date.now() - 20 * 60_000); utimesSync(p, t, t); };
 
 test('mutex: a left-over claim under a .break that a killed cleaner left is removed', () => {
   const d = mkdtempSync(join(tmpdir(), 'sqts-mx-'));
   try {
     const p = join(d, 'lock');
-    writeFileSync(p, `999999 ${machineId()} 1\n`); // a process that is gone
+    writeFileSync(p, `${GONE} ${machineId()} 1\n`); // a process that is gone
     writeFileSync(`${p}.break`, ''); old(`${p}.break`);
     assert.equal(mutex(p, 3), '');
   } finally { rmSync(d, { recursive: true, force: true }); }
@@ -57,9 +59,21 @@ test("mutex: a .break of a live cleaner stays, however old (a cleaner paused bef
   const d = mkdtempSync(join(tmpdir(), 'sqts-mx-'));
   try {
     const p = join(d, 'lock');
-    writeFileSync(p, `999999 ${machineId()} 1\n`); // left over
+    writeFileSync(p, `${GONE} ${machineId()} 1\n`); // left over
     writeFileSync(`${p}.break`, `${process.pid} ${machineId()} 7\n`); old(`${p}.break`); // its cleaner runs
     assert.notEqual(mutex(p, 3), '');
     assert.equal(readFileSync(`${p}.break`, 'latin1'), `${process.pid} ${machineId()} 7\n`);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("mutex: another machine's claim is not ours to judge; a claim from before a restart is left over", (t) => {
+  const d = mkdtempSync(join(tmpdir(), 'sqts-mx-'));
+  try {
+    const p = join(d, 'lock'), [machine, boot] = machineId().split(' ');
+    writeFileSync(p, `${GONE} another-machine ${boot} 1\n`);
+    assert.notEqual(mutex(p, 2), '');
+    if (boot === '-') { t.diagnostic('this system names no boot'); return; }
+    writeFileSync(p, `${process.pid} ${machine} another-boot 1\n`);
+    assert.equal(mutex(p, 3), '');
   } finally { rmSync(d, { recursive: true, force: true }); }
 });

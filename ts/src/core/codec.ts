@@ -13,6 +13,11 @@ export interface Line {
   readonly intent: boolean; // a dispatch that has not sent yet (ticket 050b): no event of its task, so every reader skips it
 }
 
+// 1 for a contract's dispatch, 0 for the task's; k when the line does not say it (the end of a dispatch in an older squad)
+export function contractKind<K>(line: Line, k: K): 0 | 1 | K {
+  return line.raw.includes('contract=1') ? 1 : line.raw.includes('contract=0') ? 0 : k;
+}
+
 export function field(line: Line, i: number): string {
   return line.fields[i - 1] ?? '';
 }

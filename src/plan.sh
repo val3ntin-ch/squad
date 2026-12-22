@@ -254,6 +254,7 @@ cmd_feedback() {
     *) text="$*" ;;
   esac
   [ -n "${text//[[:space:]]/}" ] || die "the feedback is empty."
+  [ -z "${TEAM_ROLE:-}" ] || die "only $OWNER_NAME gives feedback (an agent's pane cannot)."
   mutex "$TEAM_DIR/.feedback.lock"   # create, number and append under one lock
   [ -f "$TEAM_DIR/FEEDBACK.md" ] || cp "$TEMPLATES/FEEDBACK.md" "$TEAM_DIR/FEEDBACK.md"
   # the highest F-number + 1: a pasted note with its own headings, or a deleted entry, never repeats an id

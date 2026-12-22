@@ -108,7 +108,7 @@ export function uiSetup(o: Out, self: readonly string[]): void {
   writeFileSync(B(cfg), B(`${kept}${MARK}: who does what, who needs you; written by 'squad ui-setup' (backup: ${basename(bak)})
 [ui]
 status_indicators = "symbols"
-tab_bar_right = [{ type = "command", command = "${selfPath(self)} herdr-line", interval_seconds = 10, timeout_seconds = 3 }]
+tab_bar_right = [{ type = "command", command = "${selfPath(self).replace(/[\\"]/g, '\\$&')} herdr-line", interval_seconds = 10, timeout_seconds = 3 }]
 
 [ui.sidebar.agents]
 row_gap = 1

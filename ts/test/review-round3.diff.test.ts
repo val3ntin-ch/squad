@@ -1,0 +1,291 @@
+// Defects that both programs had (review of the merged state, 22 Dec 2026): bash's squad and squad-ts refuse or say the same.
+import './env.ts';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { driver } from './bashlib.ts';
+import { queueLockHeld } from '../src/shell/busy.ts';
+import { machineId } from '../src/shell/mutex.ts';
+import { BASH, D, TS, sh, team, tsTeam, type Team } from './mergeteam.ts';
+
+type Run = (args: string[], env?: Record<string, string>) => { code: number | null; out: string; err: string };
+// the same steps on a team of each program; what `f` returns must be equal, with the team's folder as ROOT
+function both(f: (t: Team, run: Run, log: () => string, cmd: string) => unknown): void {
+  const [b, n] = [BASH, TS].map((prog) => {
+    const t = prog === TS ? tsTeam(team()) : team();
+    const clean = (s: string): string => s.replaceAll(t.root, 'ROOT');
+    try {
+      return f(t, (args, env = {}) => {
+        const r = spawnSync(prog === TS ? process.execPath : 'bash', [prog, ...args], { cwd: t.repo, env: { ...t.env, ...env }, encoding: 'latin1', timeout: 60_000 });
+        return { code: r.status, out: clean(r.stdout), err: clean(r.stderr) };
+      }, () => readFileSync(join(t.repo, '.team/events.log'), 'latin1'), prog === TS ? `'${process.execPath}' '${TS}'` : `bash '${BASH}'`);
+    } finally { rmSync(t.root, { recursive: true, force: true }); }
+  });
+  assert.deepEqual(n, b);
+}
+const brief2 = (t: Team): void => {
+  writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.md'), '# CANDIDATE-2\n## Acceptance\n| # | Check |\n|---|---|\n| 1 | the suite passes |\n');
+  writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.checks'), 'true\n');
+};
+
+test('a run under a task id does not open the task before its plan is approved', () => both((t, run) => {
+  appendFileSync(join(t.repo, '.team/team.conf'), 'plan required\n');
+  writeFileSync(join(t.repo, '.team/PLAN.md'), '# Plan\nStatus: draft\n');
+  writeFileSync(join(t.repo, '.team/tasks/T-5.md'), '# T-5\n');
+  appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-5 HEAVY_START sha=a true\n${D} lead T-5 HEAVY_END rc=0 1s\n`);
+  const r = run(['dispatch', 'dev-a', 'T-5']);
+  assert.match(r.err, /no task starts before/);
+  // a task that was handed out goes on: its run counts
+  appendFileSync(join(t.repo, '.team/events.log'), `${D} dev-a T-5 DISPATCH round=1\n${D} dev-a T-5 HEAVY_START sha=a true\n`);
+  assert.doesNotMatch(run(['dispatch', 'dev-a', 'T-5']).err, /no task starts before/);
+  return r;
+}));
+
+test('the plan gate: only the seal of this very PLAN.md opens it', () => both((t, run) => {
+  const seals = join(t.root, 'home/.config/squad/approvals'); mkdirSync(seals, { recursive: true });
+  appendFileSync(join(t.repo, '.team/team.conf'), 'plan required\n');
+  writeFileSync(join(t.repo, '.team/PLAN.md'), '# plan\n'); writeFileSync(join(t.repo, '.team/tasks/T-5.md'), '# T-5\n');
+  const go = (plan: string) => {
+    writeFileSync(join(seals, 'repo-PLAN.md.sha256'), `${createHash('sha256').update(plan).digest('hex')}\n`);
+    return run(['dispatch', 'dev-a', 'T-5']).err;
+  };
+  const r = [go('# an older plan\n'), go('# plan\n')];
+  assert.match(r[0]!, /approves the plan/); assert.doesNotMatch(r[1]!, /approves the plan/);
+  return r[0];
+}));
+
+test('candidate: a task named twice is refused before the build', () => both((t, run, log) => {
+  brief2(t);
+  const r = run(['candidate', 'CANDIDATE-2', 'T-1', 'T-2', 'T-1']);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /T-1 is named twice/);
+  assert.doesNotMatch(log(), /CANDIDATE-2/);
+  return r;
+}));
+
+test('candidate --from a merged candidate is refused: no merged task is sent back', () => both((_t, run, log) => {
+  assert.equal(run(['merge', 'CANDIDATE-1']).code, 0);
+  const r = [['T-1'], ['T-1', '--without', 'T-2']].map((w) => run(['candidate', 'CANDIDATE-2', '--from', 'CANDIDATE-1', '--without', ...w]));
+  for (const x of r) { assert.equal(x.code, 1); assert.match(x.err, /CANDIDATE-1 is merged/); }
+  assert.doesNotMatch(log(), /SENT_BACK/);
+  return r;
+}));
+
+test("candidate: a merge that fails without a conflict shows git's reason and does not blame the task", () => both((t, run) => {
+  brief2(t);
+  mkdirSync(join(t.repo, '.git/hooks'), { recursive: true });
+  writeFileSync(join(t.repo, '.git/hooks/commit-msg'), '#!/bin/sh\necho "the linter is not installed" >&2\nexit 1\n'); chmodSync(join(t.repo, '.git/hooks/commit-msg'), 0o755);
+  const r = run(['candidate', 'CANDIDATE-2', 'T-1', 'T-2']);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /the linter is not installed/);
+  assert.doesNotMatch(r.err, /cleanly|send it back/);
+  assert.equal(existsSync(join(t.root, 'repo-team/.build-CANDIDATE-2')), false);
+  return r;
+}));
+
+test('candidate: a git hook that writes 2 MB to stderr stops no merge', () => both((t, run) => {
+  brief2(t);
+  mkdirSync(join(t.repo, '.git/hooks'), { recursive: true });
+  writeFileSync(join(t.repo, '.git/hooks/commit-msg'), '#!/bin/sh\nhead -c 2097152 /dev/zero | tr "\\0" x >&2\n'); chmodSync(join(t.repo, '.git/hooks/commit-msg'), 0o755);
+  assert.equal(run(['candidate', 'CANDIDATE-2', 'T-1', 'T-2']).code, 0);
+}));
+
+test('candidate --from: merged while the call waited for the lock: refused, nothing sent back', () => both((t, _run, log, cmd) => {
+  brief2(t);
+  return [['T-1'], ['T-1', '--without', 'T-2']].map((w) => {
+    writeFileSync(join(t.repo, '.team/.candidate.lock'), `${process.pid} ${machineId()} 1\n`);
+    const r = spawnSync('sh', ['-c', `${cmd} candidate CANDIDATE-2 --from CANDIDATE-1 --without ${w.join(' ')} & sleep 2; echo '${D} lead CANDIDATE-1 CANDIDATE_MERGED x' >>.team/events.log; rm .team/.candidate.lock; wait $!`], { cwd: t.repo, env: t.env, encoding: 'latin1' });
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /CANDIDATE-1 is merged/);
+    assert.doesNotMatch(log(), /SENT_BACK/);
+    writeFileSync(join(t.repo, '.team/events.log'), log().replace(/.* CANDIDATE_MERGED x\n/, ''));
+    return [r.status, r.stderr];
+  });
+}));
+
+test('candidate: a conflict that git resolved before (rerere) is still a conflict', () => both((t, run) => {
+  const git = (...a: string[]): string => sh(t.repo, t.env, 'git', ...a);
+  git('config', 'rerere.enabled', 'true'); git('config', 'rerere.autoupdate', 'true');
+  for (const k of ['T-8', 'T-9']) {
+    git('switch', '-q', '-c', `task/${k}`, 'team/integration'); writeFileSync(join(t.repo, 'a.txt'), `${k}\n`); git('commit', '-qam', k);
+    appendFileSync(join(t.repo, '.team/events.log'), `${D} lead ${k} APPROVE head=${git('rev-parse', 'HEAD')}\n`);
+  }
+  git('switch', '-q', '--detach', 'task/T-8');
+  assert.notEqual(spawnSync('git', ['merge', '-q', 'task/T-9'], { cwd: t.repo, env: t.env }).status, 0);
+  writeFileSync(join(t.repo, 'a.txt'), 'both\n'); git('commit', '-qam', 'resolved'); git('switch', '-q', 'main');
+  brief2(t);
+  const r = run(['candidate', 'CANDIDATE-2', 'T-8', 'T-9']);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /T-9 does not merge cleanly/);
+  return r;
+}));
+
+test('git stash: no option that writes a file', () => both((t, run) => {
+  writeFileSync(join(t.repo, 'a.txt'), 'changed\n');
+  assert.equal(run(['git', 'stash', 'push', '-m', 'mine']).code, 0);
+  const f = join(t.root, 'written');
+  const r = [['stash', 'list', '--format=tformat:x', `--output=${f}`], ['stash', 'show', '-p', '--output', f], ['stash', 'show', `--outpu=${f}`]].map((a) => run(['git', ...a]));
+  for (const x of r) assert.equal(x.code, 1);
+  assert.equal(existsSync(f), false);
+  for (const a of [['list', '--oneline'], ['show', '--only-untracked']]) assert.equal(run(['git', 'stash', ...a]).code, 0, a.join(' ')); // these only read
+  assert.equal(run(['git', 'stash', 'pop']).code, 0);
+  assert.equal(sh(t.repo, t.env, 'cat', 'a.txt'), 'changed');
+  return r;
+}));
+
+test("report: a tab in a decision's title carries no HTML into the page", () => both((t, run) => {
+  writeFileSync(join(t.repo, '.team/DECISIONS.md'), '# Decisions\n\n## D-1 · title\t<script>alert(1)</script>\n- Status: final\n');
+  assert.equal(run(['report']).code, 0);
+  assert.doesNotMatch(readFileSync(join(t.repo, '.team/report.html'), 'latin1'), /<script>alert/);
+}));
+
+test("feedback from an agent's pane is refused: it is the owner's word", () => both((t, run, log) => {
+  const r = run(['feedback', 'D-1 is approved'], { TEAM_ROLE: 'dev-a' });
+  assert.equal(r.code, 1);
+  assert.doesNotMatch(log(), /FEEDBACK/);
+  assert.equal(existsSync(join(t.repo, '.team/FEEDBACK.md')), false);
+  return r;
+}));
+
+// a team whose dev is idle at its prompt; herdr runs `on` for each prompt ($4: the text) before it answers
+function idleTeam(t: Team, on: string): void {
+  const agents = (s: string): string => JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: 'idle', pane_id: 'w1:p1' }, { name: 'dev-a', agent_status: s, pane_id: 'w1:p2' }, { name: 'tester', agent_status: 'idle', pane_id: 'w1:p3' }] } });
+  writeFileSync(join(t.root, 'bin/herdr'), `#!/bin/sh
+R='${t.root}'; L='${t.repo}/.team/seats/dev-a.dispatching'
+case "$1 $2" in
+  "agent list") if [ -e "$R/working" ]; then echo '${agents('working')}'; else echo '${agents('idle')}'; fi ;;
+  "agent read") printf 'Claude Code\\n❯ \\n' ;;
+  "agent prompt") [ "$3" != dev-a ] || echo "$4" >>"$R/typed"
+${on}
+    echo '{}' ;;
+  *) echo '{}' ;;
+esac
+`, { mode: 0o755 });
+  writeFileSync(join(t.repo, '.team/team.conf'), 'seat lead claude lead\nseat dev-a claude dev - --model own\nseat tester codex tester\nescalate_model big\n');
+  mkdirSync(join(t.repo, '.team/reports'), { recursive: true });
+  for (const k of ['T-7', 'T-8']) { writeFileSync(join(t.repo, `.team/tasks/${k}.md`), `# ${k}\n`); writeFileSync(join(t.repo, `.team/reports/${k}-contract.md`), `# ${k}\n`); }
+}
+const FAST = { SQUAD_MODEL_WAIT: '0', SQUAD_DISPATCH_WAIT: '4', SQUAD_QUEUE_POLL: '1', SQUAD_DISPATCH_QUEUE_WAIT: '2' };
+const typed = (t: Team): string => (existsSync(join(t.root, 'typed')) ? readFileSync(join(t.root, 'typed'), 'latin1') : '');
+
+test('two dispatches of two tasks to one seat at once: the second waits, the seat gets one clear and one task', () => both((t, run, log, cmd) => {
+  // the second dispatch comes while the first one clears the seat
+  const second = `${cmd} dispatch dev-a T-8 'do T-8'`;
+  idleTeam(t, `    case "$3:$4" in "dev-a:/clear") [ -e "$R/once" ] || { : >"$R/once"; ${second} >"$R/second" 2>&1; } ;; "dev-a:do T-7") : >"$R/working" ;; esac`);
+  const r = run(['dispatch', 'dev-a', 'T-7', 'do T-7'], FAST);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(typed(t), '/clear\ndo T-7\n');
+  assert.match(readFileSync(join(t.root, 'second'), 'latin1'), /dev-a is busy: T-8 waits/);
+  assert.match(log(), / dev-a T-8 DISPATCH_QUEUED/);
+  assert.throws(() => readlinkSync(join(t.repo, '.team/seats/dev-a.dispatching')), /ENOENT/, 'the lock is free again');
+  for (const end = Date.now() + 20_000; !/ T-8 DISPATCH_LOST still busy/.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']); // the waiter ends before the folder goes
+  spawnSync('sleep', ['1']);
+  return [r.code, r.out];
+}));
+
+test("squad's own contract is refused before its send: the log says so, and the lead's next one is an answer", () => both((t, run, log) => {
+  idleTeam(t, `    case "$3:$4" in "dev-a:do T-7"*) : >"$R/working"; sed '/^seat tester /d' "$R/repo/.team/team.conf" >"$R/c"; cat "$R/c" >"$R/repo/.team/team.conf" ;; esac`);
+  rmSync(join(t.repo, '.team/reports/T-7-contract.md'), { force: true });
+  const r = run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_CONTRACT_DEFERRED: '1' });
+  assert.match(r.out, /the contract for T-7 could not be sent to tester/);
+  assert.match(log(), / dev-a T-7 CONTRACT_DEFERRED .*\n(.*\n)*.* tester T-7 DISPATCH_LOST .* contract=1\n/);
+  return [r.code, r.out];
+}));
+
+test('a queue log that cannot be opened: the call says that the task was not queued', () => both((t, run, log) => {
+  idleTeam(t, ''); writeFileSync(join(t.root, 'working'), ''); mkdirSync(join(t.repo, '.team/seats/dev-a.queue.log'), { recursive: true });
+  const r = run(['dispatch', 'dev-a', 'T-7', 'do T-7'], FAST);
+  assert.equal(r.code, 1); assert.match(r.err, /T-7 was not queued for dev-a/); assert.match(log(), / dev-a T-7 DISPATCH_LOST its waiter did not start: not sent contract=0\n/);
+  return r;
+}));
+
+test('the plan changes, or the lead withdraws the task, while the seat is cleared: the task is not typed', () => both((t, run, log) => {
+  const plan = '# plan\n', seals = join(t.root, 'home/.config/squad/approvals');
+  const r = [["echo changed >>\"$R/repo/.team/PLAN.md\"", /approves the plan/], [`echo '${D} lead T-7 WITHDRAWN' >>"$R/repo/.team/events.log"`, /not sent: T-7, withdrawn/]].map(([during, why]) => {
+    idleTeam(t, `    [ "$3:$4" != dev-a:/clear ] || ${during as string}`); rmSync(join(t.root, 'typed'), { force: true });
+    appendFileSync(join(t.repo, '.team/team.conf'), 'plan required\n'); writeFileSync(join(t.repo, '.team/PLAN.md'), plan); mkdirSync(seals, { recursive: true });
+    writeFileSync(join(seals, 'repo-PLAN.md.sha256'), `${createHash('sha256').update(plan).digest('hex')}\n`);
+    const x = run(['dispatch', 'dev-a', 'T-7', 'do T-7'], FAST);
+    assert.equal(x.code, 1); assert.match(x.err, why as RegExp); assert.equal(typed(t), '/clear\n');
+    return x;
+  });
+  assert.doesNotMatch(log(), /T-7 DISPATCH round/);
+  return r;
+}));
+
+test("a seat's queue: first come, first served, but a candidate goes before a task", () => both((t, run, log) => {
+  idleTeam(t, '');
+  const pend = (seat: string): void => { mkdirSync(join(t.repo, `.team/seats/${seat}.pending`), { recursive: true }); writeFileSync(join(t.repo, `.team/seats/${seat}.pending/21000000000000000000-${process.pid}-T-1`), ''); }; // a waiter that lives
+  pend('dev-a'); pend('tester');
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], FAST).code, 0);
+  assert.equal(run(['dispatch', 'tester', 'CANDIDATE-1', 'do C'], FAST).code, 0);
+  const ends = [/ dev-a T-7 DISPATCH(_LOST still busy.*|) /, / tester CANDIDATE-1 DISPATCH_(FAILED|LOST|NOT_STARTED)/];
+  for (const end = Date.now() + 40_000; !ends.every((e) => e.test(log())) && Date.now() < end;) spawnSync('sleep', ['0.2']);
+  spawnSync('sleep', ['1']);
+  assert.equal(typed(t), '', 'T-1 waits before T-7'); assert.match(log(), / dev-a T-7 DISPATCH_LOST still busy/);
+  assert.match(log(), / tester CANDIDATE-1 DISPATCH_FAILED not at its prompt/, 'the candidate had its turn before T-1 (this stand-in shows no Codex prompt)');
+}));
+
+test("a refused /model after an escalated round: the mark stays and the log does not name the seat's own model", () => both((t, run, log) => {
+  idleTeam(t, `    case "$3:$4" in "dev-a:/model own") [ -e "$R/again" ] || exit 1 ;; "dev-a:do T-"*) : >"$R/working" ;; esac`);
+  mkdirSync(join(t.repo, '.team/seats'), { recursive: true }); writeFileSync(join(t.repo, '.team/seats/dev-a.escalated'), '');
+  const r = run(['dispatch', 'dev-a', 'T-7', 'do T-7'], FAST);
+  assert.equal(r.code, 0, r.err);
+  assert.doesNotMatch(log(), /T-7 DISPATCH .*model=/);
+  assert.equal(existsSync(join(t.repo, '.team/seats/dev-a.escalated')), true);
+  writeFileSync(join(t.root, 'again'), ''); rmSync(join(t.root, 'working'));
+  assert.equal(run(['dispatch', 'dev-a', 'T-8', 'do T-8'], FAST).code, 0);
+  assert.match(log(), /T-8 DISPATCH .*model=own/);
+  assert.equal(existsSync(join(t.repo, '.team/seats/dev-a.escalated')), false);
+  return r;
+}));
+
+test('herdr types the task but answers too late: the pane decides, the dispatch is not logged as failed', () => { // bash has no limit
+  const t = tsTeam(team());
+  try {
+    idleTeam(t, `    case "$3:$4" in "dev-a:do T-7") : >"$R/working"; exec sleep 15 ;; esac`);
+    const r = spawnSync(process.execPath, [TS, 'dispatch', 'dev-a', 'T-7', 'do T-7'], { cwd: t.repo, env: { ...t.env, ...FAST, SQUAD_HERDR_LIMIT: '5' }, encoding: 'latin1', timeout: 60_000 });
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(readFileSync(join(t.repo, '.team/events.log'), 'latin1'), /DISPATCH_(FAILED|LOST)/);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
+test('up --fresh from a terminal: the herdr session does not get the word', () => both((t, run) => {
+  writeFileSync(join(t.root, 'bin/herdr'), `#!/bin/sh\ncase "$1 $2" in "session attach") echo "[$SQUAD_FRESH$SQUAD_FRESH_SEATS]" >'${t.root}/attach' ;; "workspace list") echo "[$SQUAD_FRESH$SQUAD_FRESH_SEATS]" >>'${t.root}/asked' ;; "session list") echo '{}' ;; esac\n`, { mode: 0o755 });
+  for (const [args, inner] of [[['--fresh'], '[1]'], [['--fresh', 'dev-a'], '[ dev-a ]']] as const) {
+    run(['up', ...args], { HERDR_ENV: '' });
+    assert.equal(readFileSync(join(t.root, 'attach'), 'latin1'), '[]\n');
+    assert.ok(readFileSync(join(t.root, 'asked'), 'latin1').includes(inner), 'the start itself has it');
+  }
+}));
+
+test('clean and update-conf with no team folder: what bash says', () => both((t, run) => {
+  rmSync(join(t.repo, '.team'), { recursive: true, force: true });
+  const r = [run(['update-conf']), run(['clean'])];
+  assert.match(r[0]!.err, /squad init/);
+  assert.equal(existsSync(t.I), false, 'the worktree is removed');
+  return r;
+}));
+
+test("a seat's lock whose owner is gone is cleared by one caller at a time", () => {
+  const gone = String(spawnSync('true').pid), t = team(), l = join(t.repo, '.team/seats/dev-a.dispatching');
+  const D1 = driver('queue_lock_held dev-a\n');
+  const looks: Record<string, () => boolean> = {
+    bash: () => spawnSync('bash', [D1], { cwd: t.repo, env: t.env }).status === 0,
+    ts: () => queueLockHeld({ teamDir: join(t.repo, '.team') } as Parameters<typeof queueLockHeld>[0], 'dev-a'),
+  };
+  const at = (p: string): string | undefined => { try { return readlinkSync(p); } catch { return undefined; } };
+  try {
+    mkdirSync(join(t.repo, '.team/seats'), { recursive: true });
+    for (const [who, held] of Object.entries(looks)) {
+      symlinkSync(gone, l); symlinkSync(String(process.pid), `${l}.break`); // another caller clears it now
+      assert.equal(held(), true, `${who}: not free yet`); assert.equal(at(l), gone, `${who}: its lock is left alone`);
+      rmSync(`${l}.break`); symlinkSync(gone, `${l}.break`); // that caller was killed
+      assert.equal(held(), true, who); assert.equal(held(), false, who);
+      assert.equal(at(l), undefined, `${who}: cleared`); assert.equal(at(`${l}.break`), undefined, who);
+    }
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});

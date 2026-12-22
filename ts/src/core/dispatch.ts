@@ -1,5 +1,5 @@
 // The decisions of a dispatch that run in the team lock, as bash's dispatch_free and task_warn make them.
-import { parseLine, type Line } from './codec.ts';
+import { contractKind, parseLine, type Line } from './codec.ts';
 import { taskState, type Team } from './project.ts';
 import { Fold } from './table.ts';
 
@@ -47,7 +47,7 @@ export function taskWarn(lines: readonly Line[], team: Team, task: string, line:
     if (l.task !== task) continue; // an intent's task is '-'
     const before = fold.state.get(task) ?? 'new';
     const r = role.get(l.seat) ?? '?';
-    const v = fold.step(task, r, l.seat, l.event);
+    const v = fold.step(task, r, l.seat, l.event, contractKind(l, '') !== '');
     if (l.raw === line) last = v !== '' ? `${l.date} ${l.seat} ${task} ILLEGAL_TRANSITION ${v} from=${before} event=${r}:${l.event}` : '';
   }
   return last;
@@ -112,8 +112,8 @@ export function queuedSent(log: readonly Line[], seat: string, task: string, sin
   let ok = false, k: number | undefined;
   for (const l of log) {
     if (l.nr <= since || l.intent || !l.date.includes(' ') || l.seat !== seat || l.task !== task) continue;
-    if (l.event === 'DISPATCH') { k = l.raw.includes('contract=1') ? 1 : 0; if (k === contract) ok = true; }
-    if ((l.event === 'DISPATCH_NOT_STARTED' || l.event === 'DISPATCH_FAILED') && k === contract) ok = false;
+    if (l.event === 'DISPATCH') { k = contractKind(l, 0); if (k === contract) ok = true; }
+    if ((l.event === 'DISPATCH_NOT_STARTED' || l.event === 'DISPATCH_FAILED') && contractKind(l, k) === contract) ok = false;
   }
   return ok;
 }

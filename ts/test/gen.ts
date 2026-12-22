@@ -62,6 +62,7 @@ export function generateLog(seed: number): { log: string; tasks: string[] } {
       extra.push(`id=${Math.floor(r() * 5)}-77`, pick(['intent=dispatch', 'intent=ended']));
       if (r() < 0.3) extra.push('contract=1');
     }
+    if (/^DISPATCH_(FAILED|LOST|DROPPED|NOT_STARTED)$/.test(ev) && r() < 0.6) extra.push(`contract=${pick(['0', '1'])}`);
     if (ev === 'DISPATCH' && r() < 0.15) extra.push(`id=${Math.floor(r() * 5)}-77`);
     if (r() < 0.2) extra.push('u=12/40', 'c=?');
     const roll = r();

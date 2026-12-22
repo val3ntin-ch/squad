@@ -10,7 +10,7 @@ import { usageClaude } from './usage.ts';
 import { envL, utf8 } from './bytes.ts';
 import { heavyDir } from './busy.ts';
 import { logEvent, readLines } from './ledger.ts';
-import { requestKind, tellLead, withdrawnWhy } from './queue.ts';
+import { contractTag, requestKind, tellLead, withdrawnWhy } from './queue.ts';
 import { CLOCK, SEAT_NOW, nowS, seatPress, seatSend, sleep, type Team } from './seat.ts';
 import { sq } from './self.ts';
 
@@ -56,10 +56,10 @@ export function lostRequestsTick(t: Team): void {
       since = String(queuedBefore(readLines(t.teamDir), seat, task, at));
     }
     const why = withdrawnWhy(t, task, Number(since), seat, kc);
-    if (why !== '') { event(t, seat, task, 'DISPATCH_DROPPED', why); rmSync(B(c), { force: true }); continue; }
+    if (why !== '') { event(t, seat, task, 'DISPATCH_DROPPED', `${why}${contractTag(kc)}`); rmSync(B(c), { force: true }); continue; }
     if (lostDelivered(readLines(t.teamDir), seat, task, kc)) { rmSync(B(c), { force: true }); continue; }
     if (tellLead(t, lostText(seat, task, kc, sq()))) {
-      event(t, seat, task, 'DISPATCH_LOST', 'its waiter stopped (a restart); the lead was told');
+      event(t, seat, task, 'DISPATCH_LOST', `its waiter stopped (a restart); the lead was told${contractTag(kc)}`);
       rmSync(B(c), { force: true });
     } else { try { renameSync(B(c), B(f)); } catch { /* gone */ } } // the next look tells it
   }

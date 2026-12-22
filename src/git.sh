@@ -47,14 +47,14 @@ wt_changes() { # <worktree>: its staged, unstaged and untracked changes; a statu
 git_forbids() { # <subcommand> <args...>: true when an option forces, deletes, renames or runs a command, also joined (-Df) or cut (--forc)
   local sub=$1 a c vals="" bad; shift
   case "$sub" in   # vals: the letters whose value can be in the same word (-cfix)
-    add) bad=f ;; rebase) bad=fx vals=sXCS ;; switch) bad=fC vals=c ;; branch) bad=fdDmMC vals=u ;;
-    *) return 1 ;;   # commit, merge, restore and stash have no such option (stash clear and export: cmd_git), and a message may start with -f
+    add) bad=f ;; rebase) bad=fx vals=sXCS ;; switch) bad=fC vals=c ;; branch) bad=fdDmMC vals=u ;; stash) bad="" ;;
+    *) return 1 ;;   # commit, merge and restore have no such option (stash clear and export: cmd_git), and a message may start with -f
   esac
   # every word with a - is read as an option, also after a -- and where git takes it as a value: which of them git reads as
   # options depends on all the words before, and a wrong guess lets a forced command through (use --sort=-key, ./-file)
   for a in "$@"; do
     case "$sub:$a" in
-      *:--fo|*:--for|*:--forc|*:--force*|rebase:--ex*|rebase:--no-ff|rebase:--u*|switch:--di*|branch:--d|branch:--de*|branch:--mo*) return 0 ;;
+      *:--fo|*:--for|*:--forc|*:--force*|rebase:--ex*|rebase:--no-ff|rebase:--u*|switch:--di*|branch:--d|branch:--de*|branch:--mo*|stash:--ou*) return 0 ;;
       *:--*) ;;
       *:-?*) a=${a#-}
         while [ -n "$a" ]; do
@@ -86,7 +86,7 @@ cmd_git() {
     "stash clear") die "squad git: stash clear is not allowed: every worktree of the repository shares the stash." ;;
     "stash export") die "squad git: stash export is not allowed: it can overwrite a branch." ;;
   esac
-  ! git_forbids "$@" || die "squad git: forcing is not allowed, nor a rebase that runs a command (--exec) or moves other branches (--update-refs)."
+  ! git_forbids "$@" || die "squad git: forcing is not allowed, nor a rebase that runs a command (--exec) or moves other branches (--update-refs), nor a stash that writes a file (--output)."
   exec git "$@"
 }
 
@@ -106,6 +106,9 @@ detect_setup() {
 
 setup_worktree() {
   [ -n "$SETUP_CMD" ] || return 0
+  local m="$TEAM_DIR/.setup/${1##*/}"   # there until the setup has ended well: the next 'squad up' runs it again
+  mkdir -p "$TEAM_DIR/.setup"; : >"$m"
   say "  running setup in ${1#"$WT_ROOT"/}"
-  ( cd "$1" && eval "$SETUP_CMD" ) || die "the setup command failed in $1"
+  ( cd "$1" && eval "$SETUP_CMD" ) || die "the setup command failed in $1: squad up runs it again"
+  rm -f "$m"
 }

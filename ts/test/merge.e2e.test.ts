@@ -7,11 +7,15 @@ import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { machineId } from '../src/shell/mutex.ts';
+import { moveBranch } from '../src/shell/merge.ts';
+import type { Permit } from '../src/shell/ledger.ts';
 import { BASH, D, TS, sh, team, tsTeam, type Team } from './mergeteam.ts';
 
-interface Scenario { readonly name: string; readonly args?: readonly string[]; readonly before?: (t: Team) => void }
+interface Scenario { readonly name: string; readonly args?: readonly string[]; readonly before?: (t: Team) => void; readonly says?: RegExp }
 
 interface Result { code: number | null; out: string; err: string; events: string; refs: string; files: string; lock: boolean }
 
@@ -35,6 +39,14 @@ function run(prog: readonly string[], s: Scenario): Result {
 }
 
 const git = (t: Team, cwd: string, ...a: string[]) => sh(cwd, t.env, 'git', ...a);
+// the record names another commit or base, with a receipt and a PASS for that record
+const reseal = (t: Team, key: 'sha' | 'base', value: string): void => {
+  const rec = join(t.repo, '.team/candidates/CANDIDATE-1'), receipt = join(t.repo, '.team/receipts/CANDIDATE-1/receipt'), log = join(t.repo, '.team/events.log');
+  writeFileSync(rec, readFileSync(rec, 'latin1').replace(new RegExp(`^${key}=.*$`, 'm'), `${key}=${value}`));
+  const build = createHash('sha256').update(readFileSync(rec)).digest('hex'), sha = /^sha=(.*)$/m.exec(readFileSync(rec, 'latin1'))![1]!;
+  writeFileSync(receipt, readFileSync(receipt, 'latin1').replace(/^build=.*$/m, `build=${build}`).replace(/^sha=.*$/m, `sha=${sha}`));
+  writeFileSync(log, readFileSync(log, 'latin1').replace(/ PASS build=\S+/, ` PASS build=${build}`));
+};
 const SCENARIOS: readonly Scenario[] = [
   { name: 'the tested candidate is promoted' },
   { name: 'no argument', args: [] },
@@ -55,6 +67,9 @@ const SCENARIOS: readonly Scenario[] = [
   { name: 'the integration worktree is not on the team branch', before: (t) => git(t, t.I, 'switch', '-q', '--detach') },
   { name: 'a file in the way in the integration worktree', before: (t) => writeFileSync(join(t.I, 'T-2.txt'), 'mine\n') },
   { name: 'the base moved after the build', before: (t) => git(t, t.I, 'commit', '-q', '--allow-empty', '-m', 'moved') },
+  { name: 'the candidate lacks an approved commit', says: /does not contain the approved commit of T-2/, before: (t) => reseal(t, 'sha', git(t, t.repo, 'rev-parse', 'task/T-1')) },
+  { name: 'the candidate is not built on its base', says: /is not built on /, before: (t) => { git(t, t.I, 'commit', '-q', '--allow-empty', '-m', 'moved'); reseal(t, 'base', git(t, t.I, 'rev-parse', 'HEAD')); } },
+  { name: 'another build or merge holds the candidate lock', says: /cannot create the lock/, before: (t) => { t.env.SQUAD_MUTEX_TRIES = '2'; writeFileSync(join(t.repo, '.team/.candidate.lock'), `${process.pid} ${machineId()} 1\n`); } },
 ];
 
 for (const s of SCENARIOS) {
@@ -62,6 +77,7 @@ for (const s of SCENARIOS) {
     const b = run(['bash', BASH], s);
     const n = run(['node', TS], s);
     assert.deepEqual(n, b);
+    if (s.says) assert.match(n.err, s.says);
   });
 }
 
@@ -76,4 +92,54 @@ test('merge: the candidate is promoted and squad-ts wrote its intent and ended i
     assert.match(log, new RegExp(` lead CANDIDATE-1 CANDIDATE_MERGED \\S+ id=${intent[1]}$`, 'm'));
     assert.ok(log.indexOf('MERGE_INTENT') < log.indexOf(' lead T-1 MERGE '), 'the intent comes before the merge lines');
   } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
+test('merge: a verdict that changes while it checks the branch stops it', () => {
+  for (const [line, why] of [['tester CANDIDATE-1 FAIL late', /has not logged PASS/], ['lead T-1 CHANGES late', /newest verdict on T-1/]] as const) for (const prog of [BASH, TS]) {
+    const t = prog === TS ? tsTeam(team()) : team();
+    try {
+      const log = join(t.repo, '.team/events.log'), git = sh(t.repo, t.env, 'sh', '-c', 'command -v git');
+      const base = sh(t.I, t.env, 'git', 'rev-parse', 'HEAD');
+      // the last check before the intent: the verdict comes now
+      writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh\ncase "$*" in *"read-tree -n "*) echo '${D} ${line}' >>'${log}' ;; esac\nexec '${git}' "$@"\n`, { mode: 0o755 });
+      const r = spawnSync(prog === TS ? 'node' : 'bash', [prog, 'merge', 'CANDIDATE-1'], { cwd: t.repo, env: t.env, encoding: 'latin1' });
+      assert.equal(r.status, 1, `${line}: ${r.stdout}`);
+      assert.match(r.stderr, why);
+      assert.equal(sh(t.I, t.env, git, 'rev-parse', 'HEAD'), base);
+      assert.doesNotMatch(readFileSync(log, 'latin1'), /MERGE_INTENT/);
+    } finally { rmSync(t.root, { recursive: true, force: true }); }
+  }
+});
+
+test('merge: git moves the branch only from the base, and only while each task is at its approved commit', async () => {
+  const t = team();
+  try {
+    const rec = readFileSync(join(t.repo, '.team/candidates/CANDIDATE-1'), 'latin1'), of = (k: string): string => new RegExp(`^${k}=(.*)$`, 'm').exec(rec)![1]!;
+    const at = (): string => git(t, t.I, 'rev-parse', 'team/integration');
+    const move = (): Promise<boolean | undefined> => moveBranch({} as Permit, t.I, 'team/integration', of('base'), of('sha'), rec);
+    git(t, t.repo, 'branch', '-f', 'task/T-2', of('base')); // a task branch moved after the checks
+    assert.equal(await move(), false); assert.equal(at(), of('base'));
+    git(t, t.repo, 'branch', '-f', 'task/T-2', /^task=T-2:(.*)$/m.exec(rec)![1]!);
+    git(t, t.I, 'commit', '-q', '--allow-empty', '-m', 'moved'); // the base moved after the checks
+    const moved = at();
+    assert.equal(await move(), false); assert.equal(at(), moved);
+    git(t, t.I, 'reset', '-q', '--hard', of('base'));
+    assert.equal(await move(), true); assert.equal(at(), of('sha'));
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
+test('candidate: another build or merge holds the lock: refused, nothing is built', () => {
+  const [b, n] = [BASH, TS].map((prog) => {
+    const t = prog === TS ? tsTeam(team()) : team();
+    try {
+      writeFileSync(join(t.repo, '.team/.candidate.lock'), `${process.pid} ${machineId()} 1\n`);
+      writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.md'), readFileSync(join(t.repo, '.team/tasks/CANDIDATE-1.md'))); writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.checks'), 'true\n');
+      const r = spawnSync(prog === TS ? 'node' : 'bash', [prog, 'candidate', 'CANDIDATE-2', 'T-1'], { cwd: t.repo, env: { ...t.env, SQUAD_MUTEX_TRIES: '2' }, encoding: 'latin1' });
+      assert.match(r.stderr, /cannot create the lock/);
+      assert.equal(existsSync(join(t.repo, '.team/candidates/CANDIDATE-2')), false);
+      assert.equal(existsSync(join(t.repo, '.team/.candidate.lock')), true, "the other one's lock stays");
+      return [r.status, r.stderr.replaceAll(t.root, 'ROOT')];
+    } finally { rmSync(t.root, { recursive: true, force: true }); }
+  });
+  assert.deepEqual(n, b);
 });

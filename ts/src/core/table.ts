@@ -199,16 +199,18 @@ export class Fold {
   private readonly was = new Map<string, string>();
   private readonly by = new Map<string, string>();
 
-  step(task: string, role: string, seat: string, event: string): Verdict {
+  // tagged: the line says contract=0 or contract=1
+  step(task: string, role: string, seat: string, event: string, tagged = false): Verdict {
     const cur = this.state.get(task) ?? 'new';
     if (!this.known.has(event)) return 'unknown';
     const key = `${task}\u0000${seat}`;
-    // a dispatch that never ran leaves the task as it was; a failed copy from the queue leaves the dispatch that runs
+    // a dispatch that never ran leaves the task as it was; a copy that ended in the queue leaves the dispatch that runs
+    // (an older squad wrote DISPATCH_FAILED for that too, with no contract=)
     if (event === 'DISPATCH_QUEUED') this.queued.set(key, true);
     else if (event === 'DISPATCH') {
       this.queued.set(key, false);
       if (role === 'dev') { this.was.set(task, cur); this.by.set(task, seat); }
-    } else if ((event === 'DISPATCH_FAILED' || event === 'DISPATCH_LOST') && this.queued.get(key)) this.queued.set(key, false);
+    } else if (this.queued.get(key) && (event === 'DISPATCH_LOST' || (event === 'DISPATCH_FAILED' && !tagged))) this.queued.set(key, false);
     else if ((event === 'DISPATCH_FAILED' || event === 'DISPATCH_NOT_STARTED') && awkEq(this.by.get(task), seat)) {
       this.state.set(task, this.was.get(task) ?? '');
       this.by.set(task, '');

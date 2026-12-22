@@ -25,7 +25,7 @@ async function waiter(foreign: boolean): Promise<void> {
     clearTimeout(kill);
     assert.equal(code, 1);
     const log = readFileSync(join(repo, '.team/events.log'), 'latin1');
-    assert.match(log, / dev-a T-1 DISPATCH_LOST its request file was never written: not sent\n/);
+    assert.match(log, / dev-a T-1 DISPATCH_LOST its request file was never written: not sent contract=0\n/);
     const kept = join(repo, '.team/observer/.lead-lines');
     assert.ok(existsSync(kept) && readdirSync(kept).some((f) => readFileSync(join(kept, f), 'latin1').includes('never written')), 'the lead is told');
     assert.deepEqual(readdirSync(pend).filter((n) => !n.includes(`-T-${p.pid}-`)), [], 'it wrote no file');

@@ -110,7 +110,7 @@ idle_dev_check() { # <index> <state> <open task> <its state (seat_now)>: a dev w
     local open waits nw
     read -r open waits < <(awk -F'|' -v o="$(printf '%s' "$OWNER_NAME" | tr '[:upper:]' '[:lower:]')" '/^\| *T-[0-9]/ { st = tolower($5); h = st; gsub(/[*_`]/, "", h); sub(/^ +/, "", h)
         if (h ~ /^(merged|done|closed|not needed)([^a-z]|$)/) next   # only the first word of the status: unmerged or reopened rows stay open
-        n++; if (st ~ /open decision|decision for|waits for d-[0-9]/ || index(st, "waits for " o)) { id = $2; gsub(/ /, "", id); w = w " " id } }
+        n++; if (h ~ /^stopped([^a-z]|$)/ || st ~ /open decision|decision for|waits for d-[0-9]/ || index(st, "waits for " o)) { id = $2; gsub(/ /, "", id); w = w " " id } }
       END { print n + 0, w }' "$TEAM_DIR/TASKS.md" 2>/dev/null || echo 0)
     [ "${open:-0}" -gt 0 ] || return 0
     nw=0; [ -z "$waits" ] || nw=$(wc -w <<<"$waits" | tr -d ' ')
@@ -323,6 +323,15 @@ notices_tick() { # one watch at a time: two watches (the strip, and squad watch 
   notices_tick_1 || true
   [ "$(readlink "$lk" 2>/dev/null)" != "$$" ] || rm -f "$lk"
 }
+# asked: the line at which this line's dispatch was asked for: its DISPATCH_QUEUED line when it waited in the queue
+ASKED_AWK='
+D ~ / / { asked = NR
+  qc = ckind(0)   # the contract and the test of one task can both wait for the tester
+  if (E == "DISPATCH_QUEUED") { if (!((S, K, qc) in qat)) qat[S, K, qc] = NR }
+  else if (E ~ /^DISPATCH(_FAILED|_LOST|_DROPPED)?$/) {
+    if (E != "DISPATCH" && !((S, K, qc) in qat)) qc = ckind(1)
+    if ((S, K, qc) in qat) asked = qat[S, K, qc]; delete qat[S, K, qc] } }
+'
 notices_tick_1() {
   local d="$TEAM_DIR/observer/.notices" f b at nr seat status task line now sent; now=$(date +%s)
   for f in "$d"/*; do
@@ -333,11 +342,12 @@ notices_tick_1() {
     # that holds it), a new dispatch of it (not a contract request to another seat: squad sends those itself), or, for
     # a BLOCKED, a wait for the owner. A candidate's notice: the lead's event for it (CANDIDATE_MERGED, a new build of
     # it, 'squad seen'), any newer candidate build, or, after a FAIL, a dispatch of the candidate or of one of its tasks.
-    if awk -v n="$nr" -v l="$LEAD" -v t="$task" -v st="$status" -v s="$seat" "$LEDGER_AWK"'
+    # (a dispatch that was in the queue before the notice is older than it)
+    if awk -v n="$nr" -v l="$LEAD" -v t="$task" -v st="$status" -v s="$seat" "$LEDGER_AWK$ASKED_AWK"'
          D !~ / / { next }
          K == t && E == "CANDIDATE" { mine = $0; sub(/.*tasks=/, "", mine); mine = " " mine " " }   # a candidate: its tasks
          NR <= n { next }
-         { disp = (E == "DISPATCH" || E == "DISPATCH_QUEUED") }
+         { disp = ((E == "DISPATCH" && asked > n) || E == "DISPATCH_QUEUED") }
          S == l && K == t && E != "ILLEGAL_TRANSITION" && E != "QUEUE_FIRST" { f = 1 }   # a warning, or a move in a queue, is no action
          t ~ /^CANDIDATE-/ {
            if (S == l && E == "CANDIDATE") f = 1
@@ -407,7 +417,11 @@ owner_wait_tick() {
   local f="$TEAM_DIR/owner-wait" at nr last what now r; now=$(date +%s)
   [ -f "$f" ] || return 0
   { read -r at nr last && IFS= read -r what; } <"$f" || return 0
-  if [ -n "$(awk -v n="$nr" "$LEDGER_AWK"'NR > n && D ~ / / && E == "DISPATCH" { print; exit }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
+  # squad sends a deferred contract itself (dispatch): it is no answer. When that one failed in the queue, a later one is the lead's
+  if [ -n "$(awk -v n="$nr" "$LEDGER_AWK$ASKED_AWK"'E == "CONTRACT_DEFERRED" { own[K] = 1 }
+      E ~ /^DISPATCH_(FAILED|LOST|DROPPED)$/ && qc && (asked < NR || index($0, "contract=1")) { delete own[K] }
+      E == "DISPATCH" && index($0, "contract=1") && (K in own) { delete own[K]; next }
+      D ~ / / && asked > n && E == "DISPATCH" { print; exit }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
     rm -f "$f" "$f.reminded"; log_event "$LEAD" - WAIT_OWNER_DONE "a new dispatch"; return 0
   fi
   r=$(num_in "$f.reminded"); [ "$r" -le "$last" ] || last=$r   # the newest reminder of this wait (one of an earlier wait is older than its start)

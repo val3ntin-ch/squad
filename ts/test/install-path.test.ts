@@ -53,6 +53,10 @@ test('squad-ts under a non-ASCII install path: presets, init, feedback', () => {
     const up = existsSync(log) ? readFileSync(log, 'utf8') : '';
     assert.doesNotMatch(up, /unterminated|not found|Cannot find|No such file|Syntax error/i, `the detached shell ran the program: ${up}`);
     assert.ok(calls().slice(before).some((l) => l !== 'workspace list'), `squad-ts up called herdr from the detached shell: ${up} / herdr: ${readFileSync(join(root, 'herdr.log'), 'utf8')}`);
+    // herdr's config is TOML: the backslash of the quoted path is escaped in its string
+    const ui = spawnSync(process.execPath, [prog, 'ui-setup'], { cwd: repo, env: { ...env, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' });
+    assert.equal(ui.status, 0, `ui-setup: ${ui.stderr}`);
+    assert.ok(readFileSync(join(root, 'h/.config/herdr/config.toml'), 'utf8').includes(`'${prog.replace("'", "'\\\\''")}' herdr-line"`), 'the path in the TOML string');
   } finally { stopGroups(root); rmSync(root, { recursive: true, force: true }); }
 });
 

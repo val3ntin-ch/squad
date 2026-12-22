@@ -44,7 +44,7 @@ function catOr(st: Start, f: string): string {
 
 // write_local_hooks: the seat hooks in its worktree's own Claude settings too (a seat herdr resumed without squad's
 // options still has them); a tracked file, or one that is no JSON object, is left alone
-function writeLocalHooks(t: Team, p: Paths, dir: string, self: readonly string[]): void {
+function writeLocalHooks(p: Paths, dir: string, self: readonly string[]): void {
   try { if (!statSync(B(dir)).isDirectory()) return; } catch { return; }
   const f = `${dir}/.claude/settings.local.json`;
   if (spawnSync('git', ['-C', toOs(dir), 'ls-files', '--error-unmatch', '.claude/settings.local.json'], { stdio: 'ignore' }).status === 0) return;
@@ -141,7 +141,7 @@ export function startSeat(t: Team, p: Paths, s: Seat, pane: string, self: readon
   rm(`${sd}/${s.name}.limit`); // a new start: an old report of a usage limit holds nothing
   herdr(t.teamDir, ['pane', 'rename', pane, s.name]);
   // the agent inherits its identity from the shell environment of its pane
-  const run = herdr(t.teamDir, ['pane', 'run', pane, `export TEAM_ROLE='${s.name}' TEAM_DIR='${t.teamDir}' TEAM_BASE='${t.conf.settings.get('base') || 'team/integration'}'; clear`]);
+  const run = herdr(t.teamDir, ['pane', 'run', pane, `export TEAM_ROLE=${selfCmd([s.name])} TEAM_DIR=${selfCmd([t.teamDir])} TEAM_BASE=${selfCmd([t.conf.settings.get('base') || 'team/integration'])}; clear`]);
   if (!run.ok) {
     const e = run.out + run.err;
     if (herdrStopped(t, st, e)) return st;
@@ -162,7 +162,7 @@ export function startSeat(t: Team, p: Paths, s: Seat, pane: string, self: readon
     mkdirSync(B(sd), { recursive: true });
     settings = `${sd}/${s.name}.settings.json`;
     writeFileSync(B(settings), B(`${bytes(jqPretty(seatSettings(selfCmd(self), selfPath(self), s, t.teamDir)))}\n`));
-    writeLocalHooks(t, p, seatCwd(s, p.wtRoot), self);
+    writeLocalHooks(p, seatCwd(s, p.wtRoot), self);
   }
   let a = agentArgs({ s, teamDir: t.teamDir, gitCommon: p.gitCommon, worktrees: t.conf.seats.filter((x) => x.role === 'dev' || x.role === 'tester').map((x) => seatCwd(x, p.wtRoot)), seatFile, mcp, settings });
   const fresh = process.env.SQUAD_FRESH === '1' || (process.env.SQUAD_FRESH_SEATS ?? '').includes(` ${s.name} `);
@@ -173,8 +173,9 @@ export function startSeat(t: Team, p: Paths, s: Seat, pane: string, self: readon
   } else {
     rm(`${sd}/${s.name}.resumed`); // a fresh start gets the fresh-start brief, never the restart note
     if (existsSync(B(`${sd}/${s.name}.started`)) && !fresh) logEvent(t, s.name, '-', 'FRESH_START', 'no saved conversation to resume (none had a message yet, or it was deleted)');
-    if (s.kind === 'claude') { // a fresh start is a blank page: no session from before it is resumed
-      mkdirSync(B(sd), { recursive: true }); rm(`${sd}/${s.name}.session`);
+    if (s.kind === 'claude' || s.kind === 'codex') rm(`${sd}/${s.name}.session`); // a fresh start is a blank page: no session from before it is resumed
+    if (s.kind === 'claude') {
+      mkdirSync(B(sd), { recursive: true });
       put(`${sd}/${s.name}.floor`, String((cat(`${sd}/${s.name}.sessions`) ?? '').split('\n').length - 1));
     }
   }

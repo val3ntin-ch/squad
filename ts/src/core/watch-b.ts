@@ -1,5 +1,6 @@
 // The watch's decisions for the owner's wait, the nightly run and the observer's passes (ticket 048d2), pure.
 import type { Line } from './codec.ts';
+import { QueuedAt } from './watch.ts';
 
 // bash's `read -r a b c`: words on blanks and tabs; the last keeps the rest of the line, trimmed
 function readWords(line: string, n: number): string[] {
@@ -34,9 +35,17 @@ export function readOwnerWait(text: string): OwnerWait | undefined {
 const AWK_NUM = /^[ \t\n]*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?[ \t\n]*$/;
 const after = (nr: number, n: string): boolean => (AWK_NUM.test(n) ? nr > Number(n) : String(nr) > n); // awk's string order: latin1 code units are the bytes
 
-// a dated DISPATCH after the line the wait began at ends the wait
-export const waitDispatched = (log: readonly Line[], nr: string): boolean =>
-  log.some((l) => after(l.nr, nr) && l.date.includes(' ') && l.event === 'DISPATCH');
+// a dated DISPATCH asked for after the line the wait began at ends the wait
+export function waitDispatched(log: readonly Line[], nr: string): boolean {
+  const asked = new QueuedAt(), own = new Set<string>(); // squad sends a deferred contract itself: it is no answer
+  return log.some((l) => {
+    const at = asked.step(l);
+    if (l.event === 'CONTRACT_DEFERRED') own.add(l.task);
+    if (/^DISPATCH_(FAILED|LOST|DROPPED)$/.test(l.event) && asked.contract && (at < l.nr || l.raw.includes('contract=1'))) own.delete(l.task); // it was never sent: a later one is the lead's
+    if (l.event !== 'DISPATCH' || (l.raw.includes('contract=1') && own.delete(l.task))) return false;
+    return l.date.includes(' ') && after(at, nr);
+  });
+}
 
 // the reminder is due: owner_reminder_hours since the start, or since the newest reminder of this wait (a reminder of
 // an earlier wait is older than this wait's start)

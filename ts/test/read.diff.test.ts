@@ -96,6 +96,11 @@ test('the read commands: squad-ts does what bash does', () => {
         writeFileSync(join(h, '.claude/projects/p/eee-1.jsonl'), `${ls.join('\n')}\n`);
       },
     },
+    'version': { args: ['version'] },
+    'upgrade: a checkout is no release': { args: ['upgrade'] },
+    'upgrade: two tags': { args: ['upgrade', 'v1', 'v2'] },
+    "upgrade: from an agent's pane": { args: ['upgrade'], env: { TEAM_ROLE: 'dev-a' } },
+    'metrics: its options reach the program': { args: ['metrics', '--no-tokens', '--csv', '--since', '2026-12-01'], log: `${D} lead T-1 DISPATCH round=1\n${D} dev-a T-1 DONE\n${D} lead T-1 MERGE abc\n` },
     'metrics': { args: ['metrics', '--no-tokens'], log: `${D} lead T-1 DISPATCH round=1\n${D} dev-a T-1 DONE\n${D} lead T-1 MERGE abc\n` },
   };
   for (const [name, c] of Object.entries(cases)) {

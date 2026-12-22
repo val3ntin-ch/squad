@@ -126,6 +126,15 @@ test('squad heavy: squad-ts does what bash does', () => {
         writeFileSync(join(r.repo, '.team/candidates/CANDIDATE-1'), `sha=${sha}\nchecks=${createHash('sha256').update(checks).digest('hex')}\n`);
       },
     },
+    "a candidate's run that changes the worktree: no receipt": {
+      args: (r) => ['tester', 'CANDIDATE-1', '--batch', join(r.repo, '.team/tasks/CANDIDATE-1.checks')],
+      setup: (r) => {
+        const sha = gitc(worktree(r.repo, 'tester'), 'rev-parse', 'HEAD').stdout.trim(), checks = 'echo changed >>a.txt\ngit checkout -q a.txt\n';
+        mkdirSync(join(r.repo, '.team/tasks')); mkdirSync(join(r.repo, '.team/candidates'));
+        writeFileSync(join(r.repo, '.team/tasks/CANDIDATE-1.checks'), checks);
+        writeFileSync(join(r.repo, '.team/candidates/CANDIDATE-1'), `sha=${sha}\nchecks=${createHash('sha256').update(checks).digest('hex')}\n`);
+      },
+    },
     "a candidate's run with another check list": {
       args: (r) => ['tester', 'CANDIDATE-1', '--batch', join(r.repo, 'other')],
       setup: (r) => { worktree(r.repo, 'tester'); mkdirSync(join(r.repo, '.team/candidates')); writeFileSync(join(r.repo, '.team/candidates/CANDIDATE-1'), 'sha=x\nchecks=y\n'); writeFileSync(join(r.repo, 'other'), 'true\n'); },
@@ -140,6 +149,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     assert.equal(t.err, b.err, `${name}: stderr`);
     assert.deepEqual(t.events, b.events, `${name}: events`);
     assert.deepEqual(t.files, b.files, `${name}: files`);
+    if (name.includes('no receipt')) { assert.match(t.err, /no receipt for CANDIDATE-1/, t.err); assert.notEqual(t.code, 0); }
     runs += b.events.filter((x) => x.includes('HEAVY_END')).length;
   }
   assert.ok(runs >= 10, `bash ran ${runs} steps in these cases`); // the test is not empty

@@ -18,8 +18,8 @@ const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFil
 const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat planner claude planner\nseat critic codex critic\nseat observer claude observer\n';
 const agents = (names: string[]): string => JSON.stringify({ result: { agents: names.map((name, i) => ({ name, agent_status: 'idle', pane_id: `w1:p${i + 1}` })) } });
 
-interface Case { args: string[]; env?: Record<string, string>; ws?: boolean }
-interface Out { code: number | null; out: string; err: string; herdr: string; events: string[]; files: string[] }
+interface Case { args: string[]; env?: Record<string, string>; ws?: boolean; prefix?: string }
+interface Out { code: number | null; teamDir: string; out: string; err: string; herdr: string; events: string[]; files: string[] }
 
 function walk(root: string, d = ''): string[] {
   const p = join(root, d);
@@ -35,10 +35,10 @@ function walk(root: string, d = ''): string[] {
 }
 
 function run(cmd: 'bash' | 'ts', c: Case): Out {
-  const repo = teamRepo(CONF, '');
+  const repo = teamRepo(CONF, '', c.prefix);
   const root = join(repo, '..', `${repo.split('/').pop()}-bin`);
   const norm = (s: string): string => s.replaceAll(`'${process.execPath}' '${TS}'`, "'PROG'").replaceAll(`${process.execPath} ${TS}`, 'PROG')
-    .replaceAll(`'${SQ}'`, "'PROG'").replaceAll(SQ, 'PROG').replaceAll(join(repo, '.team'), 'TEAMDIR').replaceAll(repo, 'REPO').replace(/ sock=\S*/g, '');
+    .replaceAll(`'${SQ}'`, "'PROG'").replaceAll(SQ, 'PROG').replaceAll(join(repo, '.team').replaceAll("'", "'\\''"), 'TEAMDIR').replaceAll(join(repo, '.team'), 'TEAMDIR').replaceAll(repo, 'REPO').replace(/ sock=\S*/g, '');
   try {
     mkdirSync(join(root, 'bin'), { recursive: true }); mkdirSync(join(root, 'home'));
     writeFileSync(join(root, 'bin/herdr'), `${HERDR}\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
@@ -49,9 +49,11 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
     const r = cmd === 'bash'
       ? spawnSync('bash', [SQ, 'start-seat', ...c.args], { cwd: repo, encoding: 'latin1', env: e })
       : spawnSync('node', [TS, 'start-seat', ...c.args], { cwd: repo, encoding: 'latin1', env: e });
-    const herdr = existsSync(join(root, 'log')) ? norm(readFileSync(join(root, 'log'), 'latin1')) : '';
+    const raw = existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1') : '', herdr = norm(raw);
+    const typed = /^herdr pane run \S+ (export TEAM_ROLE=.*); clear(?: sock=\S*)?$/m.exec(raw)?.[1]; // what the pane's shell makes of it
+    const teamDir = typed === undefined ? '' : norm(spawnSync('sh', ['-c', `${typed}; printf %s "$TEAM_DIR"`], { encoding: 'latin1' }).stdout).replace(/^\/private/, '');
     const events = readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '').map((l) => l.slice(20));
-    return { code: r.status, out: norm(r.stdout), err: norm(r.stderr), herdr, events, files: walk(join(repo, '.team')).map(norm) };
+    return { code: r.status, teamDir, out: norm(r.stdout), err: norm(r.stderr), herdr, events, files: walk(join(repo, '.team')).map(norm) };
   } finally { rmSync(repo, { recursive: true, force: true }); rmSync(root, { recursive: true, force: true }); }
 }
 
@@ -66,6 +68,7 @@ test('squad start-seat: squad-ts does what bash does', () => {
     'a seat that runs already': { args: ['planner'], env: { MOCK_AGENTS: agents(['lead', 'planner']) } },
     'no team workspace': { args: ['planner'], ws: false },
     'no seat named': { args: [] },
+    'a folder whose name has a quote and a $': { args: ['planner'], prefix: "sqts-it's $(echo x) " },
     'the planner does not start': { args: ['planner'], env: { MOCK_FAIL: 'planner' } },
   };
   let started = 0;
@@ -78,6 +81,7 @@ test('squad start-seat: squad-ts does what bash does', () => {
     assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);
     assert.deepEqual(t.events, b.events, `${name}: events`);
     assert.deepEqual(t.files, b.files, `${name}: files`);
+    if (t.teamDir !== '' || name.startsWith('a folder')) for (const x of [b, t]) assert.equal(x.teamDir, 'TEAMDIR', `${name}: the pane's TEAM_DIR`);
     started += (b.herdr.match(/agent start /g) ?? []).length;
     if (name === 'the observer, with its watch') {
       assert.match(t.herdr, /--add-dir \S*REPO-team\/dev-a /);

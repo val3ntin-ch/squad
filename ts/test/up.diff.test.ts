@@ -56,6 +56,8 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
     for (const [f, text] of Object.entries(c.files ?? {})) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), text); }
     const code: (number | null)[] = []; let out = '', err = '';
     for (const s of c.steps) {
+      if (s[0] === 'FRESH-TALK') { assert.equal(existsSync(join(repo, '.team/seats/plan-gpt.session')), false, `${cmd}: the old conversation`); continue; }
+      if (s[0] === 'FIXED') { writeFileSync(join(`${repo}-team`, 'fixed'), ''); continue; }
       if (s[0] === 'DIRTY') { writeFileSync(join(`${repo}-team`, 'dev-a', 'x.txt'), 'x'); continue; }
       const r = cmd === 'bash' ? spawnSync('bash', [SQ, ...s], { cwd: repo, encoding: 'latin1', env, timeout: 300_000 })
         : spawnSync(process.execPath, [TS, ...s], { cwd: repo, encoding: 'latin1', env, timeout: 300_000 });
@@ -85,6 +87,10 @@ test("a team's life: squad-ts does what bash does", () => {
     'up: the resume of one seat fails': { steps: [['up']], conf: SMALL, files: talks, env: { MOCK_FAIL_RESUME: 'dev-a' } },
     'up --fresh dev-a: only that seat starts a new conversation': { steps: [['up', '--fresh', 'dev-a']], conf: SMALL, files: talks },
     'up: an agent without a name in the pane of a seat, the key left out as herdr 0.9.5 does': { steps: [['up']], conf: SMALL, ...FULL, env: agents([{ agent: 'claude', pane_id: 'w1:p1' }, ...smallSeats.slice(1).map((name, i) => ({ name, pane_id: `w1:p${i + 2}` }))]) },
+    'up --fresh, then up: a Codex seat does not resume the conversation from before': { steps: [['up', '--fresh'], ['FRESH-TALK'], ['up']], conf: SMALL, files: talks },
+    "up: a dev's setup fails; the next up runs it again": { steps: [['up'], ['FIXED'], ['up'], ['up']], conf: SMALL.replace(/^setup.*$/m, 'setup echo ran; case $PWD in */dev-a) test -e ../fixed ;; esac') },
+    'up: the setup fails; the next up runs it again, in that worktree only': { steps: [['up'], ['FIXED'], ['up'], ['up']], conf: SMALL.replace(/^setup.*$/m, 'setup echo ran; test -e ../fixed') },
+    'up: the watch pane is gone': { steps: [['up']], conf: SMALL, ws: true, panes: [...smallSeats, 'report'], agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])) },
     'up: a pane whose program runs': { steps: [['up']], conf: SMALL, ...FULL, agents: { lead: 'w1' }, env: { MOCK_BUSY_PANES: 'w1:p2' } },
     'up: the name of a seat is taken': { steps: [['up']], conf: SMALL, env: { MOCK_TAKEN: 'dev-a' } },
     'up: a shell that is still starting': { steps: [['up']], conf: SMALL, env: { MOCK_BUSY: '2' } },
@@ -125,6 +131,9 @@ test("a team's life: squad-ts does what bash does", () => {
     assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);
     assert.deepEqual(t.events, b.events, `${name}: events`);
     assert.deepEqual(t.files, b.files, `${name}: files`);
+    if (name === 'up: the watch pane is gone') assert.match(b.herdr, /pane run \S+ PROG watch\n/);
+    if (name.startsWith("up: a dev's setup")) { assert.deepEqual(b.code, [1, 0, 0]); assert.equal((b.out.match(/running setup in dev-a\n/g) ?? []).length, 2); assert.equal((b.out.match(/running setup in integration\n/g) ?? []).length, 1); }
+    if (name.startsWith('up: the setup fails')) { assert.deepEqual(b.code, [1, 0, 0]); assert.equal((b.out.match(/running setup in integration\n/g) ?? []).length, 2); }
     started += (b.herdr.match(/agent start /g) ?? []).length;
   }
   if (!process.env.ONLY) assert.ok(started >= 10, `bash started ${started} agents`); // the test is not empty

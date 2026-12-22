@@ -1,6 +1,6 @@
 // render_team_files: the protocol, the task template and the role files of this team, from squad's templates, with the
 // team's values and squad-ts's own path in every command an agent runs.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { ownerFilter, renderPairs, subst } from '../core/render.ts';
 import type { Team } from './seat.ts';
 import { selfPath, squadHome } from './self.ts';

@@ -4,10 +4,10 @@
 export type GitRule = { readonly run: 'git' | 'push' } | { readonly die: string };
 
 // the letters that force, delete, rename or run a command, and the letters whose value can be in the same word (-cfix).
-// commit, merge, restore and stash have no such option (stash clear and export: gitRule), and a message may start with -f.
-const BAD: Record<string, string> = { add: 'f', rebase: 'fx', switch: 'fC', branch: 'fdDmMC' };
+// commit, merge and restore have no such option (stash clear and export: gitRule), and a message may start with -f.
+const BAD: Record<string, string> = { stash: '', add: 'f', rebase: 'fx', switch: 'fC', branch: 'fdDmMC' };
 const VALUES: Record<string, string> = { rebase: 'sXCS', switch: 'c', branch: 'u' };
-const LONG: Record<string, RegExp> = { rebase: /^--(ex.*|no-ff|u.*)$/s, switch: /^--di/, branch: /^--(d|de.*|mo.*)$/s };
+const LONG: Record<string, RegExp> = { stash: /^--ou/, rebase: /^--(ex.*|no-ff|u.*)$/s, switch: /^--di/, branch: /^--(d|de.*|mo.*)$/s };
 
 // true when an option does one of these, also joined (-Df) or cut (--forc). Every word with a - is read as an option, also
 // after a -- and where git takes it as a value: which of them git reads as options depends on all the words before, and a
@@ -44,6 +44,6 @@ export function gitRule(args: readonly string[], base: () => string): GitRule {
   }
   if (args[0] === 'stash' && args[1] === 'clear') return { die: 'squad git: stash clear is not allowed: every worktree of the repository shares the stash.' };
   if (args[0] === 'stash' && args[1] === 'export') return { die: 'squad git: stash export is not allowed: it can overwrite a branch.' };
-  if (forbids(args)) return { die: 'squad git: forcing is not allowed, nor a rebase that runs a command (--exec) or moves other branches (--update-refs).' };
+  if (forbids(args)) return { die: 'squad git: forcing is not allowed, nor a rebase that runs a command (--exec) or moves other branches (--update-refs), nor a stash that writes a file (--output).' };
   return { run: 'git' };
 }

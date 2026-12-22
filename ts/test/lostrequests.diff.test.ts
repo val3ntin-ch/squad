@@ -65,6 +65,7 @@ test('the lost-requests check: squad-ts does what bash does', async () => {
       'a lost request, the lead cannot be told: it waits again': [queued('dev-a', 'T-1'), { [P + F]: req('0', 'dev-a', 'T-1') }, { MOCK_DOWN: '1' }],
       'delivered: ends quietly': [queued('dev-a', 'T-1') + `${D} dev-a T-1 DISPATCH round=1\n`, { [P + F]: req('0', 'dev-a', 'T-1') }],
       'delivered, then the send failed: told': [queued('dev-a', 'T-1') + `${D} dev-a T-1 DISPATCH round=1\n${D} dev-a T-1 DISPATCH_FAILED herdr\n`, { [P + F]: req('0', 'dev-a', 'T-1') }],
+      "delivered, then its contract's request ended: ends quietly": [queued('dev-a', 'T-1') + `${D} dev-a T-1 DISPATCH round=1\n${D} dev-a T-1 DISPATCH_FAILED still busy contract=1\n`, { [P + F]: req('0', 'dev-a', 'T-1') }],
       'delivered, then queued again: told': [queued('dev-a', 'T-1') + `${D} dev-a T-1 DISPATCH round=1\n` + queued('dev-a', 'T-1'), { [P + F]: req('1', 'dev-a', 'T-1') }],
       'withdrawn by the lead after it was queued: dropped': [queued('dev-a', 'T-1') + `${D} lead T-1 WITHDRAWN\n`, { [P + F]: req('0', 'dev-a', 'T-1') }],
       'a contract that is written meanwhile: ends quietly': [queued('dev-a', 'T-1', 'contract=1 '), { [P + F]: req('0', 'dev-a', 'T-1', '--contract'), 'reports/T-1-contract.md': 'c\n' }],

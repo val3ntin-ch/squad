@@ -16,7 +16,7 @@ import { isPermit, logEvent, permitSync, readLines, transact } from './ledger.ts
 import { procId, procRuns } from './proc.ts';
 import { usageClaude, usageCodex } from './usage.ts';
 import { entries, queueLockHeld, queuePending, seatBusy } from './busy.ts';
-import { dispatchQueue, eventsCount, leadLine, refused, withdrawnWhy } from './queue.ts';
+import { contractTag, link, dispatchQueue, eventsCount, leadLine, refused, withdrawnWhy } from './queue.ts';
 import { SEAT_NOW, seatMayTypeIO, seatNowIO, seatSend, seatSendTask, sleep, stateNow, waitForState, waitReady, waitStarted, type Team } from './seat.ts';
 import { seatState } from '../core/seat.ts';
 import { sq } from './self.ts';
@@ -56,7 +56,9 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
   if (!first.ok) return yield* refused(first.why, first.runs);
   let lines = readLines(teamDir);
   // the gate holds a task's first start; a task already under way (its test, review, a fix) goes on
-  const started = lines.some((l) => !l.intent && l.task === task && STARTED.test(l.event));
+  // (a run counts only after a dispatch: anyone can run a test under a task's id)
+  const ofTask = lines.filter((l) => !l.intent && l.task === task), handed = ofTask.findIndex((l) => l.event === 'DISPATCH');
+  const started = ofTask.some((l, i) => STARTED.test(l.event) && (!l.event.startsWith('HEAVY_') || (handed >= 0 && i > handed)));
   const head = (spawnSync('git', allToOs(['-C', repo, 'rev-parse', '-q', '--verify', `refs/heads/task/${task}`]), { encoding: 'latin1' }).stdout ?? '').trim();
   const session = setting('session', basename(repo).replace(/[^A-Za-z0-9._\n-]/g, '-'));
   const guardInput = (): GuardInput => ({
@@ -112,12 +114,19 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     if (rest.length > 0 && role === 'reviewer') text = `${text} (Follow your role file, and write your review to ${rfile}.)`;
   }
   if (deferred === 1) text = `${text} The contract is not written yet: the tester is in a run. Start on the brief; the tester's contract notes come to you as a RULE line.`;
+  // a direct dispatch holds the seat's delivery lock, as a waiter does, until the seat has started: two at once for one
+  // seat would both clear it and both type
+  const lockd = `${teamDir}/seats/${seat}.dispatching`;
+  let locked = false;
+  const unlock = (): void => { if (locked) rmSync(B(lockd), { force: true }); locked = false; };
+  if (!queued) { mkdirSync(B(`${teamDir}/seats`), { recursive: true }); locked = !queueLockHeld(t, seat) && link(String(process.pid), lockd); }
   const toQueue = (why: string) => {
+    unlock();
     if (deferred === 1) process.env.SQUAD_CONTRACT_DEFERRED = '1'; else delete process.env.SQUAD_CONTRACT_DEFERRED;
     return dispatchQueue(t, repo, { seat, task, args: orig, asked: String(since), reassign, intent: INTENT, why }, self);
   };
   // a busy seat: the task waits for it and is sent when it is free (observer S-39); the call returns at once
-  if (!queued && (stateNow(t, seat) === 'working' || seatBusy(t, repo, seat) !== '' || queueLockHeld(t, seat) || queuePending(t, seat))) {
+  if (!queued && (!locked || stateNow(t, seat) === 'working' || seatBusy(t, repo, seat) !== '' || queuePending(t, seat))) {
     return yield* toQueue('busy');
   }
   // withdrawn during the waits of this dispatch: it ends here, and nothing is queued again
@@ -125,7 +134,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     const why = withdrawnWhy(t, task, since, seat, contract);
     if (why === '') return;
     if (!queued) return yield* die(`not sent: ${task}, ${why} meanwhile.`);
-    yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_DROPPED', why);
+    yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_DROPPED', `${why}${contractTag(contract)}`);
     return yield* exit(0);
   });
   // SEAT_TABLE said no (SEAT_NOW): the queued text when the task waits for the seat; '' for the caller's own answer
@@ -162,9 +171,10 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
       // the seat's own model is known only from its arguments: without one, no escalation (it could not be undone)
       if (escalate && escalateModel !== '' && seatModelArg(me.args) !== '') { model = escalateModel; mkdirSync(B(`${teamDir}/seats`), { recursive: true }); writeFileSync(B(mark), ''); }
       else if (escalate) say(`squad dispatch: no --escalate for ${seat} (no escalate_model, or no --model in its seat line).`);
-      else if (existsSync(B(mark))) { model = seatModelArg(me.args); rmSync(B(mark), { force: true }); }
+      else if (existsSync(B(mark))) model = seatModelArg(me.args);
       if (model !== '') {
-        if (seatSend(t, 'command', seat, `/model ${model}`) !== 0) { const q = yield* held(); if (q !== '') return q; }
+        if (seatSend(t, 'command', seat, `/model ${model}`) !== 0) { const q = yield* held(); if (q !== '') return q; model = ''; } // refused: its model stays, and so does the mark
+        else if (!escalate) rmSync(B(mark), { force: true });
         sleep(MODEL_WAIT);
         waitForState(t, seat, DISPATCH_WAIT, ['idle', 'done']);
       }
@@ -199,16 +209,16 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     }
     if (rc === 2) {
       const q = yield* held(); if (q !== '') return q;
-      yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_FAILED', `not at its prompt (${SEAT_NOW})`);
+      yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_FAILED', `not at its prompt (${SEAT_NOW})${contractTag(contract)}`);
       return yield* die(`${seat} is not at its prompt (a menu, a dialog or its start screen). Read its pane: squad herdr agent read ${seat} --source visible`);
     }
     if (rc !== 0) {
-      yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_FAILED', `could not send (${SEAT_NOW})`);
+      yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_FAILED', `could not send (${SEAT_NOW})${contractTag(contract)}`);
       return yield* die(`could not send the task to ${seat} (${SEAT_NOW}).`);
     }
     // started = the pane shows a running turn, or the task left the input line (Gas Town: submit_verify.go)
     if (!waitStarted(t, seat, text, DISPATCH_WAIT)) {
-      yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_NOT_STARTED', `no running turn in ${DISPATCH_WAIT}s`);
+      yield* logEvent(teamDir, conf, seat, task, 'DISPATCH_NOT_STARTED', `no running turn in ${DISPATCH_WAIT}s${contractTag(contract)}`);
       return yield* die(`${seat} did not start on ${task} within ${DISPATCH_WAIT}s (${seatNowIO(t, seat)}). Read its pane: squad herdr agent read ${seat} --source visible`);
     }
     say(`${seat} started on ${task} (round ${round}${model !== '' ? `, ${model}` : ''}).`);
@@ -217,6 +227,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
       if (!isFile(`${teamDir}/reports/${task}-contract.md`) && !contractAsked(readLines(teamDir), lead, tester, task, since)) {
         const r = spawnSync(toOs(self[0]!), [...allToOs(self.slice(1)), ...allToOs(['dispatch', tester, task, '--contract'])], { stdio: 'ignore', env: { ...process.env, SQUAD_DISPATCH_SINCE: String(since), SQUAD_DISPATCH_QUEUED: '0', SQUAD_CONTRACT_DEFERRED: '0' } });
         if (r.status !== 0 && withdrawnWhy(t, task, since, tester, 1) === '') {
+          yield* logEvent(teamDir, conf, tester, task, 'DISPATCH_LOST', 'the contract that squad sends itself was not sent contract=1'); // the next one is the lead's (waitDispatched)
           say(`squad dispatch: the contract for ${task} could not be sent to ${tester}; send it: squad dispatch ${tester} ${task} --contract`);
           leadLine(t, `[squad] the contract for ${task} was not sent to ${tester}: send it again (${sq()} dispatch ${tester} ${task} --contract).`);
         }
@@ -224,8 +235,8 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     }
     return '';
   });
-  return yield* body.pipe(Effect.tapError((e) => (onDie && e.code === 1
-    ? Effect.ignore(logEvent(teamDir, conf, seat, task, 'DISPATCH_FAILED', `id=${INTENT} intent=ended ${e.message}`))
+  return yield* body.pipe(Effect.ensuring(Effect.sync(unlock)), Effect.tapError((e) => (onDie && e.code === 1
+    ? Effect.ignore(logEvent(teamDir, conf, seat, task, 'DISPATCH_FAILED', `id=${INTENT} intent=ended ${e.message}${contractTag(contract)}`))
     : Effect.void)));
 });
 

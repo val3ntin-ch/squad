@@ -22,11 +22,11 @@ const cat = (f: string): string | undefined => { try { return readFileSync(B(f))
 const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); } catch { return false; } };
 const fail = (o: Out, message: string): Die => new Die({ message, code: 1, out: o.text });
 
-export const presetsDir = (self: readonly string[]): string => envL('SQUAD_PRESETS') || `${squadHome()}/presets`;
+export const presetsDir = (): string => envL('SQUAD_PRESETS') || `${squadHome()}/presets`;
 export const userConf = (): string => `${envL('XDG_CONFIG_HOME') || `${envL('HOME')}/.config`}/squad/team.conf`;
 
-function presetPath(o: Out, self: readonly string[], name: string): string {
-  const f = `${presetsDir(self)}/${name}.conf`;
+function presetPath(o: Out, name: string): string {
+  const f = `${presetsDir()}/${name}.conf`;
   if (!isFile(f)) throw fail(o, `no preset named '${name}'. Run 'squad presets' to list them.`);
   return f;
 }
@@ -58,7 +58,7 @@ export function detectSetup(repo: string): string {
 const hm = (): string => stamp().slice(0, 16); // date '+%Y-%m-%d %H:%M'
 
 // update_conf: under the team's conf lock; the lines it says go to o
-export function updateConfIO(o: Out, teamDir: string, repo: string, self: readonly string[]): void {
+export function updateConfIO(o: Out, teamDir: string, repo: string): void {
   const f = `${teamDir}/team.conf`;
   if (!isFile(f)) return;
   const lock = `${teamDir}/.conf.lock`;
@@ -66,7 +66,7 @@ export function updateConfIO(o: Out, teamDir: string, repo: string, self: readon
   if (m !== '') throw fail(o, m);
   try {
     const before = cat(f) ?? '';
-    const r = updateConf(before, (n) => cat(`${presetsDir(self)}/${n}.conf`), detectSetup(repo), hm());
+    const r = updateConf(before, (n) => cat(`${presetsDir()}/${n}.conf`), detectSetup(repo), hm());
     if (r.conf !== before) { const tmp = `${f}.tmp.${process.pid}`; writeFileSync(B(tmp), B(r.conf)); renameSync(B(tmp), B(f)); }
     for (const l of r.say) o.say(l);
   } finally { rmSync(B(lock), { force: true }); }
@@ -127,7 +127,7 @@ function newConf(o: Out, repo: string, src: string, conf: string, preset: string
 export function init(o: Out, repo: string, args: readonly string[], self: readonly string[], owner: () => string): void {
   const preset = presetFlag(o, args);
   const teamDir = `${repo}/.team`, tpl = `${squadHome()}/templates`, uc = userConf();
-  const src = preset !== '' ? presetPath(o, self, preset) : isFile(uc) ? uc : presetPath(o, self, 'default');
+  const src = preset !== '' ? presetPath(o, preset) : isFile(uc) ? uc : presetPath(o, 'default');
   markNew(o, teamDir, owner);
   for (const d of ['roles', 'reports', 'tasks']) mkdirSync(B(`${teamDir}/${d}`), { recursive: true });
   o.say(`Setting up ${teamDir}`);
@@ -147,7 +147,7 @@ export function init(o: Out, repo: string, args: readonly string[], self: readon
   if (!gc.startsWith('/')) gc = `${repo}/${gc}`;
   mkdirSync(B(`${gc}/info`), { recursive: true });
   if (!(cat(`${gc}/info/exclude`) ?? '').split('\n').includes('.team/')) appendFileSync(B(`${gc}/info/exclude`), '.team/\n');
-  updateConfIO(o, teamDir, repo, self);
+  updateConfIO(o, teamDir, repo);
   const team = load(o, teamDir);
   if (isNew && team.seats.some((s) => s.role === 'planner') && !existsSync(B(`${teamDir}/PLAN.md`))
     && (cat(conf) ?? '').split('\n').some((l) => /^[ \t\n\v\f\r]*seat[ \t\n\v\f\r]+[^ \t\n\v\f\r]+[ \t\n\v\f\r]+[^ \t\n\v\f\r]+[ \t\n\v\f\r]+planner([ \t\n\v\f\r]|$)/.test(l))) {
@@ -178,11 +178,11 @@ export function newProject(o: Out, args: readonly string[], self: readonly strin
   o.say(`Project created in ${dir}. Then:  cd ${dir} && squad up`);
 }
 
-export function config(o: Out, args: readonly string[], self: readonly string[]): void {
+export function config(o: Out, args: readonly string[]): void {
   const preset = presetFlag(o, args);
   const uc = userConf();
   if (preset !== '' || !isFile(uc)) {
-    const src = presetPath(o, self, preset || 'default');
+    const src = presetPath(o, preset || 'default');
     mkdirSync(B(dirname(uc)), { recursive: true });
     copyFileSync(B(src), B(uc));
     writeFileSync(B(uc), B(markPreset(cat(uc)!, preset || 'default')));
@@ -192,18 +192,18 @@ export function config(o: Out, args: readonly string[], self: readonly string[])
   o.say("Edit it to change the seats every new 'squad init' starts with.");
 }
 
-export function presets(o: Out, self: readonly string[]): void {
-  const d = presetsDir(self);
+export function presets(o: Out): void {
+  const d = presetsDir();
   let ns: string[] = [];
   try { ns = readdirSync(B(d), { encoding: 'buffer' }).map((b) => b.toString('latin1')).filter((n) => n.endsWith('.conf') && !n.startsWith('.')).sort(); } catch { /* none */ }
   for (const n of ns) o.say(`${basename(n, '.conf').padEnd(10)} ${(cat(`${d}/${n}`) ?? '').split('\n').filter((l) => l.startsWith('seat ')).length} seats`);
 }
 
-export function updateConfCmd(o: Out, repo: string, self: readonly string[]): void {
+export function updateConfCmd(o: Out, repo: string): void {
   const teamDir = `${repo}/.team`;
   if (!isFile(`${teamDir}/team.conf`)) throw fail(o, "no .team/team.conf here. Run 'squad init' first.");
   const before = cat(`${teamDir}/team.conf`);
-  updateConfIO(o, teamDir, repo, self);
+  updateConfIO(o, teamDir, repo);
   if (before === cat(`${teamDir}/team.conf`)) o.say('team.conf has every setting and seat of its preset: nothing to add.');
   load(o, teamDir);
 }

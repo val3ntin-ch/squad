@@ -69,3 +69,13 @@ test(`${LOGS} generated logs: task_state with a seat answers as bash`, () => {
     compare(log, queriesFor(tasks, log.split('\n').length, seed), `seed ${seed}`);
   }
 });
+
+test('a dispatch that waits when its task is merged is not sent; one asked for after the merge is', () => {
+  const log = '2026-12-01 10:00:00 lead T-1 APPROVE head=a\n2026-12-01 10:01:00 dev-a T-1 DISPATCH_QUEUED id=1 intent=queued\n2026-12-01 10:02:00 lead T-1 MERGE abc candidate=CANDIDATE-1\n';
+  const team = parseConf(CONF);
+  assert.ok(team.ok);
+  const gone = (since: number): boolean => /^gone merged$/m.test(taskState(parseLog(log), team.team, 'T-1', { seat: 'dev-a', since, contract: 0 }));
+  assert.equal(gone(1), true);
+  assert.equal(gone(3), false);
+  compare(log, [['T-1', 'dev-a', 1, 0], ['T-1', 'dev-a', 3, 0], ['T-1', 'tester', 1, 1]], 'merged while it waits');
+});
