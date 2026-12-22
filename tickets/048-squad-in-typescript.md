@@ -376,8 +376,8 @@ part for `main` (ticket 054): 9 minor findings, no lost or doubled task, all fix
     line that ends a dispatch now says `contract=1` or `contract=0`: without it, a contract that timed out right after the test of its task
     was sent made squad send that test again (found by the verifier of ticket 054).
   - a contract that gave up in the queue closed the tester's running test, and the next dispatch cleared the seat in the middle of its work. A
-    request that ends before anything is typed into the seat now ends with `DISPATCH_LOST` or `DISPATCH_DROPPED`; `DISPATCH_FAILED` and
-    `DISPATCH_NOT_STARTED` mean that the seat was cleared (found by the second verifier of ticket 054).
+    request that ends in the queue is now logged as `DISPATCH_LOST` or `DISPATCH_DROPPED`, and the seat's work goes on; `DISPATCH_FAILED` and
+    `DISPATCH_NOT_STARTED` mean that the send itself failed, after the clear (found by the second verifier of ticket 054).
 - Code that reaches the main branch:
   - `merge` reads the tester's and the lead's verdicts again right before the branch moves (squad-ts: in the lock that gives the permit; bash:
     a FAIL in the last milliseconds can still be missed);
@@ -392,7 +392,13 @@ part for `main` (ticket 054): 9 minor findings, no lost or doubled task, all fix
 - Proof: 21 guards were taken out of squad-ts one at a time, each with the test files nearest to it. Every guard that no test caught has a test
   now. `done` had a copy of the plan-seal check that nothing used: removed. The compiler refuses unused names (`noUnusedLocals`).
 - `race.sh` waits until each task has left the queue: since the seat's lock, a call that loses the race is queued, not refused.
-- Known limits: `wait-owner` stays open for one more dispatch when squad's own contract fails before its send; a process killed in the milliseconds between an event and its follow-up (a deferred contract, the notice, the waiter) leaves the
+- CodeRabbit's review (7 inline and architecture findings on PR 58): fixed, each with a check: a git hook that writes more than 1 MB stopped a clean merge
+  (squad-ts only); a queue log that cannot be opened said "queued" and nothing would send the task; squad's own contract that was refused
+  before its send kept `wait-owner` open.
+- Known limits: a contract asked for after its own test was sent, whose send fails after the clear, leaves that test marked as sent (the lead is told
+  that the contract failed); two callers can both clear a dead seat lock when a third one was killed while it cleared that lock and one of the two then stops
+  for longer than the other's whole clean-up; `up` runs a stopped setup again also when only squad was killed and the setup command still runs;
+  the watch strip does not start when squad's own path holds a space (old, both programs); a process killed in the milliseconds between an event and its follow-up (a deferred contract, the notice, the waiter) leaves the
   stall alarm as the net; a kept line can be typed twice while herdr hangs; a waiter's process number used again after a reboot; WITHDRAWN
   does not stop a merge; the lead is not told when a merge drops a queued dispatch of that task (`squad state <task>` and events.log show it);
   a dispatch sent directly after its waiter died, before the next look of the watch, does not end `wait-owner`; the order of the COUNT

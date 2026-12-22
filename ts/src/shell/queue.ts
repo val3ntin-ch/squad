@@ -24,7 +24,7 @@ export const POLL = (): number => Number(env('SQUAD_QUEUE_POLL', '15'));
 
 // request_kind: 1 for a contract request (the option after seat, task and --escalate), else 0
 // every line that ends a dispatch says which one: 1 a contract, 0 the task. DISPATCH_FAILED
-// and DISPATCH_NOT_STARTED: the seat was cleared, so its earlier DISPATCH ends too; DISPATCH_LOST and DISPATCH_DROPPED: nothing was typed
+// and DISPATCH_NOT_STARTED: the seat was cleared, so its earlier DISPATCH ends too; DISPATCH_LOST and DISPATCH_DROPPED: a request ended before its send, and what the seat does goes on
 export const contractTag = (contract: 0 | 1): string => ` contract=${contract}`;
 export function requestKind(args: readonly string[]): 0 | 1 {
   let i = args.length >= 2 ? 2 : 0; // bash's shift 2 shifts nothing when there are fewer
@@ -76,23 +76,22 @@ export const dispatchQueue = (t: Team, repo: string, q: QueueAsk, self: readonly
   const d = yield* transact(t.teamDir, t.conf, (log) => accept(log, t.conf, ask, { send: false, why: q.why }, procRuns));
   if (!d.ok) return yield* refused(d.why, d.runs);
   const log = `${t.teamDir}/seats/${q.seat}.queue.log`;
-  // as bash's ( ... ) >>"$log" 2>&1 &: a log that cannot be opened starts no waiter, and the call goes on
   let fd: number | undefined;
   try { fd = openSync(B(log), 'a'); } catch { /* no waiter */ }
+  let c: ChildProcess | undefined;
   if (fd !== undefined) {
-    let c: ChildProcess | undefined;
     try { c = spawn(toOs(self[0]!), [...allToOs(self.slice(1)), ...allToOs(['_queue', q.seat, q.task, from, String(since), String(contract), ...q.args])], { stdio: ['ignore', fd, fd] }); // in the caller's process group, as bash's ( ... ) & disown
       c.on('error', () => { /* c.pid is undefined: said below */ });
       c.unref();
     } catch { /* some system errors are thrown (ENOMEM), others come as an event (EAGAIN) */ }
     closeSync(fd);
-    if (c?.pid === undefined) { // no process could start: nothing would ever send it
-      yield* logEvent(t.teamDir, t.conf, q.seat, q.task, 'DISPATCH_LOST', `its waiter did not start: not sent${contractTag(contract)}`);
-      return yield* die(`${q.task} was not queued for ${q.seat}: the process that waits for the seat did not start. Send it again.`);
-    }
-    // the request, written now (bash's subshell writes it at once), by this call alone: the waiter finds it by its number
-    try { writeRequest(t, q.seat, q.task, c.pid, from, q.args); } catch { /* the waiter finds none: it logs DISPATCH_LOST and tells the lead */ }
   }
+  if (c?.pid === undefined) { // no process could start: nothing would ever send it
+    yield* logEvent(t.teamDir, t.conf, q.seat, q.task, 'DISPATCH_LOST', `its waiter did not start: not sent${contractTag(contract)}`);
+    return yield* die(`${q.task} was not queued for ${q.seat}: the process that waits for the seat did not start. Send it again.`);
+  }
+  // the request, written now (bash's subshell writes it at once), by this call alone: the waiter finds it by its number
+  try { writeRequest(t, q.seat, q.task, c.pid, from, q.args); } catch { /* the waiter finds none: it logs DISPATCH_LOST and tells the lead */ }
   const shown = log.startsWith(`${repo}/`) ? log.slice(repo.length + 1) : log;
   if (q.why === 'dialog') return `${q.seat} shows a dialog or a question: ${q.task} waits and is sent when it is answered (queued; log: ${shown}).\n`;
   if (q.why === 'limit') return `${q.seat} is at its usage limit: ${q.task} waits and is sent when the limit is over (queued; log: ${shown}).\n`;

@@ -153,7 +153,7 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     if (!git(['-C', repo, 'worktree', 'add', '-q', '--detach', tmp, base]).ok) return yield* die(`git could not prepare ${tmp}.`);
     for (const [task, h] of heads) { // the approved commits themselves: a branch that moves meanwhile changes nothing
       // without the user's rerere: it stages an old resolution, and a conflict would look like none
-      const m = spawnSync('git', allToOs(['-c', 'rerere.enabled=false', '-C', tmp, 'merge', '-q', '--no-ff', h, '-m', `Merge ${task} into ${cand}`]), { encoding: 'latin1', stdio: ['ignore', 'ignore', 'pipe'] });
+      const m = spawnSync('git', allToOs(['-c', 'rerere.enabled=false', '-C', tmp, 'merge', '-q', '--no-ff', h, '-m', `Merge ${task} into ${cand}`]), { encoding: 'latin1', maxBuffer: Infinity, stdio: ['ignore', 'ignore', 'pipe'] });
       if (m.status !== 0) {
         const conflict = git(['-C', tmp, 'ls-files', '-u'], true).out !== '';
         git(['-C', repo, 'worktree', 'remove', '--force', tmp], true);

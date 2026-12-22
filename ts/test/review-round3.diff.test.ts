@@ -86,6 +86,13 @@ test("candidate: a merge that fails without a conflict shows git's reason and do
   return r;
 }));
 
+test('candidate: a git hook that writes 2 MB to stderr stops no merge', () => both((t, run) => {
+  brief2(t);
+  mkdirSync(join(t.repo, '.git/hooks'), { recursive: true });
+  writeFileSync(join(t.repo, '.git/hooks/commit-msg'), '#!/bin/sh\nhead -c 2097152 /dev/zero | tr "\\0" x >&2\n'); chmodSync(join(t.repo, '.git/hooks/commit-msg'), 0o755);
+  assert.equal(run(['candidate', 'CANDIDATE-2', 'T-1', 'T-2']).code, 0);
+}));
+
 test('candidate --from: merged while the call waited for the lock: refused, nothing sent back', () => both((t, _run, log, cmd) => {
   brief2(t);
   return [['T-1'], ['T-1', '--without', 'T-2']].map((w) => {
@@ -177,6 +184,22 @@ test('two dispatches of two tasks to one seat at once: the second waits, the sea
   for (const end = Date.now() + 20_000; !/ T-8 DISPATCH_LOST still busy/.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']); // the waiter ends before the folder goes
   spawnSync('sleep', ['1']);
   return [r.code, r.out];
+}));
+
+test("squad's own contract is refused before its send: the log says so, and the lead's next one is an answer", () => both((t, run, log) => {
+  idleTeam(t, `    case "$3:$4" in "dev-a:do T-7"*) : >"$R/working"; sed '/^seat tester /d' "$R/repo/.team/team.conf" >"$R/c"; cat "$R/c" >"$R/repo/.team/team.conf" ;; esac`);
+  rmSync(join(t.repo, '.team/reports/T-7-contract.md'), { force: true });
+  const r = run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_CONTRACT_DEFERRED: '1' });
+  assert.match(r.out, /the contract for T-7 could not be sent to tester/);
+  assert.match(log(), / dev-a T-7 CONTRACT_DEFERRED .*\n(.*\n)*.* tester T-7 DISPATCH_LOST .* contract=1\n/);
+  return [r.code, r.out];
+}));
+
+test('a queue log that cannot be opened: the call says that the task was not queued', () => both((t, run, log) => {
+  idleTeam(t, ''); writeFileSync(join(t.root, 'working'), ''); mkdirSync(join(t.repo, '.team/seats/dev-a.queue.log'), { recursive: true });
+  const r = run(['dispatch', 'dev-a', 'T-7', 'do T-7'], FAST);
+  assert.equal(r.code, 1); assert.match(r.err, /T-7 was not queued for dev-a/); assert.match(log(), / dev-a T-7 DISPATCH_LOST its waiter did not start: not sent contract=0\n/);
+  return r;
 }));
 
 test('the plan changes, or the lead withdraws the task, while the seat is cleared: the task is not typed', () => both((t, run, log) => {
