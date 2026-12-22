@@ -204,6 +204,6 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
 const isFile = (p: string): boolean => { try { return statSync(B(p)).isFile(); } catch { return false; } };
 
 // ln -s <me> <lock>: made in one step, or a failure
-function link(me: string, lockd: string): boolean {
+export function link(me: string, lockd: string): boolean {
   try { symlinkSync(me, B(lockd)); return true; } catch { return false; }
 }

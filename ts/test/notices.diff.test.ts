@@ -69,6 +69,8 @@ test('the notices tick: squad-ts does what bash does', () => {
       'the lead acted before it: no action': () => ({ log: `${D} lead T-1 SEEN\n` + done, files: { 'T-1.dev-a': notice(ago(16), 2, 'dev-a', 'DONE', 'T-1') } }),
       'a warning of the lead is no action': () => ({ log: done + `${D} lead T-1 ILLEGAL_TRANSITION x\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') } }),
       'a new dispatch of the task acts': () => ({ log: done + `${D} dev-b T-1 DISPATCH round=2\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') } }),
+      'a dispatch that waited since before it, sent after it: no answer, an unsent notice still goes out': () => ({ log: `${D} dev-b T-1 DISPATCH_QUEUED\n${D} dev-a T-1 DONE\n${D} dev-b T-1 DISPATCH round=2\n`, files: { 'T-1.dev-a': notice(ago(2), 2, 'dev-a', 'DONE', 'T-1'), '.unsent-T-1.dev-a': '' } }),
+      'a dispatch that waited and failed before it, then a new one: that one acts': () => ({ log: `${D} dev-b T-1 DISPATCH_QUEUED\n${D} dev-b T-1 DISPATCH_FAILED x\n${D} dev-a T-1 DONE\n${D} dev-b T-1 DISPATCH round=2\n`, files: { 'T-1.dev-a': notice(ago(16), 3, 'dev-a', 'DONE', 'T-1') } }),
       "another seat's contract request does not": () => ({ log: done + `${D} tester T-1 DISPATCH contract=1\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') } }),
       'a candidate that lists the task acts': () => ({ log: done + `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-0 T-1\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') } }),
       'a BLOCKED, and the lead waits for the owner': () => ({ log: `${D} dev-a T-1 BLOCKED why\n${D} lead - WAIT_OWNER x\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'BLOCKED', 'T-1') } }),
@@ -88,6 +90,8 @@ test('the notices tick: squad-ts does what bash does', () => {
       assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);
       assert.deepEqual(t.left, b.left, `${name}: files left`);
       assert.deepEqual(t.events, b.events, `${name}: events`);
+      if (name.startsWith('a dispatch that waited since')) assert.match(b.herdr, /agent prompt lead /);
+      if (name.startsWith('a dispatch that waited and failed')) assert.deepEqual(b.left, []);
       sent += (b.herdr.match(/agent prompt lead /g) ?? []).length;
       owner += (b.herdr.match(/notification show /g) ?? []).length;
       if (c.files['T-1.dev-a'] && !b.left.some((l) => l.startsWith('T-1.dev-a:'))) gone++;

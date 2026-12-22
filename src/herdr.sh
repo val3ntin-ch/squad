@@ -127,6 +127,7 @@ up_from_outside() {
       HERDR_SOCKET_PATH=$sock HERDR_ENV=1 SQUAD_HEADLESS=1 "$SQUAD_HOME/bin/squad" up ) >"$TEAM_DIR/up.log" 2>&1 &
   fi
   [ "${SQUAD_NO_ATTACH:-0}" = 1 ] && return 0
+  unset SQUAD_FRESH SQUAD_FRESH_SEATS   # of this start only: a pane of the session would hand them to every later start
   exec herdr session attach "$SESSION_NAME"
 }
 

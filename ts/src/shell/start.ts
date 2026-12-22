@@ -141,7 +141,7 @@ export function startSeat(t: Team, p: Paths, s: Seat, pane: string, self: readon
   rm(`${sd}/${s.name}.limit`); // a new start: an old report of a usage limit holds nothing
   herdr(t.teamDir, ['pane', 'rename', pane, s.name]);
   // the agent inherits its identity from the shell environment of its pane
-  const run = herdr(t.teamDir, ['pane', 'run', pane, `export TEAM_ROLE='${s.name}' TEAM_DIR='${t.teamDir}' TEAM_BASE='${t.conf.settings.get('base') || 'team/integration'}'; clear`]);
+  const run = herdr(t.teamDir, ['pane', 'run', pane, `export TEAM_ROLE=${selfCmd([s.name])} TEAM_DIR=${selfCmd([t.teamDir])} TEAM_BASE=${selfCmd([t.conf.settings.get('base') || 'team/integration'])}; clear`]);
   if (!run.ok) {
     const e = run.out + run.err;
     if (herdrStopped(t, st, e)) return st;
@@ -173,8 +173,9 @@ export function startSeat(t: Team, p: Paths, s: Seat, pane: string, self: readon
   } else {
     rm(`${sd}/${s.name}.resumed`); // a fresh start gets the fresh-start brief, never the restart note
     if (existsSync(B(`${sd}/${s.name}.started`)) && !fresh) logEvent(t, s.name, '-', 'FRESH_START', 'no saved conversation to resume (none had a message yet, or it was deleted)');
-    if (s.kind === 'claude') { // a fresh start is a blank page: no session from before it is resumed
-      mkdirSync(B(sd), { recursive: true }); rm(`${sd}/${s.name}.session`);
+    if (s.kind === 'claude' || s.kind === 'codex') rm(`${sd}/${s.name}.session`); // a fresh start is a blank page: no session from before it is resumed
+    if (s.kind === 'claude') {
+      mkdirSync(B(sd), { recursive: true });
       put(`${sd}/${s.name}.floor`, String((cat(`${sd}/${s.name}.sessions`) ?? '').split('\n').length - 1));
     }
   }

@@ -77,3 +77,20 @@ test('merge: the candidate is promoted and squad-ts wrote its intent and ended i
     assert.ok(log.indexOf('MERGE_INTENT') < log.indexOf(' lead T-1 MERGE '), 'the intent comes before the merge lines');
   } finally { rmSync(t.root, { recursive: true, force: true }); }
 });
+
+test('merge: a verdict that changes while it checks the branch stops it', () => {
+  for (const [line, why] of [['tester CANDIDATE-1 FAIL late', /has not logged PASS/], ['lead T-1 CHANGES late', /newest verdict on T-1/]] as const) {
+    const t = tsTeam(team());
+    try {
+      const log = join(t.repo, '.team/events.log'), git = sh(t.repo, t.env, 'sh', '-c', 'command -v git');
+      const base = sh(t.I, t.env, 'git', 'rev-parse', 'HEAD');
+      // the last check before the intent: the verdict comes now
+      writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh\ncase "$*" in *"read-tree -n "*) echo '${D} ${line}' >>'${log}' ;; esac\nexec '${git}' "$@"\n`, { mode: 0o755 });
+      const r = spawnSync('node', [TS, 'merge', 'CANDIDATE-1'], { cwd: t.repo, env: t.env, encoding: 'latin1' });
+      assert.equal(r.status, 1, `${line}: ${r.stdout}`);
+      assert.match(r.stderr, why);
+      assert.equal(sh(t.I, t.env, git, 'rev-parse', 'HEAD'), base);
+      assert.doesNotMatch(readFileSync(log, 'latin1'), /MERGE_INTENT/);
+    } finally { rmSync(t.root, { recursive: true, force: true }); }
+  }
+});

@@ -111,7 +111,8 @@ export function seatSend(t: Team, purpose: 'command' | 'message', seat: string, 
 export function seatSendTask(t: Team, seat: string, text: string, permit: () => Permit | false): 0 | 1 | 2 | 3 {
   if (!seatMayTypeIO(t, 'task', seat)) return 2;
   if (permit() === false) return 3;
-  return herdr(t.teamDir, ['agent', 'prompt', seat, text]).ok ? 0 : 1;
+  const r = herdr(t.teamDir, ['agent', 'prompt', seat, text]);
+  return r.ok || r.late ? 0 : 1; // too late: herdr can have typed it, and waitStarted reads the pane
 }
 export function seatPress(t: Team, purpose: string, seat: string, key: string): 0 | 1 | 2 {
   if (!seatMayTypeIO(t, purpose, seat)) return 2;

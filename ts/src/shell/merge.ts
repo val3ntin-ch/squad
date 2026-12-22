@@ -64,15 +64,20 @@ const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.
   const record = files.record!;
   const log = readLines(teamDir);
   const testers = conf.seats.filter((s) => s.role === 'tester').map((s) => s.name);
-  if (!testerPassed(log, c, testers, files.recordHash)) return yield* die(`merge refused: the tester has not logged PASS for this build of ${c}.`);
+  // the verdicts the merge stands on: read first for the message, and again in the lock that writes the intent
+  const passed = (l: readonly Line[]): string => (testerPassed(l, c, testers, files.recordHash) ? '' : `merge refused: the tester has not logged PASS for this build of ${c}.`);
+  const approved = (l: readonly Line[], task: string, h: string): string => (leadVerdict(l, conf.lead, task) === `APPROVE ${h}` ? '' : `merge refused: the lead's newest verdict on ${task} does not approve the commit in ${c}.`);
+  const noPass = passed(log);
+  if (noPass !== '') return yield* die(noPass);
   const base = kvAll(record, 'base'), sha = kvAll(record, 'sha');
   const I = `${repo}-team/integration`;
   const tasks = recordTasks(record);
+  const taskHead = (line: string): [string, string] => { const i = line.indexOf(':'); return i < 0 ? [line, line] : [line.slice(0, i), line.slice(i + 1)]; };
   for (const line of tasks) {
-    const i = line.indexOf(':');
-    const task = i < 0 ? line : line.slice(0, i), h = i < 0 ? line : line.slice(i + 1);
+    const [task, h] = taskHead(line);
     if (git(I, ['rev-parse', '-q', '--verify', `task/${task}`], { quiet: true }).out !== h) return yield* die(`merge refused: task/${task} changed after ${c} was built: build a new candidate.`);
-    if (leadVerdict(log, conf.lead, task) !== `APPROVE ${h}`) return yield* die(`merge refused: the lead's newest verdict on ${task} does not approve the commit in ${c}.`);
+    const no = approved(log, task, h);
+    if (no !== '') return yield* die(no);
     if (!git(I, ['merge-base', '--is-ancestor', h, sha]).ok) return yield* die(`merge refused: ${c} does not contain the approved commit of ${task}.`);
   }
   if (!git(I, ['merge-base', '--is-ancestor', base, sha]).ok) return yield* die(`merge refused: ${c} is not built on ${base.slice(0, 12)}.`);
@@ -81,11 +86,15 @@ const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.
   if (!git(I, ['read-tree', '-n', '-m', '-u', base, sha]).ok) return yield* die(`merge refused: the integration worktree (${I}) has changes in the way (above); nothing moved.`);
   // the intent, in the team lock: its commit is the permit to move the branch
   const id = procId(process.pid);
-  let p: Permit | undefined;
+  let p: Permit | undefined, changed = '';
   try {
-    const q = permitSync(teamDir, conf, id, () => ({ ok: true, events: [intentEvent(conf.lead, c, id, kv(record, 'base'), kv(record, 'sha'))] }));
-    if (isPermit(q)) p = q;
+    const q = permitSync(teamDir, conf, id, (now) => {
+      const why = [passed(now), ...tasks.map((line) => approved(now, ...taskHead(line)))].find((x) => x !== '');
+      return why === undefined ? { ok: true, events: [intentEvent(conf.lead, c, id, kv(record, 'base'), kv(record, 'sha'))] } : { ok: false, why, runs: false };
+    });
+    if (isPermit(q)) p = q; else if (!q.ok) changed = q.why;
   } catch { /* the lock or the log cannot be used */ }
+  if (changed !== '') return yield* die(changed);
   if (p === undefined) return yield* die(`merge refused: cannot write ${teamDir}/events.log; nothing moved.`);
   const moved = yield* Effect.promise(() => moveBranch(p, I, teamBase0, base, sha, record));
   if (moved === undefined) return yield* die(`git got the move of ${teamBase0} to ${c} and then ended badly: the watch's repair (squad-ts _repair) reads the branch and logs the merge or ends it.`);

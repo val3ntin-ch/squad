@@ -63,8 +63,10 @@ cmd_dispatch() {
   [ "$seat" != "$LEAD" ] || die "the lead does not dispatch to itself."
   dispatch_free "$seat" "$task" 999999999 0 "$reassign" || dispatch_refused   # a first look (no event is after that line), for the message: dispatch_accept and dispatch_line decide
   # the gate holds a task's first start; a task already under way (its test, review, a fix) goes on
-  # (started = real work on it: a run, a report, a verdict; a dispatch that failed does not count)
-  awk -v t="$task" "$LEDGER_AWK"'K == t && E ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|HEAVY_START|HEAVY_END|BLOCKED|CONTRACT|DONE-FOR-SWITCH)$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null && started=1
+  # (started = real work on it: a run, a report, a verdict; a dispatch that failed does not count,
+  # and a run only after a dispatch: anyone can run a test under a task's id)
+  awk -v t="$task" "$LEDGER_AWK"'K == t && E == "DISPATCH" { h = 1 }
+    K == t && (E ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|BLOCKED|CONTRACT|DONE-FOR-SWITCH)$/ || (h && E ~ /^HEAVY_(START|END)$/)) { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null && started=1
   [ "$started" = 1 ] || task_guards "$role" DISPATCH "$task"
   round=$(review_round "$task")
   # the round limit: a later round is refused; the owner is told once per task and limit (027)
@@ -100,8 +102,15 @@ cmd_dispatch() {
     [ $# = 0 ] || [ "$role" != reviewer ] || text="$text (Follow your role file, and write your review to $rfile.)"
   fi
   [ "$deferred" = 0 ] || text="$text The contract is not written yet: the tester is in a run. Start on the brief; the tester's contract notes come to you as a RULE line."
+  # a direct dispatch holds the seat's delivery lock, as a waiter does, until the seat has started: two at once for one
+  # seat would both clear it and both type
+  local locked=0
+  if [ "${SQUAD_DISPATCH_QUEUED:-0}" != 1 ]; then
+    mkdir -p "$TEAM_DIR/seats"; QUEUE_LOCK="$TEAM_DIR/seats/$seat.dispatching"
+    if ! queue_lock_held "$seat" && ln -s $$ "$QUEUE_LOCK" 2>/dev/null; then locked=1; trap queue_unlock EXIT; fi
+  fi
   # a busy seat: the task waits for it and is sent when it is free (observer S-39); the call returns at once
-  if [ "${SQUAD_DISPATCH_QUEUED:-0}" != 1 ] && { [ "$(seat_state "$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')" "$seat")" = working ] || seat_busy "$seat" || queue_lock_held "$seat" || queue_pending "$seat"; }; then
+  if [ "${SQUAD_DISPATCH_QUEUED:-0}" != 1 ] && { [ "$locked" = 0 ] || [ "$(seat_state "$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')" "$seat")" = working ] || seat_busy "$seat" || queue_pending "$seat"; }; then
     SEAT_NOW=busy; SQUAD_CONTRACT_DEFERRED=$deferred dispatch_queue "$seat" "$task" "${orig[@]}"
     return 0
   fi
@@ -140,9 +149,11 @@ cmd_dispatch() {
     # the seat's own model is known only from its arguments: without one, no escalation (it could not be undone)
     if [ "$escalate" = 1 ] && [ -n "$ESCALATE_MODEL" ] && [ -n "$(seat_model_arg "$i")" ]; then model=$ESCALATE_MODEL; mkdir -p "$TEAM_DIR/seats"; : >"$mark"
     elif [ "$escalate" = 1 ]; then say "squad dispatch: no --escalate for $seat (no escalate_model, or no --model in its seat line)."
-    elif [ -f "$mark" ]; then model=$(seat_model_arg "$i"); rm -f "$mark"; fi
+    elif [ -f "$mark" ]; then model=$(seat_model_arg "$i"); fi
     if [ -n "$model" ]; then
-      seat_send command "$seat" "/model $model" || { if held; then return 0; fi; }
+      if seat_send command "$seat" "/model $model"; then [ "$escalate" = 1 ] || rm -f "$mark"
+      elif held; then return 0
+      else model=""; fi   # refused: its model stays, and so does the mark
       sleep "${SQUAD_MODEL_WAIT:-2}"; wait_for_state "$seat" "$DISPATCH_WAIT" idle "done" || true
     fi
   fi
@@ -202,6 +213,8 @@ queue_lock_held() { # <seat>: a queued dispatch is being delivered to it now (it
   [ "$(readlink "$l" 2>/dev/null)" = "$p" ] && rm -f "$l"   # left over from a killed queue: cleared
   return 1
 }
+queue_unlock() { [ "$(readlink "$QUEUE_LOCK" 2>/dev/null)" != $$ ] || rm -f "$QUEUE_LOCK"; }   # QUEUE_LOCK: the lock this call holds
+QUEUE_LOCK=""
 queue_pending() { # <seat> [<my pending file>]: another dispatch waits for this seat (ahead of mine, when given)
   local f p
   for f in "$TEAM_DIR/seats/$1.pending"/*; do
@@ -249,13 +262,14 @@ dispatch_accept() { # <the arguments of dispatch_free> <send or queue>: in trans
 }
 
 WITHDRAWN_WHY=""
-request_withdrawn() { # <task> <line of events.log> [<seat> [<1: a contract>]]: after that line the lead withdrew the task or moved it away
+request_withdrawn() { # <task> <line of events.log> [<seat> [<1: a contract>]]: after that line the task was merged, the lead withdrew it or moved it away
   # from the seat (REASSIGNED), or, for a contract, a dev reported it DONE; WITHDRAWN_WHY says which
   WITHDRAWN_WHY=$(task_state "$1" "${3:-}" "$2" "${4:-0}" | sed -n 's/^gone //p') || true
   [ -n "$WITHDRAWN_WHY" ]
 }
 dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the state that holds it): wait in the background until the seat is free, then dispatch
   local seat=$1 task=$2; shift 2
+  queue_unlock
   local log="$TEAM_DIR/seats/$seat.queue.log" since contract=0 a asked=${since:-}   # since of cmd_dispatch: a withdrawal during its waits counts
   contract=$(request_kind "$@")
   mkdir -p "$TEAM_DIR/seats/$seat.pending"
@@ -346,7 +360,7 @@ cmd_queue() { # squad queue <seat> [first <task>]: the dispatches that wait for 
     [ -z "${TEAM_ROLE:-}" ] || [ "$TEAM_ROLE" = "$LEAD" ] || die "only $LEAD reorders a queue."
     # no waiter delivers while the order changes
     if queue_lock_held "$seat" || ! ln -s $$ "$QUEUE_LOCK" 2>/dev/null; then die "a dispatch is being sent to $seat now: try again in a moment."; fi
-    trap '[ "$(readlink "$QUEUE_LOCK" 2>/dev/null)" != $$ ] || rm -f "$QUEUE_LOCK"' EXIT
+    trap queue_unlock EXIT
   fi
   for f in "$d"/*; do
     [ -f "$f" ] || continue

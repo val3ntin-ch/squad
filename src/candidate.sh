@@ -83,6 +83,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
     [ -n "$from" ] && [ -n "$without" ] && [ -z "$tasks" ] || die "$usage"
     tasks=$(awk -v c="$from" "$LEDGER_AWK"'D ~ / / && K == c && E == "CANDIDATE" && sub(/.*tasks=/, "") { x = $0 } END { print x }' "$TEAM_DIR/events.log" 2>/dev/null)
     [ -n "$tasks" ] || die "$from was not built with 'squad candidate' (no CANDIDATE event with its tasks)."
+    ! awk -v c="$from" "$LEDGER_AWK"'D ~ / / && K == c && E == "CANDIDATE_MERGED" { m = 1 } END { exit !m }' "$TEAM_DIR/events.log" || die "$from is merged: none of its tasks can be left out any more."
     for t in ${without//,/ }; do
       case " $tasks " in *" $t "*) ;; *) die "$t is not a task of $from (its tasks: $tasks)." ;; esac
       v=""; for h in $tasks; do [ "$h" = "$t" ] || v="$v $h"; done; tasks=${v# }
@@ -95,6 +96,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
   fi
   # shellcheck disable=SC2086  # the task list is split into its IDs; each is checked by valid_task below
   set -- $tasks
+  v=" "; for t in "$@"; do case "$v" in *" $t "*) die "$t is named twice." ;; esac; v="$v$t "; done
   mutex "$TEAM_DIR/.candidate.lock"   # builds and promotions one at a time
   trap '[ -z "$CAND_COPY_B" ] || rm -f "$CAND_COPY_B"; [ -z "$CAND_COPY_C" ] || rm -f "$CAND_COPY_C"; rm -f "$TEAM_DIR/.candidate.lock" 2>/dev/null || true' EXIT
   # one number is one commit (ticket 026): a number with a record, a receipt or a branch is used; checked before any git change
@@ -153,8 +155,10 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
   git -C "$REPO" worktree add -q --detach "$tmp" "$base" || die "git could not prepare $tmp."
   for h in "${heads[@]}"; do   # the approved commits themselves: a branch that moves meanwhile changes nothing
     t=${h%%:*}
-    if ! git -C "$tmp" merge -q --no-ff "${h#*:}" -m "Merge $t into $cand" >/dev/null 2>&1; then
+    if ! r=$(git -C "$tmp" merge -q --no-ff "${h#*:}" -m "Merge $t into $cand" 2>&1 >/dev/null); then
+      v=$(git -C "$tmp" ls-files -u 2>/dev/null) || true
       git -C "$REPO" worktree remove --force "$tmp" >/dev/null 2>&1 || true
+      [ -n "$v" ] || die "git could not merge $t into $cand, and there is no conflict: $r"
       die "$t does not merge cleanly into $cand: send it back to its dev to bring $TEAM_BASE in."
     fi
   done

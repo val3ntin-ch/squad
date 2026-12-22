@@ -17,7 +17,10 @@ mkdir -p "$bindir"
 # team pin yet (ticket 040), so a team's hooks would follow each new release.
 install_ts() { # <root>
   local root=$1 node
-  no_ts() { [ ! -e "$bindir/squad-ts" ] || { rm -f "$bindir/squad-ts"; echo "Removed $bindir/squad-ts (it would run another squad-ts)." >&2; }; return 0; }
+  quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+  no_ts() { # a launcher of this checkout that still runs stays; another one goes
+    if grep -qF "$(quote "$root/ts/dist/squad-ts.mjs")" "$bindir/squad-ts" 2>/dev/null && "$bindir/squad-ts" version >/dev/null 2>&1; then echo "Kept $bindir/squad-ts: it runs this checkout as it was built last." >&2; return 0; fi
+    [ ! -e "$bindir/squad-ts" ] || { rm -f "$bindir/squad-ts"; echo "Removed $bindir/squad-ts (it would run another squad-ts)." >&2; }; return 0; }
   [ -f "$root/ts/package.json" ] || { no_ts; return 0; }
   if ! node=$(node -p process.execPath 2>/dev/null) || [ "$("$node" -p 'Number(process.versions.node.split(".")[0]) >= 24' 2>/dev/null)" != true ] || ! command -v npm >/dev/null; then
     echo "squad-ts is not installed: it needs Node 24 or newer, and npm." >&2; no_ts; return 0
@@ -27,10 +30,9 @@ install_ts() { # <root>
          npm run -s build >&2 ); then
     echo "install.sh: squad-ts did not build (above); bash's squad is installed." >&2; no_ts; return 0
   fi
-  quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
   printf '#!/bin/sh\nexec %s %s "$@"\n' "$(quote "$node")" "$(quote "$root/ts/dist/squad-ts.mjs")" >"$bindir/squad-ts.tmp"
   chmod +x "$bindir/squad-ts.tmp" && mv -f "$bindir/squad-ts.tmp" "$bindir/squad-ts"
-  echo "Installed $bindir/squad-ts: $root/ts/dist/squad-ts.mjs, run by $node (after a change of Node, run install.sh again)"
+  echo "Installed $bindir/squad-ts: $root/ts/dist/squad-ts.mjs, run by $node (after a change of Node: run install.sh again, then 'squad-ts permissions', then 'squad-ts down' and 'squad-ts up' in each team)"
 }
 
 if [ "${1:-}" = --link ]; then

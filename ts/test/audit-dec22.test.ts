@@ -364,3 +364,17 @@ test("dispatch, the watch and notify: each herdr call goes to the team's own her
     assert.ok(calls(['_tick', 'lead-lines']).includes('agent prompt lead a line that waits'));
   });
 });
+
+test("a late alert of a dialog that ended says nothing and does not hide the next dialog's", () => {
+  const herdr = '#!/bin/sh\n[ "$1" = notification ] && echo "$*" >>"$LOG"\necho "{}"\n';
+  team(CONF, '', { herdr }, (repo, run) => {
+    const log = `${repo}-bin/log`, at = Math.floor(Date.now() / 1000);
+    mkdirSync(join(repo, '.team/seats'));
+    writeFileSync(join(repo, '.team/seats/dev-a.owner-wait'), `${at} Bash 0 2\nthe new question\n`);
+    run(['_wait-alert', 'dev-a', 'the old question', `${at - 5} Bash 0 1`], { LOG: log });
+    assert.equal(read(log), '');
+    run(['_wait-alert', 'dev-a', 'the new question', `${at} Bash 0 2`], { LOG: log });
+    assert.match(read(log), /^notification show .*the new question/);
+    assert.equal(read(log).trim().split('\n').length, 1);
+  });
+});

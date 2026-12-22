@@ -2,7 +2,7 @@
 // starts and briefs; down closes the workspace, clean removes the worktrees.
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, rmdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, dirname } from 'node:path';
 import type { Conf, Seat } from '../core/conf.ts';
 import { loadsRole, seatCwd } from '../core/start.ts';
 import { Die } from './die.ts';
@@ -180,12 +180,16 @@ function upLock(o: Out, teamDir: string, repo: string): void {
   process.on('exit', () => { try { if (readlinkSync(B(f), 'latin1') === String(process.pid)) rmSync(B(f), { force: true }); } catch { /* gone */ } });
 }
 
-function setupWorktree(o: Out, conf: Conf, wtRoot: string, dir: string): void {
+const setupMark = (teamDir: string, dir: string): string => `${teamDir}/.setup/${basename(dir)}`; // there until the setup has ended well: the next `up` runs it again
+function setupWorktree(o: Out, conf: Conf, teamDir: string, wtRoot: string, dir: string): void {
   const cmd = conf.settings.get('setup') ?? '';
   if (cmd === '') return;
+  const m = setupMark(teamDir, dir);
+  mkdirSync(B(dirname(m)), { recursive: true }); writeFileSync(B(m), '');
   o.say(`  running setup in ${dir.startsWith(`${wtRoot}/`) ? dir.slice(wtRoot.length + 1) : dir}`);
   process.stdout.write(B(o.text)); o.text = ''; // the setup's own output comes after this line
-  if (spawnSync('bash', ['-c', toOs(cmd)], { cwd: toOs(dir), stdio: 'inherit' }).status !== 0) throw fail(o, `the setup command failed in ${dir}`);
+  if (spawnSync('bash', ['-c', toOs(cmd)], { cwd: toOs(dir), stdio: 'inherit' }).status !== 0) throw fail(o, `the setup command failed in ${dir}: squad up runs it again`);
+  rmSync(B(m), { force: true });
 }
 
 const ratio = (r: number): string => (1 / r).toFixed(3);
@@ -202,6 +206,12 @@ function reportTab(t: Team, o: Out, p: Paths, ws: string, self: readonly string[
   if (!plain(['pane', 'run', pane, `${selfPath(self)} report --live`]).ok) throw new Die({ message: '', code: 1, out: o.text });
 }
 
+function watchStrip(t: Team, o: Out, p: Paths, above: string, ratio: string, self: readonly string[]): void {
+  const strip = split(t, o, above, 'down', `${p.wtRoot}/integration`, ratio);
+  plain(['pane', 'rename', strip, 'watch']);
+  if (!plain(['pane', 'run', strip, `${selfPath(self)} watch`]).ok) throw new Die({ message: '', code: 1, out: o.text });
+}
+
 function makeLayout(t: Team, o: Out, p: Paths, ws: string, tab: string, root: string, panes: Map<string, string>, self: readonly string[]): void {
   const seats = t.conf.seats;
   const devs = seats.filter((s) => s.role === 'dev'), others = seats.filter((s) => s.role === 'reviewer' || s.role === 'tester');
@@ -214,9 +224,7 @@ function makeLayout(t: Team, o: Out, p: Paths, ws: string, tab: string, root: st
   plain(['tab', 'rename', tab, 'team']);
   const height = /^[0-9]+$/.test(height0) && Number(height0) > 0 ? Number(height0) : 40;
   const r = Math.min(0.95, Math.max(0.75, 1 - 6 / height));
-  const strip = split(t, o, root, 'down', `${p.wtRoot}/integration`, r.toFixed(3));
-  plain(['pane', 'rename', strip, 'watch']);
-  if (!plain(['pane', 'run', strip, `${selfPath(self)} watch`]).ok) throw new Die({ message: '', code: 1, out: o.text });
+  watchStrip(t, o, p, root, r.toFixed(3), self);
   panes.set(t.conf.lead, root);
   const leadSeat = seats.find((s) => s.name === t.conf.lead)!;
   if (mode === 'mission') {
@@ -308,12 +316,13 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
   if (!isDir(`${p.wtRoot}/integration`)) {
     if (git(repo, ['show-ref', '--verify', '--quiet', `refs/heads/${base}`]).ok) wtAdd([`${p.wtRoot}/integration`, base], 'git could not create the integration worktree (see the error above).');
     else wtAdd(['-b', base, `${p.wtRoot}/integration`, 'HEAD'], 'git could not create the integration worktree (see the error above).');
-    setupWorktree(o, conf, p.wtRoot, `${p.wtRoot}/integration`);
-  }
+    setupWorktree(o, conf, teamDir, p.wtRoot, `${p.wtRoot}/integration`);
+  } else if (existsSync(B(setupMark(teamDir, 'integration')))) setupWorktree(o, conf, teamDir, p.wtRoot, `${p.wtRoot}/integration`);
   for (const s of conf.seats) {
-    if ((s.role !== 'dev' && s.role !== 'tester') || isDir(`${p.wtRoot}/${s.name}`)) continue;
+    if (s.role !== 'dev' && s.role !== 'tester') continue;
+    if (isDir(`${p.wtRoot}/${s.name}`)) { if (existsSync(B(setupMark(teamDir, s.name)))) setupWorktree(o, conf, teamDir, p.wtRoot, `${p.wtRoot}/${s.name}`); continue; }
     wtAdd(['--detach', `${p.wtRoot}/${s.name}`, base], `git could not create the worktree for ${s.name} (see the error above).`);
-    setupWorktree(o, conf, p.wtRoot, `${p.wtRoot}/${s.name}`);
+    setupWorktree(o, conf, teamDir, p.wtRoot, `${p.wtRoot}/${s.name}`);
   }
   // apply_verify_switch: verify_hook off writes the file the owner's global Stop hook honours into every worktree
   const off = (conf.settings.get('verify_hook') ?? 'on') === 'off';
@@ -357,6 +366,7 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
       o.say(`  added a pane for ${s.name}`);
     }
     if (byLabel('report') === '') { reportTab(t, o, p, ws, self); o.say('  added the report tab'); }
+    if (byLabel('watch') === '') { watchStrip(t, o, p, pLead, '0.850', self); o.say('  added the watch strip'); } // no watch: no alerts, no kept lines sent, no repair
     reviveHelpers(t, o, pl.out, self);
   }
   for (const n of readdirSafe(`${teamDir}/observer/.watchdog`).filter((x) => /^(restart-|defer-|held-restart-)/.test(x))) rmSync(B(`${teamDir}/observer/.watchdog/${n}`), { force: true }); // the owner ran squad up: the watch may restart again
@@ -438,6 +448,7 @@ function upFromOutside(o: Out, conf: Conf, repo: string, teamDir: string, self: 
     spawn('sh', ['-c', toOs(sh)], { env, detached: true, stdio: ['ignore', fd, fd] }).unref();
   }
   if (process.env.SQUAD_NO_ATTACH === '1') return 0;
+  delete process.env.SQUAD_FRESH; delete process.env.SQUAD_FRESH_SEATS; // of this start only: a pane of the session would hand them to every later start
   process.stdout.write(B(o.text)); o.text = '';
   return exec('herdr', ['session', 'attach', name]);
 }

@@ -73,6 +73,7 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     tasks = '';
     for (const l of readLines(teamDir)) if (!l.intent && l.date.includes(' ') && l.task === from && l.event === 'CANDIDATE' && /tasks=/.test(l.raw)) tasks = l.raw.replace(/.*tasks=/, '');
     if (tasks === '') return yield* die(`${from} was not built with 'squad candidate' (no CANDIDATE event with its tasks).`);
+    if (readLines(teamDir).some((l) => !l.intent && l.date.includes(' ') && l.task === from && l.event === 'CANDIDATE_MERGED')) return yield* die(`${from} is merged: none of its tasks can be left out any more.`);
     for (const w of without.split(',')) {
       if (!` ${tasks} `.includes(` ${w} `)) return yield* die(`${w} is not a task of ${from} (its tasks: ${tasks}).`);
       tasks = tasks.split(/[ \t\n]+/).filter((h) => h !== '' && h !== w).join(' ');
@@ -84,6 +85,8 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     }
   }
   const list = tasks.split(/[ \t\n]+/).filter(Boolean);
+  const twice = list.find((x, i) => list.indexOf(x) !== i);
+  if (twice !== undefined) return yield* die(`${twice} is named twice.`);
   const lock = `${teamDir}/.candidate.lock`;
   const held = mutex(lock); // builds and promotions one at a time
   if (held !== '') return yield* die(held);
@@ -152,8 +155,11 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     git(['-C', repo, 'worktree', 'remove', '--force', tmp], true); rmSync(B(tmp), { recursive: true, force: true });
     if (!git(['-C', repo, 'worktree', 'add', '-q', '--detach', tmp, base]).ok) return yield* die(`git could not prepare ${tmp}.`);
     for (const [task, h] of heads) { // the approved commits themselves: a branch that moves meanwhile changes nothing
-      if (!git(['-C', tmp, 'merge', '-q', '--no-ff', h, '-m', `Merge ${task} into ${cand}`], true).ok) {
+      const m = spawnSync('git', allToOs(['-C', tmp, 'merge', '-q', '--no-ff', h, '-m', `Merge ${task} into ${cand}`]), { encoding: 'latin1', stdio: ['ignore', 'ignore', 'pipe'] });
+      if (m.status !== 0) {
+        const conflict = git(['-C', tmp, 'ls-files', '-u'], true).out !== '';
         git(['-C', repo, 'worktree', 'remove', '--force', tmp], true);
+        if (!conflict) return yield* die(`git could not merge ${task} into ${cand}, and there is no conflict: ${m.stderr.replace(/\n+$/, '')}`);
         return yield* die(`${task} does not merge cleanly into ${cand}: send it back to its dev to bring ${teamBase} in.`);
       }
     }

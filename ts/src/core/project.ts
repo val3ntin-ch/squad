@@ -75,6 +75,7 @@ export function taskState(lines: readonly Line[], team: Team, t: string, me?: As
     if (me && l.nr > me.since && l.date.includes(' ')) {
       if (S === team.lead && E === 'WITHDRAWN') gone = 'withdrawn';
       else if (S === team.lead && E === 'REASSIGNED' && field(l, l.argStart) === me.seat) gone = `moved to ${field(l, l.argStart + 2)}`;
+      else if (S === team.lead && E === 'MERGE') gone = 'merged';
       else if (me.contract === 1 && E === 'DONE' && isDev(S)) gone = 'its dev reported DONE';
       if (S === me.seat && /^DISPATCH(_FAILED|_NOT_STARTED)?$/.test(E)) {
         if (E === 'DISPATCH') sc = arg(l, 'contract') === '1';

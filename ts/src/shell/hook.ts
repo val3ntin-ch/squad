@@ -96,11 +96,12 @@ export function seatHook(t: Team, event: string, stdin: string, self: readonly s
     const q = j === undefined ? '' : clip200(bytes(hookQuestion(j, ev === 'AskUserQuestion')).split('\n')[0]!);
     mkdirSync(B(sd), { recursive: true });
     let src = 0; try { for (const c of readFileSync(B(`${t.teamDir}/events.log`))) if (c === 10) src++; } catch { /* no events.log yet */ } // wc -l
-    put(w, `${now} ${n || '-'} ${src} ${sum}\n${q}`); // line 1: when, the tool, the length of events.log then, the checksum
+    const wait = `${now} ${n || '-'} ${src} ${sum}`;
+    put(w, `${wait}\n${q}`); // line 1: when, the tool, the length of events.log then, the checksum
     ownerAlertEnd(t, `wait-${seat}`);
     // the owner is told by a process of its own, which reads the seat's open task: the dialog waits for neither
     const os = (a: string): string => Buffer.from(a, 'latin1').toString();
-    spawn(toOs(self[0]!), [...allToOs(self.slice(1)), '_wait-alert', os(seat), os(q)], { detached: true, stdio: 'ignore' }).unref();
+    spawn(toOs(self[0]!), [...allToOs(self.slice(1)), '_wait-alert', os(seat), os(q), os(wait)], { detached: true, stdio: 'ignore' }).unref();
   } else if (ev === 'StopFailure') { // the turn ended on an error of the service: a usage limit, a sign-in error
     const err = str(field('error')) || 'error';
     const task = openTask();
@@ -133,7 +134,8 @@ export function seatHook(t: Team, event: string, stdin: string, self: readonly s
 
 // session_id: the SessionStart hook that records the seat's conversation for resume
 // the hook's detached alert of a dialog: the title names the seat's open task, as bash's hook does
-export function waitAlert(t: Team, seat: string, q: string): void {
+export function waitAlert(t: Team, seat: string, q: string, wait: string): void {
+  if ((cat(`${t.teamDir}/seats/${seat}.owner-wait`) ?? '').split('\n')[0] !== wait) return; // that dialog ended: a newer one has its own alert
   const task = openTasks(readLines(t.teamDir), t.conf.lead).get(seat) ?? '';
   ownerAlert(t, `wait-${seat}`, `squad: ${seat} waits for you${task ? ` (${task})` : ''}`, q || 'It shows a prompt or a question.');
 }
