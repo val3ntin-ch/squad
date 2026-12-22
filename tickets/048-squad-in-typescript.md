@@ -347,7 +347,7 @@ the program at 219b49c. A throwaway team with real agents ran it for the first t
 - A command in a line that squad writes to a seat ("send it again: ... dispatch ...") names the program's full path, quoted when it has to be;
   before, a team of squad-ts was told to run a bare `squad`, which is bash's program and refuses that team. The words of the lead or the owner
   in a dispatch, a rule or feedback are typed as they are. An agent without a name (herdr 0.9.5 leaves the key out) is adopted again.
-  `squad git` refuses `rebase --exec`, `rebase --no-ff` and `stash clear`, and reads every word with a `-` as an option in `add`, `rebase`,
+  `squad git` refuses `rebase --exec`, `rebase --no-ff`, `rebase --update-refs`, `stash clear` and `stash export`, and reads every word with a `-` as an option in `add`, `rebase`,
   `switch` and `branch` (a value hid the options after it); 10,000 random commands against git 2.56 found no hole, and both programs agreed on
   each. `squad notify` names a seat when herdr refuses the message. Both are in bash's program too (ticket 053). The tests run in an empty home folder with no herdr, team or settings variable of the
   person who runs them, so none can reach a real herdr. New tests: the socket of every herdr call of `dispatch`, `notify` and the watch's lead

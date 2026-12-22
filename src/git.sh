@@ -48,13 +48,13 @@ git_forbids() { # <subcommand> <args...>: true when an option forces, deletes, r
   local sub=$1 a c vals="" bad; shift
   case "$sub" in   # vals: the letters whose value can be in the same word (-cfix)
     add) bad=f ;; rebase) bad=fx vals=sXCS ;; switch) bad=fC vals=c ;; branch) bad=fdDmMC vals=u ;;
-    *) return 1 ;;   # commit, merge, restore and stash have no such option, and a message may start with -f
+    *) return 1 ;;   # commit, merge, restore and stash have no such option (stash clear and export: cmd_git), and a message may start with -f
   esac
   # every word with a - is read as an option, also after a -- and where git takes it as a value: which of them git reads as
   # options depends on all the words before, and a wrong guess lets a forced command through (use --sort=-key, ./-file)
   for a in "$@"; do
     case "$sub:$a" in
-      *:--fo|*:--for|*:--forc|*:--force*|rebase:--ex*|rebase:--no-ff|switch:--di*|branch:--d|branch:--de*|branch:--mo*) return 0 ;;
+      *:--fo|*:--for|*:--forc|*:--force*|rebase:--ex*|rebase:--no-ff|rebase:--u*|switch:--di*|branch:--d|branch:--de*|branch:--mo*) return 0 ;;
       *:--*) ;;
       *:-?*) a=${a#-}
         while [ -n "$a" ]; do
@@ -82,8 +82,11 @@ cmd_git() {
     branch) ! git_forbids "$@" || die "squad git branch: deleting, renaming or forcing branches is not allowed." ;;
     *) die "squad git: '${1:-}' is not allowed. Allowed: switch add commit merge rebase restore stash branch push. Read-only git (status, diff, log, show) runs as plain git." ;;
   esac
-  [ "$1 ${2:-}" != "stash clear" ] || die "squad git: stash clear is not allowed: every worktree of the repository shares the stash."
-  ! git_forbids "$@" || die "squad git: forcing is not allowed, nor a command run by rebase (--exec)."
+  case "$1 ${2:-}" in
+    "stash clear") die "squad git: stash clear is not allowed: every worktree of the repository shares the stash." ;;
+    "stash export") die "squad git: stash export is not allowed: it can overwrite a branch." ;;
+  esac
+  ! git_forbids "$@" || die "squad git: forcing is not allowed, nor a rebase that runs a command (--exec) or moves other branches (--update-refs)."
   exec git "$@"
 }
 

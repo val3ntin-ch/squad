@@ -83,6 +83,8 @@ test('squad git and squad herdr: squad-ts does what bash does', () => {
     'git: refused: the same with a short option': { args: ['git', 'rebase', '--strategy-option', '-s', '-x', 'true', 'HEAD'] },
     'git: refused: delete after a value that looks like an option with a value': { args: ['git', 'branch', '--format', '-u', '-D', 'team/integration'] },
     'git: a message, then a path named as an option': { args: ['git', 'commit', '-q', '-m', 'x', '--', '-f'], setup: (r) => { writeFileSync(join(r, '-f'), 'x\n'); spawnSync('git', ['-C', r, 'add', '--', '-f']); } },
+    'git: refused: stash export writes a branch': { args: ['git', 'stash', 'export', '--to-ref', 'refs/heads/team/integration'] },
+    'git: refused: rebase moves other branches': { args: ['git', 'rebase', '--update-refs', 'HEAD'] },
     'git: refused: stash clear': { args: ['git', 'stash', 'clear'] },
     'git: force with lease': { args: ['git', 'rebase', '--force-with-lease=x'] },
     'git: push with arguments': { args: ['git', 'push', 'origin', 'main'] },

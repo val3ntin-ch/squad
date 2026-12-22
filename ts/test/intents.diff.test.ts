@@ -31,8 +31,9 @@ function run(cmd: 'bash' | 'ts', log: string, readOnly: boolean): Out {
     const all = readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '');
     const events = all.slice(log.split('\n').filter((l) => l !== '').length).map((l) => l.slice(20)).sort();
     const dir = join(repo, '.team/observer/.lead-lines');
-    const kept = existsSync(dir) ? readdirSync(dir).map((f) => asBash(readFileSync(join(dir, f), 'latin1'))).sort() : [];
-    return { code: r.status, events, kept };
+    const kept = existsSync(dir) ? readdirSync(dir).map((f) => readFileSync(join(dir, f), 'latin1')).sort() : [];
+    if (cmd === 'ts') for (const l of kept) assert.doesNotMatch(l, /squad (state|dispatch|merge) /, 'the line names the program, not a bare squad');
+    return { code: r.status, events, kept: kept.map(asBash) };
   } finally { rmSync(repo, { recursive: true, force: true }); }
 }
 
