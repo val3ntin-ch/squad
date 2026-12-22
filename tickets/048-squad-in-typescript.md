@@ -336,7 +336,7 @@ the program at 219b49c. A throwaway team with real agents ran it for the first t
 - 116 wrong or old statements in the documents, templates, presets and comments are corrected.
 - Second round: four new Claude Opus reviewers and GPT read the fixes. No critical defect. Fixed, each with a test that fails on 7075ee2:
   - the git guard, also in bash: `switch --discard-changes` threw uncommitted work away; an option after a value `--` was not looked at;
-    `branch --sort -committerdate` was refused by mistake;
+    (`branch --sort -committerdate` is refused on purpose now: `--sort=-committerdate` works);
   - `merge ... | head` ended squad after the branch moved and before the merge was recorded;
   - `heavy` on a terminal that closed left the lock and the running command;
   - `init` twice at once could write a broken team.conf: one process makes it now, under the conf lock;
@@ -347,7 +347,9 @@ the program at 219b49c. A throwaway team with real agents ran it for the first t
 - A command in a line that squad writes to a seat ("send it again: ... dispatch ...") names the program's full path, quoted when it has to be;
   before, a team of squad-ts was told to run a bare `squad`, which is bash's program and refuses that team. The words of the lead or the owner
   in a dispatch, a rule or feedback are typed as they are. An agent without a name (herdr 0.9.5 leaves the key out) is adopted again.
-  `squad git` refuses `rebase --exec` and `stash clear`. The tests run in an empty home folder with no herdr, team or settings variable of the
+  `squad git` refuses `rebase --exec`, `rebase --no-ff` and `stash clear`, and reads every word with a `-` as an option in `add`, `rebase`,
+  `switch` and `branch` (a value hid the options after it); 10,000 random commands against git 2.56 found no hole, and both programs agreed on
+  each. `squad notify` names a seat when herdr refuses the message. Both are in bash's program too (ticket 053). The tests run in an empty home folder with no herdr, team or settings variable of the
   person who runs them, so none can reach a real herdr. New tests: the socket of every herdr call of `dispatch`, `notify` and the watch's lead
   lines, and nine `up` cases (resumes, a failed resume, `--fresh <seat>`, a pane in use, a name taken, a Gemini seat).
 - Known limits of the audit: what a command prints (its refusals and hints) still names `squad`, not the program's path. A dev or tester seat added

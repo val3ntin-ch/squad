@@ -3,29 +3,27 @@
 
 export type GitRule = { readonly run: 'git' | 'push' } | { readonly die: string };
 
-// the letters that take a value (the rest of the word, or the next word), and the letters that force, delete or rename
-const VALUES: Record<string, string> = { commit: 'mFcCtuS', merge: 'mFsXS', rebase: 'sXxCS', stash: 'm', restore: 'sU', switch: 'c', branch: 'u' };
-const BAD: Record<string, string> = { switch: 'fC', branch: 'fdDmMC', rebase: 'fx' };
+// the letters that force, delete, rename or run a command, and the letters whose value can be in the same word (-cfix).
+// commit, merge, restore and stash have no such option, and a message may start with -f.
+const BAD: Record<string, string> = { add: 'f', rebase: 'fx', switch: 'fC', branch: 'fdDmMC' };
+const VALUES: Record<string, string> = { rebase: 'sXCS', switch: 'c', branch: 'u' };
+const LONG: Record<string, RegExp> = { rebase: /^--(ex.*|no-ff)$/s, switch: /^--di/, branch: /^--(d|de.*|mo.*)$/s };
 
-// true when an option forces, deletes, renames or runs a command, also joined (-Df) or cut (--forc)
+// true when an option does one of these, also joined (-Df) or cut (--forc). Every word with a - is read as an option, also
+// after a -- and where git takes it as a value: which of them git reads as options depends on all the words before, and a
+// wrong guess lets a forced command through (use --sort=-key, ./-file)
 function forbids([sub = '', ...args]: readonly string[]): boolean {
-  let skip = false;
-  for (const a of args) {
-    if (skip) { skip = false; continue; }
-    if (a === '--' && sub !== 'switch' && sub !== 'branch') return false; // these two take no paths: a -- there can be an option's value
-    if (a === '--message' || a === '--sort') { skip = true; continue; }
-    if (/^--fo(r|rc|rce.*)?$/s.test(a)) return true;
-    if (sub === 'rebase' && a.startsWith('--ex')) return true; // --exec runs any command
-    if (sub === 'switch' && a.startsWith('--di')) return true; // --discard-changes is switch's -f
-    if (sub === 'branch' && /^--(d|de.*|mo.*)$/s.test(a)) return true;
-    if (a.startsWith('--') || !/^-./s.test(a)) continue;
-    for (let i = 1; i < a.length; i++) {
-      const c = a[i]!;
-      if ((BAD[sub] ?? 'f').includes(c)) return true;
-      if ((VALUES[sub] ?? '').includes(c)) { skip = i === a.length - 1 && c !== 'S' && !(sub === 'commit' && c === 'u'); break; } // -S and commit's -u: only in the same word
+  const bad = BAD[sub];
+  if (bad === undefined) return false;
+  return args.some((a) => {
+    if (a.startsWith('--')) return /^--fo(r|rc|rce.*)?$/s.test(a) || (LONG[sub]?.test(a) ?? false);
+    if (!a.startsWith('-')) return false;
+    for (const c of a.slice(1)) {
+      if (bad.includes(c)) return true;
+      if (VALUES[sub]?.includes(c)) return false;
     }
-  }
-  return false;
+    return false;
+  });
 }
 
 // args: squad git's arguments; base: TEAM_BASE (asked only for push)
