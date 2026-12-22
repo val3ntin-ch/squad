@@ -8,8 +8,9 @@ their fixes to `main`, so that a team of bash's squad gets them. And every Opus 
 
 ## Scope
 - In:
-  - `squad git` refuses force, delete and rename also when the option is joined (`-qf`), cut (`--forc`), `--discard-changes`, `-C`, or comes
-    after `--` in `switch` and `branch`. Before, each of these passed the guard and could throw work away.
+  - `squad git` refuses force, delete and rename also when the option is joined (`-qf`), cut (`branch --forc`), `--discard-changes` or `-C`. Before,
+    each of these passed the guard. It also refuses `rebase --exec` (it runs any command, with no question to the owner in a Codex seat)
+    and `stash clear` (every worktree of the repository shares the stash).
   - The lead and the observer get each worktree of the devs and the tester by name (`--add-dir`), not the folder above them: Claude Code
     2.1.326 and later stops the seat with a trust dialog for that folder at every start.
   - The role files name `squad candidate`, `plan`, `timed`, `nightly`, `report` and `git push` by the program's full path, as the other commands.
@@ -28,3 +29,10 @@ their fixes to `main`, so that a team of bash's squad gets them. And every Opus 
 ## Assumptions & open questions
 - A team made before this change keeps `claude-opus-5-5` in its team.conf until its owner edits it: `squad update-conf` adds missing lines and
   changes none.
+- A dev or tester added to a running team is not in the lead's and the observer's folder list until they start again (README).
+
+## Review (22 Dec 2026)
+GPT and Claude Opus 5.6 on the full branch diff; the bash changes were also in the two audit rounds of ticket 048. No critical defect.
+Fixed: `rebase --exec`, `stash clear`, the check that could not see `git push`, `nightly` and `report`, commands with no words after them in
+the role files, and a wrong sentence about `--` in this ticket. Not changed: `rebase --no-ff` (a rebase writes new commits in any case and
+this option throws nothing away); a cut `--mess` whose text starts with `-f` is refused with a clear message (`--message` works).

@@ -209,11 +209,12 @@ check "022: squad git push pushes the integration branch" sh -c "cd '$tmp/proj-t
 git config --unset push.followTags
 check "022: origin has the integration branch, and only it" test "$(git -C "$tmp/origin.git" for-each-ref --format='%(refname)')" = refs/heads/team/integration
 check "squad git refuses force" refuses sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git switch -f t-probe"
-for g53 in 'switch -qf t-probe' 'switch --forc t-probe' 'switch --discard-changes t-probe' 'switch -C t-probe' 'branch -Dq t-probe' 'branch --del t-probe' 'branch -- -D t-probe' 'merge -c x --force'; do
-  check "053: squad git refuses '$g53'" sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git $g53 2>&1 | grep -q 'is not allowed'"
+for g53 in 'switch -qf t-probe' 'switch --forc t-probe' 'switch --discard-changes t-probe' 'switch -C t-probe' 'branch -Dq t-probe' 'branch --del t-probe' 'branch --forc t-probe' 'rebase --exec true HEAD' 'rebase -qx true HEAD' 'stash clear'; do
+  check "053: squad git refuses '$g53'" sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git $g53 2>&1 | grep 'is not allowed'"
 done
 check "053: a letter inside a message is no force" sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git commit -q --allow-empty -m '-f: a word' >/dev/null"
-check "053: every command of an agent in the role files has the full path" sh -c "! grep -nE '\`squad (done|heavy|dispatch|queue|merge|consult|notify|decisions|wait-owner|seen|candidate|plan|timed|git push|nightly|report) ' '$tmp/proj/.team/roles/'*.md '$tmp/proj/.team/PROTOCOL.md'"
+check "053: every command of an agent in the role files has the full path" sh -c "! grep -nE '\`squad (done|heavy|dispatch|queue|merge|consult|notify|decisions|wait-owner|seen|candidate|plan|timed) ' '$tmp/proj/.team/roles/'*.md '$tmp/proj/.team/PROTOCOL.md'"
+check "053: 'git push', 'nightly' and 'report' have it too" sh -c "! grep -nE '\`squad (git push|nightly|report)' '$tmp/proj/.team/roles/'*.md '$tmp/proj/.team/PROTOCOL.md'"
 check "squad git refuses deleting branches" refuses sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git branch -D t-probe"
 check "squad git refuses read commands (plain git is fine)" refuses sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git log"
 check "squad git refuses outside a team" refuses sh -c "cd '$tmp' && '$squad' git switch -c nope"
