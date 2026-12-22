@@ -1,5 +1,6 @@
 // A hook finds its team without git (ticket 048d2): from the repository, a folder in it, and a worktree of it, as
 // `git worktree list` names the main one. The seats run in worktrees, so this is the hook's usual case.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

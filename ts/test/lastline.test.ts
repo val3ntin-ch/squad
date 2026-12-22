@@ -1,5 +1,6 @@
 // usage_codex's grep | tail -1, read from the file's end (review of the typescript branch): the same line as a read of
 // the whole file, also across the read steps (1 MiB) and with no newline at the end.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

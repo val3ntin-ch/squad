@@ -3,6 +3,8 @@
 // workspace gets its progress, the heavy lock and how many seats wait for the owner; herdr's Agents view is set once;
 // a second tick sends only what changed. Compared: exit, the herdr calls of two ticks, the socket calls, the files the
 // tick keeps (observer/.ui) and the team's line in ~/.config/squad/teams.
+import './env.ts';
+import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -71,7 +73,7 @@ async function run(cmd: 'bash' | 'ts', log: string, files: Record<string, string
         ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env: e })
         : spawnSync('node', [TS, '_tick', 'ui-sync'], { cwd: repo, encoding: 'latin1', env: e });
       code.push(r.status);
-      herdr.push(existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1').replace(/ sock=\S*/g, '') : '');
+      herdr.push(existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')) : '');
       rmSync(join(root, 'log'), { force: true });
     }
     const sock = existsSync(join(root, 'sock.log')) ? readFileSync(join(root, 'sock.log'), 'latin1') : '';

@@ -2,12 +2,14 @@
 // missing pane, the refusals, from outside herdr), `brief`, `down`, `clean` and `timed`, on two copies of the same
 // repository with the smoke test's herdr stand-in. squad-ts names itself where bash names bin/squad: compared as PROG.
 // Compared: exit, stdout, stderr, the herdr calls, the events, the team's files and the worktrees.
+import './env.ts';
+import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
 const HOME_WT = resolve(import.meta.dirname, '../..');
@@ -15,7 +17,7 @@ const SQ = join(HOME_WT, 'bin/squad');
 const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFileSync(join(HOME_WT, 'test/smoke.sh'), 'utf8'))![1]!;
 const SMALL = readFileSync(join(HOME_WT, 'presets/small.conf'), 'utf8');
 
-interface Case { steps: string[][]; name?: string; conf?: string; commit?: boolean; env?: Record<string, string>; ws?: boolean; panes?: string[]; agents?: Record<string, string>; outside?: boolean; dirty?: boolean }
+interface Case { steps: string[][]; name?: string; conf?: string; commit?: boolean; env?: Record<string, string>; ws?: boolean; panes?: string[]; agents?: Record<string, string>; outside?: boolean; dirty?: boolean; files?: Record<string, string> }
 interface Out { code: (number | null)[]; out: string; err: string; herdr: string; events: string[]; files: string[] }
 
 function walk(root: string, d = ''): string[] {
@@ -51,6 +53,7 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
     spawnSync('git', ['init', '-q', repo]);
     if (c.commit !== false) spawnSync('git', ['-C', repo, 'commit', '-q', '--allow-empty', '-m', 'first'], { env });
     if (c.conf !== undefined) { mkdirSync(join(repo, '.team')); writeFileSync(join(repo, '.team/team.conf'), c.conf); writeFileSync(join(repo, '.team/events.log'), ''); if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime')); }
+    for (const [f, text] of Object.entries(c.files ?? {})) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), text); }
     const code: (number | null)[] = []; let out = '', err = '';
     for (const s of c.steps) {
       if (s[0] === 'DIRTY') { writeFileSync(join(`${repo}-team`, 'dev-a', 'x.txt'), 'x'); continue; }
@@ -58,7 +61,7 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
         : spawnSync(process.execPath, [TS, ...s], { cwd: repo, encoding: 'latin1', env, timeout: 300_000 });
       code.push(r.status); out += r.stdout; err += r.stderr;
     }
-    const herdr = existsSync(join(root, 'log')) ? norm(readFileSync(join(root, 'log'), 'latin1')) : '';
+    const herdr = existsSync(join(root, 'log')) ? norm(herdrLog(readFileSync(join(root, 'log'), 'latin1'))) : '';
     const events = existsSync(join(repo, '.team/events.log')) ? readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '').map((l) => norm(l.slice(20))) : [];
     const wt = (spawnSync('git', ['-C', repo, 'worktree', 'list'], { encoding: 'latin1' }).stdout ?? '').split('\n').map((l) => l.replace(/\s+/g, ' '));
     const files = [...walk(join(repo, '.team')), ...wt.map((l) => `worktree: ${l}`)].map(norm);
@@ -68,7 +71,25 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
 
 test("a team's life: squad-ts does what bash does", () => {
   const smallSeats = ['lead', 'dev-a', 'tester', 'planner', 'plan-gpt'];
+  const FULL = { ws: true, panes: [...smallSeats, 'watch', 'report'] };
+  const agents = (l: Record<string, unknown>[]): Record<string, string> => ({ MOCK_AGENTS: JSON.stringify({ result: { agents: l.map((a) => ({ agent_status: 'idle', workspace_id: 'w1', ...a })) } }) });
+  // the last conversation of each seat, as Claude Code and Codex keep them
+  const talks = {
+    'proj/.team/seats/lead.session': 'id-lead\n', 'proj/.team/seats/lead.sessions': 'id-lead\n', 'home/.claude/projects/p/id-lead.jsonl': '{"type":"user"}\n',
+    'proj/.team/seats/dev-a.session': 'id-empty\n', 'proj/.team/seats/dev-a.sessions': 'id-dev\nid-empty\n', 'home/.claude/projects/p/id-dev.jsonl': '{"type":"user"}\n', 'home/.claude/projects/p/id-empty.jsonl': '{}\n',
+    'proj/.team/seats/tester.sessions': 'id-old\n', 'proj/.team/seats/tester.floor': '1\n', 'home/.claude/projects/p/id-old.jsonl': '{"type":"user"}\n',
+    'proj/.team/seats/plan-gpt.session': 'id-gpt\n', 'home/.codex/sessions/2026/rollout-x-id-gpt.jsonl': '{}\n',
+  };
   const cases: Record<string, Case> = {
+    'up: seats resume their conversations (Claude, one after an empty one, one behind its floor, Codex)': { steps: [['up']], conf: SMALL, files: talks },
+    'up: the resume of one seat fails': { steps: [['up']], conf: SMALL, files: talks, env: { MOCK_FAIL_RESUME: 'dev-a' } },
+    'up --fresh dev-a: only that seat starts a new conversation': { steps: [['up', '--fresh', 'dev-a']], conf: SMALL, files: talks },
+    'up: an agent without a name in the pane of a seat, the key left out as herdr 0.9.5 does': { steps: [['up']], conf: SMALL, ...FULL, env: agents([{ agent: 'claude', pane_id: 'w1:p1' }, ...smallSeats.slice(1).map((name, i) => ({ name, pane_id: `w1:p${i + 2}` }))]) },
+    'up: a pane whose program runs': { steps: [['up']], conf: SMALL, ...FULL, agents: { lead: 'w1' }, env: { MOCK_BUSY_PANES: 'w1:p2' } },
+    'up: the name of a seat is taken': { steps: [['up']], conf: SMALL, env: { MOCK_TAKEN: 'dev-a' } },
+    'up: a shell that is still starting': { steps: [['up']], conf: SMALL, env: { MOCK_BUSY: '2' } },
+    'up: verify_hook on': { steps: [['up']], conf: SMALL.replace('verify_hook off', 'verify_hook on') },
+    'up: a Gemini seat': { steps: [['up']], conf: SMALL.replace(/^seat plan-gpt .*$/m, 'seat plan-gpt gemini critic -') },
     'up: a new team (init, worktrees, layout, starts, brief)': { steps: [['up']] },
     'up: the small team, its workspace running with every seat': { steps: [['up']], conf: SMALL, ws: true, panes: [...smallSeats, 'watch', 'report'], agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])) },
     'up: the workspace runs, two panes missing': { steps: [['up']], conf: SMALL, ws: true, panes: ['lead', 'dev-a', 'tester'], agents: { lead: 'w1' } },

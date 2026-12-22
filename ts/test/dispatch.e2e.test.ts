@@ -3,6 +3,8 @@
 // stdout, stderr, the lines added to events.log, and every prompt, key and notification sent to herdr. Dates, process
 // ids and the temp folders are normalized; reads of herdr (agent list, agent read) may differ in number and are not
 // compared.
+import './env.ts';
+import { asBash } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -109,7 +111,7 @@ function run(cmd: readonly string[], s: Scenario): Result {
   if (s.later) waitQueue(join(repo, '.team/seats'), seen);
   const queueLog = join(repo, '.team/seats', `${s.args[0]}.queue.log`);
   const events = existsSync(join(repo, '.team/events.log')) ? readFileSync(join(repo, '.team/events.log'), 'latin1').slice(before) : '';
-  const calls = existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1') : '';
+  const calls = existsSync(join(root, 'log')) ? asBash(readFileSync(join(root, 'log'), 'latin1')) : '';
   const effects = calls.split('\n').filter((l) => /^(herdr (agent prompt|agent send-keys|notification show|agent start) |osascript )/.test(l)).join('\n');
   const queue = existsSync(queueLog) && statSync(queueLog).isFile() ? readFileSync(queueLog, 'latin1') : '';
   const pend = join(repo, '.team/seats', `${s.args[0]}.pending`);
@@ -171,7 +173,7 @@ const SCENARIOS: readonly Scenario[] = [
     args: ['dev-a', 'T-1'],
   },
   {
-    name: '--escalate on a seat with its model', conf: 'seat lead claude lead\nseat dev-a claude dev - --model claude-opus-5-5\nescalate_model claude-test-tier\n',
+    name: '--escalate on a seat with its model', conf: 'seat lead claude lead\nseat dev-a claude dev - --model claude-opus-5-6\nescalate_model claude-test-tier\n',
     env: { MOCK_DYNAMIC: '1' }, args: ['dev-a', 'T-1', '--escalate'],
   },
   { name: 'herdr cannot be reached', conf: TEAM, env: { MOCK_DOWN: '1' }, args: ['dev-a', 'T-1'] },

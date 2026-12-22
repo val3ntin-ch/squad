@@ -23,7 +23,7 @@ const clip200 = (s: string): string => bytes([...utf8(s)].slice(0, 200).join('')
 
 // hook_args: the argument lists of this process's ancestors (one ps for all of them): the agent that ran the hook is one
 function hookArgs(): string {
-  const r = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'latin1' });
+  const r = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'latin1', maxBuffer: Infinity });
   const procs = new Map<number, { ppid: number; args: string }>();
   for (const l of (r.stdout ?? '').split('\n')) { const m = /^\s*(\d+)\s+(\d+) ?(.*)$/.exec(l); if (m) procs.set(Number(m[1]), { ppid: Number(m[2]), args: m[3]! }); }
   const out: string[] = [];

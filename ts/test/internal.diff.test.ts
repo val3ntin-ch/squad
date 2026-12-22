@@ -1,5 +1,6 @@
 // Differential test of the internal commands the smoke test uses (ticket 048e): `_machine` (the machine's identity and
 // boot) and `_owner-filter` (a template's owner sections). Compared: exit, stdout, stderr.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

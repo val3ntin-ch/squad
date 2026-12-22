@@ -1,11 +1,12 @@
 // Differential test of `squad done` (ticket 048e): bin/squad and squad-ts on copies of one team. A seat's last step: its
 // rules (who may report what), the gates (acceptance rows, the dev check, done_check runs, a candidate's receipt), the
 // commit a verdict covers, the event, the kept notice and the line to the lead (or why it is held).
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compare, day, type Case } from './cmdlib.ts';
 
@@ -67,7 +68,12 @@ test('squad done: squad-ts does what bash does', () => {
       writeFileSync(join(repo, '.team/seats/rev.review'), 'T-1 /nowhere\n');
     } },
     'DONE, a done_check line with a CR': { args: ['done', 'dev-a', 'T-1', 'DONE'], conf: `${CONF}done_check npm run lint\r\n`, log: () => `${open()}${day(9)} dev-a T-1 HEAVY_START sha=? limit=20 npm run lint\n${day(8)} dev-a T-1 HEAVY_END rc=0\n`, env: env() },
-    'the lead\'s verdict, a review file that is a dangling link': { args: ['done', 'lead', 'T-1', 'APPROVE'], log: open, env: env(), files: () => ({ 'reports/T-1-review-1.md': 'Reviewed: task/T-1 @ abc1234\n', 'reports/T-1-review-2.md': '-> /no/such/file' }) },
+    'the lead\'s verdict, a review file that is a dangling link': { args: ['done', 'lead', 'T-1', 'APPROVE'], log: open, env: env(), setup: (repo) => { // the newest review is taken by its time: the first one is an hour older
+      const d = join(repo, '.team/reports'), old = Date.now() / 1000 - 3600;
+      mkdirSync(d, { recursive: true });
+      writeFileSync(join(d, 'T-1-review-1.md'), 'Reviewed: task/T-1 @ abc1234\n'); utimesSync(join(d, 'T-1-review-1.md'), old, old);
+      symlinkSync('/no/such/file', join(d, 'T-1-review-2.md'));
+    } },
     'a reviewer verdict, no report yet': { args: ['done', 'rev', 'T-1', 'APPROVE'], log: open, env: env() },
     'a contract': { args: ['done', 'tester', 'T-1', 'CONTRACT'], log: () => `${day(40)} tester T-1 DISPATCH round=1 contract=1\n`, env: env(), files: () => ({ 'reports/T-1-contract.md': 'tests\n' }) },
     "a candidate's PASS, all agrees": { args: ['done', 'tester', 'CANDIDATE-1', 'PASS'], log: clog, env: env(), files: () => cand() },

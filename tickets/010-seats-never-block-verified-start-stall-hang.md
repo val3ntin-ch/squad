@@ -1,5 +1,5 @@
 # 010 · Seats never block on prompts, verified starts, true stalls, hung runs stopped
-Status: Approved (the owner, 14 Nov 2026; dev and tester seats unchanged)
+Status: Done — merged (PR 12, 14 Nov 2026). Approved (the owner, 14 Nov 2026; dev and tester seats unchanged)
 Size: M
 
 ## Goal

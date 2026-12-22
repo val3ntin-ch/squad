@@ -1,5 +1,6 @@
 // `squad timed` stopped by a signal (ticket 048e review): bash traps TERM, INT and HUP and stops the command's group.
 // squad-ts must too: a detached command left running would outlive its time limit.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';

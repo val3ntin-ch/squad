@@ -1,5 +1,6 @@
 // The team lock's move (transactSync): a decision's own file steps run in the lock, before its lines, and only when it
 // says yes (bash's dispatch_line removes the note and names the review before it logs DISPATCH).
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';

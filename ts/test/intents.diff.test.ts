@@ -2,6 +2,8 @@
 // copies of the same team. A dispatch whose process died between its intent and its send: the intent ends with a
 // DISPATCH_FAILED line, and a line for the lead is kept first; nothing else is touched. The order of several ended
 // intents is awk's hash order in bash, so the lines are compared as sets. The date of a line is left out.
+import './env.ts';
+import { asBash } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -30,7 +32,8 @@ function run(cmd: 'bash' | 'ts', log: string, readOnly: boolean): Out {
     const events = all.slice(log.split('\n').filter((l) => l !== '').length).map((l) => l.slice(20)).sort();
     const dir = join(repo, '.team/observer/.lead-lines');
     const kept = existsSync(dir) ? readdirSync(dir).map((f) => readFileSync(join(dir, f), 'latin1')).sort() : [];
-    return { code: r.status, events, kept };
+    if (cmd === 'ts') for (const l of kept) assert.doesNotMatch(l, /squad (state|dispatch|merge) /, 'the line names the program, not a bare squad');
+    return { code: r.status, events, kept: kept.map(asBash) };
   } finally { rmSync(repo, { recursive: true, force: true }); }
 }
 

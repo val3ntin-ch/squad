@@ -1,6 +1,7 @@
 // Differential test of `squad consult` and `squad plan` (ticket 048e): bin/squad and squad-ts on copies of one team. Codex
 // is an outside program: a stand-in on PATH records its arguments, its folder and its standard input in herdr's log, and
 // writes a fixed answer to its -o file. Compared: those calls, the herdr calls, output, exit, events and files.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compare, type Case } from './cmdlib.ts';

@@ -1,5 +1,6 @@
 // The watch's look lock left by a killed watch whose process number is used again (review of the typescript branch,
 // and of its fix PR): the next look takes it at once, by the holder's start time, not after an age.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

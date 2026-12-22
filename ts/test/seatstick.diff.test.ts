@@ -3,6 +3,8 @@
 // runs without its squad options: the owner is told (owner_alert), the case is logged once, a restart note goes out;
 // with seat_restart on, every path up to the start itself (the start is `squad up`'s, ticket 048e).
 // Compared: exit, the herdr calls, the new events and the files kept (an epoch of now and a log date are left out).
+import './env.ts';
+import { asBash, herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -28,7 +30,7 @@ const PANES = JSON.stringify({ result: { panes: [{ label: 'lead', pane_id: 'w1:p
 interface Case { log?: string; files?: Record<string, string>; home?: Record<string, string>; env?: Record<string, string>; conf?: string; ws?: boolean }
 interface Out { code: number | null; herdr: string; events: string[]; kept: string[] }
 
-const norm = (s: string): string => s.replace(/'[^'\n]*\/bin\/squad'|'[^'\n]*\/node' '[^'\n]*\/squad-ts\.mjs'/g, "'PROG'").replace(/\.lead-lines\/[0-9]+-[0-9]+-[0-9]+/g, '.lead-lines/LINE').replace(/\b1[0-9]{9}\b/g, (x) => (Math.abs(Number(x) - nowS()) < 120 ? 'NOW' : x)).replace(/[0-9]{2}:[0-9]{2}(?=[^0-9]|$)/g, 'HH:MM');
+const norm = (s: string): string => asBash(s).replace(/'[^'\n]*\/bin\/squad'|'[^'\n]*\/node' '[^'\n]*\/squad-ts\.mjs'/g, "'PROG'").replace(/\.lead-lines\/[0-9]+-[0-9]+-[0-9]+/g, '.lead-lines/LINE').replace(/\b1[0-9]{9}\b/g, (x) => (Math.abs(Number(x) - nowS()) < 120 ? 'NOW' : x)).replace(/[0-9]{2}:[0-9]{2}(?=[^0-9]|$)/g, 'HH:MM');
 function walk(root: string, d = ''): string[] {
   const p = join(root, d);
   if (!existsSync(p)) return [];
@@ -63,7 +65,7 @@ function run(cmd: 'bash' | 'ts', c: Case, live: number): Out {
     const r = cmd === 'bash'
       ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env: e })
       : spawnSync('node', [TS, '_tick', 'seats'], { cwd: repo, encoding: 'latin1', env: e });
-    const herdr = existsSync(join(root, 'log')) ? norm(readFileSync(join(root, 'log'), 'latin1').replace(/ sock=\S*/g, '').replaceAll(join(repo, '.team'), 'TEAMDIR').replaceAll(repo, 'REPO')) : '';
+    const herdr = existsSync(join(root, 'log')) ? norm(herdrLog(readFileSync(join(root, 'log'), 'latin1')).replaceAll(join(repo, '.team'), 'TEAMDIR').replaceAll(repo, 'REPO')) : '';
     const all = readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '');
     const events = all.slice(log.split('\n').filter((l) => l !== '').length).map((l) => l.slice(20));
     const kept = [...walk(join(repo, '.team/observer')), ...walk(join(repo, '.team/seats')).map((x) => `seats/${x}`)].map((x) => norm(x.replaceAll(join(repo, '.team'), 'TEAMDIR').replaceAll(repo, 'REPO').replace(String(live), 'LIVE')));
@@ -109,6 +111,7 @@ test('the per-seat tick: squad-ts does what bash does', () => {
       'restart on, held for 12 min: the owner is told': () => ({ conf: ON, ws: true, env: { MOCK_CMDLINE: 'claude --resume x' }, files: { 'seats/dev-a.heartbeat': `${ago(1)}\n`, 'observer/.watchdog/defer-dev-a': `${ago(12)}\n` } }),
       'restart on, bare, text in its input line: held': () => ({ conf: ON, ws: true, env: { MOCK_CMDLINE: 'claude --resume x', MOCK_PANE_ONLY: 'dev-a', MOCK_PANE_TEXT: '──\n❯ a draft\n──\n' } }),
       'restart on, gone, a nameless agent in its pane: held': () => ({ conf: ON, ws: true, log: OPEN, env: { MOCK_AGENTS: JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: 'working', pane_id: 'w1:p1' }, { name: null, agent_status: 'idle', pane_id: 'w1:p2' }] } }) } }),
+      'restart on, gone, a nameless agent in its pane, the key left out as herdr 0.9.5 does: held': () => ({ conf: ON, ws: true, log: OPEN, env: { MOCK_AGENTS: JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: 'working', pane_id: 'w1:p1' }, { agent_status: 'idle', pane_id: 'w1:p2' }] } }) } }),
       'restart on, gone, its pane is not a bare shell: held': () => ({ conf: ON, ws: true, log: OPEN, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }), MOCK_CMDLINE: 'vim x' } }),
       'restart on, bare again after a restart: check its options': () => ({ conf: ON, env: { MOCK_CMDLINE: 'claude --resume x' }, files: { 'observer/.watchdog/bare-dev-a': '' } }),
       'restart on, bare and free: /exit, then started again': () => ({ conf: ON, ws: true, env: { MOCK_CMDLINE: 'claude --resume x', MOCK_PANE_ONLY: 'nobody', MOCK_AGENTS_GONE: agents({ lead: 'working', tester: 'working' }) }, files: { 'PROTOCOL.md': 'the protocol\n', 'roles/dev.md': 'the dev role\n' } }),

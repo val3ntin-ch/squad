@@ -12,9 +12,10 @@ import { heavyDir } from './busy.ts';
 import { logEvent, readLines } from './ledger.ts';
 import { requestKind, tellLead, withdrawnWhy } from './queue.ts';
 import { CLOCK, SEAT_NOW, nowS, seatPress, seatSend, sleep, type Team } from './seat.ts';
+import { sq } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
-const names = (d: string): string[] => { try { return (readdirSync(B(d)) as unknown as Buffer[]).map((b) => b.toString('latin1')).sort((a, b) => Buffer.compare(B(a), B(b))); } catch { return []; } };
+const names = (d: string): string[] => { try { return readdirSync(B(d), { encoding: 'buffer' }).map((b) => b.toString('latin1')).sort((a, b) => Buffer.compare(B(a), B(b))); } catch { return []; } };
 const isFile = (p: string): boolean => { try { return statSync(B(p)).isFile(); } catch { return false; } };
 const isDir = (p: string): boolean => { try { return statSync(B(p)).isDirectory(); } catch { return false; } };
 const alive = (pid: string): boolean => { try { process.kill(Number(pid), 0); return /^[0-9]+$/.test(pid); } catch { return false; } }; // bash: kill -0
@@ -57,7 +58,7 @@ export function lostRequestsTick(t: Team): void {
     const why = withdrawnWhy(t, task, Number(since), seat, kc);
     if (why !== '') { event(t, seat, task, 'DISPATCH_DROPPED', why); rmSync(B(c), { force: true }); continue; }
     if (lostDelivered(readLines(t.teamDir), seat, task, kc)) { rmSync(B(c), { force: true }); continue; }
-    if (tellLead(t, lostText(seat, task, kc))) {
+    if (tellLead(t, lostText(seat, task, kc, sq()))) {
       event(t, seat, task, 'DISPATCH_LOST', 'its waiter stopped (a restart); the lead was told');
       rmSync(B(c), { force: true });
     } else { try { renameSync(B(c), B(f)); } catch { /* gone */ } } // the next look tells it

@@ -56,7 +56,7 @@ export const notifyRule = (t: Team, args: readonly string[]) => Effect.gen(funct
     if (seat === '') continue;
     const rc = seatSend(t, 'message', seat, `[squad] Rule changed at ${hhmm()} in ${where}: ${rule} (Finish your current step, then follow it.)`);
     if (rc === 0) n++;
-    else if (rc === 2) skipped += ` ${seat} (${SEAT_NOW})`; // nothing is typed into a seat that shows a dialog or its limit
+    else skipped += ` ${seat} (${rc === 2 ? SEAT_NOW : 'herdr refused the message'})`; // 2: nothing is typed into a seat that shows a dialog or its limit
   }
   yield* logEvent(t.teamDir, t.conf, t.conf.lead, '-', 'RULE', `${where}: ${rule}`);
   return `told ${n} seat(s) at work.\n${skipped ? `not told (nothing may be typed into the pane now):${skipped}. Send the rule again when they are free: squad notify.\n` : ''}`;

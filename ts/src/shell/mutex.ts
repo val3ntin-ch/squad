@@ -78,7 +78,7 @@ export function mutex(p: string, tries0?: number, reuse = false): string {
     }
     else if (d !== undefined) {
       const mine = (): boolean => claimOf(`${p}.break`) === me;
-      if (mine() && dead(p, reuse) === d) { try { rmdirSync(B(p)); } catch { try { rmSync(B(p), { force: true }); } catch { /* as bash: || true */ } } }
+      if (dead(p, reuse) === d && mine()) { try { rmdirSync(B(p)); } catch { try { rmSync(B(p), { force: true }); } catch { /* as bash: || true */ } } }
       if (mine()) { try { rmSync(B(`${p}.break`), { force: true }); } catch { /* gone */ } }
     }
     tries++;

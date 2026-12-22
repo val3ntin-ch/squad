@@ -1,12 +1,12 @@
 # 024 · A dispatch never interrupts a busy seat, and a dev is never idle for long
-Status: Done — awaiting PR review
+Status: Done — merged (PR 27, 22 Nov 2026)
 Size: M (≤ 1 day)
 
 ## Goal
-Squad's own commands stop causing lost work. Seen in hive on 20 and 21 Nov:
+Squad's own commands stop causing lost work. Seen in the live team on 20 and 21 Nov:
 - A queued dispatch cleared a seat that was waiting on its own test run or in the lock
   queue (dev-b 20:35, tester 22:03; the lead took such tasks back, 5 `WITHDRAWN` events;
-  hive LESSONS L-12 and L-15). The seat read as "idle".
+  the live team's LESSONS L-12 and L-15). The seat read as "idle".
 - The lead reported that `squad plan --help` created a draft plan that blocked every new
   dispatch (21:55).
 - dev-b had no task from about 02:00 to 06:45 (6 `IDLE` events). Squad told the lead each
@@ -15,7 +15,7 @@ Squad's own commands stop causing lost work. Seen in hive on 20 and 21 Nov:
 ## Scope
 - In: `squad dispatch` and its queue, `squad plan` argument handling, the idle alarm in
   `squad watch`, the smoke tests.
-- Out: hive's rules; the stuck-seat alarms of ticket 023; review and test rules.
+- Out: the live team's rules; the stuck-seat alarms of ticket 023; review and test rules.
 
 ## Done when
 - [ ] A seat that has a heavy run alive or waits in the lock queue is "busy": a dispatch to

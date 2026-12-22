@@ -3,6 +3,8 @@
 // the first pass, after new marks (a merge, a stall...), or after observe_minutes with new work; a pass after a large
 // loss runs on observer_deep_model, once per loss. Compared: exit, the herdr calls, the observer's files (the time
 // "now" as NOW), and the new events (no date).
+import './env.ts';
+import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -36,7 +38,7 @@ function run(cmd: 'bash' | 'ts', c: Case, start: number): Out {
     const r = cmd === 'bash'
       ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env: e })
       : spawnSync('node', [TS, '_tick', 'observe'], { cwd: repo, encoding: 'latin1', env: e });
-    const herdr = existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1').replace(/ sock=\S*/g, '') : '';
+    const herdr = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')) : '';
     const now = (s: string): string => s.replace(/\b[0-9]{10}\b/g, (n) => (Number(n) >= start ? 'NOW' : n));
     const files = existsSync(obs) ? readdirSync(obs).sort().map((n) => `${n}: ${now(readFileSync(join(obs, n), 'latin1'))}`) : ['(no folder)'];
     const all = readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '');

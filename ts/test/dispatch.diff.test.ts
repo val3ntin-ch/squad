@@ -2,6 +2,7 @@
 // MOVE_RUNS, REASSIGN_FROM) and task_warn (the ILLEGAL_TRANSITION line that log_event adds) against the core, on the
 // same logs. The functions are sourced from bin/squad, as in taskstate.diff.test.ts. Which intents run is a parameter:
 // the driver replaces proc_runs with a lookup in RUNNING.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

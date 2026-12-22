@@ -1,4 +1,5 @@
 // Small rules of the watch and the hooks (ticket 048d2), each found by a review of PR 53.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

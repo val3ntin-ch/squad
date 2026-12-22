@@ -1,6 +1,7 @@
 // Differential test of the read commands (ticket 048e): bash's `squad status|usage|statusline|herdr-line|defect|metrics`
 // and squad-ts's, on two copies of the same team, each with its own HOME. Compared: exit, stdout, stderr, the new
 // events and the files the command keeps (the statusline's usage cache, the list of running teams).
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

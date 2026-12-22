@@ -1,5 +1,5 @@
 # 012 · Planner: research and proof before any work starts
-Status: Approved (the owner, 16 Nov 2026)
+Status: Done — merged (PR 16, 16 Nov 2026). Approved (the owner, 16 Nov 2026)
 Size: M (≤ 1 day)
 
 ## Goal
@@ -10,7 +10,7 @@ nobody checked that before days of work.
 
 ## Scope
 - In:
-  - A new seat role `planner` (Claude Fable 5.2) and a new seat role `critic` (GPT Sol 6.1 on Codex,
+  - A new seat role `planner` (Claude Fable 5.2; since ticket 046: Claude Opus 5.5) and a new seat role `critic` (GPT Sol 6.1 on Codex,
     `-a never`), with their role files; both run in the herdr tab "plan", side by side (the owner, 16 Nov 2026).
   - A new command `squad plan "<goal>"`: the planner researches and writes `.team/PLAN.md`.
   - A critique step: the GPT critic seat reads the plan and the proofs and lists every claim it

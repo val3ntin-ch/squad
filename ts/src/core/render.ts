@@ -40,7 +40,8 @@ export function renderPairs(conf: Conf, teamDir: string, sq: string): [string, s
     ['$HEAVY_TIMEOUT', num('heavy_timeout', '20')], ['$STALL_MINUTES', num('stall_minutes', '15')], ['$OWNER', g('owner_name', 'the owner')],
     ['herdr agent ', `${sq} herdr agent `],
   ];
-  for (const s of ['done', 'heavy', 'dispatch', 'queue', 'merge', 'consult', 'notify', 'decisions', 'report', 'wait-owner', 'seen']) pairs.push([`squad ${s} `, `${sq} ${s} `]);
+  for (const s of ['done', 'heavy', 'dispatch', 'queue', 'merge', 'consult', 'notify', 'decisions', 'wait-owner', 'seen', 'candidate', 'plan', 'timed']) pairs.push([`squad ${s} `, `${sq} ${s} `]);
+  for (const s of ['git push', 'nightly', 'report']) pairs.push([`squad ${s}`, `${sq} ${s}`]);
   for (const s of ['switch', 'add', 'commit', 'merge', 'rebase', 'restore', 'stash']) pairs.push([`git ${s} `, `${sq} git ${s} `]);
   return pairs;
 }

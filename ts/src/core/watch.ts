@@ -19,8 +19,8 @@ export function intentEnd(log: readonly Line[], lead: string, i: Intent): Decisi
   return { ok: true, events: [{ seat: i.seat, task: i.task, event: 'DISPATCH_FAILED', detail: `id=${i.id} intent=ended its process ended before the send` }] };
 }
 
-export const intentLostText = (i: Intent): string =>
-  `[squad] the dispatch of ${i.task} to ${i.seat} stopped before it was sent (its process is gone). Look at squad state ${i.task} first; when no seat has it, send it again with the options and the text you gave it. (Notification: first finish what you were doing.)`;
+export const intentLostText = (i: Intent, sq = 'squad'): string =>
+  `[squad] the dispatch of ${i.task} to ${i.seat} stopped before it was sent (its process is gone). Look at ${sq} state ${i.task} first; when no seat has it, send it again with the options and the text you gave it. (Notification: first finish what you were doing.)`;
 
 export interface Notice { readonly nr: number; readonly seat: string; readonly status: string; readonly task: string }
 
@@ -48,5 +48,5 @@ export function noticeActed(log: readonly Line[], n: Notice, lead: string): bool
 
 export const NOTICE_RESENDS = 3; // after the owner was told, the lead gets the line this many times more
 
-export const noticeAgainText = (line: string, task: string, hm: string): string =>
-  `${line} (Sent again: no event of yours for ${task} since ${hm}. When it needs no action: squad seen ${task})`;
+export const noticeAgainText = (line: string, task: string, hm: string, sq = 'squad'): string =>
+  `${line} (Sent again: no event of yours for ${task} since ${hm}. When it needs no action: ${sq} seen ${task})`;

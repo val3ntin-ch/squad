@@ -6,7 +6,8 @@ import { Die } from './die.ts';
 import { herdr } from './herdr.ts';
 import { renderTeamFiles } from './render.ts';
 import type { Team } from './seat.ts';
-import { paths, selfPath, startSeat, type Paths } from './start.ts';
+import { paths, startSeat, type Paths } from './start.ts';
+import { selfPath } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const json = (s: string): unknown => { try { return JSON.parse(s.split('\n').find((l) => l.trim() !== '') ?? ''); } catch { return undefined; } };
@@ -14,7 +15,12 @@ const at = (v: unknown, ...ks: string[]): unknown => ks.reduce<unknown>((o, k) =
 const list = (v: unknown, ...ks: string[]): unknown[] => { const x = at(v, ...ks); return Array.isArray(x) ? x : []; };
 const str = (v: unknown): string => (v === undefined || v === null ? '' : typeof v === 'string' ? v : JSON.stringify(v));
 
-export class Out { text = ''; say(l: string): void { this.text += `${l}\n`; } }
+// live: each line is written when it is said (squad up takes minutes)
+export class Out {
+  text = ''; live = false;
+  say(l: string): void { this.add(`${l}\n`); }
+  add(s: string): void { if (this.live) process.stdout.write(Buffer.from(s, 'latin1')); else this.text += s; }
+}
 const fail = (o: Out, message: string): Die => new Die({ message, code: 1, out: o.text });
 
 // the team's workspace in herdr: '<repository> team'

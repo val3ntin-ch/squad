@@ -1,5 +1,6 @@
 // A herdr that does not answer (ticket 048d2): every herdr call has a time limit (SQUAD_HERDR_LIMIT seconds, 60), so a
 // hung herdr ends one look of the watch, never the watch. Bash has no limit: its watch waits for ever.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

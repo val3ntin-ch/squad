@@ -113,11 +113,11 @@ export const mergedElsewhere = (lead: string, i: OpenIntent): Event =>
 // when they could not follow. A branch elsewhere: nothing moved, the intent ends, the lead is told.
 export interface Repair { readonly events: readonly Event[]; readonly lead: string }
 
-export function repairIntent(i: OpenIntent, lead: string, contains: boolean, filesFollowed: boolean, record: string, teamBase: string): Repair {
+export function repairIntent(i: OpenIntent, lead: string, contains: boolean, filesFollowed: boolean, record: string, teamBase: string, sq = 'squad'): Repair {
   if (contains) return {
     events: mergedEvents(lead, i.cand, i.sha, recordTasks(record), i.id, true),
     lead: filesFollowed ? '' : `[squad] ${teamBase} is now ${i.cand} (${i.sha.slice(0, 12)}): its merge stopped before the integration worktree files followed, and they still cannot follow: fix that worktree by hand. (Notification: first finish what you were doing.)`,
   };
   return { events: [{ seat: lead, task: i.cand, event: INTENT_ENDED, detail: `id=${i.id} why=its_process_ended_before_the_branch_moved` }],
-    lead: `[squad] the merge of ${i.cand} stopped before ${teamBase} moved (its process is gone): nothing was merged. Merge it again: squad merge ${i.cand}. (Notification: first finish what you were doing.)` };
+    lead: `[squad] the merge of ${i.cand} stopped before ${teamBase} moved (its process is gone): nothing was merged. Merge it again: ${sq} merge ${i.cand}. (Notification: first finish what you were doing.)` };
 }

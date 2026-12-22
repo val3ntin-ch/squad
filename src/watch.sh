@@ -38,7 +38,7 @@ intent_end() { # <id> <seat> <task>: in transact: another watch, or a new dispat
 # ---- trouble: dead, login, blocked and stalled seats ---------------------------
 # A seat that stops on a sign-in error, a prompt, or simply stops working with a
 # task open sends no message. The watch loop finds it, shows it in red, writes
-# one line to events.log and tells the lead once (hive: 72 min unseen).
+# one line to events.log and tells the lead once (a live team: 72 min unseen).
 seat_trouble() { # <agents json> <index> <open task or ""> [<the seat's screen text> <its state (seat_now)>] -> dead|login|blocked|stalled|""
   local json=$1 i=$2 task=$3 name state text since now f
   name=${S_NAME[$i]}
@@ -105,7 +105,7 @@ idle_dev_check() { # <index> <state> <open task> <its state (seat_now)>: a dev w
   # nothing happened: after IDLE_OWNER_MINUTES the owner is told once, when tasks are open (ticket 024), also when the
   # lead could not be told (it shows a dialog)
   if [ $((now - since)) -ge $((IDLE_OWNER_MINUTES * 60)) ] && [ ! -f "$a.owner" ]; then
-    # ticket 035: a row is open unless its status says merged, done, closed or not needed (hive writes "**merged** 21 Nov …");
+    # ticket 035: a row is open unless its status says merged, done, closed or not needed (a live team writes "**merged** 21 Nov …");
     # the open rows that wait for the owner are named, so the owner sees what unblocks the team
     local open waits nw
     read -r open waits < <(awk -F'|' -v o="$(printf '%s' "$OWNER_NAME" | tr '[:upper:]' '[:lower:]')" '/^\| *T-[0-9]/ { st = tolower($5); h = st; gsub(/[*_`]/, "", h); sub(/^ +/, "", h)
@@ -665,7 +665,7 @@ observe_tick() {
   # no pass while no task is open (ticket 026); the timer starts again at the first event that opens work
   marks=$(grep -cE ' (MERGE|STALLED|SEAT_STALLED|SEAT_DEAD|SEAT_LOGIN|SEAT_BLOCKED|BLOCKED|RESTART|FAIL)( |$)' "$TEAM_DIR/events.log" 2>/dev/null || true)
   # (the marks too: the merge that closed the last task is no "new event" for the next pass)
-  # ticket 033: a timed pass needs a work event since the last pass (hive: 43 passes in 14 h in which nothing happened).
+  # ticket 033: a timed pass needs a work event since the last pass (a live team: 43 passes in 14 h in which nothing happened).
   # The watch's own lines and the observer's are no work; a stall the watch finds is a mark above and brings a pass.
   local work; work=$(awk "$LEDGER_AWK"'D ~ / / && E !~ /^(OBSERVE|IDLE|STALLED|ILLEGAL_TRANSITION|SEAT_[A-Z_]+)$/ { n++ } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
   if ! team_has_work; then [ "$last" = 0 ] || { echo "$now" >"$dir/.last-pass"; echo "${marks:-0}" >"$dir/.last-marks"; echo "$work" >"$dir/.last-work"; }; return 0; fi

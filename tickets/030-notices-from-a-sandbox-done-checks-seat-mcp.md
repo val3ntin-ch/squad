@@ -1,9 +1,9 @@
 # 030 · A notice always reaches the lead; DONE needs the cheap checks; a seat can run without MCP servers
-Status: Done — awaiting PR review (approved by val3ntin-ch on 22 Nov 2026: "fix it, also be sure that if needed we fix all now"; the three changes of scope below: val3ntin-ch, 22 Nov 2026, "yes to pr 28")
+Status: Done — merged (PR 28, 22 Nov 2026) (approved by val3ntin-ch on 22 Nov 2026: "fix it, also be sure that if needed we fix all now"; the three changes of scope below: val3ntin-ch, 22 Nov 2026, "yes to pr 28")
 Size: M (≤ 1 day)
 
 ## Goal
-Remove the three largest losses measured on hive after tickets 023 to 027 were installed
+Remove the three largest losses measured on the live team after tickets 023 to 027 were installed
 (report "Squad factory next improvements", 22 Nov 2026):
 - The reviewer's notice did not reach the lead 21 times of 21 (280 min): the Codex seat
   ran its report write and `squad done` as one shell command, so the command ran in
@@ -61,9 +61,9 @@ Remove the three largest losses measured on hive after tickets 023 to 027 were i
 One smoke test per "Done when" item; the `seat_mcp` item also by one real `claude -p` call.
 
 ## Assumptions & open questions
-- Open decision for val3ntin-ch: which hive seats get `seat_mcp none` (the devs may use the
-  Playwright MCP server for screenshots), and hive's `done_check` lines (proposed: the
-  unit tests of `@hive/ui`, of `@hive/storybook`'s non-browser tests, and `knip`).
+- Open decision for val3ntin-ch: which of the live team's seats get `seat_mcp none` (the devs may use the
+  Playwright MCP server for screenshots), and the live team's `done_check` lines (proposed: the
+  unit tests of `@app/ui`, of `@app/storybook`'s non-browser tests, and `knip`).
 - Known limits (review of commit 11a4161, 22 Nov 2026):
   - (a) When `herdr agent prompt` exits non-zero after it already typed the line, the lead
     gets the notice a second time at the next tick. A duplicate is accepted; a lost notice

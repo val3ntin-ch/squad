@@ -1,5 +1,5 @@
 # 052 · No grep -q at the end of a pipe (shellcheck 0.12, SC2337)
-Status: Done — awaiting PR review (PR 51). Approved by val3ntin-ch, 13 Dec 2026: "Fix the 16 lines"; the count was wrong: 15 warnings
+Status: Done — merged (PR 51, 13 Dec 2026). Approved by val3ntin-ch, 13 Dec 2026: "Fix the 16 lines"; the count was wrong: 15 warnings
 Size: S
 
 ## Goal

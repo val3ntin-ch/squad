@@ -2,6 +2,7 @@
 // `open` or `xdg-open`, here a stand-in that records its call) and `--live` (one frame of the text view: "q" on its input
 // ends it after the first frame) against squad-ts's, on two copies of the same team. Compared: exit, stdout, stderr,
 // report.html, the opener's call (a clock time, an age and the temporary names are left out).
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

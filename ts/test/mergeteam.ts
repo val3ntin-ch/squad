@@ -1,6 +1,7 @@
 // The team of the merge tests (ticket 048c): CANDIDATE-1 (T-1 and T-2, approved by the lead) built by bash's own
 // `squad candidate` with fixed git dates, so every copy has the same commits; the runner's receipt is written here
 // (`squad heavy` takes a machine-wide lock) and the tester's PASS names its build.
+import './env.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';

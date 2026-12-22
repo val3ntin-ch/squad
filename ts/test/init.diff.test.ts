@@ -4,6 +4,7 @@
 // compared, and checked by itself). squad-ts names itself where bash names bin/squad: those paths are compared as PROG.
 // bash 5.2 and later expand the ~ of init's "(from ~/...)" back to the home folder (bash 3.2 does not; squad-ts writes
 // ~): the home folder is compared as ~. Compared: exit, stdout, stderr, the team's files, the repository's git exclude file, the user's default team.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

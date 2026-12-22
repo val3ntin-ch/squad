@@ -10,8 +10,8 @@ import { allToOs, toOs } from './bytes.ts';
 import { vNotify } from './alert.ts';
 import { heavyDir } from './busy.ts';
 import { agentList } from './herdr.ts';
-import { logEvent, readLines } from './ledger.ts';
-import { leadLine } from './queue.ts';
+import { logEvent, readLines, transactSync } from './ledger.ts';
+import { leadKeep, leadLine, tellLead } from './queue.ts';
 import { nowS, seatMayTypeIO, seatSend, sleep, type Team } from './seat.ts';
 
 const bytes = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -65,7 +65,7 @@ function ghLimited(repo: string, gh: string, args: readonly string[]): { ok: boo
   // run_in_group: perl makes the group (macOS has no setsid); without perl, no group
   const group = onPath('perl') ? ['perl', '-e', 'setpgrp(0, 0) or die "setpgrp: $!\\n"; exec { $ARGV[0] } @ARGV or die "squad heavy: cannot run $ARGV[0]: $!\\n"', '--'] : [];
   const argv = [...group, toOs(gh), ...allToOs(args)];
-  const r = spawnSync(argv[0]!, argv.slice(1), { cwd: toOs(repo), encoding: 'latin1', timeout: limit * 1000, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'] });
+  const r = spawnSync(argv[0]!, argv.slice(1), { cwd: toOs(repo), encoding: 'latin1', maxBuffer: Infinity, timeout: limit * 1000, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'] });
   if (r.error !== undefined || r.status !== 0) {
     if (group.length > 0 && r.pid) { try { process.kill(-r.pid, 'SIGKILL'); } catch { /* the group is gone */ } }
     const timedOut = (r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT';
@@ -99,13 +99,21 @@ export function nightly(t: Team, say: (line: string) => void = () => {}): void {
   const old = nightlyOld(r.ts, nowS());
   say(`squad nightly: ${r.at}${old}  ${res}  ${r.url}  (workflow commit ${r.sha.slice(0, 12)}: the default branch, not the tested commit)`);
   for (const j of jobs) say(`  failed: ${j}`);
-  // the run's marker is made in one step: only the caller that made it logs and tells
-  mkdirSync(bytes(`${t.teamDir}/observer/.nightly-runs`), { recursive: true });
-  try { writeFileSync(bytes(`${t.teamDir}/observer/.nightly-runs/${r.id}`), '', { flag: 'wx' }); } catch { return; }
+  // one caller logs a run: its NIGHTLY line is decided in the team lock, after the lead's line is kept, so a kill at any
+  // point loses neither (bash marks the run first: ticket 051). The marker ends the question for later looks.
+  const mark = `${t.teamDir}/observer/.nightly-runs/${r.id}`;
+  if (existsSync(bytes(mark))) return;
   const names = nightlyNames(jobs, r.url);
-  log(t, t.conf.lead, '-', 'NIGHTLY', `${res} run=${r.id} workflow_commit=${r.sha} date=${r.at} url=${r.url}${names === '' ? '' : ` failed: ${names}`}`);
-  if (res === 'PASS') return;
-  leadLine(t, `[squad] The nightly run of ${r.at}${old} (${wf}) failed: ${names || 'see the run'}. Run: ${r.url}. Make a fix task for each failure (PROTOCOL, "The fast gate and the nightly full run"). (Notification: first finish what you were doing.)`);
+  const text = `[squad] The nightly run of ${r.at}${old} (${wf}) failed: ${names || 'see the run'}. Run: ${r.url}. Make a fix task for each failure (PROTOCOL, "The fast gate and the nightly full run"). (Notification: first finish what you were doing.)`;
+  let kept = '';
+  const first = transactSync(t.teamDir, t.conf, (l) => (l.some((x) => x.event === 'NIGHTLY' && x.raw.includes(` run=${r.id} `)) ? { ok: false, why: '', runs: false }
+    : { ok: true, events: [{ seat: t.conf.lead, task: '-', event: 'NIGHTLY', detail: `${res} run=${r.id} workflow_commit=${r.sha} date=${r.at} url=${r.url}${names === '' ? '' : ` failed: ${names}`}` }] }),
+  () => { if (res === 'FAIL') kept = leadKeep(t, text, true); });
+  mkdirSync(bytes(dirname(mark)), { recursive: true });
+  writeFileSync(bytes(mark), '');
+  if (!first.ok || res === 'PASS') return;
+  if (tellLead(t, text)) rmSync(bytes(kept), { force: true });
+  else renameSync(bytes(kept), bytes(kept.replace(`/.claim.${process.pid}.`, '/')));
   vNotify(t, 'squad: the nightly run failed', `${repoName(t)}, ${r.at}: ${names || 'see the run'}. ${r.url}`);
 }
 

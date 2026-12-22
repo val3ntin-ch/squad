@@ -2,7 +2,7 @@
 // first served) and one delivery lock, a symlink to its owner's pid. The waiter is a detached `squad-ts _queue`
 // process; it sends the task with `squad-ts dispatch` when the seat is free.
 import { Effect } from 'effect';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { queuedSent, accept, type Ask } from '../core/dispatch.ts';
 import { taskState } from '../core/project.ts';
@@ -14,6 +14,7 @@ import { logEvent, readLines, transact } from './ledger.ts';
 import { procRuns } from './proc.ts';
 import { entries, queueLockHeld, queuePending, seatBusy } from './busy.ts';
 import { SEAT_NOW, nowS, seatMayTypeIO, seatSend, sleep, type Team } from './seat.ts';
+import { sq } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const env = (k: string, d: string): string => process.env[k] || d; // bash's ${VAR:-default}: empty is unset
@@ -38,13 +39,16 @@ export function withdrawnWhy(t: Team, task: string, since: number, seat: string,
 
 // tell_lead: squad's own message to the lead; false: not sent now. lead_line: a line not sent is kept for the watch.
 export const tellLead = (t: Team, text: string): boolean => seatSend(t, 'message', t.conf.lead, text) === 0;
-// lead_keep: a line for the lead that the watch sends (written whole: a hidden temp file, then a rename)
-export function leadKeep(t: Team, text: string): void {
+// lead_keep: a line for the lead that the watch sends (written whole: a hidden temp file, then a rename). mine: under this
+// process's claim, because it sends the line itself; the watch gives the line of a dead claimer back (leadLinesTick).
+export function leadKeep(t: Team, text: string, mine = false): string {
   const d = `${t.teamDir}/observer/.lead-lines`;
   mkdirSync(B(d), { recursive: true });
   const f = `${nowS()}-${process.pid}-${Math.floor(Math.random() * 32768)}`;
+  const to = `${d}/${mine ? `.claim.${process.pid}.` : ''}${f}`;
   writeFileSync(B(`${d}/.tmp.${process.pid}.${f}`), B(`${text}\n`));
-  renameSync(B(`${d}/.tmp.${process.pid}.${f}`), B(`${d}/${f}`));
+  renameSync(B(`${d}/.tmp.${process.pid}.${f}`), B(to));
+  return to;
 }
 export function leadLine(t: Team, text: string): boolean {
   if (tellLead(t, text)) return true;
@@ -72,10 +76,18 @@ export const dispatchQueue = (t: Team, repo: string, q: QueueAsk, self: readonly
   let fd: number | undefined;
   try { fd = openSync(B(log), 'a'); } catch { /* no waiter */ }
   if (fd !== undefined) {
-    const c = spawn(toOs(self[0]!), [...allToOs(self.slice(1)), ...allToOs(['_queue', q.seat, q.task, from, String(since), String(contract), ...q.args])], { stdio: ['ignore', fd, fd] }); // in the caller's process group, as bash's ( ... ) & disown
-    c.unref(); closeSync(fd);
+    let c: ChildProcess | undefined;
+    try { c = spawn(toOs(self[0]!), [...allToOs(self.slice(1)), ...allToOs(['_queue', q.seat, q.task, from, String(since), String(contract), ...q.args])], { stdio: ['ignore', fd, fd] }); // in the caller's process group, as bash's ( ... ) & disown
+      c.on('error', () => { /* c.pid is undefined: said below */ });
+      c.unref();
+    } catch { /* some system errors are thrown (ENOMEM), others come as an event (EAGAIN) */ }
+    closeSync(fd);
+    if (c?.pid === undefined) { // no process could start: nothing would ever send it
+      yield* logEvent(t.teamDir, t.conf, q.seat, q.task, 'DISPATCH_LOST', 'its waiter did not start: not sent');
+      return yield* die(`${q.task} was not queued for ${q.seat}: the process that waits for the seat did not start. Send it again.`);
+    }
     // the request, written now (bash's subshell writes it at once), by this call alone: the waiter finds it by its number
-    if (c.pid !== undefined) { try { writeRequest(t, q.seat, q.task, c.pid, from, q.args); } catch { /* the waiter finds none: it logs DISPATCH_LOST and tells the lead */ } }
+    try { writeRequest(t, q.seat, q.task, c.pid, from, q.args); } catch { /* the waiter finds none: it logs DISPATCH_LOST and tells the lead */ }
   }
   const shown = log.startsWith(`${repo}/`) ? log.slice(repo.length + 1) : log;
   if (q.why === 'dialog') return `${q.seat} shows a dialog or a question: ${q.task} waits and is sent when it is answered (queued; log: ${shown}).\n`;
@@ -112,7 +124,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   for (let k = 0; k < 50 && (own = entries(pend).filter(isMine).at(-1)) === undefined; k++) sleep(0.2);
   if (own === undefined) { // the call died or could not write it: the accepted dispatch is lost, and said so
     log('DISPATCH_LOST', 'its request file was never written: not sent');
-    leadLine(t, `[squad] ${task} was queued for ${seat}, but its request file was never written, so it was not sent. When it is still needed, send it again: squad dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`);
+    leadLine(t, `[squad] ${task} was queued for ${seat}, but its request file was never written, so it was not sent. When it is still needed, send it again: ${sq()} dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`);
     return 1;
   }
   let mine = `${pend}/${own}`;
@@ -150,7 +162,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     try { statSync(B(t.teamDir)); } catch { end(0); } // the team is gone: nothing to send to
     if (!place()) { // without its place it would wait for itself, and every later waiter behind it
       log('DISPATCH_LOST', 'its place in the queue was removed or renamed: not sent');
-      leadLine(t, `[squad] ${task} waits no longer for ${seat}: its file in the queue was removed or renamed, so it was not sent. When it is still needed, send it again: squad dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`);
+      leadLine(t, `[squad] ${task} waits no longer for ${seat}: its file in the queue was removed or renamed, so it was not sent. When it is still needed, send it again: ${sq()} dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`);
       end(0);
     }
     let why = withdrawn();

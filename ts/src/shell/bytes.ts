@@ -8,4 +8,10 @@ export const allToOs = (a: readonly string[]): string[] => a.map(toOs);
 export const utf8Locale = (): boolean => /utf-?8/i.test(process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG || '');
 // latin1-held bytes as UTF-8 text (bad bytes: U+FFFD), with no list of chars in between (a long text is many MB)
 export const utf8 = (s: string): string => new TextDecoder().decode(Buffer.from(s, 'latin1'));
+// BSD cut -c1-<n>: characters in a UTF-8 locale (a text that is not UTF-8, or the C locale: bytes). GNU cut -c cuts
+// bytes: there squad-ts differs from bash on purpose
+export const clip = (s: string, n: number): string => {
+  const u = utf8(s);
+  return utf8Locale() && Buffer.from(u, 'utf8').toString('latin1') === s ? Buffer.from([...u].slice(0, n).join(''), 'utf8').toString('latin1') : s.slice(0, n);
+};
 export const envL = (k: string): string | undefined => { const v = process.env[k]; return v === undefined ? undefined : Buffer.from(v, 'utf8').toString('latin1'); };

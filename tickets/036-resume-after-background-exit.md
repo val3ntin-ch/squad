@@ -1,5 +1,5 @@
 # 036 · A seat that exits with "Move to background" is resumed in its own conversation
-Status: Done — awaiting PR review
+Status: Done — merged (PR 31, 29 Nov 2026)
 Size: S (≤ 2 h)
 
 ## Goal
@@ -30,7 +30,7 @@ ticket a seat always comes back in its real conversation, or squad stops and say
 - [x] Real trial on the throwaway team: a seat with a background shell exits with "Move to
       background"; `squad up` resumes its real conversation (same id, `--resume` in the
       process).
-      Evidence (27 Nov 2026, Claude Code 2.1.323, a throwaway folder, not hive): session cf9bfd6a
+      Evidence (27 Nov 2026, Claude Code 2.1.323, a throwaway folder, not the live team): session cf9bfd6a
       ran `sleep 900` in the background; a double Ctrl+D showed "Background work is running" and
       "Move to background and exit" was chosen. Its SessionStart hook then reported a new session
       15781e88 with `"source":"fork"` and a 228-byte transcript with no user turn; cf9bfd6a kept
@@ -39,7 +39,7 @@ ticket a seat always comes back in its real conversation, or squad stops and say
       Claude Code refuses, as on 23 Nov). `claude --resume cf9bfd6a` then opened the conversation
       with its turns; its hook reported `"source":"resume"` with the same id. The source is
       `fork`, not `clear`, so this exit sets no floor.
-      On hive, 23 Nov: the empty sessions 0a181170 (lead, 252 bytes) and 0c70238a (tester, 218
+      On the live team, 23 Nov: the empty sessions 0a181170 (lead, 252 bytes) and 0c70238a (tester, 218
       bytes) hold only an ai-title and an agent-name line, no user turn.
 - [x] `test/smoke.sh` passes in CI, with a test for each item that fails before the change.
       Evidence: PR #31, run 46118352050 on 8ce471c: ubuntu-latest and macos-latest pass.

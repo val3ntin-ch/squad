@@ -11,7 +11,8 @@ import { seatFileText } from '../core/start.ts';
 import { markPreset, updateConf } from '../core/update.ts';
 import { Die } from './die.ts';
 import { mutex } from './mutex.ts';
-import { renderTeamFiles, squadHome } from './render.ts';
+import { renderTeamFiles } from './render.ts';
+import { squadHome } from './self.ts';
 import { stamp } from './ledger.ts';
 import { Out } from './up.ts';
 import { toOs, envL } from './bytes.ts';
@@ -87,7 +88,10 @@ const load = (o: Out, teamDir: string): Conf => {
 // the mark of a new team: squad-ts runs it; an existing team must already be squad-ts's
 export function markNew(o: Out, teamDir: string, owner: () => string): void {
   const w = owner();
-  if (w === 'bash' && !isFile(`${teamDir}/team.conf`)) { mkdirSync(B(teamDir), { recursive: true }); symlinkSync('squad-ts', B(`${teamDir}/.runtime`)); return; }
+  if (w === 'bash' && !isFile(`${teamDir}/team.conf`)) { mkdirSync(B(teamDir), { recursive: true }); 
+    try { symlinkSync('squad-ts', B(`${teamDir}/.runtime`)); } catch (e) { if (owner() !== 'squad-ts') throw e; } // another init was first
+    return;
+  }
   if (w === 'squad-ts') return;
   throw fail(o, w === 'bash' ? 'this team runs on squad (bash): run its commands with squad. squad-ts changes only a team that squad-ts started.'
     : `this team's mark ${teamDir}/.runtime names no program that squad-ts knows: squad-ts changes nothing here.`);
@@ -99,6 +103,27 @@ function copyIfMissing(o: Out, repo: string, src: string, dst: string): void {
 }
 
 const SP = /^[ \t\n\v\f\r]*plan([ \t\n\v\f\r]|$)/;
+// a team.conf that is not there: the preset or the owner's own, its setup line, and 'plan required'. False: it was there
+function newConf(o: Out, repo: string, src: string, conf: string, preset: string, squads: boolean): boolean {
+  const isNew = !existsSync(B(conf));
+  copyIfMissing(o, repo, src, conf);
+  if (!isNew) return false;
+  if (preset !== '') writeFileSync(B(conf), B(markPreset(cat(conf)!, preset)));
+  else if (squads) writeFileSync(B(conf), B(markPreset(cat(conf)!, 'default')));
+  const detected = detectSetup(repo);
+  if (detected !== '' && (cat(conf) ?? '').split('\n').some((l) => /^setup[ \t\n\v\f\r]*$/.test(l))) { // a new empty 'setup' gets the install command
+    let done = false;
+    const ls = (cat(conf) ?? '').split('\n'); if (ls.at(-1) === '') ls.pop();
+    writeFileSync(B(conf), B(ls.map((l) => { if (!done && /^setup[ \t\n\v\f\r]*$/.test(l)) { done = true; return `setup ${detected}\n`; } return `${l}\n`; }).join('')));
+    o.say(`  setup    ${detected} (detected; change it in .team/team.conf)`);
+  }
+  if (!(cat(conf) ?? '').split('\n').some((l) => SP.test(l))) { // a new team plans first
+    const c = cat(conf) ?? '';
+    appendFileSync(B(conf), `${c !== '' && !c.endsWith('\n') ? '\n' : ''}plan required\n`);
+  }
+  return true;
+}
+
 export function init(o: Out, repo: string, args: readonly string[], self: readonly string[], owner: () => string): void {
   const preset = presetFlag(o, args);
   const teamDir = `${repo}/.team`, tpl = `${squadHome()}/templates`, uc = userConf();
@@ -107,17 +132,11 @@ export function init(o: Out, repo: string, args: readonly string[], self: readon
   for (const d of ['roles', 'reports', 'tasks']) mkdirSync(B(`${teamDir}/${d}`), { recursive: true });
   o.say(`Setting up ${teamDir}`);
   const conf = `${teamDir}/team.conf`;
-  const isNew = !existsSync(B(conf));
-  copyIfMissing(o, repo, src, conf);
-  if (isNew && preset !== '') writeFileSync(B(conf), B(markPreset(cat(conf)!, preset)));
-  else if (isNew && src !== uc) writeFileSync(B(conf), B(markPreset(cat(conf)!, 'default')));
-  const detected = detectSetup(repo);
-  if (isNew && detected !== '' && (cat(conf) ?? '').split('\n').some((l) => /^setup[ \t\n\v\f\r]*$/.test(l))) { // a new empty 'setup' gets the install command
-    let done = false;
-    const ls = (cat(conf) ?? '').split('\n'); if (ls.at(-1) === '') ls.pop();
-    writeFileSync(B(conf), B(ls.map((l) => { if (!done && /^setup[ \t\n\v\f\r]*$/.test(l)) { done = true; return `setup ${detected}\n`; } return `${l}\n`; }).join('')));
-    o.say(`  setup    ${detected} (detected; change it in .team/team.conf)`);
-  }
+  // one init makes team.conf, whole: another init, or an up, waits for it here
+  const cl = `${teamDir}/.conf.lock`, cm = mutex(cl);
+  if (cm !== '') throw fail(o, cm);
+  let isNew: boolean;
+  try { isNew = newConf(o, repo, src, conf, preset, src !== uc); } finally { rmSync(B(cl), { force: true }); }
   for (const n of ['SPEC.md', 'TASKS.md', 'GOAL.md', 'DECISIONS.md', 'LESSONS.md']) copyIfMissing(o, repo, `${tpl}/${n}`, `${teamDir}/${n}`);
   const fl = `${teamDir}/.feedback.lock`; // the lock of squad feedback: never copy over a saved entry
   const m = mutex(fl); if (m !== '') throw fail(o, m);
@@ -128,10 +147,6 @@ export function init(o: Out, repo: string, args: readonly string[], self: readon
   if (!gc.startsWith('/')) gc = `${repo}/${gc}`;
   mkdirSync(B(`${gc}/info`), { recursive: true });
   if (!(cat(`${gc}/info/exclude`) ?? '').split('\n').includes('.team/')) appendFileSync(B(`${gc}/info/exclude`), '.team/\n');
-  if (isNew && !(cat(conf) ?? '').split('\n').some((l) => SP.test(l))) { // a new team plans first
-    const c = cat(conf) ?? '';
-    appendFileSync(B(conf), `${c !== '' && !c.endsWith('\n') ? '\n' : ''}plan required\n`);
-  }
   updateConfIO(o, teamDir, repo, self);
   const team = load(o, teamDir);
   if (isNew && team.seats.some((s) => s.role === 'planner') && !existsSync(B(`${teamDir}/PLAN.md`))
@@ -180,7 +195,7 @@ export function config(o: Out, args: readonly string[], self: readonly string[])
 export function presets(o: Out, self: readonly string[]): void {
   const d = presetsDir(self);
   let ns: string[] = [];
-  try { ns = (readdirSync(B(d)) as unknown as Buffer[]).map((b) => b.toString('latin1')).filter((n) => n.endsWith('.conf') && !n.startsWith('.')).sort(); } catch { /* none */ }
+  try { ns = readdirSync(B(d), { encoding: 'buffer' }).map((b) => b.toString('latin1')).filter((n) => n.endsWith('.conf') && !n.startsWith('.')).sort(); } catch { /* none */ }
   for (const n of ns) o.say(`${basename(n, '.conf').padEnd(10)} ${(cat(`${d}/${n}`) ?? '').split('\n').filter((l) => l.startsWith('seat ')).length} seats`);
 }
 

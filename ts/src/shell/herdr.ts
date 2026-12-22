@@ -18,7 +18,7 @@ export function herdr(teamDir: string, args: readonly string[]): Herdr {
   let sock = '';
   try { sock = readFileSync(Buffer.from(`${teamDir}/herdr.sock`, 'latin1')).toString('latin1').replace(/\n+$/, ''); } catch { /* none: herdr's own */ }
   const env = sock === '' ? process.env : { ...process.env, HERDR_SOCKET_PATH: toOs(sock) };
-  const r = spawnSync('herdr', allToOs(args), { encoding: 'latin1', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: herdrLimitMs(args), killSignal: 'SIGKILL' });
+  const r = spawnSync('herdr', allToOs(args), { encoding: 'latin1', maxBuffer: Infinity, env, stdio: ['ignore', 'pipe', 'pipe'], timeout: herdrLimitMs(args), killSignal: 'SIGKILL' });
   return { ok: r.status === 0, out: r.stdout ?? '', err: r.stderr ?? '' };
 }
 

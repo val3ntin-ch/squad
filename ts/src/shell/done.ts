@@ -16,6 +16,7 @@ import { leadLine } from './queue.ts';
 import { nowS, SEAT_NOW, seatSend, type Team } from './seat.ts';
 import { usageClaude, usageCodex } from './usage.ts';
 import { put } from './watch.ts';
+import { sq } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const readOr = (p: string): string | undefined => { try { return readFileSync(B(p)).toString('latin1'); } catch { return undefined; } };
@@ -23,7 +24,7 @@ const readOr = (p: string): string | undefined => { try { return readFileSync(B(
 const mtime = (p: string): number => { try { return statSync(B(p)).mtimeMs; } catch { return lstatSync(B(p)).mtimeMs; } };
 const isFile = (p: string): boolean => { try { return statSync(B(p)).isFile(); } catch { return false; } };
 const hash = (p: string): string => { try { return createHash('sha256').update(readFileSync(B(p))).digest('hex'); } catch { return ''; } };
-const git = (args: string[]): string => (spawnSync('git', allToOs(args), { encoding: 'latin1' }).stdout ?? '').trim();
+const git = (args: string[]): string => (spawnSync('git', allToOs(args), { encoding: 'latin1', maxBuffer: Infinity }).stdout ?? '').trim();
 // tail -15: the last 15 lines, a last line with no newline among them; nothing for an empty file
 const tail15 = (s: string): string => { const ls = s.split('\n'); const last = ls.pop()!; return [...ls.map((l) => `${l}\n`), ...(last === '' ? [] : [last])].slice(-15).join(''); };
 const DASH = Buffer.from('—', 'utf8').toString('latin1'); // the bytes bash prints
@@ -72,14 +73,14 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
     if (!tasks.includes(culprit)) return yield* die(`${culprit} is not a task of ${task} (its tasks: ${tasks.map((x) => `${x} `).join('')}).`);
     let h = failedLogs(t, task);
     h = /,\//.test(h) ? `; the logs of the failed steps: ${h.replaceAll(',/', ', /')}` : h !== '' ? `; the log of the failed step: ${h}` : '';
-    hint = ` The tester names ${culprit}${h}. The next candidate without it: squad candidate CANDIDATE-${candidateNext(t, repo)} --from ${task} --without ${culprit}.`;
+    hint = ` The tester names ${culprit}${h}. The next candidate without it: ${sq()} candidate CANDIDATE-${candidateNext(t, repo)} --from ${task} --without ${culprit}.`;
   }
   let report = '';
   if (role === 'dev') report = `${teamDir}/reports/${task}-dev.md`;
   else if (role === 'tester') report = `${teamDir}/reports/${task}-${status === 'CONTRACT' ? 'contract' : 'test'}.md`;
   else if (role === 'reviewer' || role === 'lead') {
     const dir = `${teamDir}/reports`;
-    let names: string[] = []; try { names = (readdirSync(B(dir)) as unknown as Buffer[]).map((b) => b.toString('latin1')); } catch { /* none */ }
+    let names: string[] = []; try { names = readdirSync(B(dir), { encoding: 'buffer' }).map((b) => b.toString('latin1')); } catch { /* none */ }
     const rev = names.filter((n) => n.startsWith(`${task}-review-`) && n.endsWith('.md')).map((n) => ({ n, m: mtime(`${dir}/${n}`) }))
       .sort((a, b) => b.m - a.m || (a.n < b.n ? -1 : 1));
     report = rev.length ? `${dir}/${rev[0]!.n}` : '';

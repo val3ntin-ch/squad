@@ -3,6 +3,8 @@
 // gone: a delivered one or a written contract ends quietly, a withdrawn one is dropped, any other is told to the lead
 // (squad sends nothing itself); when the lead cannot be told, the request goes back to wait for the next look.
 // Compared: exit, the herdr calls, the new events (without their date) and the files left under seats/.
+import './env.ts';
+import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -44,7 +46,7 @@ function run(cmd: 'bash' | 'ts', log: string, files: Record<string, string>, env
     const r = cmd === 'bash'
       ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env: e })
       : spawnSync('node', [TS, '_tick', 'lost-requests'], { cwd: repo, encoding: 'latin1', env: e });
-    const herdr = existsSync(join(root, 'log')) ? readFileSync(join(root, 'log'), 'latin1').replace(/ sock=\S*/g, '') : '';
+    const herdr = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')) : '';
     const n = log.split('\n').filter((l) => l !== '').length;
     const events = readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '').slice(n).map((l) => l.slice(20));
     return { code: r.status, herdr, events, left: tree(join(repo, '.team/seats')) };

@@ -1,9 +1,9 @@
-# 027 · The round limit is in code, tokens are measured per seat and task, hive's practices are in the templates
-Status: Done — awaiting PR review
+# 027 · The round limit is in code, tokens are measured per seat and task, the live team's practices are in the templates
+Status: Done — merged (PR 27, 22 Nov 2026)
 Size: M (≤ 1 day)
 
 ## Goal
-Fewer review rounds and a first answer to "what does a task cost". In hive 80 % of tasks
+Fewer review rounds and a first answer to "what does a task cost". In the live team 80 % of tasks
 needed a fix round, the round limit existed only as text, and no token number per seat or
 task exists (report ranks 8, 10 and 11).
 
@@ -42,7 +42,7 @@ task exists (report ranks 8, 10 and 11).
 One smoke test per "Done when" item; the token test uses a fixture session file.
 
 ## Assumptions & open questions
-- Report decisions 9, 10 and 12: the recommended options. Decision 15 (which other hive
+- Report decisions 9, 10 and 12: the recommended options. Decision 15 (which other live-team
   practices move into the templates) stays open: val3ntin-ch approves them item by item.
 - val3ntin-ch, 21 Nov 2026: an approved task passes the limit (its candidate failed).
 

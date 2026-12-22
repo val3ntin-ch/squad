@@ -24,8 +24,8 @@ export function queuedBefore(log: readonly Line[], seat: string, task: string, a
   return n;
 }
 
-export const lostText = (seat: string, task: string, contract: 0 | 1): string =>
-  `[squad] ${task} waited for ${seat} and was not sent when squad checked (its waiter stopped, for example at a herdr restart). Check the seat first; if it does not have the task, send it again: squad dispatch ${seat} ${task}${contract === 1 ? ' --contract' : ''}. (Notification: first finish what you were doing.)`;
+export const lostText = (seat: string, task: string, contract: 0 | 1, sq = 'squad'): string =>
+  `[squad] ${task} waited for ${seat} and was not sent when squad checked (its waiter stopped, for example at a herdr restart). Check the seat first; if it does not have the task, send it again: ${sq} dispatch ${seat} ${task}${contract === 1 ? ' --contract' : ''}. (Notification: first finish what you were doing.)`;
 
 // clip with LC_ALL=en_US.UTF-8: the first n characters, a broken byte counts as one
 export function clip(n: number, s: string): string {

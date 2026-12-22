@@ -47,7 +47,7 @@ export function seatNowIO(t: Team, seat: string, agents?: string, text?: string,
   else if (r.step.kind === 'unmark') rm(`${w}.free`);
   else if (r.step.kind === 'end') {
     const first = (files.ownerWait ?? '').split('\n')[0]!;
-    if (endWait(w, first)) rm(`${t.teamDir}/observer/.watchdog/held-wait-${seat}`);
+    if (endWait(w, first)) ownerAlertEnd(t, `wait-${seat}`);
     else if (existsSync(B(w))) return 'dialog'; // a new dialog's record took its place: it counts
   }
   if (r.dropLimit) rm(`${t.teamDir}/seats/${seat}.limit`);
@@ -71,11 +71,16 @@ export function ownerWaitOpenIO(t: Team, seat: string, agents: string): boolean 
   if (r.step.kind === 'mark') writeFileSync(B(`${w}.free`), B(r.step.free));
   else if (r.step.kind === 'unmark') rm(`${w}.free`);
   else if (r.step.kind === 'end') {
-    if (endWait(w, ownerWait.split('\n')[0]!)) { rm(`${t.teamDir}/observer/.watchdog/held-wait-${seat}`); return false; }
+    if (endWait(w, ownerWait.split('\n')[0]!)) { ownerAlertEnd(t, `wait-${seat}`); return false; }
     return existsSync(B(w)); // another process ended it, or a new dialog's record took its place
   }
   return r.open;
 }
+
+// owner_alert_end: the condition is over; the claim of a caller that tells the owner now goes with its mark (alert.ts)
+export const ownerAlertEnd = (t: Team, key: string): void => {
+  for (const f of ['.telling', 'held']) rm(`${t.teamDir}/observer/.watchdog/${f}-${key}`);
+};
 
 // wait_end: remove the hook's record, but only the one with that first line; a newer record goes back
 export function endWait(w: string, first: string): boolean {

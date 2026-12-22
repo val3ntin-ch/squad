@@ -1,10 +1,10 @@
 # 023 · The team keeps running without the owner watching
-Status: Done — awaiting PR review
+Status: Done — merged (PR 27, 22 Nov 2026)
 Size: M (≤ 1 day)
 
 ## Goal
 Squad finds a stuck seat and either fixes it or tells val3ntin-ch within minutes. Today a seat can
-stop for hours and nobody acts. Seen in hive:
+stop for hours and nobody acts. Seen in the live team:
 - dev-c waited 9 h (20 Nov 23:42 to 21 Nov 08:47) on a question only val3ntin-ch can answer.
   Squad told only the lead, which cannot answer it.
 - After the herdr restart of 17 Nov, seats ran for about 2.5 days without their squad
@@ -15,7 +15,7 @@ stop for hours and nobody acts. Seen in hive:
 
 ## Scope
 - In: `squad watch` (the watchdog), `bin/squad` helpers it calls, the smoke tests, README.
-- Out: hive's own rules and tasks; herdr itself; any change to how reviews or tests run.
+- Out: the live team's own rules and tasks; herdr itself; any change to how reviews or tests run.
 
 ## Done when
 - [ ] A seat in herdr state `blocked` for 5 min gets a herdr notification to val3ntin-ch that names

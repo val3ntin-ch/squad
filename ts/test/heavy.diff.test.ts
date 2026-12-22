@@ -3,6 +3,7 @@
 // exit code, the time limit, the hung check, --sample, a batch with the flake rule, a dev's snapshot and a candidate's
 // receipt. Compared: exit, stdout, stderr, the new events and the files of the heavy folder and the team (a pid, a
 // commit, a clock time and an epoch are left out).
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';

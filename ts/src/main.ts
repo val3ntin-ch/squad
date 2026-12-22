@@ -22,16 +22,20 @@ import { watch } from './shell/loop.ts';
 import { Out, startSeatCmd } from './shell/up.ts';
 import { config, init, newProject, presetFlag, presets, renderCmd, updateConfCmd, userConf, writeRoster } from './shell/init.ts';
 import { brief, clean, down, requireHerdr, timed, up } from './shell/team.ts';
-import { renderTeamFiles, selfScript, squadHome } from './shell/render.ts';
+import { renderTeamFiles } from './shell/render.ts';
+import { selfScript, squadHome } from './shell/self.ts';
 import { ownerFilter } from './core/render.ts';
 import { machineId } from './shell/mutex.ts';
 import { doctor, permissions, toolLines, uiSetup } from './shell/machine.ts';
 import type { Conf } from './core/conf.ts';
 
 // a command that says as it goes and stops with a Die: its output, or the Die with what it said before
-const io = (f: (o: Out) => void) => Effect.try({
-  try: () => { const o = new Out(); f(o); return o.text; },
-  catch: (e) => (e instanceof Die ? e : systemDie(e)), // a bug keeps its stack trace
+const io = (f: (o: Out) => void) => Effect.suspend(() => {
+  const o = new Out();
+  return Effect.try({
+    try: () => { f(o); return o.text; },
+    catch: (e) => { if (e instanceof Die) return e; const d = systemDie(e); return new Die({ message: d.message, code: d.code, out: o.text }); }, // a bug keeps its stack trace
+  });
 });
 import { notifyRule, seen, waitOwner } from './shell/leadcmds.ts';
 import { done, doneArgs } from './shell/done.ts';
@@ -62,7 +66,7 @@ const findRepo = Effect.gen(function* () {
   const probe = spawnSync('git', ['rev-parse', '--git-dir'], { encoding: 'latin1' });
   if (probe.error) return yield* die('git is required but not installed. ');
   if (probe.status !== 0) return yield* die("not inside a git repository. Use 'squad new <dir>' to start a project.");
-  const list = spawnSync('git', ['worktree', 'list', '--porcelain'], { encoding: 'latin1' }).stdout ?? '';
+  const list = spawnSync('git', ['worktree', 'list', '--porcelain'], { encoding: 'latin1', maxBuffer: Infinity }).stdout ?? '';
   const first = list.split('\n')[0] ?? '';
   const repo = first.startsWith('worktree ') ? first.slice('worktree '.length) : '';
   if (repo === '') return yield* die('could not find the repository root.');
@@ -197,8 +201,9 @@ const program = (argv: readonly string[]) => {
   if (cmd === '_render') return Effect.gen(function* () { const { t } = yield* team; return yield* io((o) => renderCmd(o, t.teamDir, t.conf, self)); });
   if (cmd === 'up') return Effect.gen(function* () {
     const repo = yield* findRepo;
-    let rc = 0;
-    const out = yield* io((o) => { rc = up(o, repo, rest, self, () => owner(`${repo}/.team`)); });
+    let end: number | Promise<number> = 0;
+    const out = yield* io((o) => { end = up(o, repo, rest, self, () => owner(`${repo}/.team`)); });
+    const rc = yield* Effect.promise(async () => end);
     return rc === 0 ? out : yield* Effect.fail(new Die({ message: '', code: rc, out }));
   });
   if (cmd === 'brief') return Effect.gen(function* () {
@@ -291,7 +296,8 @@ const program = (argv: readonly string[]) => {
       return c.team.settings.get('base') || 'team/integration';
     });
     if (typeof r === 'string') return yield* die(r);
-    return r === 0 ? '' : yield* Effect.fail(new Die({ message: '', code: r }));
+    const code = yield* Effect.promise(() => r);
+    return code === 0 ? '' : yield* Effect.fail(new Die({ message: '', code }));
   });
   if (cmd === 'heavy') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* heavyCmd(t, repo, rest); });
   // the watch's repair of merge intents whose process is gone (the TypeScript watch calls it, 048d)
@@ -318,6 +324,14 @@ const program = (argv: readonly string[]) => {
   });
   return Effect.sync(() => process.stderr.write(bytes(helpText(userConf())))).pipe(Effect.andThen(die(`unknown command '${cmd}'.`)));
 };
+
+// a reader that left (squad ... | head; EIO: a closed terminal): end without a word, as bash does on SIGPIPE. heavy and
+// merge go on: one holds the machine's lock, the other has moved the branch, and their end must be recorded
+for (const s of [process.stdout, process.stderr]) s.on('error', (e: NodeJS.ErrnoException) => {
+  if (process.argv[2] === 'heavy' || process.argv[2] === 'merge') return;
+  if (e.code !== 'EPIPE' && e.code !== 'EIO') throw e;
+  process.exit(141);
+});
 
 const argv = process.argv.slice(2).map((a) => Buffer.from(a, 'utf8').toString('latin1'));
 // the hooks of a seat: nothing printed, never a failure (Claude Code goes on as without a hook)
@@ -360,6 +374,6 @@ if (argv[0] !== 'herdr' && (argv[1] === '-h' || argv[1] === '--help')) { // a co
   // a promise: the merge's branch move talks with git while it runs (moveBranch); the other commands are synchronous
   process.exitCode = await Effect.runPromise(program(argv).pipe(Effect.catchDefect((d) => Effect.fail(systemDie(d))), Effect.match({
     onFailure: (e) => { if (e.out) process.stdout.write(bytes(e.out)); if (e.message !== '') process.stderr.write(bytes(`squad: ${e.message}\n`)); return e.code; },
-    onSuccess: (out) => { process.stdout.write(bytes(out)); return 0; },
+    onSuccess: (out) => { if (out !== '') process.stdout.write(bytes(out)); return 0; },
   })));
 }

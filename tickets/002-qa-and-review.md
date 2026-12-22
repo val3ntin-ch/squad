@@ -1,5 +1,5 @@
 # 002 · QA and review: GPT reviewer, contract first, five result states, done gate
-Status: Done — awaiting the owner's review (approved 13 Nov 2026)
+Status: Done — merged (PR 10, 13 Nov 2026) (approved 13 Nov 2026)
 Size: M
 
 ## Goal

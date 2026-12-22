@@ -1,5 +1,6 @@
 // Differential test of the owner's feedback and the decision record (ticket 048e): `squad feedback` and
 // `squad decisions [--check]` of bin/squad and squad-ts on copies of one team.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compare, type Case } from './cmdlib.ts';

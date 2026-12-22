@@ -67,12 +67,13 @@ export function localHooks(cur: Record<string, unknown>, h: Record<string, unkno
 }
 
 // the arguments of the agent, before a resume's: the seat's own (split on blanks), write access to the team folder and
-// the git folder, the integration worktrees for a lead or observer, the seat file, the sandbox, the MCP servers
-export function agentArgs(o: { s: Seat; teamDir: string; gitCommon: string; wtRoot: string; seatFile: string; mcp: string; settings: string }): string[] {
+// the git folder, the devs' and tester's worktrees for a lead or observer (each by name: the repository's trust covers it,
+// and Claude Code stops at a trust dialog for the folder above them), the seat file, the sandbox, the MCP servers
+export function agentArgs(o: { s: Seat; teamDir: string; gitCommon: string; worktrees: readonly string[]; seatFile: string; mcp: string; settings: string }): string[] {
   const { s } = o;
   const a = s.args.split(/[ \t\n]+/).filter((x) => x !== '');
   if (loadsRole(s.kind)) a.push('--add-dir', o.teamDir, '--add-dir', o.gitCommon);
-  if ((s.role === 'lead' || s.role === 'observer') && s.kind === 'claude') a.push('--add-dir', o.wtRoot);
+  if ((s.role === 'lead' || s.role === 'observer') && s.kind === 'claude') for (const w of o.worktrees) a.push('--add-dir', w);
   if (loadsRole(s.kind)) {
     if (s.kind === 'claude') a.push('--append-system-prompt-file', o.seatFile);
     else a.push('-c', `developer_instructions=${jqCompact(`You are seat ${s.name} on an agent team. Before anything else, read ${o.seatFile}: it is your identity, the team protocol and your role, and it stays true across context clears. Read it again after a clear.`)}`);

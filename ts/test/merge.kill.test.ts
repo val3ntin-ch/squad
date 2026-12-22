@@ -4,6 +4,7 @@
 // worktree's files follow), before the lines. Then the watch's repair (`squad-ts _repair`) runs once.
 // Pass, for every K: no merge intent is left open, and either the team branch is at the candidate with one MERGE of
 // each task and one CANDIDATE_MERGED, or it did not move, nothing is logged as merged, and a new `squad merge` works.
+import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
