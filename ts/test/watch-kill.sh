@@ -4,6 +4,7 @@
 # looks with no kill are the reference. Pass, for every K: every line to the lead and every notification of the
 # reference went out (never not at all), none more than twice (told twice at worst), and the watch's lock is free.
 set -euo pipefail
+unset ${!HERDR_@} ${!TEAM_@} ${!SQUAD_@}   # a real session's socket or seat must not reach the trial
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ts="$here/../dist/squad-ts.mjs"
 work=$(cd -P "$(mktemp -d)" && pwd); trap 'rm -rf "$work"' EXIT

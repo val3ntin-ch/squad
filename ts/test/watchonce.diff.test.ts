@@ -22,7 +22,7 @@ const ago = (min: number): number => nowS() - min * 60 - 30;
 const agents = (st: Record<string, string>, extra: Record<string, string> = {}): string =>
   JSON.stringify({ result: { agents: Object.entries(st).map(([name, s], i) => ({ name, agent_status: s, pane_id: `w1:p${i + 1}`, ...(extra[name] ? { agent_session: { value: extra[name] } } : {}) })) } });
 const ALL = (dev: string, more: Record<string, string> = {}) => ({ lead: 'idle', 'dev-a': dev, 'dev-b': 'working', tester: 'idle', ...more });
-const TASKS = '| ID | Title | Owner | Status | Depends on |\n|---|---|---|---|---|\n| T-1 | a | dev-a | dev | |\n| T-2 | b | dev-b | merged | |\n| T-3 | c | - | todo | |\n| T-4 | d | - | waits for the owner | |\n| T-5 | e | rev | review r2 | |\n| T-6 | f | tester | test | |\n| T-7 | g | - | blocked | |\n';
+const TASKS = '| ID | Title | Owner | Status | Depends on |\n|---|---|---|---|---|\n| T-1 | a | dev-a | dev | |\n| T-2 | b | dev-b | merged | |\n| T-3 | c | - | todo | |\n| T-4 | d | - | waits for the owner | |\n| T-5 | e | rev | review r2 | |\n| T-6 | f | tester | test | |\n| T-7 | g | - | blocked | |\n| T-8 | h | dev-a | **stopped** at round 6 | |\n';
 
 interface Case { log?: string; files?: Record<string, string>; env?: Record<string, string>; tasks?: string; heavy?: Record<string, string>; conf?: string; usage?: string }
 interface Out { code: number | null; out: string; herdr: string; events: string[]; kept: string[] }
@@ -106,6 +106,7 @@ test('the watch look at the seats: squad-ts does what bash does', () => {
     assert.equal(t.out, b.out, `${name}: the screen`);
     assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);
     assert.deepEqual(t.events, b.events, `${name}: events`);
+    if (name.includes('open rows wait')) assert.match(t.events.join('\n'), /, 2 wait for .* \(T-4 T-8\)/, 'a stopped task waits for the owner');
     assert.deepEqual(t.kept, b.kept, `${name}: files kept`);
     told += (b.herdr.match(/agent prompt lead |notification show /g) ?? []).length;
     logged += b.events.length;

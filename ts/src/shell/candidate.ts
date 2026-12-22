@@ -68,34 +68,31 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     } else if (a.startsWith('-')) return yield* die(usage);
     else tasks += ` ${a}`;
   }
-  if (from !== '' || without !== '') { // ticket 028: the earlier candidate's tasks, minus the task that failed
-    if (!(from !== '' && without !== '' && tasks === '')) return yield* die(usage);
-    tasks = '';
-    for (const l of readLines(teamDir)) if (!l.intent && l.date.includes(' ') && l.task === from && l.event === 'CANDIDATE' && /tasks=/.test(l.raw)) tasks = l.raw.replace(/.*tasks=/, '');
-    if (tasks === '') return yield* die(`${from} was not built with 'squad candidate' (no CANDIDATE event with its tasks).`);
-    if (readLines(teamDir).some((l) => !l.intent && l.date.includes(' ') && l.task === from && l.event === 'CANDIDATE_MERGED')) return yield* die(`${from} is merged: none of its tasks can be left out any more.`);
-    for (const w of without.split(',')) {
-      if (!` ${tasks} `.includes(` ${w} `)) return yield* die(`${w} is not a task of ${from} (its tasks: ${tasks}).`);
-      tasks = tasks.split(/[ \t\n]+/).filter((h) => h !== '' && h !== w).join(' ');
-    }
-    if (tasks === '') { // every task goes back: nothing is built and no number is used
-      sentBack(t, from, without, `${from} has no task left, so ${cand} is not built and its number stays free`, say);
-      say(`When the lead has approved the fixes, build a plain new candidate: squad candidate ${cand} <task> [<task>...]`);
-      return out;
-    }
-  }
-  const list = tasks.split(/[ \t\n]+/).filter(Boolean);
-  const twice = list.find((x, i) => list.indexOf(x) !== i);
-  if (twice !== undefined) return yield* die(`${twice} is named twice.`);
   const lock = `${teamDir}/.candidate.lock`;
-  const held = mutex(lock); // builds and promotions one at a time
+  const held = mutex(lock); // builds and promotions one at a time; before --from is read: a merge meanwhile changes the answer
   if (held !== '') return yield* die(held);
-  const brief = `${teamDir}/tasks/${cand}.md`, checks = `${teamDir}/tasks/${cand}.checks`;
-  let copyB: string | undefined, copyC: string | undefined; // the earlier candidate's texts: written only with the new one's record
-  const cleanup = Effect.sync(() => {
-    rmSync(B(lock), { force: true });
-  });
   return yield* Effect.gen(function* () {
+    if (from !== '' || without !== '') { // ticket 028: the earlier candidate's tasks, minus the task that failed
+      if (!(from !== '' && without !== '' && tasks === '')) return yield* die(usage);
+      tasks = '';
+      for (const l of readLines(teamDir)) if (!l.intent && l.date.includes(' ') && l.task === from && l.event === 'CANDIDATE' && /tasks=/.test(l.raw)) tasks = l.raw.replace(/.*tasks=/, '');
+      if (tasks === '') return yield* die(`${from} was not built with 'squad candidate' (no CANDIDATE event with its tasks).`);
+      if (readLines(teamDir).some((l) => !l.intent && l.date.includes(' ') && l.task === from && l.event === 'CANDIDATE_MERGED')) return yield* die(`${from} is merged: none of its tasks can be left out any more.`);
+      for (const w of without.split(',')) {
+        if (!` ${tasks} `.includes(` ${w} `)) return yield* die(`${w} is not a task of ${from} (its tasks: ${tasks}).`);
+        tasks = tasks.split(/[ \t\n]+/).filter((h) => h !== '' && h !== w).join(' ');
+      }
+      if (tasks === '') { // every task goes back: nothing is built and no number is used
+        sentBack(t, from, without, `${from} has no task left, so ${cand} is not built and its number stays free`, say);
+        say(`When the lead has approved the fixes, build a plain new candidate: squad candidate ${cand} <task> [<task>...]`);
+        return out;
+      }
+    }
+    const list = tasks.split(/[ \t\n]+/).filter(Boolean);
+    const twice = list.find((x, i) => list.indexOf(x) !== i);
+    if (twice !== undefined) return yield* die(`${twice} is named twice.`);
+    const brief = `${teamDir}/tasks/${cand}.md`, checks = `${teamDir}/tasks/${cand}.checks`;
+    let copyB: string | undefined, copyC: string | undefined; // the earlier candidate's texts: written only with the new one's record
     if (exists(`${teamDir}/candidates/${cand}`) || exists(`${teamDir}/receipts/${cand}`) || git(['-C', repo, 'rev-parse', '-q', '--verify', `refs/heads/candidate/${cand}`], true).ok) {
       return yield* die(`${cand} is used already (one number is one commit): the next free number is CANDIDATE-${candidateNext(t, repo)}.`);
     }
@@ -155,7 +152,8 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     git(['-C', repo, 'worktree', 'remove', '--force', tmp], true); rmSync(B(tmp), { recursive: true, force: true });
     if (!git(['-C', repo, 'worktree', 'add', '-q', '--detach', tmp, base]).ok) return yield* die(`git could not prepare ${tmp}.`);
     for (const [task, h] of heads) { // the approved commits themselves: a branch that moves meanwhile changes nothing
-      const m = spawnSync('git', allToOs(['-C', tmp, 'merge', '-q', '--no-ff', h, '-m', `Merge ${task} into ${cand}`]), { encoding: 'latin1', stdio: ['ignore', 'ignore', 'pipe'] });
+      // without the user's rerere: it stages an old resolution, and a conflict would look like none
+      const m = spawnSync('git', allToOs(['-c', 'rerere.enabled=false', '-C', tmp, 'merge', '-q', '--no-ff', h, '-m', `Merge ${task} into ${cand}`]), { encoding: 'latin1', stdio: ['ignore', 'ignore', 'pipe'] });
       if (m.status !== 0) {
         const conflict = git(['-C', tmp, 'ls-files', '-u'], true).out !== '';
         git(['-C', repo, 'worktree', 'remove', '--force', tmp], true);
@@ -175,5 +173,5 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     say(`${cand} is ${sha.slice(0, 12)} (candidate/${cand})${from ? `, with ${list.join(' ')}` : ''}. The tester runs: squad heavy <tester> ${cand} --batch .team/tasks/${cand}.checks`);
     if (from !== '') sentBack(t, from, without, `it is not in ${cand}`, say); // the task left out is open for its dev again
     return out;
-  }).pipe(Effect.ensuring(cleanup));
+  }).pipe(Effect.ensuring(Effect.sync(() => { rmSync(B(lock), { force: true }); })));
 });

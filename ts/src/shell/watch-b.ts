@@ -11,7 +11,7 @@ import { vNotify } from './alert.ts';
 import { heavyDir } from './busy.ts';
 import { agentList } from './herdr.ts';
 import { logEvent, readLines, transactSync } from './ledger.ts';
-import { leadKeep, leadLine, tellLead } from './queue.ts';
+import { leadKeep, tellLead } from './queue.ts';
 import { nowS, seatMayTypeIO, seatSend, sleep, type Team } from './seat.ts';
 
 const bytes = (s: string): Buffer => Buffer.from(s, 'latin1');

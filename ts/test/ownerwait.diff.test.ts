@@ -59,6 +59,8 @@ test('the owner-wait tick: squad-ts does what bash does', () => {
     'a reminder of an earlier wait: reminded': { log: log2, wait: `${h(5)} 2 ${h(5)}\nthe logo\n`, reminded: `${h(30)}\n` },
     'owner_reminder_hours 1, 2 h: reminded': { log: log2, wait: `${h(2)} 2 ${h(2)}\nthe logo\n`, conf: 'owner_reminder_hours 1\n' },
     'a dispatch that waited in the queue since before the wait does not end it': { log: `${D} dev-a T-2 DISPATCH_QUEUED\n${log2}${D} dev-a T-2 DISPATCH round=1\n`, wait: `${h(1)} 3 ${h(1)}\nthe logo\n` },
+    'a contract that squad itself sends after a queued dispatch does not end it': { log: `${D} dev-a T-2 DISPATCH_QUEUED\n${log2}${D} dev-a T-2 DISPATCH round=1\n${D} dev-a T-2 CONTRACT_DEFERRED the tester was in a run\n${D} tester T-2 DISPATCH round=1 contract=1\n`, wait: `${h(1)} 3 ${h(1)}\nthe logo\n` },
+    'the contract and the test of a task both waited since before the wait: neither ends it': { log: `${D} tester T-2 DISPATCH_QUEUED contract=1 busy\n${D} tester T-2 DISPATCH_QUEUED busy\n${log2}${D} tester T-2 DISPATCH round=1 contract=1\n${D} tester T-2 DISPATCH round=1\n`, wait: `${h(1)} 4 ${h(1)}\nthe logo\n` },
     'an undated dispatch does not end it': { log: log2 + '10:00:01 dev-a T-2 DISPATCH round=1\n', wait: `${h(1)} 2 ${h(1)}\nthe logo\n` },
     'an intent does not end it': { log: log2 + `${D} dev-a T-2 DISPATCH_QUEUED sending id=1-1 intent=dispatch\n`, wait: `${h(1)} 2 ${h(1)}\nthe logo\n` },
     'a wait of one line: nothing': { log: log2, wait: `${h(5)} 2 ${h(5)}\n` },

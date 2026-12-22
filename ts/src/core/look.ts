@@ -36,7 +36,7 @@ export function openRows(tasks: string, owner: string): { open: number; waits: s
     const h = st.replace(/[*_`]/g, '').replace(/^ +/, '');
     if (/^(merged|done|closed|not needed)([^a-z]|$)/.test(h)) continue; // only the first word: unmerged or reopened rows stay open
     n++;
-    if (/open decision|decision for|waits for d-[0-9]/.test(st) || st.includes(`waits for ${o}`)) w.push((f[1] ?? '').replace(/ /g, ''));
+    if (/^stopped([^a-z]|$)/.test(h) || /open decision|decision for|waits for d-[0-9]/.test(st) || st.includes(`waits for ${o}`)) w.push((f[1] ?? '').replace(/ /g, ''));
   }
   return { open: n, waits: w.join(' ').replace(/^[ \t]+|[ \t]+$/g, '') };
 }

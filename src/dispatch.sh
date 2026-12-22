@@ -210,8 +210,13 @@ queue_lock_held() { # <seat>: a queued dispatch is being delivered to it now (it
   local l="$TEAM_DIR/seats/$1.dispatching" p
   p=$(readlink "$l" 2>/dev/null) || return 1
   if kill -0 "$p" 2>/dev/null; then return 0; fi
-  [ "$(readlink "$l" 2>/dev/null)" = "$p" ] && rm -f "$l"   # left over from a killed queue: cleared
-  return 1
+  # left over from a killed owner: cleared under a claim, or two callers that saw it would delete each other's new lock
+  if ln -s $$ "$l.break" 2>/dev/null; then
+    [ "$(readlink "$l" 2>/dev/null)" != "$p" ] || rm -f "$l"
+    rm -f "$l.break"; return 1
+  fi
+  p=$(readlink "$l.break" 2>/dev/null) || return 0
+  kill -0 "$p" 2>/dev/null || rm -f "$l.break"   # killed while it cleared: the next look clears
 }
 queue_unlock() { [ "$(readlink "$QUEUE_LOCK" 2>/dev/null)" != $$ ] || rm -f "$QUEUE_LOCK"; }   # QUEUE_LOCK: the lock this call holds
 QUEUE_LOCK=""

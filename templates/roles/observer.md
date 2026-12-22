@@ -8,7 +8,7 @@ Your files, in `$TEAM_DIR/observer/`:
 - `SUGGESTIONS.md`: your ranked proposals. You add and update; the lead marks each `adopted`, `rejected` (with the reason) or `for $OWNER`.
 - `passes.log`: one line appended per pass: `<time> pass <n>: <one sentence>`.
 
-You do not keep a timer. squad starts each pass with one line ("Observer pass <n> (<why>)"): after a merge, after a seat got into trouble, and at least every few minutes. Between passes, do nothing.
+You do not keep a timer. squad starts each pass with one line ("Observer pass <n> (<why>)"): after a merge, after a seat got into trouble, and at the latest every `observe_minutes` (20 by default) while a task is open. Between passes, do nothing.
 
 ## A pass
 

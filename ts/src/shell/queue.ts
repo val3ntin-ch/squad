@@ -23,7 +23,7 @@ export const POLL = (): number => Number(env('SQUAD_QUEUE_POLL', '15'));
 
 // request_kind: 1 for a contract request (the option after seat, task and --escalate), else 0
 export function requestKind(args: readonly string[]): 0 | 1 {
-  let i = 2;
+  let i = args.length >= 2 ? 2 : 0; // bash's shift 2 shifts nothing when there are fewer
   if (args[i] === '--escalate') i++;
   return args[i] === '--contract' ? 1 : 0;
 }

@@ -3,6 +3,7 @@
 // request_kind, clear_cmd, seat_model_arg and usage_tag, against the core's guards.ts, on the same logs, team.conf
 // variants and files. Compared byte for byte: the output as $(...) takes it, and the exit code (a guard's die message too).
 import './env.ts';
+import { requestKind } from '../src/shell/queue.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
@@ -14,7 +15,7 @@ import { parseLog, type Line } from '../src/core/codec.ts';
 import { parseConf } from '../src/core/conf.ts';
 import type { Team } from '../src/core/project.ts';
 import {
-  clearCmd, defaultTaskLine, evidenceGate, leadVerdict, requestKind, reviewFile, reviewRound, reviewerApproved,
+  clearCmd, defaultTaskLine, leadVerdict, reviewFile, reviewRound, reviewerApproved,
   seatModelArg, sentBackFrom, taskGuards, usageTag, type Reports,
 } from '../src/core/guards.ts';
 
@@ -377,7 +378,7 @@ test('request_kind, clear_cmd, seat_model_arg and usage_tag', () => {
   const kinds: string[][] = [[], ['s'], ['--contract'], ['s', 't'], ['s', 't', '--contract'], ['s', 't', '--escalate', '--contract'],
     ['s', 't', '--escalate'], ['s', 't', '--reassign', '--contract'], ['s', 't', '--contract', '--escalate'], ['s', '--contract'],
     ['s', 't', ''], ['s', 't', '--escalate', '--escalate', '--contract'], ['s', 't', '--contract=1'], ['--escalate', '--contract', '--contract']];
-  for (const a of kinds) run.add(`rk ${put(a.map((x) => `${x}\0`).join(''))}`, ans(requestKind(a), 0));
+  for (const a of kinds) run.add(`rk ${put(a.map((x) => `${x}\0`).join(''))}`, ans(String(requestKind(a)), 0));
   for (const k of ['claude', 'codex', 'opencode', 'gemini', '', 'Claude', 'claude ', '-']) run.add(`cc ${put(k)}`, ans(clearCmd(k), 0));
   const args = ['', '--model opus', '-m gpt-5', '--model=sonnet x', '--model', 'x --model', '-m', '--resume -m a --model b', '--model= x',
     '--model=', '  --model\t opus  ', '--modelx y', '-M y', '--model -m z', '-m --model=q', 'a\nb --model c', '--model\nopus', 'a --model\n-m b', '-m\n--model=c', 'x --model=\r y'];

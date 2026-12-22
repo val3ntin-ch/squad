@@ -37,8 +37,13 @@ const after = (nr: number, n: string): boolean => (AWK_NUM.test(n) ? nr > Number
 
 // a dated DISPATCH asked for after the line the wait began at ends the wait
 export function waitDispatched(log: readonly Line[], nr: string): boolean {
-  const asked = new QueuedAt();
-  return log.some((l) => l.date.includes(' ') && after(asked.step(l), nr) && l.event === 'DISPATCH');
+  const asked = new QueuedAt(), own = new Set<string>(); // squad sends a deferred contract itself: it is no answer
+  return log.some((l) => {
+    const at = asked.step(l);
+    if (l.event === 'CONTRACT_DEFERRED') own.add(l.task);
+    if (l.event !== 'DISPATCH' || (l.raw.includes('contract=1') && own.delete(l.task))) return false;
+    return l.date.includes(' ') && after(at, nr);
+  });
 }
 
 // the reminder is due: owner_reminder_hours since the start, or since the newest reminder of this wait (a reminder of

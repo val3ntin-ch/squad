@@ -24,7 +24,6 @@ const record = (extra = '') => `sha=abc123\nchecks=${sha(CHECKS)}\nbrief=${sha(C
 const receipt = (rec: string, steps = '1', step1 = '0') => `build=${sha(rec)}\nsha=abc123\nchecks=${sha(CHECKS)}\nsteps=${steps}\nstep1=${step1}\nfailed=1 log=step1.log\n`;
 const cand = (extra: Record<string, string> = {}) => { const rec = record(); return { 'candidates/CANDIDATE-1': rec, 'receipts/CANDIDATE-1/receipt': receipt(rec), 'tasks/CANDIDATE-1.checks': CHECKS, 'tasks/CANDIDATE-1.md': CBRIEF, 'reports/CANDIDATE-1-test.md': 'RESULT: PASS\n## Acceptance\n| 1 | pass | ok |\n', ...extra }; };
 const clog = () => `${day(50)} lead CANDIDATE-1 CANDIDATE sha=abc123 tasks=T-1 T-2\n${day(40)} tester CANDIDATE-1 DISPATCH round=1\n`;
-
 test('squad done: squad-ts does what bash does', () => {
   const cases: Record<string, Case> = {
     'too few arguments': { args: ['done', 'dev-a', 'T-1'] },
@@ -49,6 +48,7 @@ test('squad done: squad-ts does what bash does', () => {
     'DONE, the dev check fails: both streams in order, a last line with no newline': { wt: ['dev-a'], args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF.replace('`true`', '`echo a; echo b >&2; echo c; printf d >&2; exit 1`'), 'reports/T-1-dev.md': report('pass', 'pass') }) },
     'DONE, the dev check fails with no output': { wt: ['dev-a'], args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF.replace('`true`', '`exit 1`'), 'reports/T-1-dev.md': report('pass', 'pass') }) },
     'DONE, a done_check with no run': { args: ['done', 'dev-a', 'T-1', 'DONE'], conf: `${CONF}done_check npm  run   lint\ndone_check yarn knip\n`, log: open, env: env() },
+    'DONE, a done_check ran on another commit': { args: ['done', 'dev-a', 'T-1', 'DONE'], conf: `${CONF}done_check npm run lint\n`, log: () => `${open()}${day(9)} dev-a T-1 HEAVY_START sha=0123456 limit=20 npm run lint\n${day(8)} dev-a T-1 HEAVY_END rc=0\n`, env: env() },
     'DONE, a done_check ran only as a sample': { args: ['done', 'dev-a', 'T-1', 'DONE'], conf: `${CONF}done_check npm run lint\n`, log: () => `${open()}${day(9)} dev-a T-1 HEAVY_START sha=? limit=20 sample=10 npm run lint\n${day(8)} dev-a T-1 HEAVY_END rc=0\n`, env: env() },
     'DONE, a done_check ran whole, as a batch step': { args: ['done', 'dev-a', 'T-1', 'DONE'], conf: `${CONF}done_check npm run lint\n`, log: () => `${open()}${day(9)} dev-a T-1 HEAVY_START sha=? limit=20 waited=3 in=a step=2 bash -c npm run lint\n${day(8)} dev-a T-1 HEAVY_END rc=0\n`, env: env() },
     'DONE after a sent-back candidate: the reviewer next': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: () => `${clog()}${day(30)} lead T-1 SENT_BACK from=CANDIDATE-1\n${day(20)} dev-a T-1 DISPATCH round=2\n`, env: env() },

@@ -5,6 +5,7 @@
 # Pass: N DISPATCH lines, one per task (0 doubles); every intent ends (0 lost); every line whole; N task prompts typed, each the (seat, task) of a DISPATCH line.
 # usage: test/race.sh [N] [processes]; RACE_CMD=<command> runs another squad (bash: RACE_CMD=bin/squad)
 set -euo pipefail
+unset ${!HERDR_@} ${!TEAM_@} ${!SQUAD_@}   # a real session's socket or seat must not reach the trial
 N=${1:-200}; P=${2:-8}
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ts="$here/../dist/squad-ts.mjs"

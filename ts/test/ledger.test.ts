@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { transactSync } from '../src/shell/ledger.ts';
 
 const team = { lead: 'lead', seats: [{ name: 'lead', role: 'lead' }, { name: 'dev-a', role: 'dev' }] };
@@ -51,4 +52,14 @@ test('a log whose last line has no newline: the next line starts on a line of it
   const lines = readFileSync(join(dir, 'events.log'), 'latin1').split('\n');
   assert.equal(lines[0], '2026-12-01 10:00:00 lead T-1 MERGE abc12');
   assert.match(lines[1]!, / dev-a T-1 DISPATCH round=1$/);
+});
+
+test('a move holds the team lock from before its decision: a second writer cannot start', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sqts-ledger-'));
+  writeFileSync(join(dir, 'events.log'), '');
+  const other = new DatabaseSync(join(dir, '.lock.db'), { timeout: 0 });
+  transactSync(dir, team, () => { assert.throws(() => other.exec('BEGIN IMMEDIATE'), /locked/); return { ok: true, events: [event] }; });
+  other.exec('BEGIN IMMEDIATE');
+  assert.throws(() => transactSync(dir, team, () => ({ ok: true, events: [event] }), undefined, 50), /locked/);
+  other.close();
 });

@@ -44,7 +44,7 @@ function catOr(st: Start, f: string): string {
 
 // write_local_hooks: the seat hooks in its worktree's own Claude settings too (a seat herdr resumed without squad's
 // options still has them); a tracked file, or one that is no JSON object, is left alone
-function writeLocalHooks(t: Team, p: Paths, dir: string, self: readonly string[]): void {
+function writeLocalHooks(p: Paths, dir: string, self: readonly string[]): void {
   try { if (!statSync(B(dir)).isDirectory()) return; } catch { return; }
   const f = `${dir}/.claude/settings.local.json`;
   if (spawnSync('git', ['-C', toOs(dir), 'ls-files', '--error-unmatch', '.claude/settings.local.json'], { stdio: 'ignore' }).status === 0) return;
@@ -162,7 +162,7 @@ export function startSeat(t: Team, p: Paths, s: Seat, pane: string, self: readon
     mkdirSync(B(sd), { recursive: true });
     settings = `${sd}/${s.name}.settings.json`;
     writeFileSync(B(settings), B(`${bytes(jqPretty(seatSettings(selfCmd(self), selfPath(self), s, t.teamDir)))}\n`));
-    writeLocalHooks(t, p, seatCwd(s, p.wtRoot), self);
+    writeLocalHooks(p, seatCwd(s, p.wtRoot), self);
   }
   let a = agentArgs({ s, teamDir: t.teamDir, gitCommon: p.gitCommon, worktrees: t.conf.seats.filter((x) => x.role === 'dev' || x.role === 'tester').map((x) => seatCwd(x, p.wtRoot)), seatFile, mcp, settings });
   const fresh = process.env.SQUAD_FRESH === '1' || (process.env.SQUAD_FRESH_SEATS ?? '').includes(` ${s.name} `);

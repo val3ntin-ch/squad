@@ -219,14 +219,6 @@ export function defaultTaskLine(role: string, task: string, round: number, seat:
   }
 }
 
-// 1 for a contract request (the option after seat, task and --escalate), else 0. bash's `shift 2` shifts nothing
-// when there are fewer than two arguments.
-export function requestKind(args: readonly string[]): '0' | '1' {
-  let a = args.length >= 2 ? args.slice(2) : [...args];
-  if (a[0] === '--escalate') a = a.slice(1);
-  return a[0] === '--contract' ? '1' : '0';
-}
-
 // The command that resets an agent's conversation, or '-'
 export function clearCmd(kind: string): string {
   switch (kind) {

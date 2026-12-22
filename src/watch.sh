@@ -110,7 +110,7 @@ idle_dev_check() { # <index> <state> <open task> <its state (seat_now)>: a dev w
     local open waits nw
     read -r open waits < <(awk -F'|' -v o="$(printf '%s' "$OWNER_NAME" | tr '[:upper:]' '[:lower:]')" '/^\| *T-[0-9]/ { st = tolower($5); h = st; gsub(/[*_`]/, "", h); sub(/^ +/, "", h)
         if (h ~ /^(merged|done|closed|not needed)([^a-z]|$)/) next   # only the first word of the status: unmerged or reopened rows stay open
-        n++; if (st ~ /open decision|decision for|waits for d-[0-9]/ || index(st, "waits for " o)) { id = $2; gsub(/ /, "", id); w = w " " id } }
+        n++; if (h ~ /^stopped([^a-z]|$)/ || st ~ /open decision|decision for|waits for d-[0-9]/ || index(st, "waits for " o)) { id = $2; gsub(/ /, "", id); w = w " " id } }
       END { print n + 0, w }' "$TEAM_DIR/TASKS.md" 2>/dev/null || echo 0)
     [ "${open:-0}" -gt 0 ] || return 0
     nw=0; [ -z "$waits" ] || nw=$(wc -w <<<"$waits" | tr -d ' ')
@@ -326,8 +326,11 @@ notices_tick() { # one watch at a time: two watches (the strip, and squad watch 
 # asked: the line at which this line's dispatch was asked for: its DISPATCH_QUEUED line when it waited in the queue
 ASKED_AWK='
 D ~ / / { asked = NR
-  if (E == "DISPATCH_QUEUED") { if (!((S, K) in qat)) qat[S, K] = NR }
-  else if (E ~ /^DISPATCH(_FAILED|_LOST|_DROPPED)?$/) { if ((S, K) in qat) asked = qat[S, K]; delete qat[S, K] } }
+  qc = (index($0, "contract=1") > 0)   # the contract and the test of one task can both wait for the tester
+  if (E == "DISPATCH_QUEUED") { if (!((S, K, qc) in qat)) qat[S, K, qc] = NR }
+  else if (E ~ /^DISPATCH(_FAILED|_LOST|_DROPPED)?$/) {
+    if (E != "DISPATCH" && !((S, K, qc) in qat)) qc = !qc   # these lines do not name the kind
+    if ((S, K, qc) in qat) asked = qat[S, K, qc]; delete qat[S, K, qc] } }
 '
 notices_tick_1() {
   local d="$TEAM_DIR/observer/.notices" f b at nr seat status task line now sent; now=$(date +%s)
@@ -414,7 +417,10 @@ owner_wait_tick() {
   local f="$TEAM_DIR/owner-wait" at nr last what now r; now=$(date +%s)
   [ -f "$f" ] || return 0
   { read -r at nr last && IFS= read -r what; } <"$f" || return 0
-  if [ -n "$(awk -v n="$nr" "$LEDGER_AWK$ASKED_AWK"'D ~ / / && asked > n && E == "DISPATCH" { print; exit }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
+  # squad sends a deferred contract itself (dispatch): it is no answer
+  if [ -n "$(awk -v n="$nr" "$LEDGER_AWK$ASKED_AWK"'E == "CONTRACT_DEFERRED" { own[K] = 1 }
+      E == "DISPATCH" && index($0, "contract=1") && (K in own) { delete own[K]; next }
+      D ~ / / && asked > n && E == "DISPATCH" { print; exit }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
     rm -f "$f" "$f.reminded"; log_event "$LEAD" - WAIT_OWNER_DONE "a new dispatch"; return 0
   fi
   r=$(num_in "$f.reminded"); [ "$r" -le "$last" ] || last=$r   # the newest reminder of this wait (one of an earlier wait is older than its start)

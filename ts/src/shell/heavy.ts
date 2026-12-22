@@ -6,7 +6,7 @@ import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { Die } from './die.ts';
 import { createHash } from 'node:crypto';
-import { appendFileSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { constants as osConstants } from 'node:os';
 import { basename, dirname } from 'node:path';
 import { cksum } from '../core/hook.ts';
@@ -401,7 +401,6 @@ function wtChanges(wt: string): string {
 }
 
 export { HeavyDie };
-export const heavyLockLinkExists = (): boolean => { try { return lstatSync(B(`${heavyDir()}/lock`)).isSymbolicLink(); } catch { return false; } };
 
 // squad heavy: --status, or a run; its exit code is the run's (the first step that failed)
 export const heavyCmd = (t: Team, repo: string, args: readonly string[]) => Effect.gen(function* () {

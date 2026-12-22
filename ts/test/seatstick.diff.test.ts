@@ -87,6 +87,7 @@ test('the per-seat tick: squad-ts does what bash does', () => {
       'blocked, told 40 min ago: a reminder': () => ({ log: OPEN, env: { MOCK_AGENTS: ALL('blocked') }, files: { 'seats/dev-a.owner-wait': hook(1), 'observer/.watchdog/held-wait-dev-a': `1 ${ago(40)}\n` } }),
       'idle, a menu on its screen, no record: blocked': () => ({ log: OPEN, env: { MOCK_PANE_ONLY: 'dev-a', MOCK_PANE_TEXT: MENU }, files: { 'observer/.watchdog/blocked-dev-a': `${ago(6)}\n` } }),
       'idle, its hook record holds (narrow pane)': () => ({ log: OPEN, files: { 'seats/dev-a.owner-wait': hook(1) } }),
+      'blocked, reminded 3 times: no more': () => ({ log: OPEN, env: { MOCK_AGENTS: ALL('blocked') }, files: { 'seats/dev-a.owner-wait': hook(1), 'observer/.watchdog/held-wait-dev-a': `4 ${ago(40)}\n` } }),
       'no longer blocked: its alert and clock end': () => ({ log: OPEN, files: { 'observer/.watchdog/blocked-dev-a': `${ago(6)}\n`, 'observer/.watchdog/held-wait-dev-a': `1 ${ago(1)}\n` } }),
       'stalled (the look found it): the owner is told': () => ({ log: OPEN, files: { 'observer/.alerted/dev-a': 'stalled\n' } }),
       'a sign-in error: the owner is told': () => ({ log: OPEN, files: { 'observer/.alerted/dev-a': 'login\n' } }),

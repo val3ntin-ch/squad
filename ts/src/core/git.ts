@@ -7,7 +7,7 @@ export type GitRule = { readonly run: 'git' | 'push' } | { readonly die: string 
 // commit, merge and restore have no such option (stash clear and export: gitRule), and a message may start with -f.
 const BAD: Record<string, string> = { stash: '', add: 'f', rebase: 'fx', switch: 'fC', branch: 'fdDmMC' };
 const VALUES: Record<string, string> = { rebase: 'sXCS', switch: 'c', branch: 'u' };
-const LONG: Record<string, RegExp> = { stash: /^--o/, rebase: /^--(ex.*|no-ff|u.*)$/s, switch: /^--di/, branch: /^--(d|de.*|mo.*)$/s };
+const LONG: Record<string, RegExp> = { stash: /^--ou/, rebase: /^--(ex.*|no-ff|u.*)$/s, switch: /^--di/, branch: /^--(d|de.*|mo.*)$/s };
 
 // true when an option does one of these, also joined (-Df) or cut (--forc). Every word with a - is read as an option, also
 // after a -- and where git takes it as a value: which of them git reads as options depends on all the words before, and a

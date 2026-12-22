@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) merged (PR 53); 048e (the other commands) merged (PR 54); the review of the merged branch merged (PR 55). All of these are on the branch `typescript`; on `main` is only the bash half of decision 3 (PR 50). Open: 048f, the trial of a whole team.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) merged (PR 53); 048e (the other commands) merged (PR 54); the review of the merged branch merged (PR 55); the audit merged (PR 57). All of these are on the branch `typescript`; on `main` is only the bash half of decision 3 (PR 50). Open: 048f, the trial of a whole team.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -287,7 +287,7 @@ on all of it. 35 findings, 7 major. Each fix has a test that fails without it, e
   not sent; the watch-restart test fails with the restart taken out; `install-path` ends the detached `up` it starts;
   `heavy-signal` asserts no `HEAVY_END` at all and no recorded setup.
 - Kept: the `readWords` copies (each follows its caller's word split); the program path in `pane run` and in herdr's
-  TOML is unquoted, as bash's. Known limit: the newest review file is chosen by its target's time when it is a link
+  TOML is quoted for the shell (and escaped for TOML since 22 Dec 2026). Known limit: the newest review file is chosen by its target's time when it is a link
   (BSD ls -t, macOS); GNU ls -t takes the link's own time, so bash on Linux can choose another one.
 - A second review of these fixes (the same five reviewers, new agents) found 25 more, fixed, each with a test that
   fails without it unless noted:
@@ -360,6 +360,36 @@ the program at 219b49c. A throwaway team with real agents ran it for the first t
 - The trial so far: 7 real seats (5 Claude, 2 Codex) started in 33 s; `down` left no process; the second `up` briefed the lead, which wrote the
   specification, the decisions and the briefs; the planner and its critic wrote the plan, and `plan --check` accepts it. The steps after the
   owner's approval (contract, build, review, candidate, merge, restart) are not proven yet.
+
+### Third and fourth review of the whole program (22 Dec 2026, branch ts-048-merge-main)
+Round 3 divided the program by scenario, not by file: messages to seats; code that reaches the main branch and security; a team's life; the
+proof (tests, CI, documents). Four Claude Opus reviewers and one GPT reviewer read 54fcb58. Round 4, five new reviewers, read the fixes of
+round 3. No critical defect in either. Most were in bash's program too; both are fixed, each with a test that fails without the fix.
+- Messages to seats:
+  - two direct dispatches of two tasks to one seat at once typed both into it; a dispatch now holds the seat's delivery lock, and the second one
+    waits in the queue. A lock whose owner is gone is cleared by one caller at a time (three callers at once, 100 tries: two owners in 31 before, in 0 now);
+  - a queued dispatch of a task that was merged meanwhile is dropped (`DISPATCH_DROPPED merged`);
+  - a refused `/model` after an escalated round no longer loses the mark, and the log no longer names a model the seat does not run;
+  - herdr that answers too late: the pane decides whether the task started; it was logged as failed and sent twice (squad-ts only);
+  - a dispatch that waited in the queue since before a notice or `wait-owner` is no answer to it, nor is a contract that squad sends itself.
+- Code that reaches the main branch:
+  - `merge` reads the tester's and the lead's verdicts again right before the branch moves (squad-ts: in the lock that gives the permit; bash:
+    a FAIL in the last milliseconds can still be missed);
+  - `candidate --from` a merged candidate is refused, also when the merge happens while the call waits for the lock; before, a merged task was
+    sent back to its dev. A task named twice is refused. A merge that fails without a conflict shows git's reason;
+  - a heavy run under a task's id no longer opens that task before its plan is approved;
+  - `squad git stash` refuses `--output`: it writes any file.
+- A team's life: a setup command that failed in a worktree runs again at the next `up`; a watch strip that is gone comes back; `up --fresh` for a
+  Codex seat does not resume its old conversation, and the attached session does not inherit the word; the pane's exports are quoted; a late
+  alert is told only for its own dialog; `feedback` is the owner's word (refused in an agent's pane); a `stopped` task waits for the owner in
+  the idle notice.
+- Proof: 21 guards were taken out of squad-ts one at a time, each with the test files nearest to it. Every guard that no test caught has a test
+  now. `done` had a copy of the plan-seal check that nothing used: removed. The compiler refuses unused names (`noUnusedLocals`).
+- Known limits: a process killed in the milliseconds between an event and its follow-up (a deferred contract, the notice, the waiter) leaves the
+  stall alarm as the net; a kept line can be typed twice while herdr hangs; a waiter's process number used again after a reboot; WITHDRAWN
+  does not stop a merge; the lead is not told when a merge drops a queued dispatch of that task (`squad state <task>` and events.log show it);
+  a dispatch sent directly after its waiter died, before the next look of the watch, does not end `wait-owner`; the order of the COUNT
+  lines of `state --check` differs (awk has no order); the herdr session name of a repository with a non-ASCII name differs from bash's on macOS.
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:

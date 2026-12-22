@@ -1,6 +1,6 @@
 // Is a seat busy with something herdr does not show (bash's seat_busy), and is its dispatch queue in use
 // (queue_lock_held, queue_pending)?
-import { readdirSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
 import { basename } from 'node:path';
 import { openTasks } from '../core/project.ts';
 import { readLines } from './ledger.ts';
@@ -49,7 +49,15 @@ export function queueLockHeld(t: Team, seat: string): boolean {
   const p = link(l);
   if (p === undefined) return false;
   if (alive(p)) return true;
+  // under a claim, or two callers that saw the dead owner would delete each other's new lock
+  const claim = `${l}.break`;
+  try { symlinkSync(String(process.pid), B(claim)); } catch {
+    const c = link(claim);
+    if (c !== undefined && !alive(c)) rmSync(B(claim), { force: true }); // killed while it cleared: the next look clears
+    return true;
+  }
   if (link(l) === p) rmSync(B(l), { force: true });
+  rmSync(B(claim), { force: true });
   return false;
 }
 

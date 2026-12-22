@@ -213,8 +213,8 @@ for g53 in 'switch -qf t-probe' 'switch --forc t-probe' 'switch --discard-change
   check "053: squad git refuses '$g53'" sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git $g53 2>&1 | grep 'is not allowed'"
 done
 check "053: a letter inside a message is no force" sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git commit -q --allow-empty -m '-f: a word' >/dev/null"
-check "053: every command of an agent in the role files has the full path" sh -c "! grep -nE '\`squad (done|heavy|dispatch|queue|merge|consult|notify|decisions|wait-owner|seen|candidate|plan|timed) ' '$tmp/proj/.team/roles/'*.md '$tmp/proj/.team/PROTOCOL.md'"
-check "053: 'git push', 'nightly' and 'report' have it too" sh -c "! grep -nE '\`squad (git push|nightly|report)' '$tmp/proj/.team/roles/'*.md '$tmp/proj/.team/PROTOCOL.md'"
+check "053: every command of an agent in the role files has the full path" sh -c "test -s '$tmp/proj/.team/roles/dev.md' && ! grep -nE '(^ *|\`)squad (done|heavy|dispatch|queue|merge|consult|notify|decisions|wait-owner|seen|candidate|plan|timed) ' '$tmp/proj/.team/roles/'*.md '$tmp/proj/.team/PROTOCOL.md'"
+check "053: 'git push', 'nightly' and 'report' have it too" sh -c "test -s '$tmp/proj/.team/PROTOCOL.md' && ! grep -nE '(^ *|\`)squad (git push|nightly|report)' '$tmp/proj/.team/roles/'*.md '$tmp/proj/.team/PROTOCOL.md'"
 check "squad git refuses deleting branches" refuses sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git branch -D t-probe"
 check "squad git refuses read commands (plain git is fine)" refuses sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git log"
 check "squad git refuses outside a team" refuses sh -c "cd '$tmp' && '$squad' git switch -c nope"

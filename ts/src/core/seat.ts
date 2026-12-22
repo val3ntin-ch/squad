@@ -78,8 +78,6 @@ export function lookReady(kind: string, look: string): boolean {
   return !(s.startsWith('claude:') || s.startsWith('codex:'));
 }
 
-export const paneReady = (kind: string, text: string): boolean => lookReady(kind, screenLook(text));
-
 // The "resets ..." words of a usage limit ("hit your ... limit"), or -. Not fast mode's limit.
 export function limitText(text: string): string {
   let t = records(text).map((r) => ` ${asciiLower(r)}`).join('');

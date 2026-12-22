@@ -5,6 +5,7 @@
 # Usage: watch-twice.sh [rounds] [ts|bash]. Prints the duplicates by kind; exit 1 when squad-ts sent any twice, or when
 # a line or notification that the round needs was not sent at all.
 set -euo pipefail
+unset ${!HERDR_@} ${!TEAM_@} ${!SQUAD_@}   # a real session's socket or seat must not reach the trial
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ts="$here/../dist/squad-ts.mjs"; sq="$here/../../bin/squad"
 rounds=${1:-10}; who=${2:-ts}

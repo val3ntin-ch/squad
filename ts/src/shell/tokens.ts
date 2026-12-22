@@ -1,7 +1,7 @@
 // squad tokens: the model calls in the seats' own session files (numbers only, never a message's text), read again only
 // after a file grew (a cache beside the seat files: .team/seats/tokens), then the rows of core/tokens.ts.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { Conf } from '../core/conf.ts';
 import { tokenRows, tokenTable, type Call } from '../core/tokens.ts';

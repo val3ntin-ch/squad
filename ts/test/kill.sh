@@ -6,6 +6,7 @@
 # once on the same team.
 # Pass, for every K: nothing was typed for the task without its DISPATCH line (0 lost), and no intent is left open.
 set -euo pipefail
+unset ${!HERDR_@} ${!TEAM_@} ${!SQUAD_@}   # a real session's socket or seat must not reach the trial
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ts="$here/../dist/squad-ts.mjs"
 work=$(cd -P "$(mktemp -d)" && pwd); trap 'rm -rf "$work"' EXIT

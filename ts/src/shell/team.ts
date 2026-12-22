@@ -8,7 +8,6 @@ import { loadsRole, seatCwd } from '../core/start.ts';
 import { Die } from './die.ts';
 import { allToOs, toOs, envL } from './bytes.ts';
 import { cannotRun, spawnCommand } from './proc.ts';
-import { herdr } from './herdr.ts';
 import { init, markNew, updateConfIO, writeRoster } from './init.ts';
 import { transactSync } from './ledger.ts';
 import { mutex } from './mutex.ts';
@@ -287,7 +286,7 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
   o.live = true;
   markNew(o, teamDir, owner);
   if (process.env.HERDR_ENV === '1') upLock(o, teamDir, repo);
-  if (isFile(`${teamDir}/team.conf`)) updateConfIO(o, teamDir, repo, self); else init(o, repo, [], self, () => 'squad-ts');
+  if (isFile(`${teamDir}/team.conf`)) updateConfIO(o, teamDir, repo); else init(o, repo, [], self, () => 'squad-ts');
   let conf = load(o, teamDir);
   for (const s of (process.env.SQUAD_FRESH_SEATS ?? '').split(/\s+/).filter((x) => x !== '')) if (!conf.seats.some((x) => x.name === s)) throw fail(o, `squad up --fresh: '${s}' is not a seat of this team.`);
   if (process.env.HERDR_ENV !== '1') return upFromOutside(o, conf, repo, teamDir, self);

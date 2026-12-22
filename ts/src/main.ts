@@ -187,12 +187,12 @@ const program = (argv: readonly string[]) => {
   if (cmd === 'state') return state(rest);
   if (cmd === 'dispatch') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* dispatch(t, repo, rest, self); });
   if (cmd === 'merge') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* merge(t, repo, rest); });
-  if (cmd === 'presets') return io((o) => presets(o, self));
-  if (cmd === 'config') return io((o) => config(o, rest, self));
+  if (cmd === 'presets') return io((o) => presets(o));
+  if (cmd === 'config') return io((o) => config(o, rest));
   if (cmd === 'new') return io((o) => newProject(o, rest, self, owner));
   // init: its options are checked before the repository, as bash does
   if (cmd === 'init') return Effect.gen(function* () { yield* io((o) => { presetFlag(o, rest); }); const repo = yield* findRepo; return yield* io((o) => init(o, repo, rest, self, () => owner(`${repo}/.team`))); });
-  if (cmd === 'update-conf') return Effect.gen(function* () { const repo = yield* findRepo; if (existsSync(bytes(`${repo}/.team/team.conf`))) yield* mine(`${repo}/.team`); return yield* io((o) => updateConfCmd(o, repo, self)); });
+  if (cmd === 'update-conf') return Effect.gen(function* () { const repo = yield* findRepo; if (existsSync(bytes(`${repo}/.team/team.conf`))) yield* mine(`${repo}/.team`); return yield* io((o) => updateConfCmd(o, repo)); });
   if (cmd === '_machine') return Effect.succeed(`${machineId()}\n`); // internal: tests
   if (cmd === '_owner-filter') return Effect.gen(function* () { // internal: tests
     const r = ownerFilter(readFileSync(0).toString('latin1'), rest[0] || 'visual');

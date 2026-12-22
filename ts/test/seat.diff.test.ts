@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { rng } from './gen.ts';
 import { parseLog } from '../src/core/codec.ts';
 import {
-  agentsRead, hasMenu, inputLine, limitEnd, limitNow, limitText, lookReady, paneReady, screenLook, seatMayType,
+  agentsRead, hasMenu, inputLine, limitEnd, limitNow, limitText, lookReady, screenLook, seatMayType,
   seatNow, seatState, waitEnd, type LocalClock, type SeatFiles,
 } from '../src/core/seat.ts';
 
@@ -221,7 +221,7 @@ test('screens: input_line, screen_look, has_menu, pane_ready and limit_text answ
   compare('screen', cases, ({ text = '' }) => {
     const il = inputLine(text);
     return `${il === '' ? '' : `${il}\n`}#0\n${screenLook(text)}\n#0\n${st(hasMenu(text))}`
-      + ['claude', 'codex', 'gemini'].map((k) => st(paneReady(k, text))).join('') + `${limitText(text)}\n#0\n`;
+      + ['claude', 'codex', 'gemini'].map((k) => st(lookReady(k, screenLook(text)))).join('') + `${limitText(text)}\n#0\n`;
   });
 });
 

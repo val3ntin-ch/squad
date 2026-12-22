@@ -54,7 +54,7 @@ git_forbids() { # <subcommand> <args...>: true when an option forces, deletes, r
   # options depends on all the words before, and a wrong guess lets a forced command through (use --sort=-key, ./-file)
   for a in "$@"; do
     case "$sub:$a" in
-      *:--fo|*:--for|*:--forc|*:--force*|rebase:--ex*|rebase:--no-ff|rebase:--u*|switch:--di*|branch:--d|branch:--de*|branch:--mo*|stash:--o*) return 0 ;;
+      *:--fo|*:--for|*:--forc|*:--force*|rebase:--ex*|rebase:--no-ff|rebase:--u*|switch:--di*|branch:--d|branch:--de*|branch:--mo*|stash:--ou*) return 0 ;;
       *:--*) ;;
       *:-?*) a=${a#-}
         while [ -n "$a" ]; do

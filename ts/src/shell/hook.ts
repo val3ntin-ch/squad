@@ -132,7 +132,6 @@ export function seatHook(t: Team, event: string, stdin: string, self: readonly s
   }
 }
 
-// session_id: the SessionStart hook that records the seat's conversation for resume
 // the hook's detached alert of a dialog: the title names the seat's open task, as bash's hook does
 export function waitAlert(t: Team, seat: string, q: string, wait: string): void {
   if ((cat(`${t.teamDir}/seats/${seat}.owner-wait`) ?? '').split('\n')[0] !== wait) return; // that dialog ended: a newer one has its own alert
@@ -140,6 +139,7 @@ export function waitAlert(t: Team, seat: string, q: string, wait: string): void 
   ownerAlert(t, `wait-${seat}`, `squad: ${seat} waits for you${task ? ` (${task})` : ''}`, q || 'It shows a prompt or a question.');
 }
 
+// session_id: the SessionStart hook that records the seat's conversation for resume
 export function sessionId(teamDir: string, seat: string, stdin: string): void {
   const j = parse(stdin);
   const g = (k: string): string => { const v = j !== null && typeof j === 'object' && !Array.isArray(j) ? (j as Record<string, unknown>)[k] : undefined; return v === undefined || v === null || v === false ? '' : bytes(typeof v === 'string' ? v : jqCompact(v)); };
