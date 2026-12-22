@@ -4368,7 +4368,7 @@ feed54() { ! (cd "$r54" && TEAM_ROLE=dev-a HOME="$H54" "$squad" feedback 'D-1 is
 check "054: feedback is the owner's word: refused in an agent's pane" feed54
 stash54() { echo b >"$r54/a.txt"; s54 git stash push -m mine && ! s54 git stash show -p "--output=$tmp/r54/w" && [ ! -e "$tmp/r54/w" ] && s54 git stash list --oneline && s54 git stash pop && g54 checkout -q a.txt; }
 check "054: squad git stash writes no file; a read of the stash works" stash54
-html54() { printf '# Decisions\n\n## D-1 \302\267 title\t<script>x</script>\n- Status: final\n' >"$r54/.team/DECISIONS.md"; s54 report; ! grep -q '<script>x' "$r54/.team/report.html"; }
+html54() { printf '# Decisions\n\n## D-1 \302\267 title\t<script>x</script>\n- Status: final\n' >"$r54/.team/DECISIONS.md"; s54 report && [ -s "$r54/.team/report.html" ] && ! grep -q '<script>x' "$r54/.team/report.html"; }
 check "054: a decision's title carries no HTML into the report" html54
 idle54() { printf '| ID | Title | Owner | Status | Depends on |\n|---|---|---|---|---|\n| T-5 | a | dev-a | **stopped** at round 6 | |\n' >"$r54/.team/TASKS.md"
   mkdir -p "$r54/.team/observer/.idle"; echo $(($(date +%s) - 1890)) >"$r54/.team/observer/.idle/dev-a"; : >"$r54/.team/observer/.idle/dev-a.told"; s54 watch --once || true; grep -q ' dev-a - IDLE .* 1 wait for .*(T-5)' "$L54"; }
@@ -4423,7 +4423,7 @@ lost54() { # the same, for a request whose waiter is gone
 }
 check "054: nor when its waiter is gone" lost54
 lapse54() { # a request for the task that the seat works on times out in the queue: the work goes on, in the background of an idle seat
-  : >"$tmp/r54/working"; echo "$D54 dev-a T-7 DISPATCH round=1" >>"$L54"; s54 dispatch dev-a T-7 'more'; local k rc=0
+  quiet54 || true; grep -v " dev-a " "$L54" >"$tmp/r54/l"; cat "$tmp/r54/l" >"$L54"; : >"$tmp/r54/working"; echo "$D54 dev-a T-7 DISPATCH round=1" >>"$L54"; s54 dispatch dev-a T-7 'more'; local k rc=0
   for ((k = 0; k < 100; k++)); do ! grep -q ' T-7 DISPATCH_[A-Z]* still busy after' "$L54" || break; sleep 0.2; done; quiet54 || rc=1
   rm "$tmp/r54/working"; echo "1 $(date +%s)" >"$r54/.team/seats/dev-a.background"; : >"$tmp/r54/typed"
   s54 dispatch dev-a T-6 'do T-6' && says54 'dev-a is busy: T-6 waits' || rc=1
@@ -4437,6 +4437,19 @@ wait54() { # <lines after the wait...>: owner-wait begins after the log's first 
   [ -e "$r54/.team/owner-wait" ]; local rc=$?; cat "$tmp/r54/keep" >"$L54"; rm -f "$r54/.team/owner-wait"; return $rc
 }
 check "054: a dispatch that was queued before the wait, and its own contract, do not end the wait for the owner" wait54 'dev-a T-9 DISPATCH round=1' 'dev-a T-9 CONTRACT_DEFERRED x' 'tester T-9 DISPATCH round=1 contract=1' 'tester T-8 DISPATCH round=1 contract=1' 'tester T-8 DISPATCH round=1'
+own54() { # squad's own contract for T-5 is refused before its send
+  echo "# T-5" >"$r54/.team/tasks/T-5.md"; cp "$r54/.team/team.conf" "$tmp/r54/conf"
+  echo "case \"\$4\" in 'do T-'*) grep -v '^seat tester' '$tmp/r54/conf' >'$r54/.team/team.conf' ;; esac" >"$tmp/r54/on"
+  SQUAD_CONTRACT_DEFERRED=1 s54 dispatch dev-a T-5 'do T-5' || true; cp "$tmp/r54/conf" "$r54/.team/team.conf"; rm -f "$tmp/r54/on" "$tmp/r54/working"
+  says54 'the contract for T-5 could not be sent' && grep -q ' tester T-5 DISPATCH_LOST .* contract=1$' "$L54"
+}
+check "054: squad's own contract that is refused before its send is on record: the lead's next one is an answer" own54
+nolog54() { # the queue's log cannot be opened: no waiter can start
+  local l="$r54/.team/seats/dev-a.queue.log" rc=0; rm -f "$l"; mkdir -p "$l"; : >"$tmp/r54/working"
+  ! s54 dispatch dev-a T-6 'do T-6' && says54 'T-6 was not queued for dev-a' && grep -q ' dev-a T-6 DISPATCH_LOST its waiter did not start' "$L54" || rc=1
+  rmdir "$l"; rm -f "$tmp/r54/working"; return $rc
+}
+check "054: a dispatch whose waiter cannot start does not say that it waits" nolog54
 check "054: a new dispatch ends it" refuses wait54 'dev-a T-6 DISPATCH round=1'
 check "054: a contract that the lead sends after squad's own one failed ends it" refuses wait54 'dev-a T-6 CONTRACT_DEFERRED x' 'tester T-6 DISPATCH_QUEUED contract=1 busy' 'tester T-6 DISPATCH_LOST still busy contract=1' 'tester T-6 DISPATCH contract=1 round=1'
 notice54() { # <event before the DONE>: a kept notice of a DONE, then a dispatch of the task; true: the notice stays
