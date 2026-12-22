@@ -209,6 +209,12 @@ check "022: squad git push pushes the integration branch" sh -c "cd '$tmp/proj-t
 git config --unset push.followTags
 check "022: origin has the integration branch, and only it" test "$(git -C "$tmp/origin.git" for-each-ref --format='%(refname)')" = refs/heads/team/integration
 check "squad git refuses force" refuses sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git switch -f t-probe"
+for g53 in 'switch -qf t-probe' 'switch --forc t-probe' 'switch --discard-changes t-probe' 'switch -C t-probe' 'branch -Dq t-probe' 'branch --del t-probe' 'branch --forc t-probe' 'rebase --exec true HEAD' 'rebase -qx true HEAD' 'rebase --strategy -- --exec true HEAD' 'switch --conflict -- -f t-probe' 'rebase --strategy --message --exec true HEAD' 'branch --format -u -D t-probe' 'rebase --keep-base -X -X -x true HEAD' 'rebase --no-ff HEAD' 'rebase --update-refs HEAD' 'stash clear' 'stash export --to-ref refs/heads/t-probe'; do
+  check "053: squad git refuses '$g53'" sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git $g53 2>&1 | grep 'is not allowed'"
+done
+check "053: a letter inside a message is no force" sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git commit -q --allow-empty -m '-f: a word' >/dev/null"
+check "053: every command of an agent in the role files has the full path" sh -c "! grep -nE '\`squad (done|heavy|dispatch|queue|merge|consult|notify|decisions|wait-owner|seen|candidate|plan|timed) ' '$tmp/proj/.team/roles/'*.md '$tmp/proj/.team/PROTOCOL.md'"
+check "053: 'git push', 'nightly' and 'report' have it too" sh -c "! grep -nE '\`squad (git push|nightly|report)' '$tmp/proj/.team/roles/'*.md '$tmp/proj/.team/PROTOCOL.md'"
 check "squad git refuses deleting branches" refuses sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git branch -D t-probe"
 check "squad git refuses read commands (plain git is fine)" refuses sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git log"
 check "squad git refuses outside a team" refuses sh -c "cd '$tmp' && '$squad' git switch -c nope"
@@ -604,6 +610,7 @@ check "a team without verify_hook off leaves the worktrees unmarked" test ! -e "
 # 001 · squad notify: a rule change reaches the seats at work
 reset_log; printf '%s dev-b T-200 DISPATCH round=1\n' "$(date '+%Y-%m-%d %H:%M:%S')" >>.team/events.log
 check "notify tells each seat with an open task" sh -c "'$squad' notify 'SPEC Checks' 'run vitest related first' >/dev/null && grep -q 'agent prompt dev-b \[squad\] Rule changed' '$MOCK_LOG' && grep -q ' RULE SPEC Checks' .team/events.log"
+check "053: notify names a seat when herdr refuses the message" sh -c "MOCK_FAIL_PROMPT=dev-b '$squad' notify 'SPEC Checks' 'rule one' | grep 'dev-b (herdr refused the message)'"
 # 2b: a seat that shows a dialog is skipped and named, so the lead can send the rule again
 reset_log; nout=$(MOCK_AGENTS='{"result":{"agents":[{"name":"dev-b","agent_status":"blocked"}]}}' "$squad" notify 'SPEC Checks' 'rule two' 2>&1) || true
 check "2b: notify types nothing into a seat that herdr shows blocked" refuses log_has "agent prompt dev-b"

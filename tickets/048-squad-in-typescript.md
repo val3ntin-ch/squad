@@ -349,7 +349,7 @@ the program at 219b49c. A throwaway team with real agents ran it for the first t
   in a dispatch, a rule or feedback are typed as they are. An agent without a name (herdr 0.9.5 leaves the key out) is adopted again.
   `squad git` refuses `rebase --exec`, `rebase --no-ff`, `rebase --update-refs`, `stash clear` and `stash export`, and reads every word with a `-` as an option in `add`, `rebase`,
   `switch` and `branch` (a value hid the options after it); 10,000 random commands against git 2.56 found no hole, and both programs agreed on
-  each. `squad notify` names a seat when herdr refuses the message. Both are in bash's program too (ticket 053). The tests run in an empty home folder with no herdr, team or settings variable of the
+  each. The verifier then found `stash export` and `rebase --update-refs`, which those commands did not contain; both are refused now. `squad notify` names a seat when herdr refuses the message. Both are in bash's program too (ticket 053). The tests run in an empty home folder with no herdr, team or settings variable of the
   person who runs them, so none can reach a real herdr. New tests: the socket of every herdr call of `dispatch`, `notify` and the watch's lead
   lines, and nine `up` cases (resumes, a failed resume, `--fresh <seat>`, a pane in use, a name taken, a Gemini seat).
 - Known limits of the audit: what a command prints (its refusals and hints) still names `squad`, not the program's path. A dev or tester seat added
