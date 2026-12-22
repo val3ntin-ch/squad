@@ -41,10 +41,12 @@ transact() { # <decide> [args]: one move of a task: the lock, the decision, its 
 # ---- the task ledger: the one reader of events.log (ticket 039) ---------------------------------
 # A line is "<date> <time> <seat> <task> <EVENT> [k=v...]", or, before 13 Nov 2026, the same with no date.
 # LEDGER_AWK is the only code that knows that: every reader runs it first and uses S, K, E and arg().
+# ckind(<k>): 1 for a contract's dispatch, 0 for the task's; k when the line does not say it (the end of a dispatch in an older squad)
 LEDGER_AWK='
 function lp() { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { D = $1 " " $2; S = $3; K = $4 ""; E = $5; A = 6 } else { D = $1; S = $2; K = $3 ""; E = $4; A = 5 }
   hid = (E ~ /^DISPATCH_(QUEUED|FAILED)$/ && arg("intent") != ""); if (hid) { IK = K; K = "-"; E = "-" } }
 function arg(k,   i) { for (i = A; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
+function ckind(k) { return index($0, "contract=1") ? 1 : index($0, "contract=0") ? 0 : k }
 { lp() }
 hid { if (arg("contract") == 1) asks[arg("id")] = 1
   if (arg("intent") == "dispatch") sending[arg("id")] = S " " IK; else delete sending[arg("id")]; next }'

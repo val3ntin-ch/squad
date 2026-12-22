@@ -93,10 +93,11 @@ function move(t, to) { st[t] = to; if (E != "DISPATCH") by[t] = "" }
 function step(t, r,   cur, k, rs, j, x, nf, from, to, q, first) {
   cur = (t in st) ? st[t] : "new"
   if (!(E in known)) return "unknown"
-  # a dispatch that never ran leaves the task as it was; a failed copy from the queue leaves the dispatch that runs
+  # a dispatch that never ran leaves the task as it was; a copy that ended in the queue leaves the dispatch that runs
+  # (an older squad wrote DISPATCH_FAILED for that too, with no contract=)
   if (E == "DISPATCH_QUEUED") qd[t, S] = 1
   else if (E == "DISPATCH") { qd[t, S] = 0; if (r == "dev") { was[t] = cur; by[t] = S } }
-  else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_LOST") && qd[t, S]) qd[t, S] = 0
+  else if (qd[t, S] && (E == "DISPATCH_LOST" || (E == "DISPATCH_FAILED" && ckind("") == ""))) qd[t, S] = 0
   else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && by[t] == S) { st[t] = was[t]; by[t] = "" }
   for (q = 1; q <= 2; q++) { k = (q == 1 ? r : "*") ":" E; if (!(k in rows)) continue
     nf = split(rows[k], rs, " ")
@@ -135,8 +136,8 @@ task_state() { # <task> [<seat> <line of events.log> <1: a contract>] -> one "ke
   # lead / reviewer: the newest verdict of the lead / of each reviewer seat, with the commit it covers
   # sent_back: the newest failed candidate that names the task, while no MERGE came after it, and its line
   # open: dispatches with no merge or withdrawal after them; last: the newest event of the task
-  # for a dispatch to <seat>: sending: an open intent that excludes it (its own seat, or dev and dev). After <line>: gone: the lead
-  # withdrew the task or moved it from the seat, or a dev reported it DONE (a contract: the test comes next, 047a); sent: the seat got it
+  # for a dispatch to <seat>: sending: an open intent that excludes it (its own seat, or dev and dev). After <line>: gone: the task
+  # was merged, the lead withdrew it or moved it from the seat, or a dev reported it DONE (a contract: the test comes next, 047a); sent: the seat got it
   local i n revs=""; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
   TASK_TABLE=$TASK_TABLE awk -v t="$1" -v devs=" $(dev_seats) " -v revs="$revs " -v l="$LEAD" -v roles="$(task_roles)" -v me="${2:-}" -v n0="${3:-0}" -v con="${4:-0}" "$LEDGER_AWK$LEDGER_INTENTS$LEDGER_FOLD"'
     E == "CANDIDATE_FAIL" && arg("task") == t { sb = K; sbn = NR }
@@ -146,8 +147,9 @@ task_state() { # <task> [<seat> <line of events.log> <1: a contract>] -> one "ke
     K != t { next }
     NR > n0 && D ~ / / {
       if (S == l && E == "WITHDRAWN") gone = "withdrawn"; else if (S == l && E == "REASSIGNED" && $A == me) gone = "moved to " $(A + 2)
+      else if (S == l && E == "MERGE") gone = "merged"
       else if (con == 1 && E == "DONE" && index(devs, " " S " ")) gone = "its dev reported DONE"
-      if (S == me && E ~ /^DISPATCH(_FAILED|_NOT_STARTED)?$/) { if (E == "DISPATCH") sc = (arg("contract") == 1); if (sc == con) sent = (E == "DISPATCH") } }
+      if (S == me && E ~ /^DISPATCH(_FAILED|_NOT_STARTED)?$/) { if (E == "DISPATCH") sc = ckind(0); if (ckind(sc) == con) sent = (E == "DISPATCH") } }
     E != "ILLEGAL_TRANSITION" { last = E; lastd = D }
     E == "DISPATCH" && arg("round") != "" { round = arg("round") }
     E == "REASSIGNED" { rf = (($A in w) && w[$A]) ? $A : ""; split("", w); split("", q); rt = $(A + 2); next }   # <from> -> <to>; a copy that only waited is dropped
@@ -160,7 +162,7 @@ task_state() { # <task> [<seat> <line of events.log> <1: a contract>] -> one "ke
       h = arg("head"); if (S == l) lv = E " " h; if (index(revs, " " S " ")) rv[S] = E " head=" h " line=" NR }
     index(devs, " " S " ") {
       if (E == "DISPATCH") { w[S] = 1; q[S] = 0 } else if (E == "DISPATCH_QUEUED") q[S] = 1
-      else if (E == "DISPATCH_FAILED") { if (q[S]) q[S] = 0; else w[S] = 0 }
+      else if (E == "DISPATCH_FAILED") { if (!q[S] || ckind("") != "") w[S] = 0; q[S] = 0 }
       else if (E == "DISPATCH_NOT_STARTED") w[S] = 0
       else if (E == "DISPATCH_LOST") q[S] = 0
       else if (E == "DONE" || E == "BLOCKED") { w[S] = 0; q[S] = 0; if (S == rf) rf = "" }

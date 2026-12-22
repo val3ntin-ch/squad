@@ -153,7 +153,7 @@ setup pnpm install --frozen-lockfile
 - **plan required** refuses a task's first dispatch until you approved a plan (`squad plan "<goal>"`, then `squad plan --approve`), also when there is no `PLAN.md`. New teams have it. `plan optional`: a team with no `PLAN.md` works without one; `squad update-conf` writes it into an existing team, so nothing stops there.
 - **verify_hook off** writes `.agents-verify-off` into every team worktree, so a global Stop hook that runs the whole repository's verify at every turn end skips them. The tester's runs are the gate.
 - **session** is the herdr session name (default: the repository's name).
-- **setup** runs once in every new worktree, so each agent can build and test.
+- **setup** runs once in every new worktree, so each agent can build and test. When it fails, the next `squad up` runs it again there.
 
 Built-in presets:
 
@@ -412,7 +412,7 @@ Claude asks once whether to trust a new repository. `squad up` starts one seat, 
 | "squad: check <seat>'s options" | With `seat_restart on`: squad restarted the seat and still cannot see its squad options in its process. Read its pane; `squad up` after you close its agent starts it with its options. |
 | "an agent named … is already running" | Another team runs in this herdr session. Each repository needs its own: run `squad up` from outside herdr. |
 | `squad heavy` waits a long time | `squad heavy --status` names the owner and the queue. A lock whose process is gone is cleared by the next caller. Each wait is in `events.log`: `HEAVY_WAIT` when it starts, and `waited=<seconds>s` in the run's `HEAVY_START`. The tester's run goes before waiting dev runs. |
-| A seat is idle and its dispatches wait | `squad queue <seat>` lists them. `squad queue <seat> first <ID>` moves one to the front (the lead). A dispatch that gives up after its time logs `DISPATCH_FAILED still busy …` with what kept the seat busy: its heavy run, its place in the heavy queue, or background work of its open task. |
+| A seat is idle and its dispatches wait | `squad queue <seat>` lists them. `squad queue <seat> first <ID>` moves one to the front (the lead). A dispatch that gives up after its time logs `DISPATCH_LOST still busy …` with what kept the seat busy: its heavy run, its place in the heavy queue, or background work of its open task. |
 | `squad candidate` says the number is used | One number is one commit. Build the candidate again with the next free number, which the message names. |
 | An agent lost track | Tell it to read `.team/PROTOCOL.md` and its role file again. |
 | A seat rejects `--effort` | Check the levels your Claude Code accepts with `claude --help`, and change the seat line. |
