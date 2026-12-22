@@ -4332,7 +4332,7 @@ check "050a: a module that is missing is found" sh -c "! '$tmp/j50/build.sh' --c
 r54="$tmp/r54/repo"; H54="$tmp/r54/home"; L54="$r54/.team/events.log"; D54='2026-12-07 09:00:00'
 g54() { git -C "$r54" -c user.name=t -c user.email=t@example.invalid "$@"; }
 s54() { (cd "$r54" && env -u TEAM_ROLE HOME="$H54" PATH="$tmp/r54/bin:$PATH" HERDR_ENV=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid \
-  SQUAD_MODEL_WAIT=0 SQUAD_DISPATCH_WAIT=4 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_QUEUE_WAIT=2 "$squad" "$@") >"$tmp/r54/out" 2>&1; }
+  SQUAD_MODEL_WAIT=0 SQUAD_DISPATCH_WAIT=4 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_QUEUE_WAIT=${qwait54:-2} "$squad" "$@") >"$tmp/r54/out" 2>&1; }
 says54() { grep -qE -- "$1" "$tmp/r54/out"; }
 new54() {
   rm -rf "$tmp/r54"; mkdir -p "$r54" "$H54/.config/squad/approvals" "$tmp/r54/bin"; git -C "$r54" init -q -b main
@@ -4406,6 +4406,20 @@ lock54() { # one caller at a time clears the lock of a seat whose owner is gone;
   rm -f "$tmp/r54/working" "$tmp/r54/bin/ln"; return $rc
 }
 check "054: the lock of a dead owner is cleared by one caller at a time" lock54
+twin54() { # the contract of T-8 times out in the queue after the test of T-8 was sent: a second request of that test is dropped
+  : >"$tmp/r54/working"; qwait54=60 s54 dispatch dev-a T-8 'do T-8'; local rc=0 k
+  for ((k = 0; k < 50; k++)); do [ -z "$(ls "$r54/.team/seats/dev-a.pending" 2>/dev/null)" ] || break; sleep 0.2; done   # its waiter runs
+  printf "$D54 %s\n" "dev-a T-8 DISPATCH round=1" "dev-a T-8 DISPATCH_FAILED still busy contract=1" >>"$L54"
+  quiet54 && grep -q ' T-8 DISPATCH_DROPPED already sent or done contract=0' "$L54" || rc=1
+  rm -rf "$r54/.team/seats/dev-a.pending" "$tmp/r54/working"; return $rc
+}
+check "054: the end of a contract's request is not the end of the test's" twin54
+lost54() { # the same, for a request whose waiter is gone
+  local d="$r54/.team/seats/dev-a.pending" p; true & p=$!; wait "$p"; mkdir -p "$d"
+  printf "$D54 %s\n" "dev-a T-7 DISPATCH round=1" "dev-a T-7 DISPATCH_FAILED still busy contract=1" >>"$L54"; printf 'squad-request 0\0dev-a\0T-7\0' >"$d/21765000000000000000-$p-T-7"
+  s54 watch --once || true; [ -z "$(ls "$d")" ] && ! grep -q ' T-7 DISPATCH_LOST' "$L54"
+}
+check "054: nor when its waiter is gone" lost54
 wait54() { # <lines after the wait...>: owner-wait begins after the log's first lines; true: the wait is still open
   cp "$L54" "$tmp/r54/keep"; local n x; n=$(($(wc -l <"$L54") + 4)); printf "$D54 %s\n" "dev-a T-9 DISPATCH_QUEUED busy" "tester T-8 DISPATCH_QUEUED contract=1 busy" "tester T-8 DISPATCH_QUEUED busy" "lead - WAIT_OWNER logo" "$@" >>"$L54"
   x=$(date +%s); printf '%s %s %s\nlogo\n' "$x" "$n" "$x" >"$r54/.team/owner-wait"; s54 watch --once || true

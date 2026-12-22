@@ -11,7 +11,7 @@ bash's squad has too. This ticket brings their fixes to `main`, so that a team o
   - **Work lost or sent twice**
     - Two dispatches to one seat at the same time both clear it and both type their task. Now the seat has a lock from the clear to the send; the second dispatch waits in the queue.
     - Two callers that find the lock of a dead process can both take it. Now one caller at a time clears it.
-    - The line that ends a queued contract did not name it, so squad took it for the line of the task's test. Now it says `contract=1`.
+    - The line that ends a dispatch did not say whether it was the task's contract or its test. A contract that timed out right after the test was sent made squad send that test again. Now every such line ends with `contract=1` or `contract=0`, and every reader takes the kind from it.
     - A dispatch goes out for a task that was merged while the seat was cleared.
     - `squad git stash show --output=<file>` overwrites any file. It is refused; reads such as `stash list --oneline` still work.
   - **A wrong candidate**
@@ -35,8 +35,8 @@ bash's squad has too. This ticket brings their fixes to `main`, so that a team o
 - Out: `squad-ts` (branch `typescript`, it has these fixes); row 31 of ticket 051 (a late alert of the hook).
 
 ## Done when
-- [x] Each defect above has a check "054: …" in `test/smoke.sh`. 26 checks: 22 fail on `main` (85c417c). The other four are the test's own setup and three counter-checks.
-- [x] The 26 checks pass with bash 5 and bash 3.2.
+- [x] Each defect above has a check "054: …" in `test/smoke.sh`. 28 checks: 24 fail on `main` (85c417c). The other four are the test's own setup and three counter-checks.
+- [x] The 28 checks pass with bash 5 and bash 3.2.
 - [ ] `./build.sh --check`, shellcheck and `test/smoke.sh` pass in CI (Ubuntu; macOS with bash 5 and bash 3.2).
 - [x] One GPT and four Claude reviewers read the full diff (22 Dec 2026): 9 findings, none critical or major, 0 lost or doubled tasks. All are fixed, each one of the program with a check.
 - [ ] A fresh verifier says READY on the final commit.
