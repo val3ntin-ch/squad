@@ -4,7 +4,7 @@
 import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync, lstatSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, lstatSync } from 'node:fs';
 import { acceptanceRows, leadVerdict, reviewerApproved, sentBackFrom } from '../core/guards.ts';
 import { checkLines } from '../core/heavy.ts';
 import { allToOs } from './bytes.ts';
@@ -21,14 +21,14 @@ const hash = (p: string): string => { try { return createHash('sha256').update(r
 const TASK = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 // git, its error text let through as bash lets it through
 const git = (args: string[], quiet = false) => {
-  const r = spawnSync('git', allToOs(args), { encoding: 'latin1', stdio: ['ignore', 'pipe', quiet ? 'ignore' : 'inherit'] });
+  const r = spawnSync('git', allToOs(args), { encoding: 'latin1', maxBuffer: Infinity, stdio: ['ignore', 'pipe', quiet ? 'ignore' : 'inherit'] });
   return { ok: r.status === 0, code: r.status ?? 1, out: (r.stdout ?? '').replace(/\n+$/, '') };
 };
 // the commit that a candidate's record names for a task ('' none)
 const recTask = (rec: string, t: string): string => (readOr(rec) ?? '').split('\n').find((l) => l.startsWith(`task=${t}:`))?.slice(t.length + 6) ?? '';
 
 export function candidateNext(t: Team, repo: string): string {
-  const names = [...['candidates', 'receipts'].flatMap((d) => { try { return (readdirSync(B(`${t.teamDir}/${d}`)) as unknown as Buffer[]).map((b) => b.toString('latin1')); } catch { return []; } }),
+  const names = [...['candidates', 'receipts'].flatMap((d) => { try { return readdirSync(B(`${t.teamDir}/${d}`), { encoding: 'buffer' }).map((b) => b.toString('latin1')); } catch { return []; } }),
     ...git(['-C', repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/candidate/'], true).out.split('\n')];
   const ns = names.map((n) => /^(candidate\/)?CANDIDATE-([0-9]+)$/.exec(n)?.[2]).filter((x): x is string => x !== undefined).map(Number);
   return ns.length ? String(Math.max(...ns) + 1) : '';
@@ -88,10 +88,8 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
   const held = mutex(lock); // builds and promotions one at a time
   if (held !== '') return yield* die(held);
   const brief = `${teamDir}/tasks/${cand}.md`, checks = `${teamDir}/tasks/${cand}.checks`;
-  let copyB = '', copyC = ''; // a copy lives only with its candidate: a refused rebuild removes it
+  let copyB: string | undefined, copyC: string | undefined; // the earlier candidate's texts: written only with the new one's record
   const cleanup = Effect.sync(() => {
-    if (copyB) rmSync(B(copyB), { force: true });
-    if (copyC) rmSync(B(copyC), { force: true });
     rmSync(B(lock), { force: true });
   });
   return yield* Effect.gen(function* () {
@@ -101,15 +99,14 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     let rec = '';
     if (from !== '') { // a brief or a check list not written yet is the earlier candidate's (the brief with the new name)
       if (!exists(brief) && isFile(`${teamDir}/tasks/${from}.md`)) {
-        copyB = brief;
         const re = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        writeFileSync(B(brief), B((readOr(`${teamDir}/tasks/${from}.md`) ?? '').split('\n').map((l) => l.replace(new RegExp(`${re}$`), cand).replace(new RegExp(`${re}([^0-9])`, 'g'), `${cand}$1`)).join('\n')));
+        copyB = (readOr(`${teamDir}/tasks/${from}.md`) ?? '').split('\n').map((l) => l.replace(new RegExp(`${re}$`), cand).replace(new RegExp(`${re}([^0-9])`, 'g'), `${cand}$1`)).join('\n');
       }
-      if (!exists(checks) && isFile(`${teamDir}/tasks/${from}.checks`)) { copyC = checks; copyFileSync(B(`${teamDir}/tasks/${from}.checks`), B(checks)); }
+      if (!exists(checks) && isFile(`${teamDir}/tasks/${from}.checks`)) copyC = readOr(`${teamDir}/tasks/${from}.checks`);
       rec = `${teamDir}/candidates/${from}`;
     }
-    if (acceptanceRows(readOr(brief) ?? '').length === 0) return yield* die(`write the candidate's brief first, with its acceptance rows: ${brief}`);
-    if (checkLines(readOr(checks) ?? '').length === 0) return yield* die(`write the candidate's check list first: ${checks} (one command a line).`);
+    if (acceptanceRows(copyB ?? readOr(brief) ?? '').length === 0) return yield* die(`write the candidate's brief first, with its acceptance rows: ${brief}`);
+    if (checkLines(copyC ?? readOr(checks) ?? '').length === 0) return yield* die(`write the candidate's check list first: ${checks} (one command a line).`);
     const I = `${repo}-team/integration`, teamBase = conf.settings.get('base') || 'team/integration';
     const b = git(['-C', I, 'rev-parse', teamBase]);
     if (!b.ok) return yield* die(`no branch ${teamBase}.`);
@@ -164,9 +161,10 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     git(['-C', repo, 'worktree', 'remove', '--force', tmp], true);
     const br = git(['-C', repo, 'branch', '-f', `candidate/${cand}`, sha]);
     if (!br.ok) return yield* Effect.fail(new Die({ message: '', code: br.code, out })); // bash: set -e ends it with git's message and code
+    if (copyB !== undefined) writeFileSync(B(brief), B(copyB));
+    if (copyC !== undefined) writeFileSync(B(checks), B(copyC));
     mkdirSync(B(`${teamDir}/candidates`), { recursive: true });
     writeFileSync(B(`${teamDir}/candidates/${cand}`), B(`base=${base}\nsha=${sha}\nbrief=${hash(brief)}\nchecks=${hash(checks)}\n${heads.map(([task, h]) => `task=${task}:${h}\n`).join('')}`));
-    copyB = ''; copyC = ''; // the candidate is built: its brief and its check list stay
     transactSync(teamDir, conf, () => ({ ok: true, events: [{ seat: conf.lead, task: cand, event: 'CANDIDATE', detail: `sha=${sha} base=${base}${from ? ` from=${from} without=${without}` : ''} tasks=${list.join(' ')}` }] }));
     say(`${cand} is ${sha.slice(0, 12)} (candidate/${cand})${from ? `, with ${list.join(' ')}` : ''}. The tester runs: squad heavy <tester> ${cand} --batch .team/tasks/${cand}.checks`);
     if (from !== '') sentBack(t, from, without, `it is not in ${cand}`, say); // the task left out is open for its dev again

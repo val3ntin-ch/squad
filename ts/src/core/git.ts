@@ -3,9 +3,31 @@
 
 export type GitRule = { readonly run: 'git' | 'push' } | { readonly die: string };
 
+// the letters that take a value (the rest of the word, or the next word), and the letters that force, delete or rename
+const VALUES: Record<string, string> = { commit: 'mFcCtuS', merge: 'mFsXS', rebase: 'sXxCS', stash: 'm', restore: 'sU', switch: 'c', branch: 'u' };
+const BAD: Record<string, string> = { switch: 'fC', branch: 'fdDmMC' };
+
+// true when an option forces, deletes or renames, also joined (-Df) or cut (--forc)
+function forbids([sub = '', ...args]: readonly string[]): boolean {
+  let skip = false;
+  for (const a of args) {
+    if (skip) { skip = false; continue; }
+    if (a === '--') return false;
+    if (a === '--message') { skip = true; continue; }
+    if (/^--fo(r|rc|rce.*)?$/s.test(a)) return true;
+    if (sub === 'branch' && /^--(d|de.*|mo.*)$/s.test(a)) return true;
+    if (a.startsWith('--') || !/^-./s.test(a)) continue;
+    for (let i = 1; i < a.length; i++) {
+      const c = a[i]!;
+      if ((BAD[sub] ?? 'f').includes(c)) return true;
+      if ((VALUES[sub] ?? '').includes(c)) { skip = i === a.length - 1 && c !== 'S' && !(sub === 'commit' && c === 'u'); break; } // -S and commit's -u: only in the same word
+    }
+  }
+  return false;
+}
+
 // args: squad git's arguments; base: TEAM_BASE (asked only for push)
 export function gitRule(args: readonly string[], base: () => string): GitRule {
-  const all = ` ${args.join(' ')} `;
   switch (args[0] ?? '') {
     case 'switch': case 'add': case 'commit': case 'merge': case 'rebase': case 'restore': case 'stash': break;
     case 'push': {
@@ -15,11 +37,11 @@ export function gitRule(args: readonly string[], base: () => string): GitRule {
       return { run: 'push' };
     }
     case 'branch':
-      if ([' -d ', ' -D ', ' --delete ', ' -m ', ' -M ', ' --force '].some((x) => all.includes(x))) return { die: 'squad git branch: deleting, renaming or forcing branches is not allowed.' };
+      if (forbids(args)) return { die: 'squad git branch: deleting, renaming or forcing branches is not allowed.' };
       break;
     default:
       return { die: `squad git: '${args[0] ?? ''}' is not allowed. Allowed: switch add commit merge rebase restore stash branch push. Read-only git (status, diff, log, show) runs as plain git.` };
   }
-  if ([' --force ', ' -f '].some((x) => all.includes(x)) || all.includes(' --force-with-lease')) return { die: 'squad git: forcing is not allowed.' };
+  if (forbids(args)) return { die: 'squad git: forcing is not allowed.' };
   return { run: 'git' };
 }

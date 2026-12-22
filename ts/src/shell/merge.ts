@@ -28,7 +28,7 @@ export const teamBase = (t: Team): string => { const b = t.conf.settings.get('ba
 interface Git { readonly ok: boolean; readonly out: string }
 function git(dir: string, args: readonly string[], o: { quiet?: boolean; input?: string; stdout?: 'inherit' } = {}): Git {
   const r = spawnSync('git', ['-C', toOs(dir), ...allToOs(args)], {
-    encoding: 'latin1', input: o.input === undefined ? undefined : B(o.input),
+    encoding: 'latin1', maxBuffer: Infinity, input: o.input === undefined ? undefined : B(o.input),
     stdio: [o.input === undefined ? 'ignore' : 'pipe', o.stdout ?? 'pipe', o.quiet ? 'ignore' : 'inherit'],
   });
   return { ok: r.status === 0, out: (r.stdout ?? '').replace(/\n$/, '') };

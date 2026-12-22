@@ -14,7 +14,9 @@ OpenHands, Devin, Factory and Bazel pages come from WebFetch's extraction, not r
 | 6 | Leases with a time limit; a build slot | Confirmed | mcp_agent_mail_rust README: "Advisory file reservations instead of hard locks"; "Build Slots: `acquire_build_slot`, `renew_build_slot`, `release_build_slot`"; "Reservations and build slots expire". | `squad heavy` is the same idea as a build slot (owner, time limit, dead owner cleared). File leases: not yet. |
 | 7 | The runner owns timeouts and the process group | Partly confirmed | Bazel Test Encyclopedia: "The runner must not report the test as passing after sending a signal to the test process or any children thereof"; "Tests may create subprocesses, but not process groups or sessions"; tag `exclusive`: "run no other test at the same time". GNU `timeout`: own process group, exit "124 if command times out". No source says "never kill by name"; that half is inference. | `squad heavy` stops the run's own process tree, TERM then KILL, exit 124. **Open:** a process group per run. |
 
-## Open proposals from this research (decisions for the owner)
+## Proposals from this research
+
+Proposals 1 to 3 are built (ticket 008). Proposal 4 is open: docs/ROADMAP.md.
 
 1. **Run from a frozen snapshot.** A heavy run uses a detached copy of the commit, so the seat can
    keep working and no edit during the run can change what is tested (source 1). Cost: low.

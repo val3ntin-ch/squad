@@ -87,7 +87,10 @@ const load = (o: Out, teamDir: string): Conf => {
 // the mark of a new team: squad-ts runs it; an existing team must already be squad-ts's
 export function markNew(o: Out, teamDir: string, owner: () => string): void {
   const w = owner();
-  if (w === 'bash' && !isFile(`${teamDir}/team.conf`)) { mkdirSync(B(teamDir), { recursive: true }); symlinkSync('squad-ts', B(`${teamDir}/.runtime`)); return; }
+  if (w === 'bash' && !isFile(`${teamDir}/team.conf`)) { mkdirSync(B(teamDir), { recursive: true }); 
+    try { symlinkSync('squad-ts', B(`${teamDir}/.runtime`)); } catch (e) { if (owner() !== 'squad-ts') throw e; } // another init was first
+    return;
+  }
   if (w === 'squad-ts') return;
   throw fail(o, w === 'bash' ? 'this team runs on squad (bash): run its commands with squad. squad-ts changes only a team that squad-ts started.'
     : `this team's mark ${teamDir}/.runtime names no program that squad-ts knows: squad-ts changes nothing here.`);
@@ -180,7 +183,7 @@ export function config(o: Out, args: readonly string[], self: readonly string[])
 export function presets(o: Out, self: readonly string[]): void {
   const d = presetsDir(self);
   let ns: string[] = [];
-  try { ns = (readdirSync(B(d)) as unknown as Buffer[]).map((b) => b.toString('latin1')).filter((n) => n.endsWith('.conf') && !n.startsWith('.')).sort(); } catch { /* none */ }
+  try { ns = readdirSync(B(d), { encoding: 'buffer' }).map((b) => b.toString('latin1')).filter((n) => n.endsWith('.conf') && !n.startsWith('.')).sort(); } catch { /* none */ }
   for (const n of ns) o.say(`${basename(n, '.conf').padEnd(10)} ${(cat(`${d}/${n}`) ?? '').split('\n').filter((l) => l.startsWith('seat ')).length} seats`);
 }
 

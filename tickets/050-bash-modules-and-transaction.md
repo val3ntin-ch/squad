@@ -1,5 +1,5 @@
 # 050 · Step A: modules in the shape of step C, and one transaction for each task move
-Status: Approved (val3ntin-ch, 1 Dec 2026, "yes to all"); 050a merged; 050b done, merges with PR 45; 050c and 050d move to 048
+Status: Approved (val3ntin-ch, 1 Dec 2026, "yes to all"); 050a merged (PR 43, 1 Dec 2026); 050b merged (PR 45, 2 Dec 2026); 050c and 050d moved to ticket 048 (bash gets neither)
 Size: L — split: 050a modules (M); 050b transaction and dispatch (M); 050c merge repair (S); 050d pure core (M)
 
 ## Goal
@@ -23,9 +23,9 @@ is found and repaired from the log. This removes most of the race class (10 of 7
       open intent that the watch ends with `DISPATCH_FAILED`, and the lead is told.
 - [x] 050b: the lock of a task move is never held during a call of herdr or git, or a sleep (a test with a
       stand-in that takes 5 s: another task's move is not delayed by it).
-- [ ] 050c: a `squad merge` killed between the branch move and `MERGE` is repaired: the watch writes the missing
+- Moved to 048c: a `squad merge` killed between the branch move and `MERGE` is repaired: the watch writes the missing
       `MERGE` (`repaired=1`) when the branch is at the candidate, and ends the intent when it is not.
-- [ ] 050d: the files of the core (`ledger`, `task`, `seat`, `gates`) call no herdr, git, date or file write; CI
+- Moved to 048: the files of the core (`ledger`, `task`, `seat`, `gates`) call no herdr, git, date or file write; CI
       checks it; each has its fact records (`key value` lines) described at its head.
 - [x] `test/smoke.sh` passes in CI (Ubuntu; macOS bash 5 and 3.2), each new item with a test that fails before the
       change; CI takes at most 10 % longer than on main; `squad state --check` gives the same answer on the

@@ -14,7 +14,7 @@ import { requestKind, tellLead, withdrawnWhy } from './queue.ts';
 import { CLOCK, SEAT_NOW, nowS, seatPress, seatSend, sleep, type Team } from './seat.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
-const names = (d: string): string[] => { try { return (readdirSync(B(d)) as unknown as Buffer[]).map((b) => b.toString('latin1')).sort((a, b) => Buffer.compare(B(a), B(b))); } catch { return []; } };
+const names = (d: string): string[] => { try { return readdirSync(B(d), { encoding: 'buffer' }).map((b) => b.toString('latin1')).sort((a, b) => Buffer.compare(B(a), B(b))); } catch { return []; } };
 const isFile = (p: string): boolean => { try { return statSync(B(p)).isFile(); } catch { return false; } };
 const isDir = (p: string): boolean => { try { return statSync(B(p)).isDirectory(); } catch { return false; } };
 const alive = (pid: string): boolean => { try { process.kill(Number(pid), 0); return /^[0-9]+$/.test(pid); } catch { return false; } }; // bash: kill -0

@@ -2,7 +2,7 @@
 // watch's look lock whose owner's process number is in use again, must not block the lock for ever.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { machineId, mutex } from '../src/shell/mutex.ts';
@@ -38,15 +38,18 @@ test('mutex (reuse): a live owner that started before its claim keeps it, howeve
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
-test('mutex: a cleaner whose .break is no longer its own removes no lock', () => {
-  const d = mkdtempSync(join(tmpdir(), 'sqts-mx-'));
+test('mutex: a cleaner whose .break is no longer its own removes neither the lock nor that .break', () => {
+  const d = mkdtempSync(join(tmpdir(), 'sqts-mx-')), path = process.env.PATH;
   try {
-    const p = join(d, 'lock');
-    writeFileSync(p, `${process.pid} ${machineId()} 1\n`); // live, not left over: nothing to break
-    writeFileSync(`${p}.break`, 'another cleaner\n');
-    assert.notEqual(mutex(p, 2), '');
-    assert.equal(readFileSync(`${p}.break`, 'latin1'), 'another cleaner\n', "another cleaner's fresh .break stays");
-  } finally { rmSync(d, { recursive: true, force: true }); }
+    const p = join(d, 'lock'), claim = `${process.pid} ${machineId()} 1\n`;
+    writeFileSync(p, claim); old(p);
+    // ps answers that the owner started just now (a used-again number); asked under the .break, that has a new owner first
+    writeFileSync(join(d, 'ps'), `#!/bin/sh\n[ ! -e '${p}.break' ] || echo 'another cleaner' >'${p}.break'\necho 00:01\n`); chmodSync(join(d, 'ps'), 0o755);
+    process.env.PATH = `${d}:${path}`;
+    assert.notEqual(mutex(p, 1, true), '');
+    assert.equal(readFileSync(p, 'latin1'), claim);
+    assert.equal(readFileSync(`${p}.break`, 'latin1'), 'another cleaner\n');
+  } finally { process.env.PATH = path; rmSync(d, { recursive: true, force: true }); }
 });
 
 test("mutex: a .break of a live cleaner stays, however old (a cleaner paused before it removes the lock)", () => {

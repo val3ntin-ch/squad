@@ -1,5 +1,5 @@
 # 047 · The test queues keep their rules, and squad sees the load of the machine
-Status: 047a Done (pull request 42); 047b Draft — it waits
+Status: 047a Done — merged (PR 42, 1 Dec 2026); 047b Draft — it waits
 Size: L — split: 047a the two queues (M); 047b the dev limit and the machine (M)
 
 ## Goal
@@ -74,7 +74,7 @@ the load are not the team's alone.
 - Smoke: two waiters in both arrival orders; a renamed and a removed pending file with a live
   waiter behind each; candidate and contract order; a stopped run; stand-ins for `sysctl` and
   `/proc` under and over the limit and unreadable.
-- Trial team (`/Users/v/v-dev/squad-trial`, only while no live team works on the machine): a dev
+- Trial team (only while no live team works on the machine): a dev
   holds the lock, a dev and then the tester ask for it, the tester's `HEAVY_START` comes first;
   a pending file is renamed and the next dispatch is delivered; a 1-minute limit stops a run; the
   values in `HEAVY_START` agree with `sysctl` and `uptime` read by hand at the same time.

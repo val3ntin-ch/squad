@@ -1,5 +1,5 @@
 # 038 · Every gate in code: an APPROVE needs evidence, rounds count verdicts, a brief needs rows
-Status: items 1 to 3: Done — awaiting PR review; items 4 to 6 wait (open decisions, 037). Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
+Status: items 1 to 3: Done — merged (PR 38, 30 Nov 2026); items 4 to 6 wait (open decisions, 037). Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
 Size: M (≤ 1 day)
 
 ## Goal

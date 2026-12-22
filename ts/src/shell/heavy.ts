@@ -27,7 +27,7 @@ const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); }
 const rm = (...fs: string[]): void => { for (const f of fs) rmSync(B(f), { force: true }); };
 const out = (s: string): void => { process.stdout.write(B(s)); };
 const err = (s: string): void => { process.stderr.write(B(s)); };
-const git = (args: readonly string[], stdio: 'pipe' | 'inherit' = 'pipe') => spawnSync('git', allToOs(args), { encoding: 'latin1', stdio: ['ignore', 'pipe', stdio === 'inherit' ? 'inherit' : 'pipe'] });
+const git = (args: readonly string[], stdio: 'pipe' | 'inherit' = 'pipe') => spawnSync('git', allToOs(args), { encoding: 'latin1', maxBuffer: Infinity, stdio: ['ignore', 'pipe', stdio === 'inherit' ? 'inherit' : 'pipe'] });
 const sha256 = (f: string): string | undefined => { try { return createHash('sha256').update(readFileSync(B(f))).digest('hex'); } catch { return undefined; } };
 
 class HeavyDie extends Error { constructor(m: string) { super(m); } }
@@ -58,7 +58,7 @@ async function stopGroup(pg: number): Promise<void> {
 function treeCpu(pg: number, root: number): string {
   const pids = new Set((spawnSync('pgrep', ['-g', String(pg)], { encoding: 'latin1' }).stdout ?? '').split('\n').filter((x) => x !== ''));
   const par = new Map<string, string>();
-  for (const l of (spawnSync('ps', ['-A', '-o', 'pid=', '-o', 'ppid='], { encoding: 'latin1' }).stdout ?? '').split('\n')) { const [p, pp] = l.trim().split(/\s+/); if (p && pp) par.set(p, pp); }
+  for (const l of (spawnSync('ps', ['-A', '-o', 'pid=', '-o', 'ppid='], { encoding: 'latin1', maxBuffer: Infinity }).stdout ?? '').split('\n')) { const [p, pp] = l.trim().split(/\s+/); if (p && pp) par.set(p, pp); }
   for (const q of par.keys()) { let x = q; for (let d = 0; par.has(x) && d < 64; d++) { if (par.get(x) === String(root)) { pids.add(q); break; } x = par.get(x)!; } }
   if (pids.size === 0) return '0';
   return cpuSeconds(spawnSync('ps', ['-o', 'time=', '-p', [...pids].join(',')], { encoding: 'latin1' }).stdout ?? '').toFixed(2);
@@ -395,7 +395,7 @@ const sigNum = (sig: NodeJS.Signals): number => (osConstants.signals as Record<s
 
 // wt_changes: staged, unstaged and untracked changes; a status git cannot read counts as a change
 function wtChanges(wt: string): string {
-  const r = spawnSync('git', allToOs(['-C', wt, 'status', '--porcelain', '--untracked-files=all']), { encoding: 'latin1' });
+  const r = spawnSync('git', allToOs(['-C', wt, 'status', '--porcelain', '--untracked-files=all']), { encoding: 'latin1', maxBuffer: Infinity });
   if (r.status !== 0) return '(git status failed)';
   return (r.stdout ?? '').split('\n').filter((l) => l !== '' && !/ \.agents-verify-off$/.test(l)).join('\n');
 }

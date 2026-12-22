@@ -1,5 +1,5 @@
 # 046 · After a herdr restart every seat has its squad options, and a stopped herdr is named as the cause
-Status: Done — awaiting PR review. Approved (val3ntin-ch, 29 Nov 2026: "all leads all to be opus 5.5 not fable anywhere,
+Status: Done — merged (PR 41, 30 Nov 2026). Approved (val3ntin-ch, 29 Nov 2026: "all leads all to be opus 5.5 not fable anywhere,
 1A, 2a also"; changed the same day: "go with C")
 Size: S (≤ 2 h)
 

@@ -2,13 +2,14 @@
 
 Give one strong agent a large task. It writes the spec, splits the work into small tasks, hands them to a team of developer agents, has every task tested and reviewed by another vendor's model, decides on every finding, and merges. An observer watches the team and writes down what goes wrong and what to change. You see the work once, at the end, when everything is green, and one report page shows every decision and why it was taken.
 
-squad runs inside [herdr](https://herdr.dev). It is one bash script. It does not run agents itself: herdr hosts the real Claude Code and Codex sessions, and squad sets up the worktrees, panes, roles and rules that make them work as a team.
+squad runs inside [herdr](https://herdr.dev). It is one bash program (`squad metrics` also needs `python3`). A second program with the same commands, `squad-ts` (TypeScript), is built next to it and is not released yet: see "squad-ts". It does not run agents itself: herdr hosts the real Claude Code and Codex sessions, and squad sets up the worktrees, panes, roles and rules that make them work as a team.
 
 ```bash
 cd my-app
 squad init                    # adds a team to this repository
 $EDITOR .team/GOAL.md         # what you want built, in a few lines
 squad up                      # from any terminal: opens this repository's herdr session and starts the team
+squad plan --approve          # after you read .team/PLAN.md: no task starts before this
 ```
 
 ## The team
@@ -16,10 +17,12 @@ squad up                      # from any terminal: opens this repository's herdr
 | Seat | Model | Job |
 |---|---|---|
 | `lead` | Claude Opus 5.5 | Writes the spec and the task briefs, decides, adjudicates every review, merges. Never implements. |
-| `dev-a`, `dev-b`, `dev-c` | Claude Opus 5.5, medium effort | Implement one task each, in parallel, each in its own worktree. From review round 4 a fix runs on the `escalate_model`. |
+| `dev-a`, `dev-b`, `dev-c` | Claude Opus 5.5, medium effort | Implement one task each, in parallel, each in its own worktree. From review round 4 the lead can send a fix to the `escalate_model` (the presets name the same model: set a stronger one to use this). |
 | `tester` | Claude Sonnet 5.5, low effort | QA. Agrees each task's acceptance contract before code is written, then runs the checks, measures, saves screenshots. Evidence only. |
 | `rev-gpt` | GPT Sol 6.1, medium effort (Codex) | Reviews every diff after the tester's PASS, with a fresh context and another vendor's eyes. |
 | `observer` | Claude Sonnet 5.5, low effort | Watches the team, measures what goes wrong, and writes ranked suggestions. A pass that finds a loss over 30 minutes is redone on Opus. |
+| `planner` | Claude Opus 5.5 | Researches the goal and writes the plan, with an official source and a proof for each claim. No task starts before you approve it. |
+| `plan-gpt` | GPT Sol 6.1, high effort (Codex) | The critic: lists every claim of the plan that it cannot verify. |
 
 The strongest model sits where one mistake costs the most: the plan and the decisions. The cheapest models do what needs no judgement. The reviewer is another vendor on purpose: a model that did not write the brief or the code sees what the authors do not.
 
@@ -38,6 +41,14 @@ squad permissions             # once per machine: Claude usage status line, Code
 ```
 
 **Releases.** A team runs a release (a tag): the one that created it (`squad new`, `squad init`), or for a team from before releases the one that its first `squad up` ran (its pin). A merge to `main`, another team's upgrade and a new `install.sh` do not change a team that has its pin. `squad version` in the repository prints the release. `squad upgrade` there moves the team to the newest release, and `squad upgrade v<x.y.z>` to a named one, which is also the way back. It checks that the release can read the team's `team.conf`, writes the role files and the seats' instruction files again, logs `UPGRADE from=<a> to=<b>` when the release changes, and the running `squad watch` starts again on it. A Codex seat reads its new instructions after its next clear; a Claude seat has them after `squad down` and `squad up`. If squad ran from a checkout before the first `install.sh`: run `squad permissions` (and `squad ui-setup` if you use it), then `squad down` and `squad up`, because the seats and the Codex rules name the checkout's path until then. `install.sh --link` runs the checkout itself (for work on squad). A repository that moves to another path gets a new pin at its next `squad up`. How a release is made: [docs/RELEASE.md](docs/RELEASE.md).
+
+## squad-ts
+
+`squad-ts` is squad written again in TypeScript with Effect (`ts/`, ticket 048), with the same commands. It is not released: every command is built and compared with bash's, and the trial of a whole team with real agents (048f) is open. Use it only on a throwaway team.
+
+- **Install:** `install.sh --link` in a checkout that has `ts/`, with Node 24 or newer and npm. It builds `ts/dist/squad-ts.mjs` and writes `~/.local/bin/squad-ts`. Without Node 24 only bash's `squad` is installed. An install of a release removes `squad-ts`.
+- **One team, one program.** A team that `squad-ts init` or `squad-ts up` makes has the mark `.team/.runtime`. `squad` refuses to change such a team, and `squad-ts` refuses to change a team of `squad`; `state` and `status` read both.
+- **Build and test:** `cd ts && npm ci --ignore-scripts && npm run verify`.
 
 ## Make it your default
 
@@ -77,11 +88,16 @@ Each repository's team runs in its own herdr session, named after the repository
 | `squad wait-owner "<what>"` | The lead's command when the team can only wait for you: you get a notification now and a reminder every `owner_reminder_hours`; the stall alarm is silent meanwhile. `squad wait-owner --done` or a new dispatch ends the wait. |
 | `squad feedback "<text>"` | Your feedback after testing: saved in `.team/FEEDBACK.md`, logged, sent to the lead, who turns it into a task or a decision. When the lead shows a dialog the command says that the line is held; `squad watch` sends it when the lead is free. |
 | `squad update-conf` | Adds the settings and seats a new squad version needs to `.team/team.conf` and says what it added. `squad up` and `squad init` run it; a file that has everything is left alone. |
+| `squad plan "<goal>" [--feature]` | Starts the planner. `--check` checks the plan, `--critique` asks the critic, `--approve [F-<n>]` is your approval. See "Plan before you build". |
+| `squad start-seat <seat>` | Starts a planner, critic or observer that was added to a running team. |
+| `squad version` | Prints the version and the release (or `checkout`). |
+| `squad upgrade [v<x.y.z>]` | Moves this team to the newest release, or to the named one. |
+| `squad ui-setup` | Once per machine: herdr's sidebar and tab bar show the team (writes a block in herdr's `config.toml`, with a backup). |
 | `squad presets` | Lists the built-in teams. |
 | `squad doctor` | Checks what is installed. |
 | `squad permissions` | Once per machine: Claude Code's status line, and the Codex rules for the squad commands its seats run. |
 
-Used by the agents (you do not need them): `squad dispatch`, `squad queue`, `squad done`, `squad heavy`, `squad candidate`, `squad merge`, `squad notify`, `squad seen`, `squad consult`, `squad decisions`, `squad state`, `squad git`, `squad herdr`, `squad session-id`, `squad seat-hook`.
+Used by the agents (you do not need them): `squad dispatch`, `squad queue`, `squad done`, `squad heavy`, `squad candidate`, `squad merge`, `squad notify`, `squad seen`, `squad consult`, `squad decisions`, `squad state`, `squad timed`, `squad plan`, `squad git`, `squad herdr`, `squad session-id`, `squad seat-hook`.
 
 `init`, `new` and `config` accept `--preset NAME`. `-h` or `--help` as the first argument of any command prints the help and does nothing else (`squad herdr` passes it on to herdr).
 
@@ -99,8 +115,10 @@ seat dev-a     claude  dev       -                  --model claude-opus-5-5 --ef
 seat dev-b     claude  dev       -                  --model claude-opus-5-5 --effort medium
 seat dev-c     claude  dev       -                  --model claude-opus-5-5 --effort medium
 seat tester    claude  tester    -                  --model claude-sonnet-5-5 --effort low
-seat rev-gpt   codex   reviewer  dev-a,dev-b,dev-c  -m gpt-6.1-sol -c model_reasoning_effort=medium
-seat observer  claude  observer  -                  --model claude-sonnet-5-5 --effort low
+seat rev-gpt   codex   reviewer  dev-a,dev-b,dev-c  -m gpt-6.1-sol -c model_reasoning_effort=medium -a never
+seat observer  claude  observer  -                  --model claude-sonnet-5-5 --effort low --permission-mode dontAsk
+seat planner   claude  planner   -                  --model claude-opus-5-5
+seat plan-gpt  codex   critic    -                  -m gpt-6.1-sol -c model_reasoning_effort=high -a never
 
 base team/integration
 rounds 5
@@ -118,10 +136,12 @@ setup pnpm install --frozen-lockfile
 ```
 
 - **arguments** after the fourth column go to the agent's own CLI unchanged. That is how you choose the model and the effort.
-- **role** is `lead`, `dev`, `tester`, `reviewer` or `observer`. There is exactly one lead. Without a `reviewer` seat the lead reviews; without an `observer` nobody watches.
+- **role** is `lead`, `dev`, `tester`, `reviewer`, `observer`, `planner` or `critic`. There is exactly one lead. Without a `reviewer` seat the lead reviews; without an `observer` nobody watches.
 - **base** is the branch finished tasks are merged into.
 - **rounds** (or **round_limit**, the same number; 5) is how many review rounds a task may take before the lead brings it to you. `squad dispatch` refuses the next round, logs `ROUND_LIMIT` and sends you one notification that names the task and its review files.
 - **escalate_model** is the model a fix runs on from round 4 (`squad dispatch --escalate`).
+- **limit_fallback** (empty: off): the model a Claude seat is switched to at its usage limit. You get one notification; set the model back yourself after the reset.
+- **stall_alert_minutes** (30): with no event for this long while a report waits for the lead, squad tells the lead and you.
 - **observer_deep_model** is the model for an observer pass after a loss over 30 minutes.
 - **consult** is the command for the lead's second opinion on a real issue.
 - **heavy_timeout** is how many minutes one heavy run may hold the lock (one lock for the whole machine, in `~/.cache/squad/heavy`: teams of several repositories share it); **heavy_timeout_dev** is the shorter limit for a dev's run. A dev's run needs a clean worktree (`squad heavy` refuses uncommitted changes), runs in a snapshot of that commit (`<repo>-team/.runs/<seat>`) so the dev can keep working, and every run is its own process group, so a stop ends all of it. The heavy lock is a symbolic link that names its owner, made in one step. squad's short locks (the arrival counter of the heavy queue, the stale-lock cleanup, and the candidate, feedback and `team.conf` locks) are files that bash makes in one step, not folders made with `mkdir`: the `mkdir` of the Rust coreutils (uutils 0.2.2 to 0.10.0, on newer Ubuntu releases) answers "made" for a folder that another caller made in between, so two callers held one lock. A lock folder of an older squad on the same machine still counts as held.
@@ -148,19 +168,20 @@ Built-in presets:
 
 | Preset | Seats |
 |---|---|
-| `default` | lead, three devs, tester, GPT reviewer, observer |
-| `small` | lead, one dev, tester; for a small feature (the lead reviews) |
-| `large` | lead, five devs, tester, GPT reviewer, observer; for a task with many independent parts |
+| `default` | 9 seats: lead, three devs, tester, GPT reviewer, observer, planner, GPT critic |
+| `small` | 5 seats: lead, one dev, tester, planner, GPT critic; for a small feature (the lead reviews) |
+| `large` | 11 seats: lead, five devs, tester, GPT reviewer, observer, planner, GPT critic; for a task with many independent parts |
 
 ## Layout
 
-`squad up` picks a layout from the terminal width (`SQUAD_LAYOUT=talk|mission|focus` forces one). Every layout ends with the same three tabs:
+`squad up` picks a layout from the terminal width (`SQUAD_LAYOUT=talk|mission|focus` forces one). The tabs:
 
 | Tab | What it shows |
 |---|---|
 | `team` | the lead and the devs (by layout), the live board below |
 | `review` | the tester and the reviewer (talk layout; mission puts them in `team`, focus adds a `devs` tab) |
 | `changes` | lazygit on the integration worktree (when lazygit is installed) |
+| `plan` | the planner, with the critic beside it (when the team has them) |
 | `observer` | the observer, with the watcher that starts its passes below |
 | `report` | the report, live in the terminal: now, open suggestions, decisions open for you, tasks, last events. Press `o` to open the HTML page. |
 
@@ -218,7 +239,7 @@ A team needs a tester seat to merge: `squad merge` takes only a candidate that t
 
 ### The states of a task
 
-`TASK_TABLE` in `bin/squad` holds the task lifecycle as data. `squad state <task>` prints where a task is, `squad state --check` lists each event of the log that the table does not allow, and `squad state --diagram` prints this diagram. An event that the table does not allow is written and gets an `ILLEGAL_TRANSITION` line after it; nothing is refused.
+`TASK_TABLE` in `bin/squad` holds the task lifecycle as data. `squad state <task>` prints where a task is, `squad state --check` lists each event of the log that the table does not allow, and `squad state --diagram` prints this diagram. An event that the table does not allow is written and gets an `ILLEGAL_TRANSITION` line after it: the table itself refuses nothing. The guards in brackets do refuse: `plan_gate` (no approved plan), `rows_gate` (the brief has no acceptance rows) and `evidence_gate` (the lead's APPROVE without the tester's PASS and a reviewer's verdict on the task's commit).
 
 ```mermaid
 stateDiagram-v2
@@ -323,7 +344,7 @@ Then `nightly_workflow nightly.yml` in `.team/team.conf`. `squad nightly` prints
 
 | File in `.team/` | Purpose |
 |---|---|
-| `GOAL.md` | What you want. The only thing you write. |
+| `GOAL.md` | What you want. The only file you write. |
 | `SPEC.md` | The design, the checks and the visual check. Written by the lead. |
 | `DECISIONS.md` | Every decision, with the question, the options, Claude's and GPT's view, the sources, the reason and its status (provisional — open for you, or final). |
 | `consult/<n>.md` | GPT's independent brainstorm on a real issue, with its sources. |
@@ -350,7 +371,7 @@ The lead pushes only the integration branch (`squad git push`, no arguments, aft
 
 ## Plan before you build
 
-Add a `planner` seat (and a `critic` seat, GPT) to team.conf, then `squad start-seat <planner>`: both open in a plan tab.
+Every preset has a `planner` seat and a `critic` seat (GPT) in the `plan` tab. An older team gets them with `squad update-conf`, then `squad start-seat planner` starts both.
 
 1. `squad plan "<goal>"` (a project) or `squad plan "<goal>" --feature` (one feature). The planner reads the official documentation of the versions in use and proves each claim on the real platform, with a proof file in `.team/plan/proofs/`. For a feature, the later commands name it: `--critique F-<n>`, `--check F-<n>`, `--approve F-<n>`.
 2. The planner runs `squad plan --critique`: the critic lists every claim it cannot verify, and the planner answers each one.
@@ -360,6 +381,7 @@ Add a `planner` seat (and a `critic` seat, GPT) to team.conf, then `squad start-
 ## Your part
 
 - **Write the goal** in `.team/GOAL.md`. Say where the rules, the design and the references are.
+- **Approve the plan.** Read `.team/PLAN.md`, decide its open decisions, and run `squad plan --approve`. In a new team no task starts before this (`plan required`).
 - **Answer permission prompts and sign-in errors.** squad shows them in red on the board and tells the lead; the lead tells you. Allow git, your package manager and your test commands in Claude Code once, or agents will stall.
 - **Review at the end.** Open the report (`report` tab, or `squad report --open`), read `READY.md`, confirm or change each provisional decision, then merge the pushed base branch into `main`.
 - **Decide what the lead brings you:** a task that is not approved after the allowed rounds, observer suggestions marked `for the owner`, or anything that needs a push of another branch, a deletion or a change outside the repository.
@@ -374,7 +396,7 @@ Add a `planner` seat (and a `critic` seat, GPT) to team.conf, then `squad start-
 - Failing work never reaches the review.
 - Tasks own named files, so devs never collide; the brief names the consumers, so a change does not break a neighbour unseen.
 - One heavy run at a time, through `squad heavy`: the tester's run first, then first come, first served, with an owner and a time limit. Parallel full runs on one machine make every run slower and turn slow tests into false failures.
-- Findings are written per class, and a fix round from round 4 runs on the stronger model.
+- Findings are written per class, and a fix round from round 4 can run on a stronger model (`escalate_model`).
 - The lead reacts to events instead of polling. squad tells it when a seat finishes or gets into trouble.
 
 Idle agents cost nothing. For a one-file change, use one agent; a team pays off on work that splits into several independent tasks.
@@ -404,9 +426,9 @@ Claude asks once whether to trust a new repository. `squad up` starts one seat, 
 
 ## Status of this project
 
-Version 0.9.1 (squad v2). 0.9.1: the owner tests what can be seen and gives feedback (`owner visual`, `squad feedback`, the report's To test tab). This version adds the GPT reviewer, the tester's contract, the observer, the report page, the lead's GPT consult, `squad heavy`, `squad dispatch`, `squad merge`, the gate in `squad done`, one herdr session per repository and resume. `test/smoke.sh` covers squad's own logic against a stand-in for herdr, Claude and Codex.
+Version 0.9.2 (squad v2). No release is tagged yet: install with `install.sh --link`. 0.9.1: the owner tests what can be seen and gives feedback (`owner visual`, `squad feedback`, the report's To test tab). This version adds the GPT reviewer, the tester's contract, the observer, the report page, the lead's GPT consult, `squad heavy`, `squad dispatch`, `squad merge`, the gate in `squad done`, one herdr session per repository and resume. `test/smoke.sh` covers squad's own logic against a stand-in for herdr, Claude and Codex.
 
-Not yet run end to end with real agents in this shape. Not verified on real herdr: the start of a session from outside herdr (the team is started through herdr's API while `squad up` attaches the session), and resume of a Codex seat through `herdr agent start … -- resume <id>`. Version 0.7.0 ran end to end on herdr 0.9.3 with its earlier team.
+Parts were tried with real agents on throwaway teams; each ticket in `tickets/` names its trial and what it did not show. The full trial of [docs/RELEASE.md](docs/RELEASE.md), step 3, is not on record yet, because no release exists.
 
 Known limits:
 
@@ -414,12 +436,11 @@ Known limits:
 
 - Agent arguments cannot contain quoted spaces.
 - Panes are stacked by repeated splitting, so with many seats the lower panes are small; resize them in herdr.
-- A Codex seat resumes only when no other Codex seat shares its folder.
-- The report's cost is in percentage points of Claude's 5-hour window, not tokens.
+- The percentage points in the report's Cost tab are of plan windows that all seats share. The tokens beside them are per task.
 
 ## Contributing
 
-Change the program in `src/`, run `./build.sh`, and commit both: `bin/squad` is the joined file. Run `bash test/smoke.sh` and `shellcheck -S warning bin/squad build.sh install.sh test/smoke.sh` before sending a change (CI runs both, also under bash 3.2). The role prompts in `templates/roles/` matter as much as the script.
+Change the program in `src/`, run `./build.sh`, and commit both: `bin/squad` is the joined file. Run `bash test/smoke.sh` and `shellcheck -S warning bin/squad build.sh install.sh test/smoke.sh` before sending a change (CI runs both, also under bash 3.2). A change in `ts/`: `cd ts && npm ci --ignore-scripts && npm run verify`. The role prompts in `templates/roles/` matter as much as the script.
 
 ## License
 

@@ -1,5 +1,5 @@
 # 042 · `plan required`: no task starts without the owner's approved plan
-Status: Done — awaiting PR review. Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
+Status: Done — merged (PR 38, 30 Nov 2026). Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
 Size: S (≤ 2 h)
 
 ## Goal

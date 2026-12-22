@@ -44,7 +44,7 @@ export function requireHerdr(o: Out): void {
 
 const label = (repo: string): string => `${basename(repo)} team`;
 const plain = (args: string[]): { ok: boolean; out: string; err: string } => { // bash's plain herdr (its socket from the environment)
-  const r = spawnSync('herdr', allToOs(args), { encoding: 'latin1', stdio: ['ignore', 'pipe', 'pipe'] });
+  const r = spawnSync('herdr', allToOs(args), { encoding: 'latin1', maxBuffer: Infinity, stdio: ['ignore', 'pipe', 'pipe'] });
   return { ok: r.status === 0, out: r.stdout ?? '', err: r.stderr ?? '' };
 };
 
@@ -54,14 +54,14 @@ export function down(o: Out, t: Pick<Team, 'teamDir'>, repo: string): void {
   try { socketCall(t, 'agent.view.clear', { source: 'squad:view' }); } catch { /* as bash: || true */ }
   rmSync(B(`${t.teamDir}/observer/.ui`), { recursive: true, force: true });
   const d = `${envL('HOME')}/.config/squad/teams`; // the tab bar line stops counting this team
-  let ns: string[] = []; try { ns = readdirSync(B(d)).map(String).filter((n) => !n.startsWith('.')).sort(); } catch { /* none */ }
+  let ns: string[] = []; try { ns = readdirSync(B(d), { encoding: 'buffer' }).map((b) => b.toString('latin1')).filter((n) => !n.startsWith('.')).sort(); } catch { /* none */ }
   for (const n of ns) if (isFile(`${d}/${n}`) && (cat(`${d}/${n}`) ?? '').replace(/\n+$/, '') === t.teamDir) rmSync(B(`${d}/${n}`), { force: true });
   if (ws === '') { o.say('No team workspace is open.'); return; }
   if (!plain(['workspace', 'close', ws]).ok) throw fail(o, `herdr could not close workspace ${ws}.`);
   for (const n of readdirSafe(`${t.teamDir}/.briefed`)) rmSync(B(`${t.teamDir}/.briefed/${n}`), { force: true });
   o.say(`Team stopped (workspace ${ws} closed). Worktrees and branches are kept; 'squad clean' removes the worktrees.`);
 }
-const readdirSafe = (d: string): string[] => { try { return readdirSync(B(d)).map(String).filter((n) => !n.startsWith('.')).sort(); } catch { return []; } };
+const readdirSafe = (d: string): string[] => { try { return readdirSync(B(d), { encoding: 'buffer' }).map((b) => b.toString('latin1')).filter((n) => !n.startsWith('.')).sort(); } catch { return []; } };
 
 // squad clean: remove the team's worktrees (git refuses one with uncommitted changes); exit 1 when one is kept
 export function clean(o: Out, repo: string, teamDir: string): number {
@@ -274,6 +274,7 @@ const load = (o: Out, teamDir: string): Conf => { const r = parseConf(cat(`${tea
 export function up(o: Out, repo: string, args: readonly string[], self: readonly string[], owner: () => string): number {
   if (args[0] === '--fresh') { if (args.length > 1) process.env.SQUAD_FRESH_SEATS = ` ${args.slice(1).join(' ')} `; else process.env.SQUAD_FRESH = '1'; }
   const teamDir = `${repo}/.team`;
+  o.live = true;
   markNew(o, teamDir, owner);
   if (process.env.HERDR_ENV === '1') upLock(o, teamDir, repo);
   if (isFile(`${teamDir}/team.conf`)) updateConfIO(o, teamDir, repo, self); else init(o, repo, [], self, () => 'squad-ts');
@@ -383,7 +384,7 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
     }
     if (trust.includes(` ${s.kind} `)) { o.say(`  ${s.name} waits: answer ${s.kind}'s trust dialog once (above), it covers this seat too`); failed = true; continue; }
     const r = startSeat(t, p, s, pane, self);
-    o.text += r.out; if (r.err) { process.stdout.write(B(o.text)); o.text = ''; process.stderr.write(B(r.err)); }
+    o.add(r.out); if (r.err) process.stderr.write(B(r.err));
     if (r.failed === 'stopped') throw new Die({ message: '', code: 1, out: o.text });
     if (r.failed === 1) { failed = true; if (r.trust) trust += `${s.kind} `; }
     else { started.push(s.name); if (r.resumed) resumed.push(s.name); }

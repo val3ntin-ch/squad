@@ -39,12 +39,13 @@ export function withdrawnWhy(t: Team, task: string, since: number, seat: string,
 // tell_lead: squad's own message to the lead; false: not sent now. lead_line: a line not sent is kept for the watch.
 export const tellLead = (t: Team, text: string): boolean => seatSend(t, 'message', t.conf.lead, text) === 0;
 // lead_keep: a line for the lead that the watch sends (written whole: a hidden temp file, then a rename)
-export function leadKeep(t: Team, text: string): void {
+export function leadKeep(t: Team, text: string): string {
   const d = `${t.teamDir}/observer/.lead-lines`;
   mkdirSync(B(d), { recursive: true });
   const f = `${nowS()}-${process.pid}-${Math.floor(Math.random() * 32768)}`;
   writeFileSync(B(`${d}/.tmp.${process.pid}.${f}`), B(`${text}\n`));
   renameSync(B(`${d}/.tmp.${process.pid}.${f}`), B(`${d}/${f}`));
+  return `${d}/${f}`;
 }
 export function leadLine(t: Team, text: string): boolean {
   if (tellLead(t, text)) return true;
@@ -73,9 +74,14 @@ export const dispatchQueue = (t: Team, repo: string, q: QueueAsk, self: readonly
   try { fd = openSync(B(log), 'a'); } catch { /* no waiter */ }
   if (fd !== undefined) {
     const c = spawn(toOs(self[0]!), [...allToOs(self.slice(1)), ...allToOs(['_queue', q.seat, q.task, from, String(since), String(contract), ...q.args])], { stdio: ['ignore', fd, fd] }); // in the caller's process group, as bash's ( ... ) & disown
+    c.on('error', () => { /* c.pid is undefined: said below */ });
     c.unref(); closeSync(fd);
+    if (c.pid === undefined) { // no process could start: nothing would ever send it
+      yield* logEvent(t.teamDir, t.conf, q.seat, q.task, 'DISPATCH_LOST', 'its waiter did not start: not sent');
+      return yield* die(`${q.task} was not queued for ${q.seat}: the process that waits for the seat did not start. Send it again.`);
+    }
     // the request, written now (bash's subshell writes it at once), by this call alone: the waiter finds it by its number
-    if (c.pid !== undefined) { try { writeRequest(t, q.seat, q.task, c.pid, from, q.args); } catch { /* the waiter finds none: it logs DISPATCH_LOST and tells the lead */ } }
+    try { writeRequest(t, q.seat, q.task, c.pid, from, q.args); } catch { /* the waiter finds none: it logs DISPATCH_LOST and tells the lead */ }
   }
   const shown = log.startsWith(`${repo}/`) ? log.slice(repo.length + 1) : log;
   if (q.why === 'dialog') return `${q.seat} shows a dialog or a question: ${q.task} waits and is sent when it is answered (queued; log: ${shown}).\n`;

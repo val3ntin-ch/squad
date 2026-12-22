@@ -271,6 +271,7 @@ export async function report(t: Team, repo: string, args: readonly string[]): Pr
     process.stdout.write(B(reportText(t, repo)));
     reportHtml(t, repo);
     const key = await readKey(20);
+    if (key === '\x03') process.exit(130); // raw mode: Ctrl-C is a key, not a signal
     if (key === 'o' || key === 'O') openUrl(`${t.teamDir}/report.html`);
     else if (key === 'q' || key === 'Q') return '';
   }

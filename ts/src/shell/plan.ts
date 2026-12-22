@@ -1,6 +1,7 @@
 // squad consult and squad plan (ticket 048e), as bash's cmd_consult and cmd_plan. A consult asks Codex for a second,
 // read-only opinion from sources; a plan's claims need official sources and proofs, a critique, and the owner's seal.
 import { Effect } from 'effect';
+import { isatty } from 'node:tty';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
@@ -18,7 +19,7 @@ const readOr = (p: string): string | undefined => { try { return readFileSync(B(
 const isFile = (p: string): boolean => { try { return statSync(B(p)).isFile(); } catch { return false; } };
 const isDir = (p: string): boolean => { try { return statSync(B(p)).isDirectory(); } catch { return false; } };
 const hash = (p: string): string => { try { return createHash('sha256').update(readFileSync(B(p))).digest('hex'); } catch { return ''; } };
-const names = (d: string): string[] => { try { return (readdirSync(B(d)) as unknown as Buffer[]).map((b) => b.toString('latin1')); } catch { return []; } };
+const names = (d: string): string[] => { try { return readdirSync(B(d), { encoding: 'buffer' }).map((b) => b.toString('latin1')); } catch { return []; } };
 const log = (t: Team, seat: string, task: string, event: string, detail: string): void => { transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat, task, event, detail }] })); };
 const stamp = (): string => { const d = new Date(), p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 const firstRole = (t: Team, role: string): string => t.conf.seats.find((s) => s.role === role)?.name ?? '';
@@ -77,12 +78,19 @@ function consultStart(t: Team, repo: string, args: readonly string[], template: 
   const prompt = subst(readOr(`${squadHome()}/templates/${template}`) ?? '', [['{{QUESTION}}', question], ['{{FILES}}', fileList || '- (none named; read what you need in the repository)'], ['{{TEAM_DIR}}', t.teamDir], ['{{REPO}}', I]]).replace(/\n+$/, ''); // as $(...) holds it
   const c: Consult = { n, out, log: `${dir}/${n}.log`, argv: [...cmdv, '-s', 'read-only', '--skip-git-repo-check', '-o', `${out}.tmp`, prompt], cwd: isDir(I) ? I : repo, question, cmd };
   log(t, t.conf.lead, '-', 'CONSULT', `n=${n} ${question}`);
-  if (!wait) spawn(toOs(self[0]!), allToOs([...self.slice(1), '_consult-run', JSON.stringify(c)]), { detached: true, stdio: 'ignore' }).unref();
+  if (!wait) spawn(toOs(self[0]!), allToOs([...self.slice(1), '_consult-run', JSON.stringify(c)]), { detached: true, stdio: 'ignore' }).on('error', (e) => consultBroke(t, c, e)).unref();
   return { ok: true, c, wait };
 }
 
 // the detached run of a consult (squad-ts _consult-run <the consult as JSON>)
-export function consultDetached(t: Team, json: string): void { consultRun(t, JSON.parse(json) as Consult, false); }
+export function consultDetached(t: Team, json: string): void {
+  const c = JSON.parse(json) as Consult;
+  try { consultRun(t, c, false); } catch (e) { consultBroke(t, c, e as Error); }
+}
+// a detached consult that could not start, or could not write its files: nobody reads its error, so the lead is told
+function consultBroke(t: Team, c: Consult, e: Error): void {
+  leadLine(t, `[squad] consult ${c.n} failed (${e.message}): ${c.log}. Decide without it and write 'GPT: consult failed' in the decision.`);
+}
 
 export const consult = (t: Team, repo: string, args: readonly string[], self: readonly string[], template = 'consult-prompt.md') => Effect.gen(function* () {
   const s = consultStart(t, repo, args, template, self);
@@ -92,10 +100,11 @@ export const consult = (t: Team, repo: string, args: readonly string[], self: re
   return `${s.c.out}\n`;
 });
 
-// the owner's typed answer, one line from the terminal
+// the owner's typed answer, one line from the terminal. Never touch process.stdin before it: Node then makes the terminal
+// non-blocking, and this read ends at once with EAGAIN
 function readLine(): string {
   const b = Buffer.alloc(1); let s = '';
-  for (;;) { let n = 0; try { n = readSync(0, b, 0, 1, null); } catch { break; } if (n === 0 || b[0] === 10) break; s += String.fromCharCode(b[0]!); }
+  for (;;) { let n = 0; try { n = readSync(0, b, 0, 1, null); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'EOF') break; throw e; } if (n === 0 || b[0] === 10) break; s += String.fromCharCode(b[0]!); }
   return s.replace(/\r$/, '');
 }
 
@@ -157,7 +166,7 @@ export const plan = (t: Team, repo: string, args: readonly string[], self: reado
   if (mode === 'approve') {
     if ((process.env.TEAM_ROLE ?? '') !== '') return yield* fail(`only ${owner} approves a plan (an agent's pane cannot).`);
     const p = planOf(feature), crit = critOf(feature);
-    if (!process.stdin.isTTY) return yield* fail('approve from your own terminal: it asks you to type APPROVE.');
+    if (!isatty(0)) return yield* fail('approve from your own terminal: it asks you to type APPROVE.');
     // the owner approves one snapshot: the one checked, shown and sealed; any other content gets no seal
     const snap = readOr(p) ?? '';
     const ps = planCheck({ plan: snap, planPath: p, critique: isFile(crit) ? readOr(crit) : '', proof }); // bash checks a snapshot of the critique: it always exists

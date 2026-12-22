@@ -117,7 +117,7 @@ cd proj
 check "team files exist" test -f .team/team.conf -a -f .team/ROSTER.md -a -f .team/roles/lead.md
 check "team files are excluded from git" test -z "$(git status --porcelain)"
 # Codex 0.161: "/new" in a git checkout opens the menu "Where should the new conversation run?", and squad types
-# nothing into a menu, so every dispatch failed (hive, 22 Nov 2026); "/clear" starts a new conversation with no menu
+# nothing into a menu, so every dispatch failed (the live team, 22 Nov 2026); "/clear" starts a new conversation with no menu
 check "roster gives a Codex seat /clear as its clear command, not /new" sh -c "grep 'rev-sol' .team/ROSTER.md | grep -qF '/clear'"
 export HERDR_ENV=1
 
@@ -345,9 +345,10 @@ mv .team/team.conf.bak .team/team.conf; sed -i.bak 's/^plan .*/plan required/' .
 printf '# Plan: tests\n\nStatus: approved by the owner 2026-11-16 10:00\n' >.team/PLAN.md   # the dispatch tests below start tasks
 mkdir -p "$HOME/.config/squad/approvals"; { shasum -a 256 .team/PLAN.md 2>/dev/null || sha256sum .team/PLAN.md; } | cut -d' ' -f1 >"$HOME/.config/squad/approvals/proj4-PLAN.md.sha256"   # the owner's seal
 check "up starts the shipped team" "$squad" up
-check "the lead runs the strongest model and may read the devs' worktrees" grep -qE "^herdr agent start lead --kind claude .* -- --model claude-opus-5-5 --add-dir $tmp/proj4/.team --add-dir [^ ]+ --add-dir $tmp/proj4-team " "$MOCK_LOG"
+check "the lead runs the strongest model and may read the devs' worktrees" grep -qE "^herdr agent start lead --kind claude .* -- --model claude-opus-5-5 --add-dir $tmp/proj4/.team --add-dir [^ ]+ --add-dir $tmp/proj4-team/dev-a --add-dir $tmp/proj4-team/dev-b .*--add-dir $tmp/proj4-team/tester " "$MOCK_LOG"
+check "no seat gets the folder above the worktrees: Claude Code asks to trust it at every start" refuses grep -qE -- "--add-dir $tmp/proj4-team( |\$)" "$MOCK_LOG"
 check "devs run at medium effort" grep -qE '^herdr agent start dev-a --kind claude .* -- --model claude-opus-5-5 --effort medium ' "$MOCK_LOG"
-check "devs get no access to other worktrees" refuses grep -qE "^herdr agent start dev-a .* --add-dir $tmp/proj4-team " "$MOCK_LOG"
+check "devs get no access to other worktrees" refuses grep -qE "^herdr agent start dev-a .* --add-dir $tmp/proj4-team" "$MOCK_LOG"
 check "the tester is the cheap seat" grep -qE '^herdr agent start tester --kind claude .* -- --model claude-sonnet-5-5 --effort low ' "$MOCK_LOG"
 check "nine seats start, the reviewer on Codex" sh -c "test \"\$(grep -c '^herdr agent start' '$MOCK_LOG')\" = 9 && grep -qE '^herdr agent start rev-gpt --kind codex .* -- -m gpt-6.1-sol -c model_reasoning_effort=medium ' '$MOCK_LOG'"
 check "the protocol states the review rounds" grep -qF 'Review rounds before a task goes to the human: 5.' .team/PROTOCOL.md
@@ -725,7 +726,7 @@ echo "- one more task" >>.team/PLAN.md
 check "an edit after the approval voids it" sh -c "'$squad' dispatch dev-a T-777 2>&1 | grep -q 'before the owner approves the plan'"
 rm -f .team/tasks/T-778.md .team/PLAN.keep2; rm -rf .team/plan .team/consult "$tmp/bin/codex"; printf '#!/bin/sh\n' >"$tmp/bin/codex"; chmod +x "$tmp/bin/codex"; cp "$tmp/plan.keep" .team/PLAN.md; { shasum -a 256 .team/PLAN.md 2>/dev/null || sha256sum .team/PLAN.md; } | cut -d' ' -f1 >"$HOME/.config/squad/approvals/proj4-PLAN.md.sha256"
 check "the observer is not a reviewer pane" refuses grep -qE 'pane split .* --cwd [^ ]+ .*observer' "$MOCK_LOG"
-check "the observer reads the devs' worktrees" grep -qE "^herdr agent start observer --kind claude .* --add-dir $tmp/proj4-team " "$MOCK_LOG"
+check "the observer reads the devs' worktrees" grep -qE "^herdr agent start observer --kind claude .* --add-dir $tmp/proj4-team/dev-a " "$MOCK_LOG"
 
 # 003 · trouble: stalled, login; the observer's passes
 reset_log; rm -rf .team/observer/.seen .team/observer/.alerted "$tmp/state"
@@ -857,7 +858,7 @@ reset_log; rm -f .team/.briefed/*
 # the fresh start above set the floor and cleared .session: dev-b's conversation counts again
 echo 0 >.team/seats/dev-b.floor; echo 11111111-2222-3333-4444-555555555555 >.team/seats/dev-b.session; echo cdx-0001 >.team/seats/rev-gpt.session
 MOCK_FAIL_RESUME=dev-b MOCK_WIDTH=160 "$squad" up >/dev/null 2>&1 || true
-# 036: a refused resume never starts the seat fresh (hive, 23 Nov 2026: a fresh lead began "continue Phase 3" while the team was stopped)
+# 036: a refused resume never starts the seat fresh (the live team, 23 Nov 2026: a fresh lead began "continue Phase 3" while the team was stopped)
 check "036: a refused resume leaves the seat stopped: no fresh start" sh -c "grep -qE '^herdr agent start dev-b .* -- --resume ' '$MOCK_LOG' && ! grep -qE '^herdr agent start dev-b --kind claude .* -- --model claude-opus-5-5' '$MOCK_LOG'"
 check "036: and logs RESUME_FAILED and tells the owner" sh -c "grep -q ' dev-b - RESUME_FAILED the resume of 11111111-2222-3333-4444-555555555555 did not start' .team/events.log && grep -q 'notification show squad: dev-b could not resume' '$MOCK_LOG'"
 check "036 (review): a seat resumed in a run that stopped early keeps its mark for the restart note" test -f .team/seats/rev-gpt.resumed
@@ -1150,7 +1151,7 @@ cat >.team/DECISIONS.md <<'DEC'
 - Options: 1. 11 2. 12
 - Claude: 11, measured
 - GPT: none: not a real issue
-- Sources: reference/hive-ui-v1.1.html, computed
+- Sources: reference/app-ui-v1.1.html, computed
 - Decision: 11 px
 - Why: the preview wins
 - Status: to test by the owner
@@ -1999,7 +2000,7 @@ check "024: and events.log has the line" grep -q ' dev-c - IDLE no task for 31 m
 printf '# Tasks\n\n| ID | Title | Owner | Status | Depends on |\n|---|---|---|---|---|\n| T-001 | a | dev-a | merged | - |\n' >.team/TASKS.md
 rm -f .team/observer/.idle/dev-c.told.owner; reset_log; idle24
 check "024: with no open task the owner is not told" refuses grep -q 'notification show squad: dev-c' "$MOCK_LOG"
-# 035: hive's status forms: merged, done, closed and not needed rows are not open; the rows that wait for the owner are named
+# 035: the live team's status forms: merged, done, closed and not needed rows are not open; the rows that wait for the owner are named
 printf '# Tasks\n\n| ID | Title | Owner | Status | Depends on |\n|---|---|---|---|---|\n| T-001 | a | dev-a | **merged** 21 Nov 23:15 (candidate 74) | - |\n| T-002 | b | dev-a | merged (CANDIDATE-117) | - |\n| T-003 | c | dev-b | **done** 22 Nov: report only | - |\n| T-004 | d | - | **closed** 14 Nov: split | - |\n| T-008 | h | - | **Not needed**: covered | - |\n| T-005 | e | - | todo; waits for D-100 | - |\n| T-006 | f | - | todo | - |\n| T-007 | g | dev-c | **stopped** at the round limit; open decision for the owner | - |\n| T-009 | i | - | reopened (was merged 21 Nov) | - |\n| T-010 | j | - | todo; waits for T-006 | - |\n' >.team/TASKS.md
 echo $(( $(date +%s) - 1860 )) >.team/observer/.idle/dev-c; rm -f .team/observer/.idle/dev-c.told.owner; reset_log; idle24
 check "035: the owner's notification counts only the open rows and names the ones that wait for the owner" grep -q 'notification show squad: dev-c has no task --body dev-c has had no task for 31 min; 5 open task(s) in TASKS.md; 2 wait for the owner: T-005 T-007' "$MOCK_LOG"
@@ -2056,7 +2057,7 @@ cp .team/tasks/CANDIDATE-1.md .team/tasks/CANDIDATE-8.md; printf 'true\n' >.team
 "$squad" candidate CANDIDATE-8 T-912 >"$tmp/cout" 2>&1 && crc=0 || crc=$?
 check "026: a candidate number that has only a receipt is refused too" sh -c "[ $crc != 0 ] && grep -q 'CANDIDATE-9' '$tmp/cout' && ! git -C '$I' rev-parse -q --verify candidate/CANDIDATE-8"
 rm -rf .team/receipts/CANDIDATE-8 .team/tasks/CANDIDATE-8.*
-# a step that fails on its first run only (the hive case: "Failed to fetch dynamically imported module")
+# a step that fails on its first run only (the case of a live team: "Failed to fetch dynamically imported module")
 cp .team/tasks/CANDIDATE-1.md .team/tasks/CANDIDATE-4.md
 printf 'echo one\ntest -f %s/flaky || { : >%s/flaky; echo first-run failure; exit 7; }\necho three\n' "$tmp" "$tmp" >.team/tasks/CANDIDATE-4.checks
 "$squad" candidate CANDIDATE-4 T-912 >/dev/null 2>&1 || true
@@ -2907,7 +2908,7 @@ printf 'seat lead claude lead -\nseat dev-a claude dev -\nseat dev-b claude dev 
 "$squad" up >/dev/null 2>&1 || true
 e33() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>.team/events.log; }   # <seat> <task> <EVENT...>
 d33() { MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=3 "$squad" dispatch "$@" 2>&1 || true; }   # its messages
-# one dev per task (hive, 22 Nov 2026: T-180 went to dev-c and 80 s later to dev-a)
+# one dev per task (the live team, 22 Nov 2026: T-180 went to dev-c and 80 s later to dev-a)
 e33 dev-a T-331 DISPATCH round=1; reset_log; rm -f "$tmp/state"
 check "033: a task that one dev holds is refused for another dev, and the message names the holder" sh -c "MOCK_DYNAMIC=1 '$squad' dispatch dev-b T-331 2>&1 | grep -q 'T-331 is with dev-a'"
 check "033: the refused dispatch exits with an error and types nothing" sh -c "! MOCK_DYNAMIC=1 '$squad' dispatch dev-b T-331 >/dev/null 2>&1 && ! grep -q 'agent prompt dev-b' '$MOCK_LOG'"
@@ -2959,7 +2960,7 @@ echo idle >"$tmp/state"
 k=0; until grep -q ' dev-a T-347 DISPATCH_FAILED' .team/events.log || [ $k -ge 100 ]; do sleep 0.1; k=$((k + 1)); done
 check "033: a queued delivery that squad refuses ends with DISPATCH_FAILED and holds nothing" sh -c "grep -q ' dev-a T-347 DISPATCH_FAILED queued dispatch refused' .team/events.log && ! grep -q ' dev-a T-347 DISPATCH round' .team/events.log"
 
-# a task sent back from a failed candidate needs the reviewer's APPROVE of its current commit (hive: T-182, batches 119 and 121)
+# a task sent back from a failed candidate needs the reviewer's APPROVE of its current commit (the live team: T-182, batches 119 and 121)
 I33="$tmp/p33-team/integration"; DA33="$tmp/p33-team/dev-a"
 t33() { # <task> <file text>: one more commit on the task's branch, DONE, and the lead's APPROVE of that commit
   git -C "$DA33" switch -q "task/$1" 2>/dev/null || git -C "$DA33" switch -q -c "task/$1" team/integration
@@ -3010,7 +3011,7 @@ t33 T-343 one; e33 lead T-343 SENT_BACK from=CANDIDATE-0; t33 T-343 fix
 check "033: with no reviewer seat a sent-back task goes into a candidate on the lead's APPROVE" c33 1 T-343
 cd "$tmp/p33"
 
-# the observer makes no timed pass when nothing happened since its last pass (hive: 43 passes in 14 h with no work event)
+# the observer makes no timed pass when nothing happened since its last pass (the live team: 43 passes in 14 h with no work event)
 O33=.team/observer; mkdir -p $O33
 obs33() { reset_log; MOCK_DYNAMIC=1 "$squad" watch --once --observe >/dev/null 2>&1 || true; grep -q 'agent prompt observer Observer pass' "$MOCK_LOG"; }
 printf '2026-11-21 09:00:00 dev-a T-351 DISPATCH round=1\n' >.team/events.log; rm -f $O33/.last-pass $O33/.last-marks $O33/.last-work $O33/.pass
@@ -3039,7 +3040,7 @@ check "039a: a failed candidate that names the task marks it sent back" sh -c "'
 e33 lead T-393 MERGE def5678
 check "039a: a merge clears the send-back and records the commit" sh -c "'$squad' state T-393 | grep -qx 'sent_back ' && '$squad' state T-393 | grep -qx 'merged def5678'"
 check "039a: squad state refuses a task id that is not one" refuses "$squad" state 'T-1;x'
-# 039b: the transition table; a synthetic log (hive's own log stays out of this public repo) with the real flows and one of each defect
+# 039b: the transition table; a synthetic log (the live team's own log stays out of this public repo) with the real flows and one of each defect
 fx39="$here/fixtures/ledger.log"
 check "039b: the replay reports exactly the planted defects, the unknown event and the history" sh -c "test \"\$('$squad' state --check '$fx39' | grep -v '^COUNT' | awk '{print \$1, \$3, \$4, \$5}' | tr '\n' ';')\" = 'HISTORY T-916 new dev:DONE;ILLEGAL T-912 merged dev:DISPATCH;ILLEGAL T-913 new dev:DONE;ILLEGAL T-914 built lead:MERGE;UNKNOWN T-915 open dev:DONE_SWITCH;ILLEGAL T-923 blocked lead:MERGE;ILLEGAL T-924 blocked tester:FAIL;ILLEGAL T-925 changes lead:MERGE;ILLEGAL T-926 merged dev:DONE;ILLEGAL T-927 merged tester:FAIL;'"
 cp .team/events.log "$tmp/ev39"; cp "$fx39" .team/events.log

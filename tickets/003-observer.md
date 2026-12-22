@@ -1,5 +1,5 @@
 # 003 · Observer seat and tab: stuck seats, timeline, suggestions
-Status: Done — awaiting the owner's review (approved 13 Nov 2026)
+Status: Done — merged (PR 10, 13 Nov 2026) (approved 13 Nov 2026)
 Size: M
 
 ## Goal

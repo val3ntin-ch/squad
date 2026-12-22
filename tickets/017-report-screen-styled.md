@@ -1,5 +1,5 @@
 # 017 · The report tab: what each seat does now, in colour, and what waits for the owner
-Status: Approved (the owner, 17 Nov 2026: "looks good the new preview")
+Status: Done — merged (PR 23, 17 Nov 2026). Approved (the owner, 17 Nov 2026: "looks good the new preview")
 Size: S (≤ 2 h)
 
 ## Goal
@@ -24,7 +24,7 @@ The owner, 17 Nov 2026: "should be more styled … to see easy what it's working
   16 Nov 2026), mouse or keyboard navigation.
 
 ## Done when
-- [ ] The owner looks at the preview tab "report (new)" in hive and says it is clear (the owner tests visual items).
+- [ ] The owner looks at the preview tab "report (new)" in the live team and says it is clear (the owner tests visual items).
 - [ ] With no colour support (`NO_COLOR=1` or not a terminal) the report prints the same lines with no escape codes.
 - [ ] Smoke: the NOW line of a seat shows its name, role, phase, ticket and title; a merged task shows MERGED
       for its dev; repeated observer passes fold into one line; OBSERVE events are hidden.
@@ -37,8 +37,8 @@ The owner, 17 Nov 2026: "should be more styled … to see easy what it's working
 
 ## Tests
 - Smoke: `squad report --live` with `perl alarm` for one frame; `NO_COLOR=1` output has no `\033`.
-- Preview: the tab "report (new)" in hive runs the new view on hive's real data (read only).
+- Preview: the tab "report (new)" in the live team runs the new view on the live team's real data (read only).
 
 ## Assumptions & open questions
 - Assumption: the colours are the sidebar's (Catppuccin Mocha), so a role has the same colour everywhere.
-- The preview runs from a scratch copy; nothing in hive changes. The tab closes after the owner's answer.
+- The preview runs from a scratch copy; nothing in the live team changes. The tab closes after the owner's answer.

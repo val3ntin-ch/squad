@@ -1,10 +1,10 @@
 # 025 · A verdict reaches the lead, and a wait for the owner is a known state
-Status: Done — awaiting PR review
+Status: Done — merged (PR 27, 22 Nov 2026)
 Size: M (≤ 1 day)
 
 ## Goal
 A report or a verdict for the lead is never lost in one unread line, and squad can tell a
-chosen wait for the owner from a lost one. In hive, verdicts waited 52.8 h in sum for the
+chosen wait for the owner from a lost one. In the live team, verdicts waited 52.8 h in sum for the
 lead (one for 15.4 h), and waits of 36 h and 64 h for the owner produced no notification
 (report "Software factory improvements for squad", ranks 2 and 6 of the decisions table).
 

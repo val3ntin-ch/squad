@@ -61,7 +61,7 @@ Usage:
   squad version                     the release that runs
   squad doctor                      check that everything needed is installed
   squad presets                     list the built-in team presets
-  squad permissions                 once per machine: Claude's usage status line
+  squad permissions                 once per machine: Claude's usage status line, Codex's rules for squad's commands
   squad herdr <args>                herdr, bound to this team's session (used by agents)
   squad watch [--observe]           live board: usage, tasks, seats and their trouble (team tab);
                                     --observe also starts the observer's passes (observer tab)
@@ -431,7 +431,8 @@ render() { # <template> <dest>
     "\$HEAVY_TIMEOUT" "$HEAVY_TIMEOUT"  "\$STALL_MINUTES" "$STALL_MINUTES"  "\$OWNER" "$OWNER_NAME"
     "herdr agent " "$sq herdr agent ")
   # every squad command an agent runs: the absolute path, so one permission rule covers it
-  for sub in "done" heavy dispatch queue merge consult notify decisions report wait-owner seen; do pairs+=("squad $sub " "$sq $sub "); done
+  for sub in "done" heavy dispatch queue merge consult notify decisions report wait-owner seen candidate plan timed; do pairs+=("squad $sub " "$sq $sub "); done
+  pairs+=("squad git push" "$sq git push" "squad nightly" "$sq nightly")
   for sub in switch add commit merge rebase restore stash; do pairs+=("git $sub " "$sq git $sub "); done
   (
     while [ "$k" -lt "${#pairs[@]}" ]; do
@@ -972,6 +973,33 @@ wt_changes() { # <worktree>: its staged, unstaged and untracked changes; a statu
 # dir a worktree points to), so switch/add/commit/merge fail inside it. This
 # command, allowed by one Codex rule, runs only those writes, only inside a
 # squad team; it pushes only the integration branch and never forces or deletes.
+git_forbids() { # <subcommand> <args...>: true when an option forces, deletes or renames, also joined (-Df) or cut (--forc)
+  local sub=$1 a c skip=0 vals="" bad=f; shift
+  case "$sub" in   # vals: the letters that take a value (the rest of the word, or the next word)
+    commit) vals=mFcCtuS ;; merge) vals=mFsXS ;; rebase) vals=sXxCS ;; stash) vals=m ;; restore) vals=sU ;;
+    switch) vals=c bad=fC ;; branch) vals=u bad=fdDmMC ;;
+  esac
+  for a in "$@"; do
+    [ "$skip" = 0 ] || { skip=0; continue; }
+    case "$a" in
+      --) return 1 ;;
+      --message) skip=1 ;;
+      --fo|--for|--forc|--force*) return 0 ;;
+      --d|--de*|--mo*) [ "$sub" != branch ] || return 0 ;;
+      --*) ;;
+      -?*) a=${a#-}
+        while [ -n "$a" ]; do
+          c=${a%"${a#?}"}; a=${a#?}
+          case "$bad" in *"$c"*) return 0 ;; esac
+          case "$vals" in *"$c"*)   # -S and commit's -u take a value only in the same word
+            [ -n "$a" ] || case "$sub$c" in *S|commitu) ;; *) skip=1 ;; esac
+            break ;;
+          esac
+        done ;;
+    esac
+  done
+  return 1
+}
 cmd_git() {
   find_repo
   [ -f "$TEAM_DIR/team.conf" ] || die "squad git only runs inside a repository with a squad team."
@@ -985,10 +1013,10 @@ cmd_git() {
       case "$TEAM_BASE" in main|master|production|prod) die "squad git push: the team's base is $TEAM_BASE; main and production stay the owner's." ;; esac
       [ "$(git symbolic-ref -q --short HEAD)" = "$TEAM_BASE" ] || die "squad git push: only $TEAM_BASE is pushed (run it in the integration worktree). main and production stay the owner's."
       exec git push --no-follow-tags origin "refs/heads/$TEAM_BASE:refs/heads/$TEAM_BASE" ;;
-    branch) case " $* " in *" -d "*|*" -D "*|*" --delete "*|*" -m "*|*" -M "*|*" --force "*) die "squad git branch: deleting, renaming or forcing branches is not allowed." ;; esac ;;
+    branch) ! git_forbids "$@" || die "squad git branch: deleting, renaming or forcing branches is not allowed." ;;
     *) die "squad git: '${1:-}' is not allowed. Allowed: switch add commit merge rebase restore stash branch push. Read-only git (status, diff, log, show) runs as plain git." ;;
   esac
-  case " $* " in *" --force "*|*" -f "*|*" --force-with-lease"*) die "squad git: forcing is not allowed." ;; esac
+  ! git_forbids "$@" || die "squad git: forcing is not allowed."
   exec git "$@"
 }
 
@@ -2127,8 +2155,6 @@ seat_resume_id() { # <index> -> the conversation to resume, or nothing
       done < <(ls -t "${files[@]}")
       ;;
     codex)
-      # the newest interactive Codex session started in this seat's folder; only
-      # when no other Codex seat shares that folder (it could be the other's)
       # the id squad recorded for this seat (from herdr, while it ran); its rollout file must still exist
       id=$(cat "$TEAM_DIR/seats/${S_NAME[$i]}.session" 2>/dev/null) || return 0
       [ -n "$id" ] || return 0
@@ -2156,8 +2182,11 @@ start_seat() { # <index> <pane>
   # …and the repository's git directory: a worktree's commits and merges write
   # there, outside the worktree, so without it every commit asks first.
   case "$kind" in claude|codex) agent_args+=(--add-dir "$TEAM_DIR" --add-dir "$GIT_COMMON") ;; esac
-  # the lead reviews each task where it was built: the devs' worktrees
-  case "${S_ROLE[$i]}:$kind" in lead:claude|observer:claude) agent_args+=(--add-dir "$WT_ROOT") ;; esac
+  # the lead reviews each task where it was built. Each worktree by name: the repository's trust covers it; for the folder
+  # above them Claude Code (2.1.326 and later) stops the seat with a trust dialog at every start.
+  case "${S_ROLE[$i]}:$kind" in lead:claude|observer:claude)
+    local j; for ((j = 0; j < $(seat_count); j++)); do case "${S_ROLE[$j]}" in dev|tester) agent_args+=(--add-dir "$(seat_cwd "$j")") ;; esac; done ;;
+  esac
   # the seat's identity, protocol and role as a system prompt
   if loads_role "$kind"; then
     local seat_file; seat_file=$(write_seat_file "$i")
@@ -2599,7 +2628,7 @@ done_checks() { # <index> <task>: a dev's DONE needs, for each done_check of tea
 # ==== dispatch: a task to a seat, the queue, the answer of a seat =====================================
 
 # ---- squad dispatch: clear a seat, give it a task, confirm it started ---------
-# squad dispatch <seat> <task> [--escalate] [text...]
+# squad dispatch <seat> <task> [--escalate] [--reassign] [--contract | text...]
 # The lead's one command for every hand-out. Replaces "send the clear, sleep,
 # send the task, read the pane": a seat that got "/clearTask …" never started.
 DISPATCH_WAIT=${SQUAD_DISPATCH_WAIT:-60}
@@ -3106,8 +3135,8 @@ cmd_done() {
 # ==== heavy: one heavy run at a time on this machine ==================================================
 
 # ---- squad heavy: one heavy run at a time on this machine --------------------
-# squad heavy <seat> [<task>] -- <command...>
-# First come, first served (a queue file per waiter, sorted by arrival); the lock
+# squad heavy <seat> [<task>] [--sample] [--limit <minutes>] [--batch <file>] -- <command...>
+# The tester first, then arrival order (a queue file per waiter); the lock
 # names its owner; a run over heavy_timeout minutes is stopped; a lock or queue
 # entry whose process is gone is cleared by the next caller.
 HEAVY_POLL=${SQUAD_HEAVY_POLL:-5}
@@ -3297,7 +3326,7 @@ cmd_heavy() {
   HV_VAL="$seat@$(basename "$REPO"):$$:$(date +%s):$budget"
   while :; do
     heavy_clear_stale
-    # a waiter whose queue entry is gone would wait forever (hive observer, pass 64): stop and say so
+    # a waiter whose queue entry is gone would wait forever (a live team's observer, pass 64): stop and say so
     [ -e "$HV_ME" ] || { HV_ME=""; die "your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again."; }
     if [ "$(heavy_next)" = "$(basename "$HV_ME")" ] && ln -s "$HV_VAL" "$HV_LOCK" 2>/dev/null; then break; fi
     [ "$waited" = 1 ] || { say "squad heavy: waiting ($(heavy_status | tr '\n' ' '))"; waited=1; log_event "$seat" "$task" HEAVY_WAIT "$(heavy_status | tr '\n' ' ')"; }
@@ -3623,7 +3652,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
     h=$(git -C "$I" rev-parse -q --verify "task/$t") || die "no branch task/$t."
     v=$(lead_verdict "$t")
     [ "${v%% *}" = APPROVE ] || die "$t is not approved by the lead (newest verdict: ${v%% *}${v:-none})."
-    # ticket 033: the fix of a task that failed in a candidate is reviewed before the next candidate (hive, 22 Nov 2026: a fix
+    # ticket 033: the fix of a task that failed in a candidate is reviewed before the next candidate (the live team, 22 Nov 2026: a fix
     # approved against the review of the old commit failed the next candidate too). A team with no reviewer seat: the lead's review.
     r=$(sent_back_from "$t")
     if [ -n "$r" ] && has_role reviewer && ! reviewer_approved "$t" "$h" "${r#* }"; then
@@ -3984,7 +4013,7 @@ intent_end() { # <id> <seat> <task>: in transact: another watch, or a new dispat
 # ---- trouble: dead, login, blocked and stalled seats ---------------------------
 # A seat that stops on a sign-in error, a prompt, or simply stops working with a
 # task open sends no message. The watch loop finds it, shows it in red, writes
-# one line to events.log and tells the lead once (hive: 72 min unseen).
+# one line to events.log and tells the lead once (the live team: 72 min unseen).
 seat_trouble() { # <agents json> <index> <open task or ""> [<the seat's screen text> <its state (seat_now)>] -> dead|login|blocked|stalled|""
   local json=$1 i=$2 task=$3 name state text since now f
   name=${S_NAME[$i]}
@@ -4051,7 +4080,7 @@ idle_dev_check() { # <index> <state> <open task> <its state (seat_now)>: a dev w
   # nothing happened: after IDLE_OWNER_MINUTES the owner is told once, when tasks are open (ticket 024), also when the
   # lead could not be told (it shows a dialog)
   if [ $((now - since)) -ge $((IDLE_OWNER_MINUTES * 60)) ] && [ ! -f "$a.owner" ]; then
-    # ticket 035: a row is open unless its status says merged, done, closed or not needed (hive writes "**merged** 21 Nov …");
+    # ticket 035: a row is open unless its status says merged, done, closed or not needed (the live team writes "**merged** 21 Nov …");
     # the open rows that wait for the owner are named, so the owner sees what unblocks the team
     local open waits nw
     read -r open waits < <(awk -F'|' -v o="$(printf '%s' "$OWNER_NAME" | tr '[:upper:]' '[:lower:]')" '/^\| *T-[0-9]/ { st = tolower($5); h = st; gsub(/[*_`]/, "", h); sub(/^ +/, "", h)
@@ -4611,7 +4640,7 @@ observe_tick() {
   # no pass while no task is open (ticket 026); the timer starts again at the first event that opens work
   marks=$(grep -cE ' (MERGE|STALLED|SEAT_STALLED|SEAT_DEAD|SEAT_LOGIN|SEAT_BLOCKED|BLOCKED|RESTART|FAIL)( |$)' "$TEAM_DIR/events.log" 2>/dev/null || true)
   # (the marks too: the merge that closed the last task is no "new event" for the next pass)
-  # ticket 033: a timed pass needs a work event since the last pass (hive: 43 passes in 14 h in which nothing happened).
+  # ticket 033: a timed pass needs a work event since the last pass (the live team: 43 passes in 14 h in which nothing happened).
   # The watch's own lines and the observer's are no work; a stall the watch finds is a mark above and brings a pass.
   local work; work=$(awk "$LEDGER_AWK"'D ~ / / && E !~ /^(OBSERVE|IDLE|STALLED|ILLEGAL_TRANSITION|SEAT_[A-Z_]+)$/ { n++ } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
   if ! team_has_work; then [ "$last" = 0 ] || { echo "$now" >"$dir/.last-pass"; echo "${marks:-0}" >"$dir/.last-marks"; echo "$work" >"$dir/.last-work"; }; return 0; fi

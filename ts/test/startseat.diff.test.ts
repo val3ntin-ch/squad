@@ -78,6 +78,10 @@ test('squad start-seat: squad-ts does what bash does', () => {
     assert.deepEqual(t.events, b.events, `${name}: events`);
     assert.deepEqual(t.files, b.files, `${name}: files`);
     started += (b.herdr.match(/agent start /g) ?? []).length;
+    if (name === 'the observer, with its watch') {
+      assert.match(t.herdr, /--add-dir \S*REPO-team\/dev-a /);
+      assert.doesNotMatch(t.herdr, /--add-dir \S*REPO-team /, 'Claude Code stops at a trust dialog for the folder above the worktrees');
+    }
   }
   assert.ok(started >= 4, `bash started ${started} agents`); // the test is not empty
 });

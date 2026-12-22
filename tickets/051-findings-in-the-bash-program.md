@@ -1,5 +1,5 @@
 # 051 · Findings of the review of 050a in code that it only moved
-Status: Decided (val3ntin-ch, 7 Dec 2026, "a and c")
+Status: Decided (val3ntin-ch, 7 Dec 2026, "a and c"). Not built yet in bash: rows 3 and 10 (their own ticket does not exist)
 Size: L if all in bash (split by module)
 
 ## Goal
@@ -13,7 +13,7 @@ Read: the code has the described order or condition. None was reproduced, and no
 
 | # | Where | What goes wrong | Reach |
 |---|---|---|---|
-| 1 | candidate `cmd_merge` | `read-tree` fails after the branch moved: no `MERGE` is written, and a second `squad merge` is refused | 050c builds it |
+| 1 | candidate `cmd_merge` | `read-tree` fails after the branch moved: no `MERGE` is written, and a second `squad merge` is refused | fixed in `squad-ts` (048c); bash keeps it |
 | 2 | candidate `--without` | a kept task that shares a commit with a task left out is refused | safe side: a refusal |
 | 3 | heavy `heavy_clear_stale` | the lock of a new owner can be removed while an owner over its time is stopped: two heavy runs | only an owner 5 min over its budget |
 | 4 | heavy lock budget | the snapshot's setup counts in the lock's age, not in its budget: a run can be stopped early | setup above 5 min |
@@ -37,6 +37,9 @@ Read: the code has the described order or condition. None was reproduced, and no
 | 22 | dispatch `dispatch_line` | found in the review of 050b: `REASSIGNED` is written and the `DISPATCH` after it fails to append: the task moved with nothing sent | a full disk between two lines |
 | 23 | base `mutex` | found in the review of the typescript branch: a cleaner killed while it holds `<lock>.break` leaves it, and every later `mutex` of that lock fails until the owner deletes it | a kill in a window of milliseconds; squad-ts frees a `.break` when the cleaner it names is gone (an unnamed one, as bash's, after a minute) |
 | 24 | start `seat_hooks` | found in the review of the typescript branch: the hooks' command puts the install path in single quotes without escaping a quote in it | an install path with `'`: the hook fails, or runs a command written into the path; squad-ts escapes it |
+| 25 | watch `cmd_nightly` | found in the audit of 22 Dec 2026: the mark of a failed nightly run is written before the lead is told | a kill between the two: the failure is never told; squad-ts tells first |
+| 26 | base `log_event` | found in the audit of 22 Dec 2026: a line that a full disk cut still counts as an event (squad-ts too) | disk full; the next append ends the cut line |
+| 27 | agents `agent_args`, templates, `squad git` | found in the audit of 22 Dec 2026: the trust dialog for the folder above the worktrees, role files with bare commands, joined options past the git guard | fixed in `src/` and `templates/` on the typescript branch; `main` still has them |
 
 ## Assumptions & open questions
 - Decided (val3ntin-ch, 7 Dec 2026, "a and c"): 1 is fixed in 048c (the merge with its intent). 3 and 10 are fixed in

@@ -1,11 +1,11 @@
 # 016 · herdr's own Agents sidebar shows the squad: role, ticket, phase, and who needs the owner
-Status: Done — awaiting PR review (approved by the owner on 17 Nov 2026)
+Status: Done — merged (PR 22, 17 Nov 2026) (approved by the owner on 17 Nov 2026)
 Size: M (≤ 1 day)
 
 ## Goal
 The owner sees at a glance, in herdr's own Agents sidebar, what each seat does (role, ticket, phase,
 task) and which seat needs them, with no drawn screen of squad's own. Every part is proven live on
-herdr 0.9.3 (report: reports/Herdr agent UI for squad.md); squad's alerts are checked, not fire and forget.
+herdr 0.9.3 (report: `reports/Herdr agent UI for squad.md`, local, not in the repository); squad's alerts are checked, not fire and forget.
 
 ## Scope
 - In:
@@ -18,7 +18,7 @@ herdr 0.9.3 (report: reports/Herdr agent UI for squad.md); squad's alerts are ch
     between squad's own marks (the owner chose this on 17 Nov 2026 instead of a paste-in snippet). It keeps
     the first backup (`config.toml.before-squad`), refuses a config with the owner's own `[ui]` table,
     checks the result with `herdr config check` and restores it when herdr refuses it.
-  - `squad herdr-line`: the tab bar's right side shows every running squad team ("hive: 1 need you ·
+  - `squad herdr-line`: the tab bar's right side shows every running squad team ("app: 1 need you ·
     3 working"); only squad's seats count; a team that is gone or stopped leaves the list.
   - `agent.view.set` over herdr's socket at `squad up` and on resume (only squad's seats, the ones that
     need the owner first); cleared at `squad down`. A small `python3` helper sends the socket call.
@@ -30,7 +30,7 @@ herdr 0.9.3 (report: reports/Herdr agent UI for squad.md); squad's alerts are ch
 ## Done when
 - [ ] In a throwaway herdr session with a second herdr client attached, the captured sidebar text shows,
       for each seat: its name, role, ticket and phase; a blocked seat reads "NEEDS YOU" and is listed first;
-      a non-squad agent is not listed. The owner sees this preview before anything goes to hive.
+      a non-squad agent is not listed. The owner sees this preview before anything goes to the live team.
 - [ ] After a dispatch, a DONE, a test result and a verdict, `herdr pane get` shows the new tokens for that
       seat (smoke tests with the herdr stand-in check every call).
 - [ ] `squad up` and a resume send the view and every seat's tokens again (a herdr restart loses them).
@@ -52,7 +52,7 @@ herdr 0.9.3 (report: reports/Herdr agent UI for squad.md); squad's alerts are ch
 ## Tests
 - Smoke: every `report-metadata` and `agent.view.set` call is in the stand-in's log with the right
   tokens; `v_notify` with `disabled` and `rate_limited` replies.
-- Live preview in a scratch session (the owner looks before hive gets it).
+- Live preview in a scratch session (the owner looks before the live team gets it).
 
 ## Assumptions & open questions
 - Done 1: the owner saw the live preview in a scratch herdr session on 17 Nov 2026 and said "looks great".
@@ -81,4 +81,4 @@ Independent verifier on 9421d20 (fresh agent, read-only): **READY**. The two tes
 | Done 2–6 | PASS | smoke 415/0, shellcheck clean, bash 3.2 |
 | Hard rules | PASS | no secrets, no personal data |
 
-Not proven on real herdr: new sidebar rows without a herdr restart (checked at hive roll-out).
+Not proven on real herdr: new sidebar rows without a herdr restart (checked at the roll-out to the live team).

@@ -1,12 +1,12 @@
 # 039 · The task state machine: one reader, one transition table (architecture step B)
-Status: 039a and 039b: Done — awaiting PR review; 039c waits (warn mode on a live team first). Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one"; rescoped
+Status: 039a and 039b: Done — merged (PR 33, 30 Nov 2026); 039c waits (warn mode on a live team first). Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one"; rescoped
 27 Nov 2026: "add best solution for our squad based on the findings ... begin")
 Size: L — split: 039a reader; 039b table, replay test, warn mode; 039c enforce
 
 ## Goal
 37 places in `bin/squad` parse `events.log` each on their own, with at least six meanings of
 "open"; several defects fixed on 23 Nov were readers that disagreed. The task lifecycle is a
-state machine that is written nowhere: hive's log (8,804 lines, 158 tasks, 27 Nov) shows 60
+state machine that is written nowhere: the live team's log (8,804 lines, 158 tasks, 27 Nov) shows 60
 different transitions between task events, agent-made event names (`DONE-FOR-SWITCH`, 3
 times) and transitions that may be defects (7 MERGE directly after DONE, 1 MERGE after FAIL,
 5 tasks that went back to work after MERGE). After this ticket one module owns the task
@@ -26,9 +26,9 @@ state. Every caller asks that module.
 
 ## Done when
 - [x] 039a: `squad state <task>` prints state, holder, round, verdicts by commit, batch and
-      merge; on hive's full log it gives the same answer as each old reader for every task
+      merge; on the live team's full log it gives the same answer as each old reader for every task
       (a differential test), or each difference is listed with its cause.
-- [x] 039b: `squad state --check` on hive's log classifies all 60 observed transitions as
+- [x] 039b: `squad state --check` on the live team's log classifies all 60 observed transitions as
       allowed or as a named defect; the run output is committed as the proof.
 - [x] 039b: no function outside the module parses event fields by position (a grep check in
       CI); in warn mode a disallowed event logs `ILLEGAL_TRANSITION` and blocks nothing.
@@ -39,15 +39,15 @@ state. Every caller asks that module.
 ## Plan
 - The table is plain data (`state event -> next-state [guard]`), read by one awk program;
   no library. The same table ports as-is to step C (TS with Effect or Go).
-- Reader and differential harness first; then the table from hive's 60 transitions; then
+- Reader and differential harness first; then the table from the live team's 60 transitions; then
   move readers in groups of 5 to 8, one commit each, each with the full suite.
-- Warn mode runs on hive for at least 3 days before 039c; the `ILLEGAL_TRANSITION` count is
+- Warn mode runs on the live team for at least 3 days before 039c; the `ILLEGAL_TRANSITION` count is
   the evidence for enforce.
 
 ## Tests
-The differential test and the replay of hive's log, run locally; in the repo and in CI a
-synthetic log that covers every transition type seen on hive (val3ntin-ch, 28 Nov 2026: the
-repo is public, hive's log stays out of it; the PR gives the local run's counts only);
+The differential test and the replay of the live team's log, run locally; in the repo and in CI a
+synthetic log that covers every transition type seen on the live team (val3ntin-ch, 28 Nov 2026: the
+repo is public, the live team's log stays out of it; the PR gives the local run's counts only);
 one smoke test per guard and per refusal; the existing suite after each group.
 
 ## Assumptions & open questions

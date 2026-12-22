@@ -1,5 +1,5 @@
 # 009 · The owner tests the visual items and gives feedback
-Status: Approved (the owner, 13 Nov 2026)
+Status: Done — merged (PR 11, 13 Nov 2026). Approved (the owner, 13 Nov 2026)
 Size: S
 
 ## Goal

@@ -6,7 +6,7 @@ import { readLines, transactSync } from './ledger.ts';
 import { mutex } from './mutex.ts';
 import { leadLine } from './queue.ts';
 import { SEAT_NOW, type Team } from './seat.ts';
-import { utf8Locale } from './bytes.ts';
+import { clip, utf8Locale } from './bytes.ts';
 import { squadHome } from './render.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -36,9 +36,9 @@ export const feedback = (t: Team, args: readonly string[]) => Effect.gen(functio
     appendFileSync(B(f), B(`\n## F-${n} ${DOT} ${stamp()}\n\n${text}\n\n- Status: open\n`));
   } finally { rmSync(B(lock), { force: true }); }
   const first = text.split('\n')[0]!;
-  log(t, 'owner', 'FEEDBACK', `F-${n} ${first.slice(0, 80)}`);
+  log(t, 'owner', 'FEEDBACK', `F-${n} ${clip(first, 80)}`);
   const owner = t.conf.settings.get('owner_name') ?? 'the owner';
-  if (leadLine(t, `[squad] Feedback F-${n} from ${owner} in ${t.teamDir}/FEEDBACK.md: ${first.slice(0, 120)}. Turn it into a brief or a decision, then mark F-${n} done with its id. (Notification: first finish what you were doing.)`)) {
+  if (leadLine(t, `[squad] Feedback F-${n} from ${owner} in ${t.teamDir}/FEEDBACK.md: ${clip(first, 120)}. Turn it into a brief or a decision, then mark F-${n} done with its id. (Notification: first finish what you were doing.)`)) {
     return `F-${n} saved and sent to ${t.conf.lead}.\n`;
   }
   return `F-${n} saved in .team/FEEDBACK.md and held: ${t.conf.lead} shows a dialog or its usage limit, or cannot be reached now (${SEAT_NOW}). squad watch sends it when ${t.conf.lead} is free.\n`;

@@ -2,8 +2,8 @@
 # ==== heavy: one heavy run at a time on this machine ==================================================
 
 # ---- squad heavy: one heavy run at a time on this machine --------------------
-# squad heavy <seat> [<task>] -- <command...>
-# First come, first served (a queue file per waiter, sorted by arrival); the lock
+# squad heavy <seat> [<task>] [--sample] [--limit <minutes>] [--batch <file>] -- <command...>
+# The tester first, then arrival order (a queue file per waiter); the lock
 # names its owner; a run over heavy_timeout minutes is stopped; a lock or queue
 # entry whose process is gone is cleared by the next caller.
 HEAVY_POLL=${SQUAD_HEAVY_POLL:-5}
@@ -193,7 +193,7 @@ cmd_heavy() {
   HV_VAL="$seat@$(basename "$REPO"):$$:$(date +%s):$budget"
   while :; do
     heavy_clear_stale
-    # a waiter whose queue entry is gone would wait forever (hive observer, pass 64): stop and say so
+    # a waiter whose queue entry is gone would wait forever (a live team's observer, pass 64): stop and say so
     [ -e "$HV_ME" ] || { HV_ME=""; die "your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again."; }
     if [ "$(heavy_next)" = "$(basename "$HV_ME")" ] && ln -s "$HV_VAL" "$HV_LOCK" 2>/dev/null; then break; fi
     [ "$waited" = 1 ] || { say "squad heavy: waiting ($(heavy_status | tr '\n' ' '))"; waited=1; log_event "$seat" "$task" HEAVY_WAIT "$(heavy_status | tr '\n' ' ')"; }

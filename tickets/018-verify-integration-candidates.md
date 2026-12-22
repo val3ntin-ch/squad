@@ -1,6 +1,6 @@
 # 018 · Check integration candidates before merge
 
-Status: Done — awaiting PR review (approved by the owner on 18 Nov 2026: the gate runs locally in squad; running tasks are tested again before their next merge)
+Status: Done — merged (PR 25, 18 Nov 2026) (approved by the owner on 18 Nov 2026: the gate runs locally in squad; running tasks are tested again before their next merge)
 Size: M (≤ 1 day)
 
 ## Goal
@@ -44,8 +44,8 @@ Squad integrates the exact candidate that passed its required checks. The lead a
 - **Open decision for val3ntin-ch** Option A adds the local candidate gate in this ticket. Option B moves the evidence and promotion gate into hosted CI first. Recommend A for the current setup. A later ticket can add independent release enforcement.
 - **Open decision for val3ntin-ch** For work already in progress, either retest before its next integration or keep the old path temporarily. Recommend retest so every new integration has evidence.
 - A local receipt prevents workflow mistakes. Independent authority for release approval belongs in the delivery pilot.
-- Audit findings: the owner's local file `docs/research/2026-11-17-squad-factory-audit.md` (not in the repository).
-- Verification of the audit (17 Nov 2026): the local file `docs/research/2026-11-17-squad-factory-audit-verification.md` (not in the repository).
+- Audit findings: the owner's local file `reports/2026-11-17-squad-factory-audit.md` (not in the repository).
+- Verification of the audit (17 Nov 2026): the local file `reports/2026-11-17-squad-factory-audit-verification.md` (not in the repository).
   It added the receipt authority, the untested rows, the brief location and the dirty checkout to "Done when".
 - The three audit cases to reproduce first (each failed at revision 9402fcc):
   1. `squad merge T-x` on a task branch with no tester PASS, no reviewer APPROVE and no candidate result advances

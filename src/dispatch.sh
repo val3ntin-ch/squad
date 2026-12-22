@@ -2,7 +2,7 @@
 # ==== dispatch: a task to a seat, the queue, the answer of a seat =====================================
 
 # ---- squad dispatch: clear a seat, give it a task, confirm it started ---------
-# squad dispatch <seat> <task> [--escalate] [text...]
+# squad dispatch <seat> <task> [--escalate] [--reassign] [--contract | text...]
 # The lead's one command for every hand-out. Replaces "send the clear, sleep,
 # send the task, read the pane": a seat that got "/clearTask …" never started.
 DISPATCH_WAIT=${SQUAD_DISPATCH_WAIT:-60}

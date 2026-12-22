@@ -31,6 +31,6 @@ export function renderTeamFiles(t: Team, self: readonly string[]): string {
   mkdirSync(B(`${t.teamDir}/roles`), { recursive: true }); mkdirSync(B(`${t.teamDir}/tasks`), { recursive: true });
   let err = render(t, self, `${tpl}/PROTOCOL.md`, `${t.teamDir}/PROTOCOL.md`);
   err ||= render(t, self, `${tpl}/TASK.md`, `${t.teamDir}/tasks/_TEMPLATE.md`);
-  for (const f of (readdirSync(B(`${tpl}/roles`)) as unknown as Buffer[]).map((b) => b.toString('latin1')).filter((n) => n.endsWith('.md') && !n.startsWith('.')).sort()) err ||= render(t, self, `${tpl}/roles/${f}`, `${t.teamDir}/roles/${f}`);
+  for (const f of readdirSync(B(`${tpl}/roles`), { encoding: 'buffer' }).map((b) => b.toString('latin1')).filter((n) => n.endsWith('.md') && !n.startsWith('.')).sort()) err ||= render(t, self, `${tpl}/roles/${f}`, `${t.teamDir}/roles/${f}`);
   return err;
 }

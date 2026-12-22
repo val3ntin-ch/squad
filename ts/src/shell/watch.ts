@@ -25,7 +25,7 @@ export function intentsTick(t: Team): void {
 }
 
 export const alive = (pid: string): boolean => { try { process.kill(Number(pid), 0); return /^[0-9]+$/.test(pid); } catch { return false; } }; // bash: kill -0
-const names = (d: string): string[] => { try { return (readdirSync(bytes(d)) as unknown as Buffer[]).map((b) => b.toString('latin1')).sort((a, b) => Buffer.compare(bytes(a), bytes(b))); } catch { return []; } };
+const names = (d: string): string[] => { try { return readdirSync(bytes(d), { encoding: 'buffer' }).map((b) => b.toString('latin1')).sort((a, b) => Buffer.compare(bytes(a), bytes(b))); } catch { return []; } };
 
 // lead_lines_tick: the kept lines, oldest first; the first that is not sent ends the tick. Two watches can run at once:
 // each line is claimed (renamed with this pid) before it is sent, so it goes out once. A line that is not sent, or whose

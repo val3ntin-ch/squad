@@ -1,10 +1,10 @@
 # 037 · `squad metrics`: before/after proof for every squad release
-Status: Done — awaiting PR review. Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
+Status: Done — merged (PR 38, 30 Nov 2026). Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
 Size: M (≤ 1 day)
 
 ## Goal
 The owner wants real proof that each squad change improves the factory (23 Nov 2026). The
-study of 23 Nov showed that an earlier claimed gain came from hive's own gate, not from
+study of 23 Nov showed that an earlier claimed gain came from the live team's own gate, not from
 squad. This ticket turns that study's scripts into a squad command, so every later ticket
 shows its numbers before and after, with sample sizes and confounders.
 
@@ -20,7 +20,7 @@ shows its numbers before and after, with sample sizes and confounders.
       active hour, changed lines merged per active hour, dispatch-to-merge median and p90,
       review rounds per merged task, share sent back, failed batches, batch PASS median,
       tester FAILs per task, alarms per 10 tasks, tokens per merged task; each with n.
-- [x] On hive's log it reproduces the study's main table of 23 Nov (P2 to P7) within
+- [x] On the live team's log it reproduces the study's main table of 23 Nov (P2 to P7) within
       rounding.
 - [x] A comparison between two periods prints the p-value of each median difference and
       says "too few" when n < 5.
@@ -34,7 +34,7 @@ shows its numbers before and after, with sample sizes and confounders.
 - Fixture event logs in `test/fixtures/` with known answers.
 
 ## Tests
-Fixture logs with hand-counted results; the hive reproduction (item 2) run once by hand.
+Fixture logs with hand-counted results; the reproduction on the live team's log (item 2) run once by hand.
 
 ## Assumptions & open questions
 - Python 3 becomes a runtime dependency of `squad metrics` only (not of the team's work).

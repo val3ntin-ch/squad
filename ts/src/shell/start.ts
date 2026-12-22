@@ -164,7 +164,7 @@ export function startSeat(t: Team, p: Paths, s: Seat, pane: string, self: readon
     writeFileSync(B(settings), B(`${bytes(jqPretty(seatSettings(selfCmd(self), selfPath(self), s, t.teamDir)))}\n`));
     writeLocalHooks(t, p, seatCwd(s, p.wtRoot), self);
   }
-  let a = agentArgs({ s, teamDir: t.teamDir, gitCommon: p.gitCommon, wtRoot: p.wtRoot, seatFile, mcp, settings });
+  let a = agentArgs({ s, teamDir: t.teamDir, gitCommon: p.gitCommon, worktrees: t.conf.seats.filter((x) => x.role === 'dev' || x.role === 'tester').map((x) => seatCwd(x, p.wtRoot)), seatFile, mcp, settings });
   const fresh = process.env.SQUAD_FRESH === '1' || (process.env.SQUAD_FRESH_SEATS ?? '').includes(` ${s.name} `);
   const id = fresh ? '' : seatResumeId(t, s);
   if (id !== '') { // .resumed before the start: an agent whose start timed out and that a later run adopts had its conversation
