@@ -557,7 +557,8 @@ start_seat() { # <index> <pane>
   rm -f "$TEAM_DIR/seats/$name.limit"   # a new start: an old report of a usage limit holds nothing
   herdr pane rename "$pane" "$name" >/dev/null 2>&1 || true
   # The agent inherits its identity from the shell environment of its pane.
-  START_ERR=$(herdr pane run "$pane" "export TEAM_ROLE='$name' TEAM_DIR='$TEAM_DIR' TEAM_BASE='$TEAM_BASE'; clear" 2>&1) || {
+  local a="'" q="'\\''"   # a quote in the path ends no word of the pane's shell
+  START_ERR=$(herdr pane run "$pane" "export TEAM_ROLE='$name' TEAM_DIR='${TEAM_DIR//$a/$q}' TEAM_BASE='${TEAM_BASE//$a/$q}'; clear" 2>&1) || {
     if herdr_stopped; then return 0; fi
     printf '%s\n' "$START_ERR" >&2; START_FAILED=1; return 1
   }
@@ -619,7 +620,8 @@ start_seat() { # <index> <pane>
     fi
     # a fresh start is a blank page: no session from before it is resumed, also when the agent fails before its hook
     # records the new one (the owner can still write a session into .session to resume it)
-    [ "$kind" != claude ] || { mkdir -p "$TEAM_DIR/seats"; rm -f "$TEAM_DIR/seats/$name.session"; resume_floor "$name" "$(( $(cat "$TEAM_DIR/seats/$name.sessions" 2>/dev/null | wc -l) + 1 ))"; }
+    case "$kind" in claude|codex) rm -f "$TEAM_DIR/seats/$name.session" ;; esac
+    [ "$kind" != claude ] || { mkdir -p "$TEAM_DIR/seats"; resume_floor "$name" "$(( $(cat "$TEAM_DIR/seats/$name.sessions" 2>/dev/null | wc -l) + 1 ))"; }
   fi
   [ "${#agent_args[@]}" -gt 0 ] && start_args+=(-- "${agent_args[@]}")
   if [ -n "$resume_id" ] && ! start_agent "${start_args[@]}"; then
@@ -705,6 +707,7 @@ cmd_up() {
         || die "git could not create the integration worktree (see the error above)."
     fi
     setup_worktree "$WT_ROOT/integration"
+  elif [ -e "$TEAM_DIR/.setup/integration" ]; then setup_worktree "$WT_ROOT/integration"   # it failed or was stopped
   fi
   for ((i = 0; i < n; i++)); do
     case "${S_ROLE[$i]}" in dev|tester) ;; *) continue ;; esac
@@ -712,6 +715,7 @@ cmd_up() {
       git -C "$REPO" worktree add --detach "$WT_ROOT/${S_NAME[$i]}" "$TEAM_BASE" >/dev/null \
         || die "git could not create the worktree for ${S_NAME[$i]} (see the error above)."
       setup_worktree "$WT_ROOT/${S_NAME[$i]}"
+    elif [ -e "$TEAM_DIR/.setup/${S_NAME[$i]}" ]; then setup_worktree "$WT_ROOT/${S_NAME[$i]}"
     fi
   done
 
@@ -762,6 +766,10 @@ cmd_up() {
     done
     if [ -z "$(jq -r '.result.panes[] | select(.label == "report") | .pane_id' <<<"$panes_json" | head -1)" ]; then
       report_tab "$ws"; say "  added the report tab"
+    fi
+    if [ -z "$(jq -r '.result.panes[] | select(.label == "watch") | .pane_id' <<<"$panes_json" | head -1)" ]; then
+      pane=$(split "$p_lead" down "$WT_ROOT/integration" 0.850)   # no watch: no alerts, no kept lines sent, no repair
+      herdr pane rename "$pane" watch >/dev/null; herdr pane run "$pane" "$SQUAD_HOME/bin/squad watch" >/dev/null; say "  added the watch strip"
     fi
     revive_helpers "$panes_json"
   fi

@@ -153,7 +153,7 @@ setup pnpm install --frozen-lockfile
 - **plan required** refuses a task's first dispatch until you approved a plan (`squad plan "<goal>"`, then `squad plan --approve`), also when there is no `PLAN.md`. New teams have it. `plan optional`: a team with no `PLAN.md` works without one; `squad update-conf` writes it into an existing team, so nothing stops there.
 - **verify_hook off** writes `.agents-verify-off` into every team worktree, so a global Stop hook that runs the whole repository's verify at every turn end skips them. The tester's runs are the gate.
 - **session** is the herdr session name (default: the repository's name).
-- **setup** runs once in every new worktree, so each agent can build and test.
+- **setup** runs once in every new worktree, so each agent can build and test. When it fails, the next `squad up` runs it again there.
 
 Built-in presets:
 

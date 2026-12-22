@@ -135,8 +135,8 @@ task_state() { # <task> [<seat> <line of events.log> <1: a contract>] -> one "ke
   # lead / reviewer: the newest verdict of the lead / of each reviewer seat, with the commit it covers
   # sent_back: the newest failed candidate that names the task, while no MERGE came after it, and its line
   # open: dispatches with no merge or withdrawal after them; last: the newest event of the task
-  # for a dispatch to <seat>: sending: an open intent that excludes it (its own seat, or dev and dev). After <line>: gone: the lead
-  # withdrew the task or moved it from the seat, or a dev reported it DONE (a contract: the test comes next, 047a); sent: the seat got it
+  # for a dispatch to <seat>: sending: an open intent that excludes it (its own seat, or dev and dev). After <line>: gone: the task
+  # was merged, the lead withdrew it or moved it from the seat, or a dev reported it DONE (a contract: the test comes next, 047a); sent: the seat got it
   local i n revs=""; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
   TASK_TABLE=$TASK_TABLE awk -v t="$1" -v devs=" $(dev_seats) " -v revs="$revs " -v l="$LEAD" -v roles="$(task_roles)" -v me="${2:-}" -v n0="${3:-0}" -v con="${4:-0}" "$LEDGER_AWK$LEDGER_INTENTS$LEDGER_FOLD"'
     E == "CANDIDATE_FAIL" && arg("task") == t { sb = K; sbn = NR }
@@ -146,6 +146,7 @@ task_state() { # <task> [<seat> <line of events.log> <1: a contract>] -> one "ke
     K != t { next }
     NR > n0 && D ~ / / {
       if (S == l && E == "WITHDRAWN") gone = "withdrawn"; else if (S == l && E == "REASSIGNED" && $A == me) gone = "moved to " $(A + 2)
+      else if (S == l && E == "MERGE") gone = "merged"
       else if (con == 1 && E == "DONE" && index(devs, " " S " ")) gone = "its dev reported DONE"
       if (S == me && E ~ /^DISPATCH(_FAILED|_NOT_STARTED)?$/) { if (E == "DISPATCH") sc = (arg("contract") == 1); if (sc == con) sent = (E == "DISPATCH") } }
     E != "ILLEGAL_TRANSITION" { last = E; lastd = D }
