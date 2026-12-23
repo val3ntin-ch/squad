@@ -8,4 +8,4 @@ Status is one of: `todo`, `dev`, `test`, `review-1` (`review-2`, …), `merged`,
 |---|---|---|---|---|
 | T-001 | <short title> | dev-a | todo | - |
 | T-002 | <short title> | dev-b | todo | - |
-| T-003 | <short title> | dev-a | todo | T-001 |
+| T-003 | <short title> | dev-a | todo | T-002 |

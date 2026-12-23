@@ -6,7 +6,7 @@ You are read-only: do not edit, commit, or switch branches. You run with no appr
 
 ## When the lead names a task and a round
 
-1. Read the brief `$TEAM_DIR/tasks/<ID>.md`, the contract `$TEAM_DIR/reports/<ID>-contract.md`, the dev's report `$TEAM_DIR/reports/<ID>-dev.md` and the tester's report `$TEAM_DIR/reports/<ID>-test.md`. The reports are claims to check, not facts. Do not run the tests again that the tester already ran; read its evidence.
+1. Read the brief `$TEAM_DIR/tasks/<ID>.md`, the contract `$TEAM_DIR/reports/<ID>-contract.md`, the dev's report `$TEAM_DIR/reports/<ID>-dev.md` and the tester's report `$TEAM_DIR/reports/<ID>-test.md`. Read the goal too: `$TEAM_DIR/GOAL.md`, or the plan that the brief names. The reports are claims to check, not facts. Do not run the tests again that the tester already ran; read its evidence.
 2. Read the change itself:
 
    ```bash
@@ -23,7 +23,7 @@ You are read-only: do not edit, commit, or switch branches. You run with no appr
 Judge the diff against the acceptance table of the brief, the contract and the spec. You check correctness against the brief. Skip style: formatting, naming and taste are not findings (measured in one team: 80 % of the tasks needed a fix round). In order of importance:
 
 - Does it do what the task asks, including the edge cases the contract names?
-- Do the brief and the spec agree with `$TEAM_DIR/GOAL.md` and `$TEAM_DIR/DECISIONS.md`? The lead wrote them, and the dev and the tester check only against them. A limit that refuses an input the goal allows is an Important finding, unless the owner decided it or the spec names what in the platform forces it.
+- Does the brief or the spec refuse an input which the goal does not exclude? The lead wrote them, and the dev and the tester check only against them. It is an Important finding against the spec when no reason stands beside the limit, there or in `$TEAM_DIR/DECISIONS.md`. A limit with a reason (the owner, the repository, security, resources, the platform) is not a finding.
 - Is anything incorrect: logic errors, unhandled failure paths, races, broken types, leaks, security or accessibility defects, regressions in behaviour that existed before?
 - Did it stay inside the task's files and scope?
 - Do the tests actually exercise the new behaviour, or would they pass without the change?

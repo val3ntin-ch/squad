@@ -3,23 +3,28 @@ Status: In progress
 Size: S
 
 ## Goal
-The lead writes the spec from `GOAL.md`; the dev, the tester and the reviewer check against the spec only. A wrong limit in the spec passed
+The lead writes the spec from `GOAL.md`; the dev, the tester and the reviewer check against the brief, the contract and
+the spec, which all come from the lead's reading. A wrong limit in the spec passed
 every gate.
 
 ## Measured (23 and 24 Dec 2026, the trial of ticket 056)
-The goal said nothing about the decimals of a weight. In three of four runs the lead's spec added a limit ("1 to 6 decimals"; a scaled sum
+The goal said nothing about the decimals of a weight. In three of the four runs in the first four rows of
+ticket 056's table, the lead's spec added a limit ("1 to 6 decimals"; a scaled sum
 inside the safe integers), and the finished program refused a valid file with the weight 0.3333333333333333. The contract, the tester, the GPT
-reviewer and the lead had passed it. Six runs of one agent with no spec accepted the file.
+reviewer and the lead had passed it. Three runs of one agent with no spec accepted the file, also after
+a GPT review and a fix round.
 
-With the new rules the spec said "any number of decimals", the review recorded that spec and goal agree, and the program accepted the file.
-One run.
+The first text of the rules allowed only a limit that the platform or the owner forces. The review of this change found that a lead would then
+leave out a size limit for an upload; the rules now also accept the repository, security and resources. With the first text the spec said "any number of decimals", the review recorded that spec and goal agree, and the program accepted the file. A
+limit without a reason remained: a running sum outside the safe integers is refused, also when the total fits. One run.
 
 ## Scope
-- In: one rule in `templates/roles/lead.md`, one in `templates/roles/reviewer.md`, one check in `test/smoke.sh`.
+- In: the rule for limits in `templates/roles/lead.md` and `reviewer.md`; what the lead does with a finding against the spec; the goal in the
+  lead's last comparison, which also covers a team with no reviewer; one check in `test/smoke.sh`.
 - Out: a contract from a second model; held-out checks.
 
 ## Done when
 - [x] The role files hold both rules; a check fails on `main`.
-- [x] A trial with the new text: no limit in the spec that the goal does not state, and the file with that weight is accepted.
+- [x] A trial: the spec sets no limit on the decimals of a weight, and the file with that weight is accepted.
 - [ ] shellcheck is clean and CI is green.
 - [ ] A fresh verifier says READY on the final commit.
