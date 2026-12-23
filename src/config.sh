@@ -32,6 +32,7 @@ NOTIFY_OS=on                 # team.conf "notify_os off": only herdr's notificat
 SEAT_RESTART=off             # team.conf "seat_restart on": squad watch starts a seat again that is gone or runs without its squad options; off: it only tells the owner
 DONE_CHECKS=""               # team.conf "done_check <command>", one a line: a dev's DONE needs a passed, whole 'squad heavy' run of that command on the task's commit (ticket 030)
 SEAT_MCP=""                  # team.conf "seat_mcp none [<seat>...]": "*" (every Claude seat) or " <seat> <seat> " starts with no MCP server; empty (inherit): the user's configuration
+LEAD_CLEAR_TOKENS=200000     # team.conf "lead_clear_tokens <n>": after a merge, a lead whose conversation is larger is cleared (0: never)
 NIGHTLY_WORKFLOW=""          # team.conf "nightly_workflow <file name>": the GitHub workflow that runs the full suite at night (empty: squad nightly is off)
 CONSULT_CMD="codex --search exec -m gpt-6.1-sol -c model_reasoning_effort=medium"
 SESSION_NAME=""         # herdr session of this team (default: the repository's name)
@@ -56,6 +57,9 @@ load_conf() {
               [[ "$rest" =~ ^[0-9]{1,3}$ ]] || die "team.conf line $line_no: '$kw' needs a number of minutes (0 to 999; 0 turns it off)."
               rest=$((10#$rest))   # decimal: a leading 0 must not make it octal
               if [ "$kw" = heavy_silent_minutes ]; then HEAVY_SILENT_MINUTES=$rest; else IDLE_MINUTES=$rest; fi ;;
+      lead_clear_tokens)
+              [[ "$rest" =~ ^[0-9]{1,7}$ ]] || die "team.conf line $line_no: '$kw' needs a number of tokens (0 to 9999999; 0 turns it off)."
+              LEAD_CLEAR_TOKENS=$((10#$rest)) ;;
       heavy_timeout|heavy_timeout_dev|stall_minutes|observe_minutes)
               [[ "$rest" =~ ^[1-9][0-9]{0,2}$ ]] || die "team.conf line $line_no: '$kw' needs a number of minutes (1 to 999)."
               rest=$((10#$rest))

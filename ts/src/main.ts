@@ -1,6 +1,7 @@
 // squad-ts: the commands of bin/squad as a typed program. The core decides; this shell reads files, runs git, prints.
 // Every string here is bytes held as latin1, as bash and awk see them: arguments, git's output and the files come in
 // unchanged, and go out unchanged (a log line that is not UTF-8 prints as it is in the log).
+import { leadClearTick } from './shell/lead-clear.ts';
 import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync, accessSync, constants, existsSync, writeFileSync } from 'node:fs';
@@ -310,6 +311,7 @@ const program = (argv: readonly string[]) => {
   if (cmd === '_tick' && rest[0] === 'owner-wait') return Effect.gen(function* () { const { t } = yield* team; ownerWaitTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'nightly') return Effect.gen(function* () { const { t } = yield* team; nightlyTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'observe') return Effect.gen(function* () { const { t } = yield* team; observeTick(t); return ''; });
+  if (cmd === '_tick' && rest[0] === 'lead-clear') return Effect.gen(function* () { const { repo, t } = yield* team; leadClearTick(t, repo); return ''; });
   if (cmd === '_tick' && rest[0] === 'lead-lines') return Effect.gen(function* () { const { t } = yield* team; leadLinesTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'lost-requests') return Effect.gen(function* () { const { t } = yield* team; lostRequestsTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'ui-sync') return Effect.gen(function* () { const { t } = yield* team; uiSyncTick(t); return ''; });

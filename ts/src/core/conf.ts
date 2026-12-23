@@ -49,6 +49,9 @@ export function parseConf(text: string): ConfResult {
       case 'heavy_silent_minutes': case 'idle_minutes':
         if (!/^[0-9]{1,3}$/.test(rest)) return fail(`${at}'${kw}' needs a number of minutes (0 to 999; 0 turns it off).`);
         break;
+      case 'lead_clear_tokens':
+        if (!/^[0-9]{1,7}$/.test(rest)) return fail(`${at}'${kw}' needs a number of tokens (0 to 9999999; 0 turns it off).`);
+        break;
       case 'heavy_timeout': case 'heavy_timeout_dev': case 'stall_minutes': case 'observe_minutes':
         if (!MINUTES.test(rest)) return fail(`${at}'${kw}' needs a number of minutes (1 to 999).`);
         break;
