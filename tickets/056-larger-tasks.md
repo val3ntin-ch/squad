@@ -9,7 +9,15 @@ candidate and new conversations, whatever its size. A goal of six small parts be
 ## Measured (23 and 24 Dec 2026, a throwaway team: lead, one dev, tester, GPT reviewer, observer)
 The goal: a Node library of six parts, about 1,100 lines with tests. Prices are the list prices of the models.
 
-RESULTS
+| Run | Tasks | Fix rounds | Tokens | Cost | Time |
+|---|---|---|---|---|---|
+| `main` | 4 | 0 | 11.0 M | $7.44 | 32 min |
+| `main`, the goal asks for one task | 1 | 0 | 3.2 M | $3.20 | 21 min |
+| the same again | 1 | 1 | 6.0 M | $4.39 | 21 min |
+| this ticket's rule, the goal as it was | 1 | 0 | 4.5 M | $4.03 | 32 min |
+| with ticket 057's rules too | 1 | 1 | 7.0 M | $5.27 | 29 min |
+
+All five results pass the same 52 hidden checks of the goal. One run for each row: read the numbers as a direction, not as an average.
 
 ## Scope
 - In: the size rule in `templates/roles/lead.md`; one check in `test/smoke.sh`.
@@ -17,8 +25,8 @@ RESULTS
   `squad up`).
 
 ## Done when
-- [ ] The role file says when to split, with a bound for the size; a check fails on `main`.
-- [ ] A trial of the new text with the goal as it was, no hint about tasks: fewer tasks and a lower cost than on `main`; the result passes the
+- [x] The role file says when to split, with a bound for the size; a check fails on `main`.
+- [x] A trial of the new text with the goal as it was, no hint about tasks: fewer tasks and a lower cost than on `main`; the result passes the
   same hidden checks.
 - [ ] shellcheck is clean and CI is green.
 - [ ] A fresh verifier says READY on the final commit.
