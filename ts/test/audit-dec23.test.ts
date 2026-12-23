@@ -188,6 +188,17 @@ for (const who of BOTH) {
 const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFileSync(join(ROOT, 'test/smoke.sh'), 'utf8'))![1]!;
 const realHome = (d: string): string => spawnSync('pwd', ['-P'], { cwd: d, encoding: 'latin1' }).stdout.trim();
 
+test('bash: the hooks of a seat name squad also when its install path has a quote', () => {
+  const repo = teamRepo(CONF, '');
+  try {
+    const home = "/x/it's a/squad";
+    const r = spawnSync('bash', [driver('find_repo; load_conf; SQUAD_HOME=$ODD; f=$(write_seat_settings 1); cat "$f"\n')], { cwd: repo, encoding: 'latin1', env: { ...process.env, LC_ALL: 'C', ODD: home } });
+    const commands = [...r.stdout.matchAll(/"command": ("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1]!) as string).filter((c) => c !== 'command');
+    assert.ok(commands.length >= 2, `${r.stdout}${r.stderr}`);
+    for (const c of commands) assert.equal(spawnSync('sh', ['-c', `set -- ${c}\nprintf %s "$1"`], { encoding: 'latin1' }).stdout, `${home}/bin/squad`, c);
+  } finally { rmSync(repo, { recursive: true, force: true }); }
+});
+
 test('bash: no command for a pane or a file is written with the bare install path', () => {
   const src = readdirSync(join(ROOT, 'src')).map((f) => readFileSync(join(ROOT, 'src', f), 'utf8')).join('\n');
   assert.deepEqual(src.split('\n').filter((l) => /"\$SQUAD_HOME\/bin\/squad (watch|report|herdr-line)/.test(l) || /sq="\$SQUAD_HOME/.test(l)), []);

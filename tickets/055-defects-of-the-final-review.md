@@ -35,11 +35,11 @@ Before `typescript` goes to `main`, five Claude and two GPT reviews read the who
 - Out: the rows of ticket 051 that are not named here. A task text with a blank line in it that stays unsent in a seat's input line with no frame (Codex) can still be taken for started: squad's own task line has one paragraph. A draft with an empty first row in a Codex seat, which has no frame, still reads as an empty input line. A merge that squad's repair logs late ends also an approval that the lead gave in between: the refusal says to approve again. When herdr refuses the name of the watch pane, the watch runs and `up` says to close that pane before the next `up`.
 
 ## Done when
-- [ ] Each defect has a test that fails without the fix; it runs both programs, but for the report's cost and the pane commands of bash, which only bash had (`ts/test/audit-dec23.test.ts`, `merge.e2e`, `candidate.diff`, `lead-clear.diff`, `seatstick.diff`, `up.diff`).
-- [ ] Six checks of `test/smoke.sh` that passed also when the command crashed now need its output.
+- [x] Each defect has a test that fails without the fix; it runs both programs, but for the report's cost and the pane commands of bash, which only bash had (`ts/test/audit-dec23.test.ts`, `merge.e2e`, `candidate.diff`, `lead-clear.diff`, `seatstick.diff`, `up.diff`).
+- [x] Six checks of `test/smoke.sh` that passed also when the command crashed now need its output.
 - [x] The report of a team with 60 decisions: 35.8 s before, 0.35 s after, on the same busy Mac, and that page is the same byte for byte. Pages differ from before only for a decision with no title or with a tab in its title.
 - [ ] CI is green (Ubuntu; macOS with bash 5 and bash 3.2).
-- [ ] One GPT and four Claude reviewers read the full diff; each finding is fixed with a test or answered.
+- [x] One GPT and four Claude reviewers read the full diff, one GPT and two Claude reviewers the fixes; each finding is fixed with a test or answered (above, "Out").
 - [ ] A fresh verifier says READY on the final commit.
 
 ## What a running team sees

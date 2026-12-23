@@ -69,7 +69,7 @@ const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.
   const approved = (l: readonly Line[], task: string, h: string): string => {
     if (leadVerdict(l, conf.lead, task) !== `APPROVE ${h}`) return `merge refused: the lead's newest verdict on ${task} does not approve the commit in ${c}.`;
     const e = approvalEnded(l, conf, task);
-    return e === '' ? '' : e === 'MERGE' ? `merge refused: ${task} is merged already.` : `merge refused: ${task} has a ${e} after the lead's approval. Build a candidate without it, or approve it again.`;
+    return e === '' ? '' : e === 'MERGE' ? `merge refused: ${task} is merged already. Build a candidate without it, or approve its new commit first.` : `merge refused: ${task} has a ${e} after the lead's approval. Build a candidate without it, or approve it again.`;
   };
   const noPass = passed(log);
   if (noPass !== '') return yield* die(noPass);

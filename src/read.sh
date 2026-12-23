@@ -199,7 +199,7 @@ MD_AWK='
       else { close_all(); out(cap ? inline(x) : "<p>" inline(x) "</p>") } }'
 md_html() { awk "$MD_AWK"'{ md(esc($0)) } END { close_all() }'; }
 
-decision_cards() { # DECISIONS.md as cards, in one awk: a process for each field made the report of 60 decisions take 20 s. C: a bad byte in one consult file must not end them all
+decision_cards() { # DECISIONS.md as cards, in one awk: a process for each field made the report of 60 decisions take over 20 s. C: a bad byte in one consult file must not end them all
   decisions_tsv | LC_ALL=C awk -F'\t' -v dir="$TEAM_DIR/" "$MD_AWK"'{
       st = ""; gpt = ""; for (i = 3; i <= NF; i++) { if ($i ~ /^Status=/) st = substr($i, 8); if ($i ~ /^GPT=/) gpt = substr($i, 5) }
       k = (st ~ /^final/) ? "final" : "prov"   # provisional and "to test" both wait for the owner
