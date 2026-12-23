@@ -17,7 +17,7 @@ import { SEAT_NOW, seatSend, type Team } from './seat.ts';
 import { roleFile, seatOptions, restartNote } from './seats.ts';
 import { paths, startSeat, type Paths } from './start.ts';
 import { selfPath } from './self.ts';
-import { newTab, Out, observerTab, planTab, split } from './up.ts';
+import { newTab, Out, observePane, observerTab, planTab, split } from './up.ts';
 import { linkHeld } from './busy.ts';
 import { socketCall } from './watch-a.ts';
 import { parseConf } from '../core/conf.ts';
@@ -357,6 +357,8 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
     const P = list(json(pl.out), 'result', 'panes');
     const byLabel = (l: string): string => str(P.map((x) => (at(x, 'label') === l ? at(x, 'pane_id') : undefined)).find((x) => x !== undefined));
     for (const s of conf.seats) panes.set(s.name, byLabel(s.name));
+    const obs = panes.get(conf.seats.find((s) => s.role === 'observer')?.name ?? '');
+    if (obs && byLabel('observe') === '') { observePane(t, o, p, obs, self); o.say('  added the observe pane'); } // without it no pass starts
     const pLead = panes.get(conf.lead) || str(at(P[0], 'pane_id'));
     for (const s of conf.seats) {
       if (panes.get(s.name)) continue;

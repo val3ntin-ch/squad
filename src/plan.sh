@@ -185,16 +185,20 @@ cmd_plan() {
       [ -n "$goal" ] || die "usage: squad plan \"<goal>\" [--feature] | --check [F-n] | --critique [F-n] | --approve [F-n]"
       local planner; planner=$(first_role planner)
       [ -n "$planner" ] || die "this team has no planner seat: run 'squad update-conf' (it adds one), then 'squad up'."
+      seat_may_type message "$planner" || die "the planner seat ($planner) $(seat_why): nothing was sent. Read its pane, then run squad plan again."
       if [ "$feature" = new ]; then
         local n; n=$(( $(ls "$TEAM_DIR/plan" 2>/dev/null | sed -n 's/^F-\([0-9]*\)\.md$/\1/p' | sort -n | tail -1 || true) + 1 ))
+        # the number is taken by the file itself (set -C): two plans at once never write the same one
+        until ( set -C; : >"$(plan_file "F-$n")" ) 2>/dev/null; do
+          [ -e "$(plan_file "F-$n")" ] || die "could not write in $TEAM_DIR/plan."
+          n=$((n + 1))
+        done
         feature="F-$n"
       fi
       plan=$(plan_file "$feature")
-      seat_may_type message "$planner" || die "the planner seat ($planner) $(seat_why): nothing was sent. Read its pane, then run squad plan again."
-      if [ -f "$plan" ] && grep -q '(the goal: squad plan' "$plan" && grep -qx 'Status: draft' "$plan"; then
-        SUBST_N=1 SUBST_F1="{{GOAL}}" SUBST_T1="$goal" subst "$TEMPLATES/PLAN.md" >"$plan"   # the draft from init gets its goal
-      elif [ -f "$plan" ]; then say "the plan exists: ${plan#"$REPO"/} (the planner goes on with it; an edit voids an approval)"
-      else SUBST_N=1 SUBST_F1="{{GOAL}}" SUBST_T1="$goal" subst "$TEMPLATES/PLAN.md" >"$plan"; fi
+      if [ ! -s "$plan" ] || { grep -q '(the goal: squad plan' "$plan" && grep -qx 'Status: draft' "$plan"; }; then
+        SUBST_N=1 SUBST_F1="{{GOAL}}" SUBST_T1="$goal" subst "$TEMPLATES/PLAN.md" >"$plan"   # a new plan, or the draft from init: it gets its goal
+      else say "the plan exists: ${plan#"$REPO"/} (the planner goes on with it; an edit voids an approval)"; fi
       log_event "$planner" "${feature:--}" PLAN_START "$goal"
       seat_send message "$planner" "[squad] Plan this: $goal. Write $plan by your role file ($(role_file planner)): official sources, proofs in $TEAM_DIR/plan/proofs/, then 'squad plan --critique${feature:+ $feature}' and 'squad plan --check${feature:+ $feature}'." 2>/dev/null \
         || die "the planner seat did not take the prompt: is the team up? ('squad up')"
@@ -224,6 +228,7 @@ decisions_tsv() { # DECISIONS.md -> one line per decision: id \t title \t field=
 
 cmd_decisions() {
   find_repo; load_conf
+  [ -f "$TEAM_DIR/DECISIONS.md" ] || die "there is no $TEAM_DIR/DECISIONS.md."
   [ "${1:-}" = --check ] || { decisions_tsv | awk -F'\t' '{ s = ""; for (i = 3; i <= NF; i++) if ($i ~ /^Status=/) s = substr($i, 8); printf "%-6s %-14s %s\n", $1, substr(s, 1, 13), $2 }'; return 0; }
   local bad
   bad=$(decisions_tsv | awk -F'\t' '{ for (i = 3; i <= NF; i++) { split($i, kv, "="); val = substr($i, length(kv[1]) + 2)
@@ -235,10 +240,10 @@ cmd_decisions() {
          need_see = 0; see = "" }')
   [ -z "$bad" ] || { printf '%s\n' "$bad" >&2; die "DECISIONS.md: fill every field of each decision (fields: $DECISION_FIELDS)."; }
   # every decision, and every change of its status, goes into the ledger once
-  local id st
+  local id st have; have=$(grep -F " - DECISION " "$TEAM_DIR/events.log" 2>/dev/null) || have=""
   while IFS=$'\t' read -r id st; do
     [ -n "$id" ] || continue
-    grep -qF " - DECISION $id $st" "$TEAM_DIR/events.log" 2>/dev/null || log_event "$LEAD" - DECISION "$id $st"
+    case "$have" in *" - DECISION $id $st"*) ;; *) log_event "$LEAD" - DECISION "$id $st"; have="$have - DECISION $id $st" ;; esac
   done < <(decisions_tsv | awk -F'\t' '{ s = ""; for (i = 3; i <= NF; i++) if ($i ~ /^Status=/) { s = substr($i, 8); if (s ~ /^to test/) s = "to-test"; else sub(/ .*/, "", s) } print $1 "\t" s }')
   say "DECISIONS.md: $(decisions_tsv | grep -c . || true) decision(s), every field filled."
 }

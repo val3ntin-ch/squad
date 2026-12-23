@@ -8,8 +8,10 @@ import { Effect } from 'effect';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { clearCmd } from '../core/guards.ts';
 import { openRows } from '../core/look.ts';
+import { inputEmpty } from '../core/seat.ts';
 import { numIn } from '../core/watch-b.ts';
 import { seatBusy } from './busy.ts';
+import { paneText } from './herdr.ts';
 import { logEvent, readLines } from './ledger.ts';
 import { tellLead } from './queue.ts';
 import { nowS, SEAT_NOW, seatMayTypeIO, seatSend, sleep, waitReady, waitStarted, whileClearing, type Team } from './seat.ts';
@@ -68,7 +70,8 @@ export function leadClearTick(t: Team, repo: string): void {
   put(d, '.lead-clear', text({ ...m, phase: 'going', at: now }));
   sleep(Number(process.env.SQUAD_MODEL_WAIT || '2')); // a message that was typed just before now shows: the lead works on it
   // 2: nothing was typed. 1: herdr can have typed it all the same, and the session tells
-  if (news(t) || (seatContext(kind, id)?.call ?? '') !== m.key || seatSend(t, 'command', lead, clear) === 2) { put(d, '.lead-clear', text(back)); return; }
+  if (news(t) || (seatContext(kind, id)?.call ?? '') !== m.key || !inputEmpty(paneText(td, lead)) // a text the owner is still writing: /clear would go in behind it
+    || seatSend(t, 'command', lead, clear) === 2) { put(d, '.lead-clear', text(back)); return; }
   let next = id;
   for (let i = 0; i < WAIT() && (next = session(t)) === m.was; i++) sleep(1);
   if (next !== m.was) waitReady(t, lead, kind, 10);

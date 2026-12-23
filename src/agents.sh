@@ -182,7 +182,7 @@ make_layout() { # <workspace> <tab> <root pane>; sets PANES[] and says the mode
   ratio=$(awk -v h="$height" 'BEGIN { r = 1 - 6 / h; if (r < 0.75) r = 0.75; if (r > 0.95) r = 0.95; printf "%.3f", r }')
   strip=$(split "$root" down "$WT_ROOT/integration" "$ratio")
   herdr pane rename "$strip" watch >/dev/null 2>&1 || true
-  herdr pane run "$strip" "$SQUAD_HOME/bin/squad watch" >/dev/null
+  herdr pane run "$strip" "$(squad_cmd) watch" >/dev/null
   PANES[$LEAD_I]=$root
   case "$mode" in
     mission)
@@ -217,7 +217,7 @@ make_layout() { # <workspace> <tab> <root pane>; sets PANES[] and says the mode
   # name every seat's pane now, not when its agent starts: a seat held back
   # (trust dialog) must still be found by its label when 'squad up' resumes
   for ((i = 0; i < $(seat_count); i++)); do
-    [ -n "${PANES[$i]:-}" ] && herdr pane rename "${PANES[$i]}" "${S_NAME[$i]}" >/dev/null 2>&1
+    [ -z "${PANES[$i]:-}" ] || herdr pane rename "${PANES[$i]}" "${S_NAME[$i]}" >/dev/null 2>&1 || true
   done
   say "  layout: $mode (${width:-?} columns; SQUAD_LAYOUT=talk|mission|focus to choose)"
 }
@@ -229,12 +229,16 @@ plan_tab() { # <workspace> <planner index> -> the planner's pane, in its own tab
   echo "$p"
 }
 
-observer_tab() { # <workspace> <observer index> -> the observer's pane; the watcher that drives its passes below
-  local p w
-  p=$(new_tab "$1" observer "$WT_ROOT/integration")
-  w=$(split "$p" down "$WT_ROOT/integration" 0.7)
+observe_pane() { # <the observer's pane>: the watcher that drives its passes, below it
+  local w; w=$(split "$1" down "$WT_ROOT/integration" 0.7)
   herdr pane rename "$w" observe >/dev/null 2>&1 || true
-  herdr pane run "$w" "$SQUAD_HOME/bin/squad watch --observe" >/dev/null
+  herdr pane run "$w" "$(squad_cmd) watch --observe" >/dev/null
+}
+
+observer_tab() { # <workspace> <observer index> -> the observer's pane; the watcher that drives its passes below
+  local p
+  p=$(new_tab "$1" observer "$WT_ROOT/integration")
+  observe_pane "$p"
   herdr pane rename "$p" "${S_NAME[$2]}" >/dev/null 2>&1 || true
   echo "$p"
 }
@@ -249,9 +253,9 @@ revive_helpers() { # <pane list json>: after a herdr restart a helper pane holds
     fg=$(herdr pane process-info --pane "$p" 2>/dev/null | jq -r '.result.process_info.foreground_processes | if length > 0 and all(.cmdline | test("^-?([^ ]*/)?(zsh|bash|sh|fish)$")) then "shell" else "busy" end' 2>/dev/null) || fg=""
     [ "$fg" = shell ] || continue
     case "$l" in
-      watch) c="$SQUAD_HOME/bin/squad watch" ;;
-      observe) c="$SQUAD_HOME/bin/squad watch --observe" ;;
-      report) c="$SQUAD_HOME/bin/squad report --live" ;;
+      watch) c="$(squad_cmd) watch" ;;
+      observe) c="$(squad_cmd) watch --observe" ;;
+      report) c="$(squad_cmd) report --live" ;;
       changes) command -v lazygit >/dev/null 2>&1 || continue; c=lazygit ;;
     esac
     if herdr pane run "$p" "$c" >/dev/null 2>&1; then say "  restarted the $l pane"; fi
@@ -262,7 +266,7 @@ report_tab() { # <workspace>: the report, live, in the terminal ('o' opens the H
   local p
   p=$(new_tab "$1" report "$WT_ROOT/integration")
   herdr pane rename "$p" report >/dev/null 2>&1 || true
-  herdr pane run "$p" "$SQUAD_HOME/bin/squad report --live" >/dev/null
+  herdr pane run "$p" "$(squad_cmd) report --live" >/dev/null
 }
 
 # herdr's `agent start` does not wait for the pane's shell: on a shell that is
@@ -331,22 +335,23 @@ RESUMED=()  # seats that came back with their own conversation
 write_seat_settings() { # <index> -> settings file with the SessionStart hook that records the session id
   local f="$TEAM_DIR/seats/${S_NAME[$1]}.settings.json"
   mkdir -p "$TEAM_DIR/seats"
+  # promptSuggestionEnabled: a suggested prompt costs a request after each turn, and it looks like a text in the input line
   # the observer runs in dontAsk mode: it never waits on a prompt; what it may do is listed here
   # (Claude Code docs, permissions: "//path" is absolute; Edit rules cover every file-writing tool;
   # read-only commands such as git log, cat and ls need no rule)
   local allow='[]'
   if [ "${S_ROLE[$1]}" = observer ]; then
     # rules match the command text as written: both the plain name and the full path the role file renders
-    allow=$(jq -n --arg obs "Edit(/$TEAM_DIR/observer/**)" --arg sq "$SQUAD_HOME/bin/squad" \
+    allow=$(jq -n --arg obs "Edit(/$TEAM_DIR/observer/**)" --arg sq "$(squad_cmd)" \
       '[$obs] + ([$sq, "squad"] | map("Bash(" + . + " heavy --status)", "Bash(" + . + " herdr agent read *)", "Bash(" + . + " herdr agent list*)", "Bash(" + . + " report*)"))')
   fi
-  jq -n --arg c "'$SQUAD_HOME/bin/squad' session-id '${S_NAME[$1]}'" --argjson allow "$allow" --argjson h "$(seat_hooks)" \
-    '{hooks: ($h + {SessionStart: ([{hooks: [{type: "command", command: $c}]}] + $h.SessionStart)})} + (if ($allow | length) > 0 then {permissions: {allow: $allow}} else {} end)' >"$f"
+  jq -n --arg c "$(sq_quote) session-id '${S_NAME[$1]}'" --argjson allow "$allow" --argjson h "$(seat_hooks)" \
+    '{promptSuggestionEnabled: false, hooks: ($h + {SessionStart: ([{hooks: [{type: "command", command: $c}]}] + $h.SessionStart)})} + (if ($allow | length) > 0 then {permissions: {allow: $allow}} else {} end)' >"$f"
   echo "$f"
 }
 
 seat_hooks() { # -> the hooks every Claude seat gets, as JSON: one event a line (a new hook is one more line)
-  jq -n --arg s "'$SQUAD_HOME/bin/squad' seat-hook" '
+  jq -n --arg s "$(sq_quote) seat-hook" '
     def h(e): [{hooks: [{type: "command", command: ($s + " " + e)}]}];
     {}
     + {SessionStart: h("SessionStart")}
@@ -755,6 +760,9 @@ cmd_up() {
     for ((i = 0; i < n; i++)); do
       PANES[$i]=$(jq -r --arg l "${S_NAME[$i]}" '.result.panes[] | select(.label == $l) | .pane_id' <<<"$panes_json" | head -1)
     done
+    if i=$(observer_index) && [ -n "${PANES[$i]}" ] && [ -z "$(jq -r '.result.panes[] | select(.label == "observe") | .pane_id' <<<"$panes_json" | head -1)" ]; then
+      observe_pane "${PANES[$i]}"; say "  added the observe pane"   # without it no pass starts
+    fi
     p_lead=${PANES[$lead_i]:-$(jq -r '.result.panes[0].pane_id' <<<"$panes_json")}
     for ((i = 0; i < n; i++)); do
       [ -z "${PANES[$i]}" ] || continue
@@ -770,7 +778,7 @@ cmd_up() {
     fi
     if [ -z "$(jq -r '.result.panes[] | select(.label == "watch") | .pane_id' <<<"$panes_json" | head -1)" ]; then
       pane=$(split "$p_lead" down "$WT_ROOT/integration" 0.850)   # no watch: no alerts, no kept lines sent, no repair
-      herdr pane rename "$pane" watch >/dev/null; herdr pane run "$pane" "$SQUAD_HOME/bin/squad watch" >/dev/null; say "  added the watch strip"
+      herdr pane rename "$pane" watch >/dev/null; herdr pane run "$pane" "$(squad_cmd) watch" >/dev/null; say "  added the watch strip"
     fi
     revive_helpers "$panes_json"
   fi

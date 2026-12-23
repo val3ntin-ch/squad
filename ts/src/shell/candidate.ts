@@ -5,7 +5,7 @@ import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, lstatSync } from 'node:fs';
-import { acceptanceRows, leadVerdict, reviewerApproved, sentBackFrom } from '../core/guards.ts';
+import { acceptanceRows, approvalEnded, leadVerdict, reviewerApproved, sentBackFrom } from '../core/guards.ts';
 import { checkLines } from '../core/heavy.ts';
 import { allToOs } from './bytes.ts';
 import { Die } from './die.ts';
@@ -78,10 +78,17 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
       for (const l of readLines(teamDir)) if (!l.intent && l.date.includes(' ') && l.task === from && l.event === 'CANDIDATE' && /tasks=/.test(l.raw)) tasks = l.raw.replace(/.*tasks=/, '');
       if (tasks === '') return yield* die(`${from} was not built with 'squad candidate' (no CANDIDATE event with its tasks).`);
       if (readLines(teamDir).some((l) => !l.intent && l.date.includes(' ') && l.task === from && l.event === 'CANDIDATE_MERGED')) return yield* die(`${from} is merged: none of its tasks can be left out any more.`);
+      const mergedSince = (task: string): boolean => { // merged after that candidate was built (in another one)
+        let m = false;
+        for (const l of readLines(teamDir)) if (!l.intent && l.date.includes(' ')) { if (l.task === from && l.event === 'CANDIDATE') m = false; if (l.task === task && l.event === 'MERGE') m = true; }
+        return m;
+      };
       for (const w of without.split(',')) {
         if (!` ${tasks} `.includes(` ${w} `)) return yield* die(`${w} is not a task of ${from} (its tasks: ${tasks}).`);
+        if (mergedSince(w)) return yield* die(`${w} is merged since ${from} was built (in another candidate): it cannot go back to its dev. Build a plain new candidate from the other tasks: squad candidate ${cand} <task> [<task>...]`);
         tasks = tasks.split(/[ \t\n]+/).filter((h) => h !== '' && h !== w).join(' ');
       }
+      tasks = tasks.split(/[ \t\n]+/).filter((x) => x !== '').filter((x) => { const m = mergedSince(x); if (m) say(`${x} is merged since ${from} was built: left out.`); return !m; }).join(' ');
       if (tasks === '') { // every task goes back: nothing is built and no number is used
         sentBack(t, from, without, `${from} has no task left, so ${cand} is not built and its number stays free`, say);
         say(`When the lead has approved the fixes, build a plain new candidate: squad candidate ${cand} <task> [<task>...]`);
@@ -120,7 +127,9 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
       const lines = readLines(teamDir);
       const v = leadVerdict(lines, conf.lead, task);
       const v0 = v.split(' ')[0]!, vh = v.includes(' ') ? v.slice(v.indexOf(' ') + 1) : v;
-      if (v0 !== 'APPROVE') return yield* die(`${task} is not approved by the lead (newest verdict: ${v0}${v || 'none'}).`);
+      if (v0 !== 'APPROVE') return yield* die(`${task} is not approved by the lead (newest verdict: ${v || 'none'}).`);
+      const ended = approvalEnded(lines, conf, task);
+      if (ended !== '') return yield* die(`${task} has a ${ended} after the lead's approval: leave it out, or approve it again (squad done ${conf.lead} ${task} APPROVE).`);
       // ticket 033: the fix of a task that failed in a candidate is reviewed before the next candidate
       const r = sentBackFrom(lines, task);
       if (r !== '' && conf.seats.some((s) => s.role === 'reviewer') && !reviewerApproved(lines, conf, task, h.out, Number(r.slice(r.indexOf(' ') + 1)))) {
@@ -132,6 +141,7 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
         else if (vh !== c) return yield* die(`${task} is not the commit that ${from} carried: ${from} has ${c}, the lead's approval is now for ${vh}. ${cand} is not built. Build a plain new candidate from today's approved commits: squad candidate ${cand} <task> [<task>...]`);
       }
       if (vh !== h.out) return yield* die(`${task} changed after the lead approved it: review the new commit first.`);
+      if (git(['-C', I, 'merge-base', '--is-ancestor', h.out, base], true).ok) return yield* die(`${task} is in ${teamBase} already (${h.out.slice(0, 12)}): leave it out.`);
       heads.push([task, h.out]);
     }
     if (norec) say(`${from} has no record of its tasks' commits (it is from an older squad): ${cand} is built from today's approved commits.`);

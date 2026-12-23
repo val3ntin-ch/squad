@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { arg, type Line } from '../core/codec.ts';
-import { candidateCheck, intentEvent, mergedAfter, mergedElsewhere, kv, kvAll, leadVerdict, mergeArg, mergedEvents, notLogged, openMergeIntents, recordTasks, repairIntent, testerPassed, type CandidateFiles } from '../core/merge.ts';
+import { approvalEnded, candidateCheck, intentEvent, mergedAfter, mergedElsewhere, kv, kvAll, leadVerdict, mergeArg, mergedEvents, notLogged, openMergeIntents, recordTasks, repairIntent, testerPassed, type CandidateFiles } from '../core/merge.ts';
 import { allToOs, toOs } from './bytes.ts';
 import { die } from './die.ts';
 import { isPermit, permitSync, readLines, transactSync, type Permit } from './ledger.ts';
@@ -66,7 +66,11 @@ const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.
   const testers = conf.seats.filter((s) => s.role === 'tester').map((s) => s.name);
   // the verdicts the merge stands on: read first for the message, and again in the lock that writes the intent
   const passed = (l: readonly Line[]): string => (testerPassed(l, c, testers, files.recordHash) ? '' : `merge refused: the tester has not logged PASS for this build of ${c}.`);
-  const approved = (l: readonly Line[], task: string, h: string): string => (leadVerdict(l, conf.lead, task) === `APPROVE ${h}` ? '' : `merge refused: the lead's newest verdict on ${task} does not approve the commit in ${c}.`);
+  const approved = (l: readonly Line[], task: string, h: string): string => {
+    if (leadVerdict(l, conf.lead, task) !== `APPROVE ${h}`) return `merge refused: the lead's newest verdict on ${task} does not approve the commit in ${c}.`;
+    const e = approvalEnded(l, conf, task);
+    return e === '' ? '' : `merge refused: ${task} has a ${e} after the lead's approval. Build a candidate without it, or approve it again.`;
+  };
   const noPass = passed(log);
   if (noPass !== '') return yield* die(noPass);
   const base = kvAll(record, 'base'), sha = kvAll(record, 'sha');
@@ -83,6 +87,7 @@ const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.
   if (!git(I, ['merge-base', '--is-ancestor', base, sha]).ok) return yield* die(`merge refused: ${c} is not built on ${base.slice(0, 12)}.`);
   if (git(I, ['symbolic-ref', '-q', 'HEAD']).out !== `refs/heads/${teamBase0}`) return yield* die(`merge refused: the integration worktree (${I}) is not on ${teamBase0} (switch it back first).`);
   if (git(I, ['rev-parse', 'HEAD']).out !== base) return yield* die(`merge refused: ${teamBase0} moved since ${c} was built (it is not at ${base.slice(0, 12)} any more): build a new candidate.`);
+  git(I, ['update-index', '-q', '--refresh'], { quiet: true }); // a file written again with the same content is no change
   if (!git(I, ['read-tree', '-n', '-m', '-u', base, sha]).ok) return yield* die(`merge refused: the integration worktree (${I}) has changes in the way (above); nothing moved.`);
   // the intent, in the team lock: its commit is the permit to move the branch
   const id = procId(process.pid);
@@ -205,6 +210,7 @@ export function repairMerges(t: Team, repo: string): number {
       const contains = at !== '' && (at === i.sha || git(I, ['merge-base', '--is-ancestor', i.sha, at], { quiet: true }).ok);
       const again = mergedAfter(readLines(teamDir), i);
       // at the candidate, the files follow now (a no-op when they did); a branch that moved on was moved by git with its files
+      git(I, ['update-index', '-q', '--refresh'], { quiet: true });
       const followed = again || at !== i.sha || (git(I, ['symbolic-ref', '-q', 'HEAD'], { quiet: true }).out === `refs/heads/${tb}` && git(I, ['read-tree', '-m', '-u', i.base, i.sha], { quiet: true }).ok);
       // its tasks: from its record when it is this build's, else from its CANDIDATE line (as candidate --from reads them)
       let record = text(`${teamDir}/candidates/${i.cand}`);

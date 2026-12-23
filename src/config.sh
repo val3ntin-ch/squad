@@ -247,7 +247,7 @@ owner_filter() { # keep the <!-- owner:MODE --> sections of this team's owner mo
 }
 
 render() { # <template> <dest>
-  local sq="$SQUAD_HOME/bin/squad" k=0 sub
+  local sq k=0 sub; sq=$(squad_cmd)
   local -a pairs=(
     "\$TEAM_DIR" "$TEAM_DIR"  "\$TEAM_BASE" "$TEAM_BASE"  "\$REVIEW_ROUNDS" "$REVIEW_ROUNDS"
     "\$HEAVY_TIMEOUT" "$HEAVY_TIMEOUT"  "\$STALL_MINUTES" "$STALL_MINUTES"  "\$OWNER" "$OWNER_NAME"
@@ -320,7 +320,7 @@ cmd_ui_setup() {
 $SIDEBAR_MARK: who does what, who needs you; written by 'squad ui-setup' (backup: $(basename "$bak"))
 [ui]
 status_indicators = "symbols"
-tab_bar_right = [{ type = "command", command = "$SQUAD_HOME/bin/squad herdr-line", interval_seconds = 10, timeout_seconds = 3 }]
+tab_bar_right = [{ type = "command", command = "$(squad_cmd | str_esc) herdr-line", interval_seconds = 10, timeout_seconds = 3 }]
 
 [ui.sidebar.agents]
 row_gap = 1
@@ -349,13 +349,13 @@ TOML
 # 'squad done' never ask.
 cmd_permissions() {
   local rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules"
-  local sub rule
+  local sub rule prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
   # Codex rules only on a machine that has Codex (a team may still seat it)
   command -v codex >/dev/null 2>&1 || rules=""
   [ -z "$rules" ] || mkdir -p "$(dirname "$rules")"
   for sub in herdr git "done" heavy dispatch queue merge notify consult decisions report wait-owner seen; do
     [ -n "$rules" ] || break
-    rule="prefix_rule(pattern=[\"$SQUAD_HOME/bin/squad\", \"$sub\"], decision=\"allow\")"
+    rule="prefix_rule(pattern=[\"$prog\", \"$sub\"], decision=\"allow\")"
     if grep -qxF "$rule" "$rules" 2>/dev/null; then say "ok       Codex may run 'squad $sub' ($rules)"; continue; fi
     printf '%s\n' "$rule" >>"$rules"
     say "Added to $rules:"
@@ -585,9 +585,9 @@ cmd_doctor() {
   fi
   if command -v codex >/dev/null 2>&1; then
     local codex_rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules"
-    local sub missing=""
+    local sub missing="" prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
     for sub in herdr git "done" heavy; do
-      grep -qF "\"$SQUAD_HOME/bin/squad\", \"$sub\"" "$codex_rules" 2>/dev/null || missing="$missing $sub"
+      grep -qF "\"$prog\", \"$sub\"" "$codex_rules" 2>/dev/null || missing="$missing $sub"
     done
     if [ -z "$missing" ]; then
       say "ok       codex may run the squad commands of its seats without asking"

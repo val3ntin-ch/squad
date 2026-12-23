@@ -141,6 +141,17 @@ export function leadVerdict(lines: readonly Line[], lead: string, task: string):
   return e === '' ? '' : `${e} ${h}`;
 }
 
+// "WITHDRAWN" or "FAIL": what ended the lead's newest APPROVE (its own withdrawal, or a FAIL of a tester); '' while it holds
+export function approvalEnded(lines: readonly Line[], team: { readonly lead: string; readonly seats: readonly { readonly name: string; readonly role: string }[] }, task: string): string {
+  let x = '';
+  for (const l of lines) {
+    if (l.intent || !dated(l) || l.task !== task) continue;
+    if (l.seat === team.lead && l.event === 'APPROVE') x = '';
+    else if ((l.seat === team.lead && l.event === 'WITHDRAWN') || (l.event === 'FAIL' && team.seats.some((s) => s.name === l.seat && s.role === 'tester'))) x = l.event;
+  }
+  return x;
+}
+
 // "<candidate> <line>": the newest failed candidate that names the task (SENT_BACK, or the tester's CANDIDATE_FAIL
 // task=<task>), while no MERGE of the task came after it; '' when the task was never sent back
 export function sentBackFrom(lines: readonly Line[], task: string): string {

@@ -18,11 +18,20 @@ const asciiLower = (s: string): string => s.replace(/[A-Z]+/g, (m) => m.toLowerC
 // awk's records of `<<<"$1"`: the here-string adds the newline that ends the last one
 const records = (text: string): string[] => text.split('\n');
 
-// The agent's input line: the last prompt-marked line among the last 6 lines; '' for none.
+// The agent's input line: from the last prompt-marked row to the rule below it (no rule: to the next blank row), so a
+// long text that wraps is read whole. It ends among the last 6 rows; a submitted text has the output below it. '' for none.
 export function inputLine(text: string): string {
-  const mark = new RegExp(`^[ \\t\\n\\v\\f\\r${BAR}]*(?:${CLAUDE}|${CODEX})`); // grep's bracket holds the bytes of │ one by one
-  return records(text).slice(-6).filter((l) => mark.test(l)).at(-1) ?? '';
+  const l = records(text);
+  const p = l.findLastIndex((x) => PROMPT.test(x));
+  if (p < 0) return '';
+  const next = (is: (x: string) => boolean): number => l.findIndex((x, i) => i > p && is(x));
+  const rule = next((x) => RULE.test(x.replace(new RegExp(SP, 'g'), ''))), blank = next((x) => !/[^ \t\n\v\f\r]/.test(x));
+  const end = EMPTY.test(l[p]!) ? p : (rule > 0 ? rule : blank > 0 ? blank : l.length) - 1;
+  return end > l.length - 7 ? l.slice(p, end + 1).join('\n') : '';
 }
+const EMPTY = new RegExp(`^${LEAD}(?:${CLAUDE}|${CODEX})(?:${SP}|${BAR}|\\xc2\\xa0)*$`);
+// nothing but the prompt mark stands in the input line, no hint either
+export const inputEmpty = (text: string): boolean => !/[^ \t\n\v\f\r\xe2\x94\x82\x9d\xaf\x80\xba\xc2\xa0]/.test(inputLine(text));
 
 // awk's number of a string that starts with digits (strtod), and that number as a string again (CONVFMT %.6g)
 function awkStr(n: number): string {

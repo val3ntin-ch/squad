@@ -52,17 +52,17 @@ export const usage = (): string => `${usageLine(nowS())}\n`;
 
 // squad statusline: keep the plan usage Claude passes on stdin (for the watch), print a short line
 export function statusline(input: string): string | number {
-  const f = claudeUsageFile();
+  const f = claudeUsageFile(), tmp = `${f}.${process.pid}`; // each seat runs this: a name of its own
   mkdirSync(B(dirname(f)), { recursive: true });
   const j = json(input);
-  if (j === undefined && input.trim() !== '') { rmSync(B(`${f}.tmp`), { force: true }); return 5; } // as bash: jq's failure ends it (set -e), nothing printed
+  if (j === undefined && input.trim() !== '') { rmSync(B(tmp), { force: true }); return 5; } // as bash: jq's failure ends it (set -e), nothing printed
   const rl = get(j, 'rate_limits');
   if (j !== undefined && rl !== undefined && rl !== null && rl !== false) {
     const n = (v: unknown): unknown => (v === undefined ? null : v);
-    writeFileSync(B(`${f}.tmp`), `${JSON.stringify({ p5: n(get(rl, 'five_hour', 'used_percentage')), r5: n(get(rl, 'five_hour', 'resets_at')), p7: n(get(rl, 'seven_day', 'used_percentage')), r7: n(get(rl, 'seven_day', 'resets_at')) })}\n`);
-    renameSync(B(`${f}.tmp`), B(f));
+    writeFileSync(B(tmp), `${JSON.stringify({ p5: n(get(rl, 'five_hour', 'used_percentage')), r5: n(get(rl, 'five_hour', 'resets_at')), p7: n(get(rl, 'seven_day', 'used_percentage')), r7: n(get(rl, 'seven_day', 'resets_at')) })}\n`);
+    renameSync(B(tmp), B(f));
   }
-  rmSync(B(`${f}.tmp`), { force: true });
+  rmSync(B(tmp), { force: true });
   const m = get(j, 'model', 'display_name');
   const model = m === undefined || m === null || m === false ? '' : jqr(m);
   const u = usageClaude();

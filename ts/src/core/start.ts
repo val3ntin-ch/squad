@@ -39,9 +39,10 @@ export function seatHooks(prog: string): Record<string, unknown[]> {
 export function seatSettings(prog: string, progPath: string, s: Seat, teamDir: string): Record<string, unknown> {
   const h = seatHooks(prog);
   const hooks = { ...h, SessionStart: [{ hooks: [{ type: 'command', command: `${prog} session-id '${s.name}'` }] }, ...h.SessionStart!] };
-  if (s.role !== 'observer') return { hooks };
+  const promptSuggestionEnabled = false; // a suggested prompt costs a request after each turn, and it looks like a text in the input line
+  if (s.role !== 'observer') return { promptSuggestionEnabled, hooks };
   const allow = [`Edit(/${teamDir}/observer/**)`, ...[progPath, 'squad'].flatMap((c) => [`Bash(${c} heavy --status)`, `Bash(${c} herdr agent read *)`, `Bash(${c} herdr agent list*)`, `Bash(${c} report*)`])];
-  return { hooks, permissions: { allow } };
+  return { promptSuggestionEnabled, hooks, permissions: { allow } };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);

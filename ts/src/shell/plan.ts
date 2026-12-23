@@ -193,17 +193,18 @@ export const plan = (t: Team, repo: string, args: readonly string[], self: reado
   if (goal === '') return yield* fail('usage: squad plan "<goal>" [--feature] | --check [F-n] | --critique [F-n] | --approve [F-n]');
   const planner = firstRole(t, 'planner');
   if (planner === '') return yield* fail("this team has no planner seat: run 'squad update-conf' (it adds one), then 'squad up'.");
-  if (feature === 'new') {
-    const ns = names(`${teamDir}/plan`).map((x) => /^F-([0-9]*)\.md$/.exec(x)?.[1]).filter((x): x is string => x !== undefined).map((x) => Number(x || 0));
-    feature = `F-${(ns.length ? Math.max(...ns) : 0) + 1}`;
-  }
-  const p = planOf(feature);
   if (!seatMayTypeIO(t, 'message', planner)) return yield* fail(`the planner seat (${planner}) ${seatWhy()}: nothing was sent. Read its pane, then run squad plan again.`);
   const draft = (): string => subst(readOr(`${squadHome()}/templates/PLAN.md`) ?? '', [['{{GOAL}}', goal]]);
-  const cur = isFile(p) ? readOr(p) ?? '' : undefined;
-  if (cur !== undefined && cur.includes('(the goal: squad plan') && cur.split('\n').includes('Status: draft')) writeFileSync(B(p), B(draft())); // the draft from init gets its goal
-  else if (cur !== undefined) say(`the plan exists: ${rel(p)} (the planner goes on with it; an edit voids an approval)`);
-  else writeFileSync(B(p), B(draft()));
+  if (feature === 'new') {
+    const ns = names(`${teamDir}/plan`).map((x) => /^F-([0-9]*)\.md$/.exec(x)?.[1]).filter((x): x is string => x !== undefined).map((x) => Number(x || 0));
+    for (let n = (ns.length ? Math.max(...ns) : 0) + 1; feature === 'new'; n++) { // the number is taken by the file itself: two plans at once never write the same one
+      try { writeFileSync(B(planOf(`F-${n}`)), '', { flag: 'wx' }); feature = `F-${n}`; } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return yield* fail(`could not write in ${teamDir}/plan.`); }
+    }
+  }
+  const p = planOf(feature);
+  const cur = isFile(p) ? readOr(p) ?? '' : '';
+  if (cur === '' || (cur.includes('(the goal: squad plan') && cur.split('\n').includes('Status: draft'))) writeFileSync(B(p), B(draft())); // a new plan, or the draft from init: it gets its goal
+  else say(`the plan exists: ${rel(p)} (the planner goes on with it; an edit voids an approval)`);
   log(t, planner, feature || '-', 'PLAN_START', goal);
   if (seatSend(t, 'message', planner, `[squad] Plan this: ${goal}. Write ${p} by your role file (${roleFile('planner')}): official sources, proofs in ${teamDir}/plan/proofs/, then '${sq()} plan --critique${feature ? ` ${feature}` : ''}' and '${sq()} plan --check${feature ? ` ${feature}` : ''}'.`) !== 0) {
     return yield* fail("the planner seat did not take the prompt: is the team up? ('squad up')");

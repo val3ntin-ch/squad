@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { compare, day, type Case } from './cmdlib.ts';
+import { compare, day, run, type Case } from './cmdlib.ts';
 
 const GIT = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid',
   GIT_AUTHOR_DATE: '2026-12-07T10:00:00Z', GIT_COMMITTER_DATE: '2026-12-07T10:00:00Z', GIT_CONFIG_NOSYSTEM: '1' };
@@ -85,9 +85,19 @@ test('squad candidate: squad-ts does what bash does', () => {
     '--from --without: every task goes back': { args: ['candidate', 'CANDIDATE-2', '--from', 'CANDIDATE-1', '--without', 'T-1', '--without', 'T-2'], env: GIT, probe, setup: built(['T-1', 'T-2']) },
     '--from a candidate never built': { args: ['candidate', 'CANDIDATE-2', '--from', 'CANDIDATE-7', '--without', 'T-2'], env: GIT, probe, setup: built(['T-1', 'T-2']) },
     '--from --without a task another was branched from': { args: ['candidate', 'CANDIDATE-2', '--from', 'CANDIDATE-1', '--without', 'T-3'], env: GIT, probe, setup: built(['T-1', 'T-3', 'T-4']) },
+    'a task withdrawn after its approval': c(['CANDIDATE-1', 'T-1', 'T-2'], { ap: ['T-1', 'T-2'], extra: `${day(40)} lead T-2 WITHDRAWN\n` }),
+    'a task the tester failed after its approval': c(['CANDIDATE-1', 'T-1'], { ap: ['T-1'], extra: `${day(40)} tester T-1 FAIL\n` }),
+    'a task that is merged already': { ...c(['CANDIDATE-1', 'T-1', 'T-2'], { ap: ['T-1', 'T-2'] }), setup: (repo) => { c([], { ap: ['T-1', 'T-2'] }).setup!(repo); git(`${repo}-team/integration`, 'merge', '-q', '--ff-only', 'task/T-2'); } },
+    '--from: a kept task that was withdrawn': { args: ['candidate', 'CANDIDATE-2', '--from', 'CANDIDATE-1', '--without', 'T-1'], env: GIT, probe, setup: built(['T-1', 'T-2'], `${day(5)} lead T-2 WITHDRAWN`) },
+    '--from: a kept task that was merged is left out': { args: ['candidate', 'CANDIDATE-2', '--from', 'CANDIDATE-1', '--without', 'T-1'], env: GIT, probe, setup: built(['T-1', 'T-2', 'T-3'], `${day(5)} lead T-2 MERGE abc`) },
+    '--from: every kept task was merged': { args: ['candidate', 'CANDIDATE-2', '--from', 'CANDIDATE-1', '--without', 'T-1'], env: GIT, probe, setup: built(['T-1', 'T-2'], `${day(5)} lead T-2 MERGE abc`) },
     '--from, a task approved again on another commit': { args: ['candidate', 'CANDIDATE-2', '--from', 'CANDIDATE-1', '--without', 'T-2'], env: GIT, probe,
       setup: (repo) => { built(['T-1', 'T-2'])(repo); writeFileSync(join(repo, '.team/events.log'), `${day(5)} lead T-1 APPROVE head=${heads['T-2']}\n`, { flag: 'a' }); } },
   };
   const { effects, refused } = compare(cases, CONF, assert);
+  // what must happen, whatever the two programs agree on
+  const says: Record<string, RegExp> = { 'a task withdrawn after its approval': /T-2 has a WITHDRAWN/, 'a task the tester failed after its approval': /T-1 has a FAIL/, 'a task that is merged already': /T-2 is in team\/integration already/,
+    '--from: a kept task that was withdrawn': /T-2 has a WITHDRAWN/, '--from: a kept task that was merged is left out': /T-2 is merged since CANDIDATE-1 was built: left out\.[\s\S]*, with T-3\./, '--from: every kept task was merged': /CANDIDATE-1 has no task left/ };
+  for (const [name, re] of Object.entries(says)) { const o = run('bash', cases[name]!, CONF); assert.match(o.out + o.err, re, name); }
   assert.ok(effects >= 4 && refused >= 12, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty
 });

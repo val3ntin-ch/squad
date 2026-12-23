@@ -9,6 +9,7 @@ merge_passed() { # <candidate> <record> <testers>: the tester's newest verdict i
 }
 merge_approved() { # <candidate> <task>:<commit>: the lead's newest verdict approves that commit
   [ "$(lead_verdict "${2%%:*}")" = "APPROVE ${2#*:}" ] || die "merge refused: the lead's newest verdict on ${2%%:*} does not approve the commit in $1."
+  local e; e=$(approval_ended "${2%%:*}"); [ -z "$e" ] || die "merge refused: ${2%%:*} has a $e after the lead's approval. Build a candidate without it, or approve it again."
 }
 cmd_merge() { # squad merge CANDIDATE-<n>: the tested candidate becomes the integration branch, exactly (ticket 018)
   find_repo; load_conf
@@ -35,6 +36,7 @@ cmd_merge() { # squad merge CANDIDATE-<n>: the tested candidate becomes the inte
   git -C "$I" merge-base --is-ancestor "$base" "$sha" || die "merge refused: $cand is not built on ${base:0:12}."
   [ "$(git -C "$I" symbolic-ref -q HEAD)" = "refs/heads/$TEAM_BASE" ] || die "merge refused: the integration worktree ($I) is not on $TEAM_BASE (switch it back first)."
   [ "$(git -C "$I" rev-parse HEAD)" = "$base" ] || die "merge refused: $TEAM_BASE moved since $cand was built (it is not at ${base:0:12} any more): build a new candidate."
+  git -C "$I" update-index -q --refresh >/dev/null 2>&1 || true   # a file written again with the same content is no change
   git -C "$I" read-tree -n -m -u "$base" "$sha" || die "merge refused: the integration worktree ($I) has changes in the way (above); nothing moved."
   # both again: a FAIL or a CHANGES can have come during the checks
   merge_passed "$cand" "$rec" "$testers"
@@ -72,6 +74,9 @@ candidate_sent_back() { # <failed candidate> <tasks, joined by a comma> <why>: e
   done
 }
 CAND_COPY_B="" CAND_COPY_C=""   # the brief and the check list that --from copied: a refused rebuild removes them (globals: the trap runs after the locals are gone)
+merged_since() { # <candidate> <task>: the task was merged after that candidate was built (in another one)
+  awk -v c="$1" -v t="$2" "$LEDGER_AWK"'D ~ / / { if (K == c && E == "CANDIDATE") m = 0; if (K == t && E == "MERGE") m = 1 } END { exit !m }' "$TEAM_DIR/events.log"
+}
 cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the base and the lead's approved task commits
   find_repo; load_conf
   local cand=${1:-} t h v tmp base sha brief checks I="$WT_ROOT/integration" from="" without="" tasks="" rec="" r lo excl n norec=""
@@ -97,8 +102,10 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
     ! awk -v c="$from" "$LEDGER_AWK"'D ~ / / && K == c && E == "CANDIDATE_MERGED" { m = 1 } END { exit !m }' "$TEAM_DIR/events.log" || die "$from is merged: none of its tasks can be left out any more."
     for t in ${without//,/ }; do
       case " $tasks " in *" $t "*) ;; *) die "$t is not a task of $from (its tasks: $tasks)." ;; esac
+      ! merged_since "$from" "$t" || die "$t is merged since $from was built (in another candidate): it cannot go back to its dev. Build a plain new candidate from the other tasks: squad candidate $cand <task> [<task>...]"
       v=""; for h in $tasks; do [ "$h" = "$t" ] || v="$v $h"; done; tasks=${v# }
     done
+    v=""; for t in $tasks; do if merged_since "$from" "$t"; then say "$t is merged since $from was built: left out."; else v="$v $t"; fi; done; tasks=${v# }
     if [ -z "$tasks" ]; then   # every task of $from goes back: nothing is built and no number is used
       candidate_sent_back "$from" "$without" "$from has no task left, so $cand is not built and its number stays free"
       say "When the lead has approved the fixes, build a plain new candidate: squad candidate $cand <task> [<task>...]"
@@ -127,7 +134,8 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
     valid_task "$t"
     h=$(git -C "$I" rev-parse -q --verify "task/$t") || die "no branch task/$t."
     v=$(lead_verdict "$t")
-    [ "${v%% *}" = APPROVE ] || die "$t is not approved by the lead (newest verdict: ${v%% *}${v:-none})."
+    [ "${v%% *}" = APPROVE ] || die "$t is not approved by the lead (newest verdict: ${v:-none})."
+    r=$(approval_ended "$t"); [ -z "$r" ] || die "$t has a $r after the lead's approval: leave it out, or approve it again (squad done $LEAD $t APPROVE)."
     # ticket 033: the fix of a task that failed in a candidate is reviewed before the next candidate (a live team, 22 Nov 2026: a fix
     # approved against the review of the old commit failed the next candidate too). A team with no reviewer seat: the lead's review.
     r=$(sent_back_from "$t")
@@ -142,6 +150,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
       fi
     fi
     [ "${v#* }" = "$h" ] || die "$t changed after the lead approved it: review the new commit first."
+    ! git -C "$I" merge-base --is-ancestor "$h" "$base" || die "$t is in $TEAM_BASE already (${h:0:12}): leave it out."
     heads+=("$t:$h")
   done
   [ -z "$norec" ] || say "$from has no record of its tasks' commits (it is from an older squad): $cand is built from today's approved commits."

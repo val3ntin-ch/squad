@@ -6,7 +6,7 @@ import { basename } from 'node:path';
 import { defaultTaskLine, type Reports } from '../core/guards.ts';
 import { troubleHint } from '../core/look.ts';
 import { openTasks } from '../core/project.ts';
-import { agentsRead, hasMenu, inputLine, seatState } from '../core/seat.ts';
+import { agentsRead, hasMenu, inputEmpty, seatState } from '../core/seat.ts';
 import { ownerAlert, ownerAlertEnd } from './alert.ts';
 import { entries, queueLockHeld, seatBusy } from './busy.ts';
 import { herdr, paneText } from './herdr.ts';
@@ -102,7 +102,7 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
     if (seatBusy(t, repo, name) !== '') hold = 'it has a run, a place in the heavy queue or background work';
     else if (queueLockHeld(t, name)) hold = 'a dispatch is being delivered to it';
     // the input line must be empty: "/exit" would go in after a draft
-    else if (!seatMayTypeIO(t, 'command', name, agents) || !waitReady(t, name, kind, 0) || /[^ \t\n\v\f\r\xe2\x94\x82\x9d\xaf\x80\xba]/.test(inputLine(paneText(t.teamDir, name)))) {
+    else if (!seatMayTypeIO(t, 'command', name, agents) || !waitReady(t, name, kind, 0) || !inputEmpty(paneText(t.teamDir, name))) {
       hold = `it is not at an empty prompt (a dialog, a menu, its usage limit or text in its input line; ${SEAT_NOW})`;
     }
   } else if (st === 'off') { // as 'squad up': an agent without a name in the pane is not gone; only a bare shell is typed into
@@ -119,6 +119,7 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
   rm(`${mk}/defer-${name}`);
   appendFileSync(B(f), `${now}\n`);
   if (st !== 'off') { // the agent runs: end it at its own prompt, then start it again in the same pane
+    writeFileSync(B(`${f}.undone`), ''); // squad ends it: it owes the start, also for a seat with no task
     seatSend(t, 'command', name, kind === 'codex' ? '/quit' : '/exit');
     if (!waitForState(t, name, Number(process.env.SQUAD_EXIT_WAIT || 20), ['off'])) { seatLogEvent(t, name, task || '-', 'SEAT_RESTART_FAILED', `it did not exit: ${why}`); return false; }
   }
@@ -130,7 +131,7 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
     ownerAlert(t, `restart-${name}`, `squad: ${name} did not start again`, `squad started it again (${why}) and it did not become ready. Read its pane, then run squad up.`);
     return false;
   }
-  ownerAlertEnd(t, `restart-${name}`);
+  ownerAlertEnd(t, `restart-${name}`); rm(`${f}.undone`);
   seatLogEvent(t, name, task || '-', 'SEAT_RESTART', why);
   // a lead or a dev goes on with its open task; other seats wait for the lead's next dispatch
   if (seat.role !== 'lead' && seat.role !== 'dev') return true;
@@ -213,7 +214,7 @@ export function seatsTick(t: Team, repo: string, agents: string, self: readonly 
     else ownerAlertEnd(t, `stuck-${name}`);
     // c. its agent is gone with a task open (the lead: always), or it runs without its squad options
     let why = '';
-    if (st === 'off') { if (!((task === '' && name !== t.conf.lead) || upRuns(t))) why = 'its agent was gone'; }
+    if (st === 'off') { if (!((task === '' && name !== t.conf.lead && !existsSync(B(`${mk}/restart-${name}.undone`))) || upRuns(t))) why = 'its agent was gone'; }
     else if ((st === 'idle' || st === 'done') && loadsRole(s.kind)) {
       const opt = seatOptions(t, agents, name, s.kind);
       if (opt === 'yes') { rm(`${t.teamDir}/seats/${name}.no-options`, `${mk}/bare-${name}`); ownerAlertEnd(t, `bare-${name}`); ownerAlertEnd(t, `options-${name}`); }
@@ -235,7 +236,7 @@ export function seatsTick(t: Team, repo: string, agents: string, self: readonly 
       if (seatRestart(t, repo, name, s.kind, task, why, self) && why === BARE) { writeFileSync(B(`${mk}/bare-${name}`), ''); rm(`${t.teamDir}/seats/${name}.no-options`); }
     } else { // nothing to start: a seat that runs is healthy again, so a stop of its restarts ends
       ownerAlertEnd(t, `restart-${name}`); rm(`${mk}/defer-${name}`);
-      if (st !== 'off') rm(`${mk}/restart-${name}.stopped`);
+      if (st !== 'off') rm(`${mk}/restart-${name}.stopped`, `${mk}/restart-${name}.undone`);
     }
   }
 }

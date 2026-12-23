@@ -70,8 +70,7 @@ export function decisionsOf(text: string): Decision[] {
 // squad decisions [--check]: the list; --check: every field filled, each decision and status change in the log once
 export const decisions = (t: Team, args: readonly string[]) => Effect.gen(function* () {
   const text = readOr(`${t.teamDir}/DECISIONS.md`);
-  // as bash: with no DECISIONS.md its awk fails, and set -e ends the command with exit 2 and no word (ticket 051)
-  if (text === undefined) return yield* Effect.fail(new Die({ message: '', code: 2 }));
+  if (text === undefined) return yield* fail(`there is no ${t.teamDir}/DECISIONS.md.`);
   const ds = decisionsOf(text);
   const status = (d: Decision): string => d.v.get('Status') ?? '';
   if (args[0] !== '--check') return ds.map((d) => `${d.id.padEnd(6)} ${status(d).slice(0, 13).padEnd(14)} ${d.title}\n`).join('');
@@ -88,9 +87,11 @@ export const decisions = (t: Team, args: readonly string[]) => Effect.gen(functi
     if (needSee && /^ *$/.test(see)) bad.push(`${d.id}: a decision to test needs a See line (where to look)`);
   }
   if (bad.length) { process.stderr.write(B(`${bad.join('\n')}\n`)); return yield* fail(`DECISIONS.md: fill every field of each decision (fields: ${FIELDS.join(' ')}).`); }
+  const have = readLines(t.teamDir).map((l) => l.raw).filter((l) => l.includes(' - DECISION '));
   for (const d of ds) { // every decision, and every change of its status, goes into the ledger once
     const s = /^to test/.test(status(d)) ? 'to-test' : status(d).replace(/ .*/, '');
-    if (!readLines(t.teamDir).some((l) => l.raw.includes(` - DECISION ${d.id} ${s}`))) log(t, t.conf.lead, 'DECISION', `${d.id} ${s}`);
+    const line = ` - DECISION ${d.id} ${s}`;
+    if (!have.some((l) => l.includes(line))) { log(t, t.conf.lead, 'DECISION', `${d.id} ${s}`); have.push(line); }
   }
   return `DECISIONS.md: ${ds.length} decision(s), every field filled.\n`;
 });

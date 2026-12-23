@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { machineId } from '../src/shell/mutex.ts';
 import { moveBranch } from '../src/shell/merge.ts';
@@ -55,6 +55,10 @@ const SCENARIOS: readonly Scenario[] = [
   { name: 'a malformed candidate name', args: ['CANDIDATE-1x'] },
   { name: 'no PASS of the tester', before: (t) => { const p = join(t.repo, '.team/events.log'); writeFileSync(p, readFileSync(p, 'latin1').replace(/^.* PASS build=.*\n/m, '')); } },
   { name: 'a FAIL after the PASS', before: (t) => appendFileSync(join(t.repo, '.team/events.log'), `${D} tester CANDIDATE-1 FAIL\n`) },
+  { name: 'a task withdrawn after its approval', says: /T-2 has a WITHDRAWN after the lead's approval/, before: (t) => appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-2 WITHDRAWN\n`) },
+  { name: 'a task the tester failed after its approval', says: /T-1 has a FAIL after the lead's approval/, before: (t) => appendFileSync(join(t.repo, '.team/events.log'), `${D} tester T-1 FAIL\n`) },
+  { name: 'withdrawn, then approved again', says: /is now CANDIDATE-1/, before: (t) => { const p = join(t.repo, '.team/events.log'), a = /^.* lead T-2 APPROVE .*\n/m.exec(readFileSync(p, 'latin1'))![0]; appendFileSync(p, `${D} lead T-2 WITHDRAWN\n${a}`); } },
+  { name: 'a file of the integration worktree written again with the same content', says: /is now CANDIDATE-1/, before: (t) => utimesSync(join(t.I, 'a.txt'), 1, 1) },
   { name: 'a PASS for another build', before: (t) => { const p = join(t.repo, '.team/events.log'); writeFileSync(p, readFileSync(p, 'latin1').replace(/ PASS build=\S+/, ' PASS build=0000')); } },
   { name: 'the check list changed after the run', before: (t) => appendFileSync(join(t.repo, '.team/tasks/CANDIDATE-1.checks'), 'echo changed\n') },
   { name: 'the brief changed after the build', before: (t) => appendFileSync(join(t.repo, '.team/tasks/CANDIDATE-1.md'), 'more\n') },
@@ -77,7 +81,7 @@ for (const s of SCENARIOS) {
     const b = run(['bash', BASH], s);
     const n = run(['node', TS], s);
     assert.deepEqual(n, b);
-    if (s.says) assert.match(n.err, s.says);
+    if (s.says) assert.match(n.out + n.err, s.says);
   });
 }
 

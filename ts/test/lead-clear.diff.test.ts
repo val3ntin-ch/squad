@@ -137,6 +137,7 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'the clear is refused and no new conversation comes': { want: 'nothing', left: 'going', log: merged, session: big, files: wrote, age: later, env: { MOCK_FAIL_PROMPT: 'lead' } },
     "the clear is typed but herdr's answer fails: the line goes out": { want: 'clear', log: merged, session: big, files: wrote, age: later, env: { MOCK_ON_PROMPT: `${CLEARS}; [ "$4" != /clear ] || exit 1` } },
     'the clear is typed, no new conversation yet: no line': { want: 'nothing', left: 'going', log: merged, session: big, files: wrote, age: later, env: { MOCK_ON_PROMPT: '' } },
+    'the owner writes at the prompt: /clear is not typed behind it': { want: 'nothing', left: 'written', log: merged, session: big, files: wrote, age: later, env: { MOCK_PANE_TEXT: 'Claude Code\n❯ and for the login page I want' } },
     'a notice comes just before the clear: it waits': { want: 'nothing', left: 'written', log: merged, session: big, files: wrote, age: later, env: { SQUAD_MODEL_WAIT: '4' },
       hook: onceGoing('mkdir -p .team/observer/.notices; echo x >.team/observer/.notices/dev-a-T-2') },
     'the lead starts to work just before the clear: it waits': { want: 'nothing', left: 'written', log: merged, session: big, files: wrote, age: later, env: { SQUAD_MODEL_WAIT: '4', NEXT: call('c', 250000) },

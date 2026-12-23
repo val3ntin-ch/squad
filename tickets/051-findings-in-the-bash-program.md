@@ -31,14 +31,14 @@ Read: the code has the described order or condition. Rows 1 to 26 were not repro
 | 14 | watch `owner_wait_tick` | a new wait can be deleted by the dispatch that ended the older one | milliseconds |
 | 15 | watch stall fold | a task withdrawn after its DONE can still raise the stall alarm | until the next event |
 | 16 | watch deep pass | a refused `/model` still counts as a deep pass | one observer pass |
-| 17 | read `cmd_statusline` | all seats write one temporary file: a sample can be lost or cut | the usage display |
+| 17 | read `cmd_statusline` | all seats write one temporary file: a sample can be lost or cut | fixed on 23 Dec 2026 (ticket 055) |
 | 18 | read `task_stats_raw` | a task with one undated and one dated event has a wrong duration | logs before 13 Nov 2026 |
 | 19 | read `usage_codex` | a session file with no rate limits ends `squad usage` | the usage display |
 | 20 | dispatch `DISPATCH_FAILED` after a send | found in the review of 050b: a send that fails late has no id and frees a newer dispatch of the same task and seat | two dispatches of one task to one seat; squad-ts ends an attempt by its id, and since 22 Dec 2026 the seat's lock lets one dispatch in at a time |
 | 21 | dispatch, the holder check (`task_holder` on main, `dispatch_free` after 050b) | found in the review of 050b: a log that cannot be read gives an empty answer, and the dispatch goes on | a log that can be written and not read, with `SQUAD_DISPATCH_SINCE` set (a plain dispatch stops at `events_count`) |
 | 22 | dispatch `dispatch_line` | found in the review of 050b: `REASSIGNED` is written and the `DISPATCH` after it fails to append: the task moved with nothing sent | a full disk between two lines |
 | 23 | base `mutex` | found in the review of the typescript branch: a cleaner killed while it holds `<lock>.break` leaves it, and every later `mutex` of that lock fails until the owner deletes it | a kill in a window of milliseconds; squad-ts frees a `.break` when the cleaner it names is gone (an unnamed one, as bash's, after a minute) |
-| 24 | start `seat_hooks` | found in the review of the typescript branch: the hooks' command puts the install path in single quotes without escaping a quote in it | an install path with `'`: the hook fails, or runs a command written into the path; squad-ts escapes it |
+| 24 | start `seat_hooks` | found in the review of the typescript branch: the hooks' command puts the install path in single quotes without escaping a quote in it | an install path with `'`: fixed on 23 Dec 2026 (ticket 055) |
 | 25 | watch `cmd_nightly` | found in the audit of 22 Dec 2026: the mark of a failed nightly run is written before the lead is told | a kill between the two: the failure is never told; squad-ts keeps the lead's line first; a kill then can still lose the owner's notification |
 | 26 | base `log_event` | found in the audit of 22 Dec 2026: a line that a full disk cut still counts as an event (squad-ts too) | disk full; the next append ends the cut line |
 | 27 | agents `start_seat`, templates, `squad git` | found in the audit of 22 Dec 2026: the trust dialog for the folder above the worktrees, role files with bare commands, joined options past the git guard | fixed on `main` by ticket 053 |
@@ -47,7 +47,7 @@ Read: the code has the described order or condition. Rows 1 to 26 were not repro
 | 30 | the defects of ticket 048, "Third and fourth review", that name no program | found on 22 Dec 2026 | fixed in `src/`, also on `main` (ticket 054, PR 59) |
 | 31 | agents `seat_hook` | found on 22 Dec 2026, by reading: a late alert of an old dialog can hide the alert of the next one | a dialog that ends and a new one within milliseconds; squad-ts binds the alert to its dialog |
 | 32 | the readers of `DISPATCH_FAILED` (`open_tasks`) | found on 22 Dec 2026 (GPT): a dispatch that fails after the clear leaves the seat's earlier task open when it is another task. Both programs | the lead is told that the dispatch failed; `--reassign` or a WITHDRAWN frees the task |
-| 33 | agents: the watch strip's command | found on 22 Dec 2026 (CodeRabbit): squad's own path is not quoted in it. Bash only: squad-ts quotes it | a squad installed in a folder whose name has a space: no watch strip |
+| 33 | agents: the watch strip's command | found on 22 Dec 2026 (CodeRabbit): squad's own path is not quoted in it. Bash only: squad-ts quotes it | fixed on 23 Dec 2026 (ticket 055) |
 
 ## Assumptions & open questions
 - Decided (val3ntin-ch, 7 Dec 2026, "a and c"): 1 is fixed in 048c (the merge with its intent). 3 and 10 are fixed in

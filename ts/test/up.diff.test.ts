@@ -95,6 +95,7 @@ test("a team's life: squad-ts does what bash does", () => {
     "up: the setup reads squad's folders": { steps: [['up']], conf: SMALL.replace(/^setup.*$/m, 'setup test -d "$REPO/.team" && test -d "$WT_ROOT/integration" && test -d "$TEAM_DIR" && test -d "$GIT_COMMON/objects" && test -n "$TEAM_BASE" && sh -c \'test -z "$REPO$GIT_COMMON"\'') },
     'up: the setup fails; the next up runs it again, in that worktree only': { steps: [['up'], ['FIXED'], ['up'], ['up']], conf: SMALL.replace(/^setup.*$/m, 'setup echo ran; test -e ../fixed') },
     'up: the watch pane is gone': { steps: [['up']], conf: SMALL, ws: true, panes: [...smallSeats, 'report'], agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])) },
+    'up: the observe pane is gone': { steps: [['up']], conf: `${SMALL}seat observer claude observer -\n`, ws: true, panes: [...smallSeats, 'observer', 'watch', 'report'], agents: Object.fromEntries([...smallSeats, 'observer'].map((s) => [s, 'w1'])) },
     'up: a pane whose program runs': { steps: [['up']], conf: SMALL, ...FULL, agents: { lead: 'w1' }, env: { MOCK_BUSY_PANES: 'w1:p2' } },
     'up: the name of a seat is taken': { steps: [['up']], conf: SMALL, env: { MOCK_TAKEN: 'dev-a' } },
     'up: a shell that is still starting': { steps: [['up']], conf: SMALL, env: { MOCK_BUSY: '2' } },
@@ -139,6 +140,7 @@ test("a team's life: squad-ts does what bash does", () => {
     assert.deepEqual(t.files, b.files, `${name}: files`);
     if (b.herdr.includes('agent prompt lead squad restarted')) { notes += 1; assert.match(b.herdr, /agent prompt lead squad restarted .* first follow "After a restart" in \S*lead\.md\./, name); }
     if (name.startsWith('brief: the mark')) { assert.match(b.herdr, /agent prompt lead /); assert.doesNotMatch(b.files.join('\n'), /\.lead-clear/); }
+    if (name === 'up: the observe pane is gone') { assert.match(b.herdr, /pane run \S+ PROG watch --observe\n/); assert.match(b.out, /added the observe pane/); }
     if (name === 'up: the watch pane is gone') assert.match(b.herdr, /pane run \S+ PROG watch\n/);
     if (name.startsWith("up: a dev's setup")) { assert.deepEqual(b.code, [1, 0, 0]); assert.equal((b.out.match(/running setup in dev-a\n/g) ?? []).length, 2); assert.equal((b.out.match(/running setup in integration\n/g) ?? []).length, 1); }
     if (name.startsWith('up: the setup fails inside a pipe')) { assert.deepEqual(b.code, [1, 1]); continue; }

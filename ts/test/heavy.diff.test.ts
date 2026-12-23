@@ -163,7 +163,7 @@ test('a stale lock whose run still lives: its group is stopped, as in bash', () 
     try {
       const o = run(who, { args: () => ['lead', '--', 'true'], setup: (r) => {
         const c = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' }); c.unref(); leader = String(c.pid); // a group of its own, as a run's
-        const start = spawnSync('ps', ['-o', 'lstart=', '-p', leader], { encoding: 'utf8' }).stdout.replace(/ +/g, ' ').trim();
+        const start = spawnSync('ps', ['-o', 'lstart=', '-p', leader], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', TZ: 'UTC0' } }).stdout.replace(/ +/g, ' ').trim();
         assert.match(start, / /);
         symlinkSync(`dev-b@x:999999:${nowS() - 60}:1200`, join(r.heavy, 'lock')); writeFileSync(join(r.heavy, 'lock.cmd'), '@abc1234 (20 min): npm test\n');
         writeFileSync(join(r.heavy, 'lock.pgid'), `${leader} ${start}\n`);
