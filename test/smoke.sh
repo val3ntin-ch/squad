@@ -188,6 +188,7 @@ check "squad herdr works from a team worktree" sh -c "cd '$tmp/proj-team/dev-a' 
 check "role files send git writes through squad git" grep -qF "$squad_abs git switch -c task/" .team/roles/dev.md
 check "the lead merges through squad merge" grep -qF "$squad_abs merge CANDIDATE-<n>" .team/roles/lead.md
 check "056: the lead makes one task of parts that one dev builds in order" sh -c "grep -q 'one dev would build one after the other into one task' .team/roles/lead.md && ! grep -q 'split it;' .team/roles/lead.md"
+check "057: the reviewer checks the brief and the spec against the goal, and the lead adds no limit to it" sh -c "grep -qF '$tmp/proj/.team/GOAL.md' .team/roles/reviewer.md && grep -q 'Do not add a limit' .team/roles/lead.md"
 check "squad git runs an allowed write" sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git switch -c t-probe >/dev/null 2>&1 && git branch --show-current | grep -qx t-probe"
 # 022: the integration branch, and only it, is pushed to origin, with no arguments
 git init -q --bare "$tmp/origin.git"; git remote add origin "$tmp/origin.git"

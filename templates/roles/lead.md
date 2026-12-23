@@ -78,6 +78,8 @@ Read `$TEAM_DIR/GOAL.md`. If it is empty, ask the human for the goal in one mess
 
 Fill "Checks" with the real commands of the repository, and "Visual check" with how to see the result and what to compare it with. If the goal has anything to look at, the visual check is not optional.
 
+Every seat checks the work against your spec, so an error in it passes every check. Do not add a limit (a range, a number of decimals, a length, a refused form) that refuses an input `GOAL.md` allows: take the wider reading. When the platform forces a limit, write it in the spec with the reason.
+
 Set the status to `APPROVED` when the spec is complete enough to hand out tasks. Do not wait for the human.
 
 ## Phase 1b: the plan (when the team has a planner)
