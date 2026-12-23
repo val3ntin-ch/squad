@@ -7,7 +7,7 @@ import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync , renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -17,7 +17,7 @@ const SQ = join(HOME_WT, 'bin/squad');
 const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFileSync(join(HOME_WT, 'test/smoke.sh'), 'utf8'))![1]!;
 const SMALL = readFileSync(join(HOME_WT, 'presets/small.conf'), 'utf8');
 
-interface Case { steps: string[][]; name?: string; conf?: string; commit?: boolean; env?: Record<string, string>; ws?: boolean; panes?: string[]; agents?: Record<string, string>; outside?: boolean; dirty?: boolean; files?: Record<string, string> }
+interface Case { refuse?: string; steps: string[][]; name?: string; conf?: string; commit?: boolean; env?: Record<string, string>; ws?: boolean; panes?: string[]; agents?: Record<string, string>; outside?: boolean; dirty?: boolean; files?: Record<string, string> }
 interface Out { code: (number | null)[]; out: string; err: string; herdr: string; events: string[]; files: string[] }
 
 function walk(root: string, d = ''): string[] {
@@ -44,6 +44,10 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
   try {
     mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'home'));
     writeFileSync(join(root, 'bin/herdr'), `${HERDR}\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
+    if (c.refuse) { // herdr refuses this pane name ('split': every split)
+      renameSync(join(root, 'bin/herdr'), join(root, 'bin/herdr-real'));
+      writeFileSync(join(root, 'bin/herdr'), `#!/bin/sh\ncase "$1 $2 $4" in "pane rename ${c.refuse}") exit 1 ;; esac\n[ "$1 $2 ${c.refuse}" != "pane split split" ] || exit 1\nexec "$(dirname "$0")/herdr-real" "$@"\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
+    }
     const env = { ...process.env, LC_ALL: 'C', HOME: join(root, 'home'), XDG_CONFIG_HOME: '', CLAUDE_CONFIG_DIR: join(root, 'home/.claude'), CODEX_HOME: join(root, 'home/.codex'),
       PATH: `${root}/bin:/usr/bin:/bin:${process.env.PATH}`, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t',
       MOCK_LOG: join(root, 'log'), SQUAD_NO_ATTACH: '1', SQUAD_HEAVY_DIR: join(root, 'heavy'), ...(c.outside ? {} : { HERDR_ENV: '1' }),
@@ -95,6 +99,7 @@ test("a team's life: squad-ts does what bash does", () => {
     "up: the setup reads squad's folders": { steps: [['up']], conf: SMALL.replace(/^setup.*$/m, 'setup test -d "$REPO/.team" && test -d "$WT_ROOT/integration" && test -d "$TEAM_DIR" && test -d "$GIT_COMMON/objects" && test -n "$TEAM_BASE" && sh -c \'test -z "$REPO$GIT_COMMON"\'') },
     'up: the setup fails; the next up runs it again, in that worktree only': { steps: [['up'], ['FIXED'], ['up'], ['up']], conf: SMALL.replace(/^setup.*$/m, 'setup echo ran; test -e ../fixed') },
     'up: the watch pane is gone': { steps: [['up']], conf: SMALL, ws: true, panes: [...smallSeats, 'report'], agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])) },
+    'up: the observe pane is gone': { steps: [['up']], conf: `${SMALL}seat observer claude observer -\n`, ws: true, panes: [...smallSeats, 'observer', 'watch', 'report'], agents: Object.fromEntries([...smallSeats, 'observer'].map((s) => [s, 'w1'])) },
     'up: a pane whose program runs': { steps: [['up']], conf: SMALL, ...FULL, agents: { lead: 'w1' }, env: { MOCK_BUSY_PANES: 'w1:p2' } },
     'up: the name of a seat is taken': { steps: [['up']], conf: SMALL, env: { MOCK_TAKEN: 'dev-a' } },
     'up: a shell that is still starting': { steps: [['up']], conf: SMALL, env: { MOCK_BUSY: '2' } },
@@ -118,6 +123,9 @@ test("a team's life: squad-ts does what bash does", () => {
     'down: no workspace': { steps: [['down']], conf: SMALL },
     'clean: after up, one worktree with a change': { steps: [['up'], ['DIRTY'], ['clean']], conf: SMALL },
     'clean: no worktrees': { steps: [['clean']], conf: SMALL },
+    'up: the watch pane is gone, herdr refuses its name': { refuse: 'watch', steps: [['up']], conf: SMALL, ws: true, panes: [...smallSeats, 'report'], agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])) },
+    'up: the observe pane is gone, herdr refuses its name': { refuse: 'observe', steps: [['up']], conf: `${SMALL}seat observer claude observer -\n`, ws: true, panes: [...smallSeats, 'observer', 'watch', 'report'], agents: Object.fromEntries([...smallSeats, 'observer'].map((s) => [s, 'w1'])) },
+    'up: the observe pane is gone, herdr refuses the split': { refuse: 'split', steps: [['up']], conf: `${SMALL}seat observer claude observer -\n`, ws: true, panes: [...smallSeats, 'observer', 'watch', 'report'], agents: Object.fromEntries([...smallSeats, 'observer'].map((s) => [s, 'w1'])) },
     'timed: a command that ends': { steps: [['timed', '5', '--', 'sh', '-c', 'echo hi; exit 3']] },
     'timed: one stopped at its time': { steps: [['timed', '1', '--', 'sleep', '30']] },
     'timed: one that ignores TERM': { steps: [['timed', '1', '--', 'sh', '-c', 'trap "" TERM; sleep 30']] },
@@ -139,7 +147,11 @@ test("a team's life: squad-ts does what bash does", () => {
     assert.deepEqual(t.files, b.files, `${name}: files`);
     if (b.herdr.includes('agent prompt lead squad restarted')) { notes += 1; assert.match(b.herdr, /agent prompt lead squad restarted .* first follow "After a restart" in \S*lead\.md\./, name); }
     if (name.startsWith('brief: the mark')) { assert.match(b.herdr, /agent prompt lead /); assert.doesNotMatch(b.files.join('\n'), /\.lead-clear/); }
-    if (name === 'up: the watch pane is gone') assert.match(b.herdr, /pane run \S+ PROG watch\n/);
+    if (name === 'up: the observe pane is gone') { assert.match(b.herdr, /pane run \S+ PROG watch --observe\n/); assert.match(b.out, /added the observe pane/); }
+    if (name === 'up: the observe pane is gone, herdr refuses its name') { assert.deepEqual(b.code, [0]); assert.match(b.herdr, /pane close /); assert.doesNotMatch(b.herdr, /watch --observe/); }
+    if (name === 'up: the observe pane is gone, herdr refuses the split') { assert.deepEqual(b.code, [0]); assert.match(b.err, /observe pane did not start/); assert.doesNotMatch(b.herdr, /pane (rename|run|close)  /); }
+    if (name === 'up: the watch pane is gone, herdr refuses its name') { assert.deepEqual(b.code, [0]); assert.match(b.err, /refused the name of the watch pane/); }
+    if (name.startsWith('up: the watch pane is gone')) assert.match(b.herdr, /pane run \S+ PROG watch\n/);
     if (name.startsWith("up: a dev's setup")) { assert.deepEqual(b.code, [1, 0, 0]); assert.equal((b.out.match(/running setup in dev-a\n/g) ?? []).length, 2); assert.equal((b.out.match(/running setup in integration\n/g) ?? []).length, 1); }
     if (name.startsWith('up: the setup fails inside a pipe')) { assert.deepEqual(b.code, [1, 1]); continue; }
     if (name.startsWith('up: the setup fails')) { assert.deepEqual(b.code, [1, 0, 0]); assert.equal((b.out.match(/running setup in integration\n/g) ?? []).length, 2); }

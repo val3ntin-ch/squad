@@ -11,7 +11,7 @@ import { constants as osConstants } from 'node:os';
 import { basename, dirname } from 'node:path';
 import { cksum } from '../core/hook.ts';
 import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyNext, heavyStatus, shardOf } from '../core/heavy.ts';
-import { entries, heavyDir } from './busy.ts';
+import { entries, heavyDir, heavyMe } from './busy.ts';
 import { transactSync, stamp } from './ledger.ts';
 import { mutex } from './mutex.ts';
 import { nowS, type Team } from './seat.ts';
@@ -34,7 +34,7 @@ class HeavyDie extends Error { constructor(m: string) { super(m); } }
 const die = (m: string): never => { throw new HeavyDie(m); };
 
 const owner = (): string => { try { return readlinkSync(B(`${heavyDir()}/lock`), 'latin1'); } catch { return ''; } };
-const procStart = (pid: string): string => pid === '' ? '' : (spawnSync('ps', ['-o', 'lstart=', '-p', pid], { encoding: 'latin1' }).stdout ?? '').replace(/ +/g, ' ').split('\n').map((l) => l.replace(/^ /, '').replace(/ $/, '')).join('\n').replace(/\n$/, ''); // bash: tr -s ' ' | sed 's/^ //; s/ $//'
+const procStart = (pid: string, env: Record<string, string> = { LC_ALL: 'C', TZ: 'UTC0' }): string => pid === '' ? '' : (spawnSync('ps', ['-o', 'lstart=', '-p', pid], { encoding: 'latin1', env: { ...process.env, ...env } }).stdout ?? '').replace(/ +/g, ' ').split('\n').map((l) => l.replace(/^ /, '').replace(/ $/, '')).join('\n').replace(/\n$/, ''); // bash: tr -s ' ' | sed 's/^ //; s/ $//'
 const groupAlive = (pg: number | string): boolean => spawnSync('pgrep', ['-g', String(pg)], { stdio: 'ignore' }).status === 0;
 const pidAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
 const signal = (pid: number, sig: NodeJS.Signals): void => { try { process.kill(pid, sig); } catch { /* gone */ } };
@@ -93,7 +93,7 @@ export class Heavy {
       const rec = /^[ \t]*(\S*)[ \t]*(.*?)[ \t]*$/.exec((cat(`${this.dir}/lock.pgid`) ?? '').split('\n')[0]!)!; const pg0 = rec[1]!, pgstart = rec[2]!; // bash's read -r pg pgstart: the start keeps its spaces
       let pg = pg0;
       const st = procStart(pg);
-      if (pg !== '' && st !== '' && st !== pgstart) pg = ''; // a living leader with another start: a reused pid
+      if (pg !== '' && st !== '' && st !== pgstart && procStart(pg, {}) !== pgstart) pg = ''; // a living leader with another start: a reused pid (an older squad wrote the local time)
       writeFileSync(B(`${this.dir}/stopped.${pid}`), ''); // an owner that still lives never reports a pass
       if (pg !== '' && groupAlive(pg)) await stopGroup(Number(pg));
       rm(`${this.dir}/lock`, `${this.dir}/lock.cmd`, `${this.dir}/lock.pgid`);
@@ -203,7 +203,7 @@ export class Heavy {
       if (batchv.length === 0) die(`--batch: ${batch} has no command.`);
       if (sample) die('--sample and --batch do not go together: a candidate runs everything.');
       if (cmd[0] === '--') die('--batch takes its commands from the file, not after --.');
-      cmd = ['bash', '-c', batchv[0]!];
+      cmd = ['bash', '-o', 'pipefail', '-c', batchv[0]!];
     } else {
       if (cmd[0] !== '--') die(HEAVY_USAGE);
       cmd = cmd.slice(1);
@@ -249,10 +249,10 @@ export class Heavy {
     const wait0 = nowS();
     mkdirSync(B(q), { recursive: true }); mkdirSync(B(`${t.teamDir}/heavy`), { recursive: true });
     const rank = s.role === 'tester' ? '0' : '';
-    const base = basename(this.repo);
-    this.me = `${q}/${rank}${this.ticket()}-${process.pid}-${seat}@${base}`;
+    const me = heavyMe(seat, this.repo);
+    this.me = `${q}/${rank}${this.ticket()}-${process.pid}-${me}`;
     writeFileSync(B(this.me), '');
-    this.val = `${seat}@${base}:${process.pid}:${nowS()}:${budget}`;
+    this.val = `${me}:${process.pid}:${nowS()}:${budget}`;
     let waited = false;
     const poll = Number(process.env.SQUAD_HEAVY_POLL || 5);
     for (;;) {
@@ -263,7 +263,7 @@ export class Heavy {
       }
       if (!waited) { const st = this.status().map((l) => `${l} `).join(''); out(`squad heavy: waiting (${st})\n`); waited = true; this.event(seat, task, 'HEAVY_WAIT', st); }
       await sleepMs(poll * 1000);
-      this.val = `${seat}@${base}:${process.pid}:${nowS()}:${budget}`;
+      this.val = `${me}:${process.pid}:${nowS()}:${budget}`;
     }
     rm(this.me); this.me = '';
     let wsecs = waited ? String(nowS() - wait0) : '';
@@ -324,7 +324,7 @@ export class Heavy {
       if (rc !== 0) failed += `${failed ? '\n' : ''}failed=step${step} rc=${rc} log=step-${step}.log`;
       if (!(batch !== '' && step < nsteps)) break;
       if (rc === 124) break; // a hung or timed-out step ends the batch
-      cur = ['bash', '-c', batchv[step]!];
+      cur = ['bash', '-o', 'pipefail', '-c', batchv[step]!];
       rc = 0;
     }
     if (crec !== '') { // the runner's receipt: written by this run, never by the seat that reports PASS

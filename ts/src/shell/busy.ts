@@ -28,9 +28,12 @@ export const entries = (dir: string): string[] => { try { return readdirSync(B(d
 
 export const heavyDir = (): string => envL('SQUAD_HEAVY_DIR') || `${envL('XDG_CACHE_HOME') || `${envL('HOME')}/.cache`}/squad/heavy`;
 
+// a seat's name in the lock and the queue; ":" separates the fields of the lock
+export const heavyMe = (seat: string, repo: string): string => `${seat}@${basename(repo).replaceAll(':', '_')}`;
+
 // '' when free; else BUSY_WHY: what keeps it busy
 export function seatBusy(t: Team, repo: string, seat: string): string {
-  const me = `${seat}@${basename(repo)}`, now = nowS();
+  const me = heavyMe(seat, repo), now = nowS();
   const [hb] = first2(`${t.teamDir}/seats/${seat}.heartbeat`);
   if (now - (Number(hb) || 0) < 180) return 'its heavy run';
   const ow = link(`${heavyDir()}/lock`) ?? '';

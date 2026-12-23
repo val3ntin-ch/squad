@@ -93,6 +93,9 @@ test('squad report: squad-ts does what bash does', () => {
     'the live view: one frame': { args: ['--live'], stdin: 'q', env: { MOCK_AGENTS: agents } },
     'the live view: a wide pane, the heavy lock': { args: ['--live'], stdin: 'q', env: { MOCK_AGENTS: agents, COLUMNS: '160' }, setup: (r) => { const h = join(r, '..', `${r.split('/').pop()}-bin`, 'heavy'); mkdirSync(h, { recursive: true }); symlinkSync(`dev-a@x:1:${Math.floor(Date.now() / 1000) - 600}:1200`, join(h, 'lock')); } },
     'the live view: herdr away, a narrow pane': { args: ['--live'], stdin: 'q', env: { COLUMNS: '60' } },
+    'the page: no title, a tab in a title, a bad byte in a consult file': { args: [], env: { LC_ALL: 'en_US.UTF-8' }, setup: (r) => {
+      writeFileSync(join(r, '.team/DECISIONS.md'), '## D-1\n- Time: noon\n- Status: to test\n- Decision: dd\n- See: the page\n## D-2 a\ttab\n- Status: final\n- GPT: consult/1.md\n## D-3 last\n- Status: final\n');
+      writeFileSync(join(r, '.team/consult/1.md'), Buffer.from('bad \xff `x`\n', 'latin1')); } },
     'the page, a UTF-8 locale': { args: [], env: { LC_ALL: 'en_US.UTF-8' } },
     'the live view, a UTF-8 locale': { args: ['--live'], stdin: 'q', env: { MOCK_AGENTS: agents, LC_ALL: 'en_US.UTF-8', COLUMNS: '90' } },
     'an empty team': { args: [], setup: (r) => { for (const f of ['TASKS.md', 'DECISIONS.md', 'FEEDBACK.md', 'observer/NOW.md', 'observer/SUGGESTIONS.md', 'events.log']) rmSync(join(r, '.team', f)); } },

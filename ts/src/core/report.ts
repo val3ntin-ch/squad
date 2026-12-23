@@ -52,7 +52,7 @@ export function decisionsTsv(text: string, dot: string): string[] {
   for (const l of records(text)) {
     if (l.includes('<!--')) inComment = true;
     if (inComment) { if (l.includes('-->')) inComment = false; continue; }
-    if (/^## D-[0-9]+/.test(l)) { flush(); v = new Map(); id = l.trim().split(/[ \t]+/)[1] ?? ''; title = l.replace(titleRe, ''); last = ''; continue; }
+    if (/^## D-[0-9]+/.test(l)) { flush(); v = new Map(); id = l.trim().split(/[ \t]+/)[1] ?? ''; title = l.replace(titleRe, '').replace(/\t/g, ' '); last = ''; continue; }
     if (l.startsWith('## ')) { flush(); id = ''; continue; }
     if (id !== '' && /^- [A-Za-z]+:/.test(l)) { const key = l.trim().split(/[ \t]+/)[1]!.replace(/:$/, ''); v.set(key, l.replace(/^- [A-Za-z]+: */, '').replace(/\t/g, ' ')); last = key; continue; }
     if (id !== '' && /^  +[^ ]/.test(l) && last !== '') v.set(last, `${v.get(last) ?? ''} ${l.replace(/^ +/, '')}`);

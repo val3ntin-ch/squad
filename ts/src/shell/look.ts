@@ -113,8 +113,8 @@ function idleDevCheck(c: Ctx, name: string, state: string, task: string, is: str
   // the work is done: the reminder would only cost the lead a turn; the idle time counts from the next open row
   if (open === 0 && isFile(`${c.t.teamDir}/READY.md`)) { rm(f, a, `${a}.owner`); return; }
   mkdirSync(B(d), { recursive: true });
-  if (!isFile(f)) writeFileSync(B(f), `${c.now}\n`);
-  const since = Number(cat(f) ?? '0');
+  const since = numIn(f) || c.now;
+  if (since === c.now) writeFileSync(B(f), `${c.now}\n`);
   const m = Math.trunc((c.now - since) / 60);
   if (c.now - since >= Number(setting(c.t, 'idle_minutes', '5')) * 60 && !isFile(a)
     && tellLead(c.t, `[squad] ${name} has had no task for ${m} min: write its next brief and dispatch it (${sq()} dispatch ${name} <ID>). (Notification: first finish what you were doing.)`)) {

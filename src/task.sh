@@ -183,6 +183,11 @@ lead_verdict() { # <task> -> "APPROVE <head>" or "CHANGES <head>": the lead's ne
       e = E; h = arg("head") } END { if (e != "") print e " " h }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 
+approval_ended() { # <task> -> "WITHDRAWN", "MERGE" or "FAIL": what ended the lead's newest APPROVE (its own withdrawal, the merge, or a FAIL of a tester); nothing while it holds
+  awk -v l="$LEAD" -v t="$1" -v roles=" $(task_roles) " "$LEDGER_AWK"'D ~ / / && K == t {
+      if (S == l && E == "APPROVE") x = ""; else if ((S == l && E == "WITHDRAWN") || E == "MERGE" || (E == "FAIL" && index(roles, " " S "=tester "))) x = E } END { print x }' "$TEAM_DIR/events.log" 2>/dev/null || true
+}
+
 sent_back_from() { # <task> -> "<candidate> <line>": the newest failed candidate that names the task (SENT_BACK, or the tester's
   # CANDIDATE_FAIL task=<task>), while no MERGE of the task came after it; nothing when the task was never sent back
   awk -v t="$1" "$LEDGER_AWK"'D ~ / / {

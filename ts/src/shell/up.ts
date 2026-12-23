@@ -46,11 +46,17 @@ export function planTab(t: Team, o: Out, p: Paths, ws: string, s: Seat): string 
   herdr(t.teamDir, ['pane', 'rename', pane, s.name]);
   return pane;
 }
+export function observePane(t: Team, o: Out, p: Paths, pane: string, self: readonly string[]): boolean { // the watcher that drives the observer's passes, below its pane
+  let w = '';
+  try { w = split(t, o, pane, 'down', `${p.wtRoot}/integration`, '0.7'); } catch (e) { if (!(e instanceof Die)) throw e; process.stderr.write(`squad: ${e.message}\n`); }
+  if (w !== '' && herdr(t.teamDir, ['pane', 'rename', w, 'observe']).ok && herdr(t.teamDir, ['pane', 'run', w, `${selfPath(self)} watch --observe`]).ok) return true;
+  if (w !== '') herdr(t.teamDir, ['pane', 'close', w]); // up finds it by its name: one without a name would get a second one beside it
+  process.stderr.write("  the observe pane did not start: run 'squad up' again\n");
+  return false;
+}
 export function observerTab(t: Team, o: Out, p: Paths, ws: string, s: Seat, self: readonly string[]): string {
   const pane = newTab(t, o, ws, 'observer', `${p.wtRoot}/integration`);
-  const w = split(t, o, pane, 'down', `${p.wtRoot}/integration`, '0.7');
-  herdr(t.teamDir, ['pane', 'rename', w, 'observe']);
-  herdr(t.teamDir, ['pane', 'run', w, `${selfPath(self)} watch --observe`]);
+  observePane(t, o, p, pane, self);
   herdr(t.teamDir, ['pane', 'rename', pane, s.name]);
   return pane;
 }

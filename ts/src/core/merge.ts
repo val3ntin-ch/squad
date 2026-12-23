@@ -4,7 +4,7 @@
 import { arg, type Line } from './codec.ts';
 import type { Event } from './dispatch.ts';
 import { checkLines } from './heavy.ts';
-export { leadVerdict } from './guards.ts'; // bash's one lead_verdict
+export { approvalEnded, leadVerdict } from './guards.ts'; // bash's one lead_verdict and approval_ended
 
 // sed -n 's/^<k>=//p' <file>: every value of key k, one a line (cmd_merge reads base and sha so)
 export const kvAll = (text: string, k: string): string => text.split('\n').filter((l, i, a) => (i < a.length - 1 || l !== '') && l.startsWith(`${k}=`)).map((l) => l.slice(k.length + 1)).join('\n');

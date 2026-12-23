@@ -159,11 +159,11 @@ export function waitStarted(t: Team, seat: string, task: string, secs: number): 
   const start = nowS(), end = start + secs, half = start + Math.trunc(secs / 2);
   let nudged = false;
   for (;;) {
-    let text = paneText(t.teamDir, seat);
-    if (hasMenu(text)) return true; // it started and now asks: never press Enter on a menu
-    text = text.split('\n').slice(-15).join('\n');
+    const all = paneText(t.teamDir, seat);
+    if (hasMenu(all)) return true; // it started and now asks: never press Enter on a menu
+    const text = all.split('\n').slice(-15).join('\n');
     if (/esc to interrupt/i.test(text)) return true;
-    const cur = inputLine(text);
+    const cur = inputLine(all);
     if (!cur.includes(key) && text.includes(key)) return true; // submitted: in the transcript, not in the input line
     if (stateNow(t, seat) === 'working' && !cur.includes(key)) return true;
     // still in the input line halfway: press Enter once, never into a dialog (seatPress asks)

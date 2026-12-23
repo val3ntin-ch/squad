@@ -34,6 +34,7 @@ run_in_group() {
   exec "$@"
 }
 
+heavy_me() { local r; r=$(basename "$REPO"); printf '%s@%s\n' "$1" "${r//:/_}"; }   # <seat> -> its name in the lock and the queue; ":" separates the fields of the lock
 heavy_owner() { readlink "$HEAVY_DIR/lock" 2>/dev/null || true; }
 
 heavy_clear_stale() {
@@ -59,7 +60,7 @@ heavy_clear_stale() {
       # a leader that is gone leaves its group id reserved while members live; a living leader
       # with another start time is a reused pid
       local st; st=$(proc_start "$pg")
-      [ -z "$pg" ] || [ -z "$st" ] || [ "$st" = "$pgstart" ] || pg=""
+      [ -z "$pg" ] || [ -z "$st" ] || [ "$st" = "$pgstart" ] || [ "$(ps -o lstart= -p "$pg" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//')" = "$pgstart" ] || pg=""   # an older squad wrote the local time
       # an owner that is still alive learns that its run was stopped: it never reports a pass
       : >"$HEAVY_DIR/stopped.$pid"
       if [ -n "$pg" ] && group_alive "$pg"; then stop_group "$pg"; fi
@@ -120,7 +121,7 @@ cmd_heavy() {
     [ "${#batchv[@]}" -gt 0 ] || die "--batch: $batch has no command."
     [ "$sample" = 0 ] || die "--sample and --batch do not go together: a candidate runs everything."
     [ "${1:-}" != -- ] || die "--batch takes its commands from the file, not after --."
-    set -- bash -c "${batchv[0]}"
+    set -- bash -o pipefail -c "${batchv[0]}"   # a command that fails in "test | tee log" fails its step
   else
     [ "${1:-}" = -- ] || die "$usage"
     shift; [ $# -gt 0 ] || die "squad heavy: no command after --"
@@ -186,11 +187,11 @@ cmd_heavy() {
   HV_LOCK="$HEAVY_DIR/lock"
   # the tester first (PROTOCOL.md, ticket 047a), then arrival order; the pid in the name lets the next caller clear a dead waiter
   local rank=""; [ "${S_ROLE[$si]}" != tester ] || rank=0   # no rank for the others: they keep arrival order with the runs of an older squad
-  HV_ME="$q/$rank$(heavy_ticket)-$$-$seat@$(basename "$REPO")"
+  HV_ME="$q/$rank$(heavy_ticket)-$$-$(heavy_me "$seat")"
   : >"$HV_ME"
   trap 'heavy_release' EXIT
   trap 'heavy_release; exit 130' INT TERM HUP
-  HV_VAL="$seat@$(basename "$REPO"):$$:$(date +%s):$budget"
+  HV_VAL="$(heavy_me "$seat"):$$:$(date +%s):$budget"
   while :; do
     heavy_clear_stale
     # a waiter whose queue entry is gone would wait forever (a live team's observer, pass 64): stop and say so
@@ -198,7 +199,7 @@ cmd_heavy() {
     if [ "$(heavy_next)" = "$(basename "$HV_ME")" ] && ln -s "$HV_VAL" "$HV_LOCK" 2>/dev/null; then break; fi
     [ "$waited" = 1 ] || { say "squad heavy: waiting ($(heavy_status | tr '\n' ' '))"; waited=1; log_event "$seat" "$task" HEAVY_WAIT "$(heavy_status | tr '\n' ' ')"; }
     sleep "$HEAVY_POLL"
-    HV_VAL="$seat@$(basename "$REPO"):$$:$(date +%s):$budget"
+    HV_VAL="$(heavy_me "$seat"):$$:$(date +%s):$budget"
   done
   rm -f "$HV_ME"; HV_ME=""
   [ "$waited" = 0 ] || wsecs=$(( $(date +%s) - wait0 ))   # the wait is on record (ticket 026)
@@ -278,7 +279,7 @@ cmd_heavy() {
     [ "$rc" = 0 ] || failed="$failed${failed:+$'\n'}failed=step$step rc=$rc log=step-$step.log"   # ticket 028: the receipt names each failed step
     [ -n "$batch" ] && [ "$step" -lt "$nsteps" ] || break
     [ "$rc" != 124 ] || break   # a hung or timed-out step ends the batch: the lock goes to the next in line
-    cmdv=(bash -c "${batchv[$step]}")
+    cmdv=(bash -o pipefail -c "${batchv[$step]}")
   done
   if [ -n "$crec" ]; then   # the runner's receipt: written by this run, never by the seat that reports PASS
     if [ "$changed" = 0 ] && [ "$(git -C "$wt" rev-parse HEAD)" = "$full" ] && [ -z "$(wt_changes "$wt")" ] && [ "$(plan_hash "$crec" 2>/dev/null)" = "$cbuild" ]; then
@@ -308,12 +309,6 @@ tree_cpu() { # <pgid> <root pid> -> summed CPU seconds of the group and of every
   p=$( { pgrep -g "$1" 2>/dev/null || true
          ps -A -o pid= -o ppid= 2>/dev/null | awk -v r="$2" '{ par[$1] = $2 } END { for (q in par) { x = q; d = 0; while (x in par && d < 64) { if (par[x] == r) { print q; break } x = par[x]; d++ } } }'
        } | sort -u | tr '\n' ',' | sed 's/,$//')
-  [ -n "$p" ] || { echo 0; return 0; }
-  { ps -o time= -p "$p" 2>/dev/null || true; } | awk '{ n = split($1, t, /[:-]/); s = 0; for (i = 1; i <= n; i++) s = s * 60 + t[i]; sum += s } END { printf "%.2f\n", sum }'
-}
-
-group_cpu() { # <pgid> -> summed CPU seconds of the group's processes
-  local p; p=$(pgrep -g "$1" 2>/dev/null | tr '\n' ',' | sed 's/,$//')
   [ -n "$p" ] || { echo 0; return 0; }
   { ps -o time= -p "$p" 2>/dev/null || true; } | awk '{ n = split($1, t, /[:-]/); s = 0; for (i = 1; i <= n; i++) s = s * 60 + t[i]; sum += s } END { printf "%.2f\n", sum }'
 }

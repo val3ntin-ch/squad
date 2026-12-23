@@ -48,8 +48,9 @@ export function doctor(o: Out, conf: Conf | undefined | '', self: readonly strin
   return ok;
 }
 
+const strEsc = (s: string): string => s.replace(/[\\"]/g, '\\$&'); // the inside of a "..." of TOML or of a Codex rule
 // the program's words in a Codex prefix rule: each word of squad-ts's command, quoted
-const ruleArgs = (self: readonly string[]): string => self.map((w) => `"${w}"`).join(', ');
+const ruleArgs = (self: readonly string[]): string => self.map((w) => `"${strEsc(w)}"`).join(', ');
 
 // squad permissions: Codex may run the squad commands of its seats; Claude's status line shows plan usage
 export function permissions(o: Out, self: readonly string[]): void {
@@ -108,7 +109,7 @@ export function uiSetup(o: Out, self: readonly string[]): void {
   writeFileSync(B(cfg), B(`${kept}${MARK}: who does what, who needs you; written by 'squad ui-setup' (backup: ${basename(bak)})
 [ui]
 status_indicators = "symbols"
-tab_bar_right = [{ type = "command", command = "${selfPath(self).replace(/[\\"]/g, '\\$&')} herdr-line", interval_seconds = 10, timeout_seconds = 3 }]
+tab_bar_right = [{ type = "command", command = "${strEsc(selfPath(self))} herdr-line", interval_seconds = 10, timeout_seconds = 3 }]
 
 [ui.sidebar.agents]
 row_gap = 1

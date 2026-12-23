@@ -9,7 +9,7 @@ BUSY_HOOK_MINUTES=60   # the hook's reading counts this long: a seat that ends n
 seat_busy() { # <seat> (true: BUSY_WHY says what keeps it busy)
   local name=$1 me now hb ow f p bg at
   BUSY_WHY="its heavy run"
-  me="$name@$(basename "$REPO")"; now=$(date +%s)
+  me=$(heavy_me "$name"); now=$(date +%s)
   hb=$(cat "$TEAM_DIR/seats/$name.heartbeat" 2>/dev/null || echo 0)
   [ $((now - ${hb:-0})) -lt 180 ] && return 0
   ow=$(heavy_owner)
@@ -27,8 +27,25 @@ seat_busy() { # <seat> (true: BUSY_WHY says what keeps it busy)
   [ -n "$(open_tasks | awk -v s="$name" '$1 == s')" ]
 }
 
-# the agent's input line: the last prompt-marked line, only among the last lines of the pane
-input_line() { printf '%s\n' "$1" | tail -6 | grep -E '^[[:space:]│]*(❯|›)' | tail -1 || true; }
+# the agent's input line: from the last prompt-marked row to the rule below it (no rule: to the next blank row), so a long
+# text that wraps is read whole. With no rule it ends among the last 6 rows of the pane; a submitted text has the output below it.
+NBSP=$'\302\240'   # a no-break space can stand after the prompt mark; [[:space:]] has it in some locales only
+input_line() {
+  awk -v nb="$NBSP" '
+    { l[NR] = $0 }
+    /^([[:space:]]|│)*(❯|›)/ { p = NR; r = 0; e = 0 }
+    p && NR > p && !e && $0 !~ /[^[:space:]]/ { e = NR - 1 }
+    p && NR > p && !r { t = $0; gsub(/[[:space:]]/, "", t); if (t ~ /^(─|╌)(─|╌)(─|╌)(─|╌)+$/) r = NR - 1 }
+    END {
+      if (!p) exit
+      t = l[p]; gsub(nb, " ", t)
+      if (r) e = r
+      else if (t ~ /^([[:space:]]|│)*(❯|›)([[:space:]]|│)*$/) e = p
+      else if (!e) e = NR
+      if (r || e > NR - 6) for (i = p; i <= e; i++) print l[i]
+    }' <<<"$1"
+}
+input_empty() { local l; l=$(input_line "$(pane_text "$1")"); [ -n "$l" ] && ! grep -q "[^[:space:]│❯›$NBSP]" <<<"$l"; }   # <seat>: its input line is on the screen and nothing stands in it, no hint either
 
 # <screen text>: it shows a dialog. The sign is the dialog's structure, never its words in the transcript (an idle screen
 # holds the seat's last message and each submitted prompt as "❯ <text>"; the real captures of 21 Nov 2026):
@@ -42,7 +59,7 @@ has_menu() { case "$(screen_look "$1")" in 1*) return 0 ;; esac; return 1; }
 # <screen text> -> "<menu> <prompt>": one pass for both questions. menu 1: a dialog (above). prompt c or x: the ready prompt
 # of claude or codex, in its input line: empty or with the agent's grey hint text, never a leftover "/clear"; else -.
 screen_look() {
-  awk '
+  awk -v nb="$NBSP" '
     function menu(   i, k, foot, t, n) {
       k = 0; foot = ""
       for (i = NR; i > r + 0 && k < 3; i--) { t = l[i]; gsub(/│/, " ", t); if (t ~ /[^[:space:]]/) { foot = t " " foot; k++ } }
@@ -53,7 +70,7 @@ screen_look() {
       for (i = p + 1; i <= NR; i++) { t = l[i]; sub(/^([[:space:]]|│)*/, "", t); if (index(t, n ".") == 1) return 1 }
       return 0
     }
-    { l[NR] = $0 }
+    { gsub(nb, " "); l[NR] = $0 }
     /^([[:space:]]|│)*(❯|›)/ { p = NR }
     /[─╌]/ { t = $0; gsub(/[[:space:]]/, "", t); if (t ~ /^(─|╌)(─|╌)(─|╌)(─|╌)+$/) r = NR }
     END {
@@ -282,9 +299,9 @@ wait_started() { # <seat> <task text> <seconds>
   while :; do
     text=$(pane_text "$seat")
     has_menu "$text" && return 0   # it started and now asks: the watcher reports it as blocked; never press Enter on a menu
+    local cur; cur=$(input_line "$text")
     text=$(printf '%s\n' "$text" | tail -15)
     grep -qi 'esc to interrupt' <<<"$text" && return 0
-    local cur; cur=$(input_line "$text")
     # submitted: the task text is in the transcript, not in the input line (also a turn that already ended)
     if ! grep -qF -- "$key" <<<"$cur" && grep -qF -- "$key" <<<"$text"; then return 0; fi
     if [ "$(seat_state "$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')" "$seat")" = working ] \

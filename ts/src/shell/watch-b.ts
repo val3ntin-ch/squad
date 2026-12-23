@@ -170,7 +170,7 @@ export function observeTick(t: Team): void {
   const lastLine = read(`${dir}/.last-line`);
   // the last pass did not finish (no line in passes.log): its lines again. .last-line: the lines at the last pass, and those before its first
   const began = /^[ \t]*[^ \t\n]+[ \t]+([0-9]+)(?:[ \t]|\n|$)/.exec(lastLine ?? '')?.[1];
-  const finished = new RegExp(`pass[ #*_:]*0*${pass - 1}([^0-9]|$)`, 'im').test(read(`${dir}/passes.log`) ?? '');
+  const finished = (read(`${dir}/passes.log`) ?? '').split('\n').some((l) => Number(/pass[ #*_:]*([0-9]+)/i.exec(l)?.[1] ?? NaN) === pass - 1); // the first "pass <number>" of a line: another pass can be named after it
   const from = (began !== undefined && !finished ? Number(began) : lastLine !== undefined ? numIn(lastLine) : lines.reduce((n, l) => (l.event === 'OBSERVE' ? l.nr : n), 0)) + 1;
   const deepModel = setting(t, 'observer_deep_model', '');
   if (existsSync(bytes(`${dir}/.deep`))) { // back to the seat's own model after a deep pass

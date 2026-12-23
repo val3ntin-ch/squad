@@ -177,22 +177,43 @@ cmd_tokens() {
 
 html_escape() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g' -e "s/'/\&#39;/g"; }
 
-md_html() { # minimal Markdown -> HTML: headings, lists, tables, code, bold, links
-  html_escape | awk '
-    function inline(x) { gsub(/`[^`]+`/, "<code>&</code>", x); gsub(/<code>`/, "<code>", x); gsub(/`<\/code>/, "</code>", x)
+# minimal Markdown -> HTML: headings, lists, tables, code, bold, links. md(<escaped line>) for each line, then close_all().
+# cap: the output is kept in buf (joined by newlines), and a paragraph is its bare text
+MD_AWK='
+    function esc(x) { gsub(/&/, "\\&amp;", x); gsub(/</, "\\&lt;", x); gsub(/>/, "\\&gt;", x); gsub(/"/, "\\&quot;", x); gsub(/\047/, "\\&#39;", x); return x }
+    function out(x) { if (cap) buf = buf (buf == "" ? "" : "\n") x; else print x }
+    function inline(x,   o, u) { gsub(/`[^`]+`/, "<code>&</code>", x); gsub(/<code>`/, "<code>", x); gsub(/`<\/code>/, "</code>", x)
       while (match(x, /\*\*[^*]+\*\*/)) x = substr(x, 1, RSTART - 1) "<b>" substr(x, RSTART + 2, RLENGTH - 4) "</b>" substr(x, RSTART + RLENGTH)
       o = ""; while (match(x, /https?:\/\/[^ )<]+/)) { u = substr(x, RSTART, RLENGTH); o = o substr(x, 1, RSTART - 1) "<a href=\"" u "\">" u "</a>"; x = substr(x, RSTART + RLENGTH) }
       return o x }
-    function close_all() { if (inl) print "</ul>"; if (intab) print "</table></div>"; inl = 0; intab = 0 }
-    /^#+ / { close_all(); h = match($0, /^#+/); lvl = RLENGTH + 1; if (lvl > 6) lvl = 6; print "<h" lvl ">" inline(substr($0, RLENGTH + 2)) "</h" lvl ">"; next }
-    /^\|/ { if ($0 ~ /^\|[-: |]+\|$/) next
-            if (!intab) { close_all(); print "<div class=tw><table>"; intab = 1; tag = "th" } else tag = "td"
-            n = split($0, c, "|"); row = "<tr>"; for (k = 2; k < n; k++) row = row "<" tag ">" inline(c[k]) "</" tag ">"; print row "</tr>"; next }
-    /^ *[-*] / { if (intab) close_all(); if (!inl) { print "<ul>"; inl = 1 } t = $0; sub(/^ *[-*] /, "", t); print "<li>" inline(t) "</li>"; next }
-    /^ *[0-9]+\. / { if (intab) close_all(); if (!inl) { print "<ul>"; inl = 1 } t = $0; sub(/^ *[0-9]+\. /, "", t); print "<li>" inline(t) "</li>"; next }
-    /^ *$/ { close_all(); next }
-    { close_all(); print "<p>" inline($0) "</p>" }
-    END { close_all() }'
+    function close_all() { if (inl) out("</ul>"); if (intab) out("</table></div>"); inl = 0; intab = 0 }
+    function item(x) { if (intab) close_all(); if (!inl) { out("<ul>"); inl = 1 } out("<li>" inline(x) "</li>") }
+    function md(x,   lvl, n, k, row, tag, c) {
+      if (x ~ /^#+ /) { close_all(); match(x, /^#+/); lvl = RLENGTH + 1; if (lvl > 6) lvl = 6; out("<h" lvl ">" inline(substr(x, RLENGTH + 2)) "</h" lvl ">") }
+      else if (x ~ /^\|/) { if (x ~ /^\|[-: |]+\|$/) return
+        if (!intab) { close_all(); out("<div class=tw><table>"); intab = 1; tag = "th" } else tag = "td"
+        n = split(x, c, "|"); row = "<tr>"; for (k = 2; k < n; k++) row = row "<" tag ">" inline(c[k]) "</" tag ">"; out(row "</tr>") }
+      else if (x ~ /^ *[-*] /) { sub(/^ *[-*] /, "", x); item(x) }
+      else if (x ~ /^ *[0-9]+\. /) { sub(/^ *[0-9]+\. /, "", x); item(x) }
+      else if (x ~ /^ *$/) close_all()
+      else { close_all(); out(cap ? inline(x) : "<p>" inline(x) "</p>") } }'
+md_html() { awk "$MD_AWK"'{ md(esc($0)) } END { close_all() }'; }
+
+decision_cards() { # DECISIONS.md as cards, in one awk: a process for each field made the report of 60 decisions take over 20 s. C: a bad byte in one consult file must not end them all
+  decisions_tsv | LC_ALL=C awk -F'\t' -v dir="$TEAM_DIR/" "$MD_AWK"'{
+      st = ""; gpt = ""; for (i = 3; i <= NF; i++) { if ($i ~ /^Status=/) st = substr($i, 8); if ($i ~ /^GPT=/) gpt = substr($i, 5) }
+      k = (st ~ /^final/) ? "final" : "prov"   # provisional and "to test" both wait for the owner
+      printf "<div class=\"card dec\" data-k=%s><h3>%s · %s<span class=\"badge %s\">%s</span></h3><dl>\n", k, esc($1), esc($2), k, esc(st == "" ? "no status" : st)
+      for (i = 3; i <= NF; i++) { if ($i == "") continue
+        p = index($i, "="); cap = 1; buf = ""; md(esc(substr($i, p + 1))); close_all(); cap = 0
+        printf "<dt>%s</dt><dd>%s</dd>\n", esc(substr($i, 1, p - 1)), buf }
+      print "</dl>"
+      while (match(gpt, /consult\/[0-9]+\.md/)) { cf = substr(gpt, RSTART, RLENGTH); gpt = substr(gpt, RSTART + RLENGTH)
+        f = dir cf; if ((r = (getline line < f)) < 0) continue
+        printf "<details><summary>GPT consult (%s)</summary>", cf
+        for (; r > 0; r = (getline line < f)) md(esc(line))
+        close_all(); close(f); print "</details>" }
+      print "</div>" }'
 }
 
 report_section_file() { # <file> <empty text>
@@ -200,7 +221,7 @@ report_section_file() { # <file> <empty text>
 }
 
 report_html() {
-  local out="$TEAM_DIR/report.html" id title status fields k v cf
+  local out="$TEAM_DIR/report.html" k
   {
     cat <<'HEAD'
 <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
@@ -234,13 +255,11 @@ HEAD
     # To test: what the human looks at, where, and the feedback still open
     echo '<section id=To-test><div class=card><h3>To test</h3><p class=sub>Decisions that change what you see. Look where it says, then answer with <code>squad feedback "…"</code>.</p>'
     local tt; tt=$(decisions_tsv | awk -F'\t' '{ s = ""; see = ""; d = ""; for (i = 3; i <= NF; i++) { if ($i ~ /^Status=/) s = substr($i, 8); if ($i ~ /^See=/) see = substr($i, 5); if ($i ~ /^Decision=/) d = substr($i, 10) }
-        if (see == "") see = "-"; if (d == "") d = "-"   # no empty field: read joins empty tab fields
+        if (see == "") see = "-"; if (d == "") d = "-"
         if (s ~ /^(to test|provisional)/) print $1 "\t" $2 "\t" see "\t" d }')
     if [ -n "$tt" ]; then
       echo '<div class=tw><table><tr><th>Decision</th><th>Where to look</th><th>What was decided</th></tr>'
-      while IFS=$'\t' read -r id title see d; do
-        printf '<tr><td>%s · %s</td><td>%s</td><td>%s</td></tr>\n' "$(html_escape <<<"$id")" "$(html_escape <<<"$title")" "$(html_escape <<<"${see:-—}")" "$(html_escape <<<"$d")"
-      done <<<"$tt"
+      LC_ALL=C awk -F'\t' "$MD_AWK"'{ printf "<tr><td>%s · %s</td><td>%s</td><td>%s</td></tr>\n", esc($1), esc($2), esc($3), esc($4) }' <<<"$tt"
       echo '</table></div>'
     else
       echo '<p class=empty>Nothing to test right now.</p>'
@@ -251,20 +270,7 @@ HEAD
     # Decisions
     echo '<section id=Decisions><div class=f><button data-f=all aria-pressed=true>All</button><button data-f=prov aria-pressed=false>Open for the owner</button><button data-f=final aria-pressed=false>Final</button></div>'
     if [ -n "$(decisions_tsv)" ]; then
-      while IFS=$'\t' read -r id title fields; do
-        status=$(tr '\t' '\n' <<<"$fields" | sed -n 's/^Status=//p')
-        case "$status" in final*) k=final ;; *) k=prov ;; esac   # provisional and "to test" both wait for the owner
-        printf '<div class="card dec" data-k=%s><h3>%s · %s<span class="badge %s">%s</span></h3><dl>\n' "$k" "$(html_escape <<<"$id")" "$(html_escape <<<"$title")" "$k" "$(html_escape <<<"${status:-no status}")"
-        while IFS= read -r v; do
-          [ -n "$v" ] || continue
-          printf '<dt>%s</dt><dd>%s</dd>\n' "$(html_escape <<<"${v%%=*}")" "$(printf '%s\n' "${v#*=}" | md_html | sed 's#^<p>##; s#</p>$##')"
-        done < <(tr '\t' '\n' <<<"$fields")
-        echo '</dl>'
-        for cf in $(tr '\t' '\n' <<<"$fields" | sed -n 's/^GPT=//p' | grep -oE 'consult/[0-9]+\.md' || true); do
-          [ -f "$TEAM_DIR/$cf" ] && { printf '<details><summary>GPT consult (%s)</summary>' "$cf"; md_html <"$TEAM_DIR/$cf"; echo '</details>'; }
-        done
-        echo '</div>'
-      done < <(decisions_tsv)
+      decision_cards
     else
       echo '<p class=empty>No decisions recorded yet (DECISIONS.md).</p>'
     fi
@@ -467,12 +473,12 @@ cmd_usage() { usage_line; }
 # squad statusline — Claude Code status line: saves the plan usage Claude
 # passes on stdin (for 'squad watch') and prints a compact line.
 cmd_statusline() {
-  local input model
+  local input model tmp="$CLAUDE_USAGE.$$"   # each seat runs this: a name of its own
   input=$(cat)
   mkdir -p "$(dirname "$CLAUDE_USAGE")"
   jq -c '.rate_limits // empty | {p5: .five_hour.used_percentage, r5: .five_hour.resets_at, p7: .seven_day.used_percentage, r7: .seven_day.resets_at}' \
-    <<<"$input" 2>/dev/null >"$CLAUDE_USAGE.tmp" && [ -s "$CLAUDE_USAGE.tmp" ] && mv "$CLAUDE_USAGE.tmp" "$CLAUDE_USAGE"
-  rm -f "$CLAUDE_USAGE.tmp"
+    <<<"$input" 2>/dev/null >"$tmp" && [ -s "$tmp" ] && mv "$tmp" "$CLAUDE_USAGE"
+  rm -f "$tmp"
   model=$(jq -r '.model.display_name // empty' <<<"$input" 2>/dev/null)
   local json; json=$(usage_claude)
   if [ -n "$json" ]; then

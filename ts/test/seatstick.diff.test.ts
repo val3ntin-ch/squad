@@ -122,10 +122,13 @@ test('the per-seat tick: squad-ts does what bash does', () => {
       'restart on, gone, herdr stops meanwhile': () => ({ conf: ON, ws: true, log: OPEN, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }), MOCK_STOPPED: 'dev-a' }, files: { 'PROTOCOL.md': 'p\n', 'roles/dev.md': 'r\n' } }),
       'restart on, the lead gone: started again, its note kept for it': () => ({ conf: ON, ws: true, env: { MOCK_AGENTS: agents({ 'dev-a': 'working', tester: 'working' }) }, files: { 'PROTOCOL.md': 'p\n', 'roles/lead.md': 'l\n' } }),
       'restart on, a codex seat gone: started with its pointer and sandbox': () => ({ conf: `${ON}`.replace('seat tester codex tester', 'seat tester codex tester --model x'), ws: true, log: `${D} tester T-1 DISPATCH round=1\n`, env: { MOCK_AGENTS: agents({ lead: 'working', 'dev-a': 'working' }), MOCK_PANES: JSON.stringify({ result: { panes: [{ label: 'tester', pane_id: 'w1:p3' }] } }) }, files: { 'PROTOCOL.md': 'p\n', 'roles/tester.md': 't\n' } }),
-      'restart on, healthy: its stop and its waits end': () => ({ conf: ON, env: { MOCK_AGENTS: ALL('working') }, files: { 'observer/.watchdog/restart-dev-a.stopped': '', 'observer/.watchdog/defer-dev-a': '1\n', 'observer/.watchdog/held-restart-dev-a': '1 1\n' } }),
+      'restart on, bare, it does not exit in time: it owes the start': () => ({ conf: ON, ws: true, env: { MOCK_CMDLINE: 'claude --resume x', MOCK_PANE_ONLY: 'nobody', SQUAD_EXIT_WAIT: '1' } }),
+      'restart on, ended by squad with no task open: started again': () => ({ conf: ON, ws: true, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }) }, files: { 'PROTOCOL.md': 'p\n', 'roles/dev.md': 'r\n', 'observer/.watchdog/restart-dev-a.undone': '' } }),
+      'restart on, gone with no task open, not by squad: left alone': () => ({ conf: ON, ws: true, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }) } }),
+      'restart on, healthy: its stop and its waits end': () => ({ conf: ON, env: { MOCK_AGENTS: ALL('working') }, files: { 'observer/.watchdog/restart-dev-a.stopped': '', 'observer/.watchdog/restart-dev-a.undone': '', 'observer/.watchdog/defer-dev-a': '1\n', 'observer/.watchdog/held-restart-dev-a': '1 1\n' } }),
     };
     let told = 0; let logged = 0; let started = 0;
-    for (const [name, make] of Object.entries(cases)) {
+    for (const [name, make] of Object.entries(cases).filter(([n]) => n.includes(process.env.ONLY ?? ''))) { // ONLY: a part of the case names, to run fewer
       const c = make();
       const b = run('bash', c, sleeper.pid!);
       const t = run('ts', c, sleeper.pid!);
@@ -133,6 +136,11 @@ test('the per-seat tick: squad-ts does what bash does', () => {
       assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);
       assert.deepEqual(t.events, b.events, `${name}: events`);
       assert.deepEqual(t.kept, b.kept, `${name}: files kept`);
+      const undone = b.kept.some((x) => x.includes('restart-dev-a.undone'));
+      if (name.includes('it does not exit in time')) assert.ok(undone && b.events.some((x) => x.includes('SEAT_RESTART_FAILED')), name);
+      else if (name.startsWith('restart on')) assert.equal(undone, false, name);
+      if (name.includes('ended by squad with no task')) assert.match(b.herdr, /agent start dev-a/, name);
+      if (name.includes('not by squad')) assert.doesNotMatch(b.herdr, /agent start/, name);
       told += (b.herdr.match(/notification show /g) ?? []).length;
       logged += b.events.filter((x) => / SEAT_/.test(x)).length;
       started += (b.herdr.match(/agent start /g) ?? []).length;

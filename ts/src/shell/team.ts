@@ -17,7 +17,7 @@ import { SEAT_NOW, seatSend, type Team } from './seat.ts';
 import { roleFile, seatOptions, restartNote } from './seats.ts';
 import { paths, startSeat, type Paths } from './start.ts';
 import { selfPath } from './self.ts';
-import { newTab, Out, observerTab, planTab, split } from './up.ts';
+import { newTab, Out, observePane, observerTab, planTab, split } from './up.ts';
 import { linkHeld } from './busy.ts';
 import { socketCall } from './watch-a.ts';
 import { parseConf } from '../core/conf.ts';
@@ -210,7 +210,7 @@ function reportTab(t: Team, o: Out, p: Paths, ws: string, self: readonly string[
 
 function watchStrip(t: Team, o: Out, p: Paths, above: string, ratio: string, self: readonly string[]): void {
   const strip = split(t, o, above, 'down', `${p.wtRoot}/integration`, ratio);
-  plain(['pane', 'rename', strip, 'watch']);
+  if (!plain(['pane', 'rename', strip, 'watch']).ok) process.stderr.write("  herdr refused the name of the watch pane: close that pane before the next 'squad up', which adds one\n"); // it runs all the same: no watch, no alerts
   if (!plain(['pane', 'run', strip, `${selfPath(self)} watch`]).ok) throw new Die({ message: '', code: 1, out: o.text });
 }
 
@@ -357,6 +357,8 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
     const P = list(json(pl.out), 'result', 'panes');
     const byLabel = (l: string): string => str(P.map((x) => (at(x, 'label') === l ? at(x, 'pane_id') : undefined)).find((x) => x !== undefined));
     for (const s of conf.seats) panes.set(s.name, byLabel(s.name));
+    const obs = panes.get(conf.seats.find((s) => s.role === 'observer')?.name ?? '');
+    if (obs && byLabel('observe') === '') { if (observePane(t, o, p, obs, self)) o.say('  added the observe pane'); } // without it no pass starts
     const pLead = panes.get(conf.lead) || str(at(P[0], 'pane_id'));
     for (const s of conf.seats) {
       if (panes.get(s.name)) continue;
