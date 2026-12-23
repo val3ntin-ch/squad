@@ -54,7 +54,7 @@ function writeLocalHooks(p: Paths, dir: string, self: readonly string[]): void {
   if (cur === null || typeof cur !== 'object' || Array.isArray(cur)) return;
   mkdirSync(B(`${dir}/.claude`), { recursive: true });
   const tmp = `${f}.squad.${process.pid}`;
-  writeFileSync(B(tmp), B(`${bytes(jqPretty(localHooks(cur as Record<string, unknown>, seatHooks(selfCmd(self)), "' seat-hook ")))}\n`));
+  writeFileSync(B(tmp), B(`${bytes(jqPretty(localHooks(cur as Record<string, unknown>, seatHooks(selfCmd(self)))))}\n`));
   renameSync(B(tmp), B(f));
   const ex = `${p.gitCommon}/info/exclude`;
   mkdirSync(B(`${p.gitCommon}/info`), { recursive: true });

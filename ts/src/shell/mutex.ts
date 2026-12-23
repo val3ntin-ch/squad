@@ -29,6 +29,12 @@ function runSeconds(pid: string): number | undefined {
   return m ? ((Number(m[1] ?? 0) * 24 + Number(m[2] ?? 0)) * 60 + Number(m[3])) * 60 + Number(m[4]) : undefined;
 }
 
+// a live process started after <made>: it has the number of a lock's owner that is gone
+export function startedAfter(pid: string, made: number): boolean {
+  const now = Date.now(), run = runSeconds(pid); // the clock first: a pause after ps keeps the owner, never frees it
+  return run !== undefined && now - run * 1000 > made + 2000;
+}
+
 // mutex_dead: the claim when it is left over, else undefined. reuse: a live process that started after the claim was
 // made is another one with the owner's number (squad-ts's own locks; bash's mutex has no such check)
 function dead(p: string, reuse = false): string | undefined {
@@ -49,9 +55,8 @@ function dead(p: string, reuse = false): string | undefined {
       try { process.kill(Number(pid), 0); } catch (e) { alive = (e as NodeJS.ErrnoException).code !== 'ESRCH'; }
       if (alive) {
         if (!reuse) return undefined;
-        const now = Date.now(), run = runSeconds(pid); // the clock first: a pause after ps keeps the owner, never frees it
         let made = 0; try { made = statSync(B(p)).mtimeMs; } catch { return undefined; }
-        if (run === undefined || now - run * 1000 <= made + 2000) return undefined; // it ran before the claim: the owner
+        if (!startedAfter(pid, made)) return undefined; // it ran before the claim: the owner
       }
     }
   } else {

@@ -45,7 +45,7 @@ squad permissions             # once per machine: Claude usage status line, Code
 
 `squad-ts` is squad written again in TypeScript with Effect (`ts/`, ticket 048), with the same commands. It is not released: every command is built and compared with bash's, and the trial of a whole team with real agents (048f) is open. Use it only on a throwaway team.
 
-- **Install:** `install.sh --link` in a checkout of the branch `typescript`, with Node 24 or newer and npm. It also points `~/.local/bin/squad` at this checkout, so the `squad` command changes for every team on this machine. It builds `ts/dist/squad-ts.mjs` and writes `~/.local/bin/squad-ts`. Without Node 24 only bash's `squad` is installed. An install of a release removes `squad-ts`.
+- **Install:** `install.sh --link` in a checkout, with Node 24 or newer and npm, then `squad-ts permissions` once per machine (the Codex rules name the program's path, so `squad permissions` does not cover it). After a pull, run `install.sh --link` again: `squad-ts` runs what was built last. It also points `~/.local/bin/squad` at this checkout, so the `squad` command changes for every team on this machine. It builds `ts/dist/squad-ts.mjs` and writes `~/.local/bin/squad-ts`. Without Node 24 only bash's `squad` is installed. An install of a release removes `squad-ts`.
 - **One team, one program.** A team that `squad-ts new`, `init` or `up` makes has the mark `.team/.runtime`. `squad` refuses to change such a team, and `squad-ts` refuses to change a team of `squad`; `state`, `status` and `doctor` read both.
 - **Build and test:** `cd ts && npm ci --ignore-scripts && npm run verify`.
 

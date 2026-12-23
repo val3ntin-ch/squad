@@ -26,7 +26,7 @@ export const feedback = (t: Team, args: readonly string[]) => Effect.gen(functio
   if (text.replace(/[ \t\n\v\f\r]/g, '') === '') return yield* fail('the feedback is empty.');
   if ((process.env.TEAM_ROLE ?? '') !== '') return yield* fail(`only ${t.conf.settings.get('owner_name') ?? 'the owner'} gives feedback (an agent's pane cannot).`);
   const f = `${t.teamDir}/FEEDBACK.md`, lock = `${t.teamDir}/.feedback.lock`;
-  const held = mutex(lock); // create, number and append under one lock
+  const held = mutex(lock, undefined, true); // create, number and append under one lock
   if (held !== '') return yield* fail(held);
   let n = 1;
   try {

@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) merged (PR 53); 048e (the other commands) merged (PR 54); the review of the merged branch merged (PR 55); the audit merged (PR 57). All of these are on the branch `typescript`; on `main` is only the bash half of decision 3 (PR 50). Open: 048f, the trial of a whole team.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) merged (PR 53); 048e (the other commands) merged (PR 54); the review of the merged branch merged (PR 55); the audit merged (PR 57); two more reviews merged (PR 58; bash's half: ticket 054, PR 59). All of these are on the branch `typescript`; `main` has bash's half of decision 3 (PR 50) and of the fixes (PR 56, 59). Open: 048f, the trial of a whole team.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -398,11 +398,45 @@ part for `main` (ticket 054): 9 minor findings, no lost or doubled task, all fix
 - Known limits: a contract asked for after its own test was sent, whose send fails after the clear, leaves that test marked as sent (the lead is told
   that the contract failed); two callers can both clear a dead seat lock when a third one was killed while it cleared that lock and one of the two then stops
   for longer than the other's whole clean-up; `up` runs a stopped setup again also when only squad was killed and the setup command still runs;
-  the watch strip does not start when squad's own path holds a space (old, both programs); a process killed in the milliseconds between an event and its follow-up (a deferred contract, the notice, the waiter) leaves the
+  bash's watch strip does not start when squad's own path holds a space (squad-ts quotes it); a process killed in the milliseconds between an event and its follow-up (a deferred contract, the notice, the waiter) leaves the
   stall alarm as the net; a kept line can be typed twice while herdr hangs; a waiter's process number used again after a reboot; WITHDRAWN
   does not stop a merge; the lead is not told when a merge drops a queued dispatch of that task (`squad state <task>` and events.log show it);
   a dispatch sent directly after its waiter died, before the next look of the watch, does not end `wait-owner`; the order of the COUNT
   lines of `state --check` differs (awk has no order); the herdr session name of a repository with a non-ASCII name differs from bash's on macOS.
+
+### The last review of the whole branch (23 Dec 2026)
+Four new Claude Opus reviewers and GPT read the branch at 7dd4830. GPT's first pass (2.5 min) said "no findings"; asked again in two parts, file by
+file, it found 7. No task was lost or sent twice in any run, and no reachable security hole was found. A fresh verifier took each fix out: the tests fail
+without it, except for the installer's text, the lock's age check when `up`, `candidate`, `feedback` and the merge repair take their lock (one shared function, tested through
+`merge`), and `new` when `git init` itself fails.
+- squad-ts, fixed: a hook of another program named `... seat-hook` was removed from a worktree's settings; `timed` forgot its deadline while the
+  command's children ended, and gave the command squad's stdin; a setup command that failed inside a pipe counted as done, and `$REPO` was empty in it;
+  an undated queue line hid the dispatch that ends `wait-owner`; `report --open` hid the opener's exit code; `new` made the folder before it missed
+  git; a signal left a seat's, the candidate's or `up`'s lock, and a younger process with the same number then held it; `plan --check` cut a letter in
+  half; the owner's name with a letter that is not ASCII was not matched in the other case; a no-break space after the prompt mark was no space.
+- Installer, fixed: `NODE_ENV=production` left an install with no build tools that no later run repaired; `squad-ts permissions` was not named.
+- Both programs, found by the trial: an idle dev was reported to the lead after the work was done (READY.md, no open row in TASKS.md): a turn of the
+  lead for nothing. A later goal whose rows are not written yet, with the old READY.md still there, gets no such reminder; the idle time
+  counts from its first open row.
+- Known limit: a clock that is set back or forward by more than 2 s while a lock is held can make its owner look younger than the lock, and the lock is freed.
+- Not changed: bash expands `*` in a seat's arguments (by accident: the result depends on the folder `up` runs in); jq writes `1E-7` where squad-ts
+  writes `1e-7` in a hook's checksum, which only the same program reads.
+
+### Trial with real agents, run A (23 Dec 2026, squad-ts at 7dd4830, Opus 5.6)
+7 seats (5 Claude, 2 Codex), two small tasks, from the approved plan. First dispatch to merge: 9 min 57 s; to the final check: 10 min 32 s. Two review
+rounds for T-002 (GPT found a wrong error type), one for T-001. 28 of 28 tests pass on the merged commit. Nothing lost, nothing doubled, no illegal
+transition. The same plan, once per setting, on the same machine:
+
+| Run | Program | Claude seats' tools | First dispatch to merge | Review rounds | Model calls | Tokens (Claude seats) | Mean context per call: dev / tester / lead |
+|---|---|---|---|---|---|---|---|
+| A | squad-ts | all | 9 min 57 s | T-001 1, T-002 2 | 107 | 10.67 M | 88k / 83k / 124k |
+| B | squad-ts | no MCP server (`seat_mcp none`) | 6 min 0 s | 1, 1 | 86 | 7.82 M | 75k / 70k / 117k |
+| C | bash squad | all | 6 min 4 s | 1, 1 | 95 | 9.59 M | 88k / 82k / 127k |
+
+One run each: the second review round of A is chance, so compare the context per call, not the totals. squad-ts and bash cost the same per call;
+`seat_mcp none` takes 13k tokens from each seat's start (15 % less per call for a dev and a tester, 6 % for the lead). The devs' tests passed
+(A 28, B 28, C 29); in A and C the final check passed; in B the lead left it out, because the candidate's full
+run had passed on the same commit. In all three runs no task was lost or sent twice.
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:

@@ -44,7 +44,7 @@ export const merge = (t: Team, repo: string, args: readonly string[]) => Effect.
   const c = cand!;
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(c)) return yield* die(`task id '${c}' must be letters, digits, '.', '_' or '-' (for example T-001).`);
   const lock = `${teamDir}/.candidate.lock`;
-  const held = mutex(lock);
+  const held = mutex(lock, undefined, true);
   if (held !== '') return yield* die(held);
   // released however promote ends (a refusal is a failed effect: a plain finally in the generator would not run)
   return yield* Effect.ensuring(promote(t, repo, c, base0), Effect.sync(() => { try { rmSync(B(lock), { force: true }); } catch { /* as bash's trap: || true */ } }));
@@ -188,7 +188,7 @@ export function repairMerges(t: Team, repo: string): number {
   const { teamDir, conf } = t;
   if (openMergeIntents(readLines(teamDir)).every((i) => procRuns(i.id))) return 0;
   const lock = `${teamDir}/.candidate.lock`;
-  if (mutex(lock, 25) !== '') return 0; // a merge or a build runs: the next tick
+  if (mutex(lock, 25, true) !== '') return 0; // a merge or a build runs: the next tick
   try {
     const I = `${repo}-team/integration`;
     const tb = teamBase(t);

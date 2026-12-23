@@ -1,9 +1,10 @@
 // Is a seat busy with something herdr does not show (bash's seat_busy), and is its dispatch queue in use
 // (queue_lock_held, queue_pending)?
-import { readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
 import { basename } from 'node:path';
 import { openTasks } from '../core/project.ts';
 import { readLines } from './ledger.ts';
+import { startedAfter } from './mutex.ts';
 import { nowS, type Team } from './seat.ts';
 import { envL } from './bytes.ts';
 
@@ -43,12 +44,20 @@ export function seatBusy(t: Team, repo: string, seat: string): string {
   return openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'background work of its open task' : '';
 }
 
+// a lock that is a link to its owner's process number: that owner lives (a signal ends Node with the lock left behind,
+// and its number can be another process's by then)
+export function linkHeld(l: string): boolean {
+  const p = link(l);
+  if (p === undefined || !alive(p)) return false;
+  try { return !startedAfter(p, lstatSync(B(l)).mtimeMs); } catch { return false; }
+}
+
 // a queued dispatch is being delivered to the seat now (its owner is alive); a lock left by a killed queue is cleared
 export function queueLockHeld(t: Team, seat: string): boolean {
   const l = `${t.teamDir}/seats/${seat}.dispatching`;
   const p = link(l);
   if (p === undefined) return false;
-  if (alive(p)) return true;
+  if (linkHeld(l)) return true;
   // under a claim, or two callers that saw the dead owner would delete each other's new lock
   const claim = `${l}.break`;
   try { symlinkSync(String(process.pid), B(claim)); } catch {
@@ -56,7 +65,7 @@ export function queueLockHeld(t: Team, seat: string): boolean {
     if (c !== undefined && !alive(c)) rmSync(B(claim), { force: true }); // killed while it cleared: the next look clears
     return true;
   }
-  if (link(l) === p) rmSync(B(l), { force: true });
+  if (link(l) === p && !linkHeld(l)) rmSync(B(l), { force: true });
   rmSync(B(claim), { force: true });
   return false;
 }

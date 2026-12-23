@@ -16,6 +16,7 @@ test('install.sh --link: squad-ts runs the checkout\'s bundle, by the node that 
     const co = join(root, "o'neil checkout"), bin = join(root, 'bin');
     mkdirSync(join(co, 'bin'), { recursive: true }); mkdirSync(join(co, 'ts/node_modules'), { recursive: true });
     writeFileSync(join(co, 'ts/package-lock.json'), '{}'); writeFileSync(join(co, 'ts/node_modules/.package-lock.json'), '{}'); // installed already: no npm ci
+    mkdirSync(join(co, 'ts/node_modules/.bin')); writeFileSync(join(co, 'ts/node_modules/.bin/esbuild'), ''); chmodSync(join(co, 'ts/node_modules/.bin/esbuild'), 0o755);
     copyFileSync(join(SRC, 'install.sh'), join(co, 'install.sh'));
     writeFileSync(join(co, 'bin/squad'), '#!/bin/sh\n');
     // a stand-in build: the bundle prints its arguments
@@ -74,6 +75,10 @@ test('install.sh --link runs npm ci when package-lock.json changed after the las
     writeFileSync(join(fake, 'npm'), `#!/bin/sh\necho "$*" >>"${join(root, 'npm.log')}"\ncase "$*" in *build*) mkdir -p dist && : >dist/squad-ts.mjs ;; esac\n`); chmodSync(join(fake, 'npm'), 0o755);
     const r = spawnSync('bash', [join(co, 'install.sh'), '--link'], { env: { ...process.env, SQUAD_BIN_DIR: bin, HOME: root, PATH: `${fake}:${process.env.PATH}` }, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
-    assert.match(readFileSync(join(root, 'npm.log'), 'utf8'), /^ci --ignore-scripts/m, 'npm ci ran');
+    assert.match(readFileSync(join(root, 'npm.log'), 'utf8'), /^ci --include=dev --ignore-scripts/m, 'npm ci ran, with the build tools also under NODE_ENV=production');
+    // an install that left no esbuild is repaired: npm ci runs again
+    writeFileSync(join(co, 'ts/node_modules/.package-lock.json'), '{}'); writeFileSync(join(root, 'npm.log'), '');
+    spawnSync('bash', [join(co, 'install.sh'), '--link'], { env: { ...process.env, SQUAD_BIN_DIR: bin, HOME: root, PATH: `${fake}:${process.env.PATH}` }, encoding: 'utf8' });
+    assert.match(readFileSync(join(root, 'npm.log'), 'utf8'), /^ci /m, 'npm ci ran again');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

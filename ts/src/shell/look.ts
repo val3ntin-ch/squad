@@ -5,13 +5,13 @@ import { openTasks } from '../core/project.ts';
 import { agentsRead, seatState } from '../core/seat.ts';
 import { bar, DASH, openRows, seatMarkChar, signInError, tasksLines, troubleHint, type Trouble } from '../core/look.ts';
 import { vNotify } from './alert.ts';
-import { entries, heavyDir, seatBusy } from './busy.ts';
+import { entries, heavyDir, linkHeld, seatBusy } from './busy.ts';
 import { herdr, paneText } from './herdr.ts';
 import { readLines, transactSync } from './ledger.ts';
 import { tellLead } from './queue.ts';
 import { nowS, seatNowIO, type Team } from './seat.ts';
 import { usageClaude, usageCodex } from './usage.ts';
-import { alive, hm, numIn, put } from './watch.ts';
+import { hm, numIn, put } from './watch.ts';
 import { sq } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -40,7 +40,7 @@ export function seatMark(t: Team, seat: string, state: string): void {
   try { mkdirSync(B(`${t.teamDir}/seats`), { recursive: true }); put(f, `${state} ${nowS()}`); } catch { /* as bash: 2>/dev/null || true */ }
 }
 
-export const upRuns = (t: Team): boolean => { const p = link(`${t.teamDir}/up.lock`) ?? ''; return p !== '' && alive(p); };
+export const upRuns = (t: Team): boolean => linkHeld(`${t.teamDir}/up.lock`);
 
 // record_sessions: herdr knows each running seat's conversation; keep it for resume
 function recordSessions(t: Team, json: string): void {
@@ -109,6 +109,9 @@ function idleDevCheck(c: Ctx, name: string, state: string, task: string, is: str
   const f = `${d}/${name}`, a = `${f}.told`;
   if (!(Number(setting(c.t, 'idle_minutes', '5')) > 0)) return;
   if (task !== '' || state === 'working' || state === 'off' || seatBusy(c.t, c.repo, name) !== '' || is === 'dialog') { rm(f, a, `${a}.owner`); return; }
+  const { open, waits } = openRows(cat(`${c.t.teamDir}/TASKS.md`) ?? '', c.owner);
+  // the work is done: the reminder would only cost the lead a turn; the idle time counts from the next open row
+  if (open === 0 && isFile(`${c.t.teamDir}/READY.md`)) { rm(f, a, `${a}.owner`); return; }
   mkdirSync(B(d), { recursive: true });
   if (!isFile(f)) writeFileSync(B(f), `${c.now}\n`);
   const since = Number(cat(f) ?? '0');
@@ -119,9 +122,6 @@ function idleDevCheck(c: Ctx, name: string, state: string, task: string, is: str
     logEvent(c.t, name, '-', 'IDLE', `no task for ${m} min`);
   }
   if (c.now - since >= Number(setting(c.t, 'idle_owner_minutes', '30')) * 60 && !isFile(`${a}.owner`)) {
-    const tasks = cat(`${c.t.teamDir}/TASKS.md`);
-    if (tasks === undefined) return;
-    const { open, waits } = openRows(tasks, c.owner);
     if (open <= 0) return;
     const nw = waits === '' ? 0 : waits.split(/\s+/).length;
     touch(`${a}.owner`);

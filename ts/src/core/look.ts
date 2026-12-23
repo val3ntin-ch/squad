@@ -23,7 +23,18 @@ export function troubleHint(kind: Trouble, seat: string, owner: string, stallMin
   }
 }
 
-const lower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase()); // awk's tolower in the C locale
+// upper or lower case of a text held as bytes: of its letters when it is UTF-8, else of A-Z only (awk in the C locale)
+export function inCase(s: string, up: boolean): string {
+  const f = (x: string): string => (up ? x.toUpperCase() : x.toLowerCase());
+  try {
+    if (/[\x80-\xff]/.test(s)) {
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
+      return Array.from(new TextEncoder().encode(f(text)), (n) => String.fromCharCode(n)).join('');
+    }
+  } catch { /* not UTF-8 */ }
+  return s.replace(/[A-Za-z]/g, f);
+}
+const lower = (s: string): string => inCase(s, false);
 const trim = (s: string): string => s.replace(/^ +| +$/g, '');
 const rows = (tasks: string): string[][] => tasks.split('\n').filter((l) => /^\| *T-[0-9]/.test(l)).map((l) => l.split('|'));
 

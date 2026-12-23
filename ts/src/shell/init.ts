@@ -166,9 +166,11 @@ export function init(o: Out, repo: string, args: readonly string[], self: readon
 export function newProject(o: Out, args: readonly string[], self: readonly string[], owner: (teamDir: string) => string): void {
   if (args.length < 1) throw fail(o, 'usage: squad new <dir> [--preset NAME]');
   const dir = args[0]!;
+  if (spawnSync('git', ['--version'], { stdio: 'ignore' }).error) throw fail(o, 'git is required but not installed. ');
   if (existsSync(B(dir))) throw fail(o, `'${dir}' already exists. Use 'squad init' inside it instead.`);
   mkdirSync(B(dir), { recursive: true });
-  spawnSync('git', ['init', '-q'], { cwd: toOs(dir), stdio: ['ignore', 'inherit', 'inherit'] });
+  const made = spawnSync('git', ['init', '-q'], { cwd: toOs(dir), stdio: ['ignore', 'inherit', 'inherit'] }).status;
+  if (made !== 0) throw new Die({ message: '', code: made ?? 1, out: o.text }); // git said why
   if (spawnSync('git', ['commit', '-q', '--allow-empty', '-m', 'Initial commit'], { cwd: toOs(dir), stdio: ['ignore', 'inherit', 'inherit'] }).status !== 0) {
     throw fail(o, 'git could not create the first commit (set user.name and user.email).');
   }

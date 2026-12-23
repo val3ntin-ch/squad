@@ -49,15 +49,16 @@ const cmd = (x: unknown): string => { const c = isObj(x) ? x.command : undefined
 
 // write_local_hooks' jq: squad's own commands of an earlier write are taken out (also from a group that holds the
 // user's command too), then this write's hooks are added; every other key is kept
-export function localHooks(cur: Record<string, unknown>, h: Record<string, unknown[]>, marker: string): Record<string, unknown> {
+const OURS = /\/(bin\/squad|ts\/dist\/squad-ts\.mjs)' seat-hook /; // of either program
+export function localHooks(cur: Record<string, unknown>, h: Record<string, unknown[]>): Record<string, unknown> {
   const hooks: Record<string, unknown> = isObj(cur.hooks) ? { ...cur.hooks } : {};
   for (const [k, add] of Object.entries(h)) {
     const old = Array.isArray(hooks[k]) ? (hooks[k] as unknown[]) : [];
     const kept: unknown[] = [];
     for (const g of old) {
       const gh = isObj(g) && Array.isArray(g.hooks) ? g.hooks : [];
-      if (gh.some((x) => cmd(x).includes(marker))) {
-        const left = gh.filter((x) => !cmd(x).includes(marker));
+      if (gh.some((x) => OURS.test(cmd(x)))) {
+        const left = gh.filter((x) => !OURS.test(cmd(x)));
         if (left.length > 0) kept.push({ ...(g as object), hooks: left });
       } else kept.push(g);
     }
