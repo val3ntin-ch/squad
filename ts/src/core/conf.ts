@@ -95,10 +95,13 @@ export function parseConf(text: string): ConfResult {
         else if (/^none([ \t\n\r\f\v]+[a-z][a-z0-9_-]*)+$/.test(rest)) seatMcp = rest.slice(4);
         else return fail(`${at}'seat_mcp' is inherit, none, or none <seat> [<seat>...].`);
         break;
-      case 'seat_skill':
+      case 'seat_skill': {
         if (!/^(dev[ \t\n\r\f\v]+(task|fix)|reviewer[ \t\n\r\f\v]+task)[ \t\n\r\f\v]+\/[A-Za-z0-9_-]+$/.test(rest)) return fail(`${at}'seat_skill' is dev task, dev fix or reviewer task, then /<skill>, e.g. seat_skill dev fix /diagnosing-bugs`);
-        skills.push(rest.replace('/', '').split(/[ \t\n\r\f\v]+/));
+        const s = rest.replace('/', '').split(/[ \t\n\r\f\v]+/);
+        if (skills.some((o) => o[0] === s[0] && o[1] === s[1])) return fail(`${at}'seat_skill ${s[0]} ${s[1]}' is there twice: one skill for each case.`);
+        skills.push(s);
         break;
+      }
       case 'nightly_workflow':
         if (!/^[A-Za-z0-9._-]*$/.test(rest)) return fail(`${at}'nightly_workflow' is the file name of a workflow, e.g. nightly.yml.`);
         break;

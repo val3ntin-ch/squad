@@ -114,7 +114,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     text = own !== '' ? own : defaultTaskLine(role, task, round, seat, lines, teamDir, reports);
     if (role === 'reviewer') rfile = reviewFile(teamDir, task, round, seat, reports);
     if (rest.length > 0 && role === 'reviewer') text = `${text} (Follow your role file, and write your review to ${rfile}.)`;
-    const skill = /^[/$]/.test(text) || (kind !== 'claude' && kind !== 'codex') ? '' : seatSkill(conf, role, task, lines);
+    const skill = /^[/$]|^[ \t\n\r\f\v]*$/.test(text) || (kind !== 'claude' && kind !== 'codex') ? '' : seatSkill(conf, role, task, lines);
     if (skill !== '') {
       const home = kind === 'claude' ? '.claude' : '.agents';
       const dirs = [`${seatCwd(me, `${repo}-team`)}/${home}`, (kind === 'claude' && envL('CLAUDE_CONFIG_DIR')) || `${envL('HOME')}/${home}`];

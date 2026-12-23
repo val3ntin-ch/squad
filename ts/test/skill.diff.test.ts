@@ -3,7 +3,7 @@
 import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { run, type Case, type Out } from './cmdlib.ts';
 
 const SEATS = 'seat lead claude lead\nseat dev-a claude dev\nseat rev codex reviewer dev-a\nseat dev-g gemini dev\nnotify_os off\nplan optional\n';
@@ -17,6 +17,12 @@ const HOME: Case['env'] = { MOCK_AGENTS: JSON.stringify({ result: { agents: ['le
 const user = (dirs: string[]) => (repo: string): void => { for (const d of dirs) put(`${repo}-bin/home/${d}`); };
 const put = (d: string): void => { mkdirSync(d, { recursive: true }); writeFileSync(`${d}/${S}`, skill); };
 const all = user(['.claude/skills/probe-dev', '.claude/skills/probe-fix', '.agents/skills/probe-rev']);
+// gawk only warns of a missing file, runs END and exits 2; BWK awk and mawk stop
+const gawkLike = (r: string): void => { const f = `${r}-bin/bin/awk`; writeFileSync(f, `#!/bin/bash
+f=\${!#}
+case "$f" in */events.log) [ -e "$f" ] || { /usr/bin/awk "\${@:1:$#-1}" /dev/null; exit 2; } ;; esac
+exec /usr/bin/awk "$@"
+`); chmodSync(f, 0o755); };
 const brief = (): Record<string, string> => ({ 'tasks/T-1.md': '# T-1\n' });
 
 test('a skill before the task line: squad-ts does what bash does', () => {
@@ -28,6 +34,11 @@ test('a skill before the task line: squad-ts does what bash does', () => {
     'a text with |/ and |$ inside': { args: ['dispatch', 'dev-a', 'T-1', 'Run printf x |/usr/bin/wc |$PAGER'], setup: all, want: /^\/probe-dev Run printf x/ },
     'a text that ends with newlines': { args: ['dispatch', 'dev-a', 'T-1', 'Do it.\n\n'], setup: all, want: /^\/probe-dev Do it\./ },
     'a text that ends with newlines, no setting': { args: ['dispatch', 'dev-a', 'T-1', 'Do it.\n\n'], conf: SEATS, setup: all, want: /^Do it\./ },
+    'a blank text: no skill hides that it is not taken': { args: ['dispatch', 'dev-a', 'T-1', ' '], setup: all, want: /^\s*$/ },
+    'an empty text is no text': { args: ['dispatch', 'dev-a', 'T-1', ''], setup: all, want: /^\/probe-dev Task T-1 is yours\./ },
+    'no events.log yet, an awk that reads on after a missing file (gawk)': { args: ['dispatch', 'dev-a', 'T-1'], setup: (r) => { all(r); rmSync(`${r}/.team/events.log`); gawkLike(r); }, want: /^\/probe-dev Task T-1 is yours\./ },
+    'after a FAIL and then CHANGES': { args: ['dispatch', 'dev-a', 'T-1'], log: () => `${started}${D} tester T-1 FAIL report=x\n${D} rev T-1 CHANGES report=x\n`, setup: all, want: /^\/probe-fix / },
+    'a fixed FAIL, then CHANGES: no skill': { args: ['dispatch', 'dev-a', 'T-1'], log: () => `${started}${D} tester T-1 FAIL report=x\n${D} dev-a T-1 DISPATCH round=2\n${D} dev-a T-1 DONE\n${D} rev T-1 CHANGES report=x\n`, setup: all, want: /^T-1 needs changes\.|^Task T-1/ },
     'after a FAIL': { args: ['dispatch', 'dev-a', 'T-1'], log: () => `${started}${D} tester T-1 FAIL report=x\n`, setup: all, want: /^\/probe-fix T-1 needs changes\.|^\/probe-fix Task T-1/ },
     'sent back from a candidate': { args: ['dispatch', 'dev-a', 'T-1'], log: () => `${started}${D} lead T-1 APPROVE\n${D} lead T-1 SENT_BACK from=CANDIDATE-1 log=/x/step-1.log\n`, setup: all, want: /^\/probe-fix T-1 was sent back/ },
     'after a review with changes: no skill': { args: ['dispatch', 'dev-a', 'T-1'], log: () => `${started}${D} rev T-1 CHANGES report=x\n`, setup: all, want: /^T-1 needs changes\.|^Task T-1/ },
@@ -50,7 +61,7 @@ test('a skill before the task line: squad-ts does what bash does', () => {
 });
 
 test('a wrong seat_skill line is refused', () => {
-  for (const l of ['seat_skill', 'seat_skill dev /x', 'seat_skill dev task x', 'seat_skill dev task /a;b', 'seat_skill lead task /x', 'seat_skill reviewer fix /x', 'seat_skill dev task /x y']) {
+  for (const l of ['seat_skill', 'seat_skill dev /x', 'seat_skill dev task x', 'seat_skill dev task /a;b', 'seat_skill lead task /x', 'seat_skill reviewer fix /x', 'seat_skill dev task /x y', 'seat_skill dev task /x\nseat_skill dev  task /y']) {
     const [b, t] = (['bash', 'ts'] as const).map((w) => run(w, { args: ['state', '--check'], conf: `${SEATS}${l}\n` }, SEATS));
     assert.match(b!.err, /seat_skill/, l); assert.equal(t!.err, b!.err, l); assert.equal(t!.code, b!.code, l);
   }

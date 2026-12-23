@@ -168,7 +168,10 @@ export function observeTick(t: Team): void {
   }
   // a team from before .last-line: from its last pass on
   const lastLine = read(`${dir}/.last-line`);
-  const from = (lastLine !== undefined ? numIn(lastLine) : lines.reduce((n, l) => (l.event === 'OBSERVE' ? l.nr : n), 0)) + 1;
+  // the last pass did not finish (no line in passes.log): its lines again. .last-line: the lines at the last pass, and those before its first
+  const began = /^[ \t]*[^ \t\n]+[ \t]+([0-9]+)(?:[ \t]|\n|$)/.exec(lastLine ?? '')?.[1];
+  const finished = new RegExp(`pass ${pass - 1}([^0-9]|$)`, 'm').test(read(`${dir}/passes.log`) ?? '');
+  const from = (began !== undefined && !finished ? Number(began) : lastLine !== undefined ? numIn(lastLine) : lines.reduce((n, l) => (l.event === 'OBSERVE' ? l.nr : n), 0)) + 1;
   const deepModel = setting(t, 'observer_deep_model', '');
   if (existsSync(bytes(`${dir}/.deep`))) { // back to the seat's own model after a deep pass
     seatSend(t, 'command', name, `/model ${seatModelArg(seat.args)}`);
@@ -185,7 +188,7 @@ export function observeTick(t: Team): void {
     }
   }
   if (seatSend(t, 'message', name, `Observer pass ${pass} (${due}). Follow 'A pass' in your role file. events.log is new from line ${from}.`) !== 0) return;
-  echo(`${dir}/.last-line`, text.replace(/\n$/, '').split('\n').length);
+  echo(`${dir}/.last-line`, `${text.replace(/\n$/, '').split('\n').length} ${from - 1}`);
   echo(`${dir}/.pass`, pass); echo(`${dir}/.last-pass`, now); echo(`${dir}/.last-marks`, marks); echo(`${dir}/.last-work`, work);
   log(t, name, '-', 'OBSERVE', `pass=${pass} ${due}`);
 }

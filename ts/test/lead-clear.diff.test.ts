@@ -39,7 +39,7 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
     if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime'));
     mkdirSync(join(repo, '.team/seats'), { recursive: true });
     writeFileSync(join(repo, '.team/seats/lead.session'), `${c.now ?? 'sess-1'}\n`);
-    if (c.session !== undefined) writeFileSync(join(root, `claude/projects/p/${c.now ?? 'sess-1'}.jsonl`), c.session);
+    if (c.session !== undefined) writeFileSync(join(root, `claude/projects/p/${c.now ?? 'sess-1'}.jsonl`), c.session.replace(/@iso(\d+)/g, (_, ago) => new Date(Date.now() - Number(ago) * 1000).toISOString()));
     if (c.codex !== undefined) { mkdirSync(join(root, 'codex/sessions'), { recursive: true }); writeFileSync(join(root, 'codex/sessions/rollout-x-sess-1.jsonl'), c.codex); }
     writeFileSync(join(root, 'claude/projects/p/sess-1/subagents/a.jsonl'), call('sub', 900000)); // a subagent's context is not the lead's
     const now = Math.floor(Date.now() / 1000);
@@ -71,6 +71,10 @@ const merged = `${D} dev-a T-1 DISPATCH round=1\n${D} lead T-1 MERGE sha=abc\n`;
 const big = call('a', 100) + call('b', 250000), small = call('a', 250000) + call('b', 90000);
 // 250000 in, 600 out: as many as big
 const tokenCount = (n: number): string => `${JSON.stringify({ timestamp: '2026-12-01T10:00:00.000Z', type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: n, cached_input_tokens: n - 100, output_tokens: 600, total_tokens: n + 600 }, last_token_usage: { input_tokens: n, cached_input_tokens: n - 100, output_tokens: 600, total_tokens: n + 600 } } } })}\n`;
+// a message that reached the lead some seconds before the run, and the mark of a compaction, as Claude Code writes them
+const told = (ago: number, more: object = {}): string => `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'x' }, timestamp: `@iso${ago}`, ...more })}\n`;
+const queued = (ago: number): string => `${JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', prompt: 'x' }, timestamp: `@iso${ago}` })}\n`;
+const compacted = `${JSON.stringify({ type: 'system', subtype: 'compact_boundary', content: 'x' })}\n`;
 const M = 'observer/.lead-clear';
 const mark = (phase: string, ago = 120, key = 'b'): Record<string, string> => ({ [M]: `${phase} 250600 @${ago} sess-1 ${key}\n` });
 const wrote = { ...mark('asked'), 'HANDOFF.md': 'next: T-2\n' }, later = { [M]: 120, 'HANDOFF.md': 60 };
@@ -115,6 +119,12 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'written at an earlier look, nothing since: the clear': { want: 'clear', log: merged, session: big, files: { ...mark('written'), 'HANDOFF.md': 'x\n' } },
     'the lead went on after the handoff: asked again at the next look': { want: 'nothing', left: '', log: merged, session: big, files: { ...mark('written', 120, 'a'), 'HANDOFF.md': 'x\n' } },
     'the lead went on and corrected the handoff: the clear': { want: 'clear', log: merged, session: big, files: { ...mark('written', 120, 'a'), 'HANDOFF.md': 'x\n' }, age: later },
+    'a message came after the handoff, before any look: asked again at the next look': { want: 'nothing', left: '', log: merged, session: told(100) + big + told(30) + call('c', 250000), files: wrote, age: later },
+    'a message was queued into the turn after the handoff: asked again at the next look': { want: 'nothing', left: '', log: merged, session: big + queued(30) + call('c', 250000), files: wrote, age: later },
+    'only tool results and meta lines after the handoff: the clear': { want: 'clear', log: merged, session: told(100) + big + told(30, { message: { role: 'user', content: [{ type: 'tool_result', content: 'x' }] } }) + told(20, { isMeta: true }), files: wrote, age: later },
+    'compacted since its last call: not measured': { want: 'nothing', left: '', log: merged, session: big + compacted },
+    'a call after a compaction counts': { want: 'ask', log: merged, session: small + compacted + big },
+    'a /clear is stuck in its input line: no question is typed behind it': { want: 'nothing', left: '', log: merged, session: big, env: { MOCK_PANE_TEXT: 'Claude Code\n❯ /clear' } },
     'the handoff is written, a notice came: the clear waits': { want: 'nothing', left: 'written', log: merged, session: big, files: { ...wrote, ...notice }, age: later },
     'the handoff is written, the lead works: the clear waits': { want: 'nothing', left: 'asked', log: merged, session: big, files: wrote, age: later, env: { MOCK_AGENTS: agents('working') } },
     'the clear is refused and no new conversation comes': { want: 'nothing', left: 'going', log: merged, session: big, files: wrote, age: later, env: { MOCK_FAIL_PROMPT: 'lead' } },
@@ -159,6 +169,20 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     if (want === 'line') { assert.doesNotMatch(b.sent, /\/clear/, name); assert.match(b.sent, /was cleared/, name); }
     if (want === 'done') assert.equal(b.sent, '', name);
     if (want === 'clear' || want === 'line' || want === 'done') { assert.deepEqual(b.events, ['lead - SEAT_CLEARED tokens=250600'], name); assert.deepEqual(b.files, ['.lead-cleared: 1'], name); }
+  }
+});
+
+// the lead acts on what this command prints: a candidate's line names its tasks as "tasks=T-1 T-2 T-3"
+test('the command in the first line of a cleared lead finds a task in its candidate, wherever it stands', () => {
+  const texts = [run('bash', { log: merged, now: 'sess-2', files: mark('going', 200) }).sent, ...['lead', 'observer'].map((r) => readFileSync(join(import.meta.dirname, `../../templates/roles/${r}.md`), 'utf8'))];
+  for (const text of texts) {
+    const cmd = /grep [^`]*?events\.log/.exec(text)![0];
+    for (const [tasks, ids] of [['T-1 T-2 T-3', ['T-1', 'T-2', 'T-3']], ['T-1', ['T-1']]] as const) for (const id of ids) {
+      const repo = teamRepo(CONF, `${D} lead CANDIDATE-1 CANDIDATE sha=a base=b tasks=${tasks}\n${D} lead T-11 MERGE\n${D} lead ${id} APPROVE\n`);
+      const r = spawnSync('bash', ['-c', cmd.replace('<ID>', id).replace(/ (REPO|\$TEAM_DIR)\S*\/events\.log| \S*events\.log/, ' .team/events.log')], { cwd: repo, encoding: 'utf8' });
+      rmSync(repo, { recursive: true, force: true });
+      assert.deepEqual(r.stdout.split('\n').filter((l) => l !== '').map((l) => l.split(' ')[4] ?? ''), ['CANDIDATE', 'APPROVE'], `${id} in "${tasks}": ${cmd}`);
+    }
   }
 });
 

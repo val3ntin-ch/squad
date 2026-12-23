@@ -47,8 +47,11 @@ default_task_line() { # <role> <task> <round> [<seat>]
 
 skill_line() { # <seat index> <task> <text> -> what to type before it: team.conf's seat_skill for this role and case, or nothing. A skill that is typed needs no Skill tool.
   local role=${S_ROLE[$1]} kind=${S_KIND[$1]} when=task name mark home d
-  if [ -z "$SEAT_SKILLS" ] || [[ "$3" == [/$]* ]]; then return 0; fi
-  [ "$role" != dev ] || when=$(awk -v t="$2" "$LEDGER_AWK"'D ~ / / && K == t && E ~ /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/ { e = E } END { print (e == "" ? "task" : e ~ /^(SENT_BACK|FAIL)$/ ? "fix" : "-") }' "$TEAM_DIR/events.log" 2>/dev/null || echo task)
+  if [ -z "$SEAT_SKILLS" ] || [[ "$3" == [/$]* ]] || [[ "$3" != *[![:space:]]* ]]; then return 0; fi   # (a blank text: the skill alone would look like a task that started)
+  d="$TEAM_DIR/events.log"; [ -f "$d" ] || d=/dev/null
+  # fix: a FAIL or SENT_BACK that no DONE followed yet, also with a CHANGES after it
+  [ "$role" != dev ] || when=$(awk -v t="$2" "$LEDGER_AWK"'D ~ / / && K == t { if (E ~ /^(SENT_BACK|FAIL)$/) f = 1; else if (E ~ /^(DONE|APPROVE|PASS|MERGE)$/) f = 0
+    if (E ~ /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/) v = 1 } END { print (f ? "fix" : v ? "-" : "task") }' "$d")
   name=$(awk -v r="$role" -v w="$when" '$1 == r && $2 == w { n = $3 } END { print n }' <<<"$SEAT_SKILLS")
   case "$kind" in claude) mark=/ home=.claude ;; codex) mark='$' home=.agents ;; *) name="" ;; esac
   [ -n "$name" ] || return 0
@@ -110,7 +113,7 @@ cmd_dispatch() {
     [ "$role" = tester ] || die "--contract goes to the tester."
     shift; text="Contract for task $task: read $TEAM_DIR/tasks/$task.md and follow 'The contract' in your role file."; contract=1
   else
-    text=${*:-$(default_task_line "$role" "$task" "$round" "$seat")}
+    text="$*"; [ -n "$text" ] || text=$(default_task_line "$role" "$task" "$round" "$seat")
     [ "$role" != reviewer ] || rfile=$(review_file "$task" "$round" "$seat")
     [ $# = 0 ] || [ "$role" != reviewer ] || text="$text (Follow your role file, and write your review to $rfile.)"
     text="$(skill_line "$i" "$task" "$text")$text"
@@ -538,7 +541,7 @@ cmd_done() {
   local rc=0 unsent="$TEAM_DIR/observer/.notices/.unsent-$task.$seat"
   local away="not sent: $LEAD could not be reached from here (herdr refused the call or did not answer; a command that runs in a sandbox cannot reach it). The event is logged, and squad watch sends your notice to $LEAD: $msg"
   seat_send message "$LEAD" "$msg" || rc=$?
-  if [ "$rc" != 0 ]; then   # nothing is typed into a lead that shows a dialog or its limit: the watch sends the kept notice when it is free (notices_tick)
+  if [ "$rc" != 0 ]; then   # nothing is typed into a lead that shows a dialog or its limit, or is being cleared: the watch sends the kept notice when it is free (notices_tick)
     : >"$unsent"
     case "$rc:$SEAT_NOW" in 2:dialog|2:limit|2:"being cleared") say "held: $LEAD $(seat_why). The event is logged, and squad watch sends your notice when $LEAD is free: $msg" ;; *) say "$away" ;; esac
     return 0

@@ -63,7 +63,10 @@ const tsv = (v: unknown): string => (typeof v === 'string' ? v.replace(/\\/g, '\
 // token_extract: a line per model call (tabs): key, local time, input, cache read, cache write, output
 function tokenExtract(kind: string, file: string, tail = Infinity): string {
   const out: string[] = [];
-  for (const raw of utf8Lines(file, tail)) {
+  let lines = utf8Lines(file, tail);
+  // the context now: a call before the last compaction says nothing about it
+  if (tail !== Infinity) lines = lines.slice(lines.findLastIndex((l) => l.includes('"subtype":"compact_boundary"')) + 1);
+  for (const raw of lines) {
     let j: unknown; try { j = JSON.parse(raw); } catch { continue; }
     if (!obj(j)) continue;
     if (kind === 'claude') {
@@ -90,6 +93,20 @@ export function seatContext(kind: string, session: string): { tokens: number; ca
   const last = f === undefined ? undefined : tokenExtract(kind, f, CONTEXT_TAIL).split('\n').filter((l) => l !== '').pop()?.split('\t');
   if (last === undefined) return undefined;
   return { tokens: last.slice(2, 6).reduce((n, x) => n + (Number(x) || 0), 0), call: last[0]!.replace(/^.*:/, '') };
+}
+// lead_told: when the newest message reached the lead (seconds), also one that was queued into its turn; 0: none
+export function toldAt(kind: string, session: string): number {
+  const f = tokenFiles(kind, session).find((x) => !x.includes('/subagents/'));
+  let at = 0;
+  for (const raw of f === undefined ? [] : utf8Lines(f, CONTEXT_TAIL)) {
+    let j: unknown; try { j = JSON.parse(raw); } catch { continue; }
+    if (!obj(j) || typeof j.timestamp !== 'string') continue;
+    const c = obj(j.message) ? j.message.content : undefined;
+    const said = j.type === 'user' && j.isMeta !== true && (typeof c === 'string' || (Array.isArray(c) && c.every((b) => !obj(b) || b.type !== 'tool_result')));
+    if (!said && !(j.type === 'attachment' && obj(j.attachment) && j.attachment.type === 'queued_command')) continue;
+    const s = Date.parse(j.timestamp); if (!Number.isNaN(s)) at = Math.floor(s / 1000);
+  }
+  return at;
 }
 const CONTEXT_TAIL = 2_000_000; // bytes from the end: the watch reads it at each look
 

@@ -13,7 +13,7 @@ import { seatBusy } from './busy.ts';
 import { logEvent, readLines } from './ledger.ts';
 import { tellLead } from './queue.ts';
 import { nowS, SEAT_NOW, seatMayTypeIO, seatSend, sleep, waitReady, waitStarted, whileClearing, type Team } from './seat.ts';
-import { seatContext } from './tokens.ts';
+import { seatContext, toldAt } from './tokens.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const read = (f: string): string => { try { return readFileSync(B(f)).toString('latin1'); } catch { return ''; } };
@@ -48,13 +48,17 @@ export function leadClearTick(t: Team, repo: string): void {
   if (!seatMayTypeIO(t, 'command', lead) || seatBusy(t, repo, lead) !== '') return;
   const ctx = seatContext(kind, id), call = ctx?.call ?? '';
   if (m.phase !== '') {
-    if (mtime(`${td}/HANDOFF.md`) > mtime(f)) { m.phase = 'written'; m.key = call; put(d, '.lead-clear', text(m)); }
+    if (mtime(`${td}/HANDOFF.md`) > mtime(f)) {
+      // a message that came after the handoff, before any look: what it said can be in no file: asked again
+      if (toldAt(kind, id) > Math.floor(mtime(`${td}/HANDOFF.md`) / 1000)) { drop(f); return; }
+      m.phase = 'written'; m.key = call; put(d, '.lead-clear', text(m)); }
     else if (m.phase === 'written' && m.key !== call) { drop(f); return; } // it went on after the handoff: asked again
     else if (m.phase === 'asked') { if (now - m.at < 1800) return; m.phase = ''; }
   }
   if (news(t)) return; // it has reports to act on
   if (m.phase === '') {
     if (ctx === undefined || ctx.tokens <= limit) { drop(f); return; }
+    if (!seatMayTypeIO(t, 'task', lead)) return; // only at its empty prompt: a /clear that was not taken can still stand there
     mkdirSync(B(d), { recursive: true });
     put(d, '.lead-clear', text({ phase: 'asked', tokens: String(ctx.tokens), at: now, was: id, key: call })); // before the send: the handoff is newer than its question
     if (!tellLead(t, `[squad] Your conversation holds ${ctx.tokens} tokens, and each step reads them again. First put what ${owner} told you where it belongs: a decision in DECISIONS.md, a requirement in SPEC.md or the brief. Then write ${td}/HANDOFF.md, about 40 lines: what ${owner} told you that is in no other file, in their own words (keep the lines of the old HANDOFF.md that still hold); what you wait for; your next step. Then end your turn: squad clears the conversation when you are free. When anything happens before that, correct HANDOFF.md before you end that turn.`)) drop(f);
@@ -80,7 +84,7 @@ function restart(t: Team, kind: string, m: Mark, id: string, now: number): void 
   // going: the line was not sent, also when another message came first in the new conversation
   const call = seatContext(kind, id)?.call ?? '';
   if (m.phase === 'going' || (SEAT_NOW !== 'busy' && call === m.key)) {
-    const line = `[squad] Your conversation was cleared; the work goes on. Read ${td}/HANDOFF.md, ${td}/TASKS.md, "Decisions and constraints" in ${td}/SPEC.md (it wins over your role file) and the last 60 lines of ${td}/events.log, which is newer than HANDOFF.md where they differ. For a task that is not merged and that those lines do not name: grep ' <ID> ' ${td}/events.log | tail -5 (an APPROVE with no candidate after it goes into the next candidate). Open a brief or a report only when a step needs it. Then continue from the current state; when every task is merged, that is "Finishing". Never redo a merged task.`;
+    const line = `[squad] Your conversation was cleared; the work goes on. Read ${td}/HANDOFF.md, ${td}/TASKS.md, "Decisions and constraints" in ${td}/SPEC.md (it wins over your role file) and the last 60 lines of ${td}/events.log, which is newer than HANDOFF.md where they differ. For a task that is not merged and that those lines do not name: grep -E '[ =]<ID>( |$)' ${td}/events.log | tail -5 (an APPROVE with no candidate after it goes into the next candidate). Open a brief or a report only when a step needs it. Then continue from the current state; when every task is merged, that is "Finishing". Never redo a merged task.`;
     if (!whileClearing(() => tellLead(t, line))) return;
     put(d, '.lead-clear', text({ ...m, phase: 'line', at: now, key: call }));
     if (!waitStarted(t, lead, line, WAIT())) return;

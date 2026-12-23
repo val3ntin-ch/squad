@@ -23,9 +23,20 @@ lead_context() { # <kind> <session> -> "<tokens> <call>": all that the lead's la
   local f
   while IFS= read -r f; do
     case "$f" in */subagents/*) continue ;; esac
-    tail -c 2000000 "$f" 2>/dev/null | token_extract "$1" /dev/stdin 2>/dev/null | awk -F '\t' '{ n = $3 + $4 + $5 + $6; k = $1; sub(/^.*:/, "", k) } END { if (NR) print n, k }' || true
+    # a call before the last compaction says nothing about the conversation now
+    tail -c 2000000 "$f" 2>/dev/null | awk '/"subtype":"compact_boundary"/ { n = 0; next } { l[n++] = $0 } END { for (i = 0; i < n; i++) print l[i] }' | token_extract "$1" /dev/stdin 2>/dev/null | awk -F '\t' '{ n = $3 + $4 + $5 + $6; k = $1; sub(/^.*:/, "", k) } END { if (NR) print n, k }' || true
     return 0
   done < <(token_files "$1" "$2")
+}
+lead_told() { # <kind> <session> -> when the newest message reached the lead (seconds), also one that was queued into its turn; 0: none
+  local f s=""
+  while IFS= read -r f; do
+    case "$f" in */subagents/*) continue ;; esac
+    s=$(tail -c 2000000 "$f" 2>/dev/null | jq -rR 'fromjson? | objects | select((.type == "user" and .isMeta != true and ((.message.content? | type) == "string" or ((.message.content? | type) == "array" and all(.message.content[]; .type? != "tool_result"))))
+      or (.type == "attachment" and .attachment.type? == "queued_command")) | .timestamp | strings | try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch empty' 2>/dev/null | tail -1) || true
+    break
+  done < <(token_files "$1" "$2")
+  echo "${s:-0}"
 }
 lead_merges() { awk "$LEDGER_AWK"'D ~ / / && (E == "MERGE" || E == "CANDIDATE_MERGED") { n++ } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0; }
 lead_news() { local f; for f in "$TEAM_DIR"/observer/.notices/* "$TEAM_DIR"/observer/.lead-lines/*; do [ ! -f "$f" ] || return 0; done; return 1; }
@@ -37,7 +48,7 @@ lead_news() { local f; for f in "$TEAM_DIR"/observer/.notices/* "$TEAM_DIR"/obse
 #   first line; <last call> is then the call before that line, often none.
 lead_clear_tick() { mkdir -p "$TEAM_DIR/observer"; one_watch "$TEAM_DIR/observer/.lead-clear.tick" lead_clear_tick_1; }
 lead_clear_tick_1() {
-  local f="$TEAM_DIR/observer/.lead-clear" i kind clear phase="" tokens=0 at=0 was="" key="" id now ctx call i2 rc
+  local f="$TEAM_DIR/observer/.lead-clear" i kind clear phase="" tokens=0 at=0 was="" key="" id now ctx call i2 rc wrote
   i=$(seat_index "$LEAD") || return 0
   kind=${S_KIND[$i]}; clear=$(clear_cmd "$kind"); [ "$kind" = claude ] || return 0   # Codex: not measured when its new session id shows
   { read -r phase tokens at was key <"$f"; } 2>/dev/null || true
@@ -50,13 +61,18 @@ lead_clear_tick_1() {
   seat_may_type command "$LEAD" && ! seat_busy "$LEAD" || return 0
   read -r ctx call <<<"$(lead_context "$kind" "$id")" || true
   if [ -n "$phase" ]; then
-    if [ "$TEAM_DIR/HANDOFF.md" -nt "$f" ]; then phase=written; key=$call; put "$f" "$phase $tokens $at $was $key"
+    if [ "$TEAM_DIR/HANDOFF.md" -nt "$f" ]; then
+      # a message that came after the handoff, before any look: what it said can be in no file: asked again
+      wrote=$(stat -c %Y "$TEAM_DIR/HANDOFF.md" 2>/dev/null || stat -f %m "$TEAM_DIR/HANDOFF.md" 2>/dev/null) || wrote=0
+      [ "$(lead_told "$kind" "$id")" -le "$wrote" ] || { rm -f "$f"; return 0; }
+      phase=written; key=$call; put "$f" "$phase $tokens $at $was $key"
     elif [ "$phase" = written ] && [ "$key" != "$call" ]; then rm -f "$f"; return 0   # it went on after the handoff: asked again
     elif [ "$phase" = asked ]; then [ $((now - at)) -ge 1800 ] || return 0; phase=""; fi
   fi
   ! lead_news || return 0   # it has reports to act on
   if [ -z "$phase" ]; then
     [ "${ctx:-0}" -gt "$LEAD_CLEAR_TOKENS" ] || { rm -f "$f"; return 0; }
+    seat_may_type task "$LEAD" || return 0   # only at its empty prompt: a /clear that was not taken can still stand there
     put "$f" "asked $ctx $now $id $call"   # before the send: the handoff is newer than its question
     tell_lead "[squad] Your conversation holds $ctx tokens, and each step reads them again. First put what $OWNER_NAME told you where it belongs: a decision in DECISIONS.md, a requirement in SPEC.md or the brief. Then write $TEAM_DIR/HANDOFF.md, about 40 lines: what $OWNER_NAME told you that is in no other file, in their own words (keep the lines of the old HANDOFF.md that still hold); what you wait for; your next step. Then end your turn: squad clears the conversation when you are free. When anything happens before that, correct HANDOFF.md before you end that turn." \
       || rm -f "$f"
@@ -79,7 +95,7 @@ lead_restart() { # in lead_clear_tick_1, with its variables: the first line of t
   # going: the line was not sent, also when another message came first in the new conversation
   ctx=""; call=""; read -r ctx call <<<"$(lead_context "$kind" "$id")" || true
   if [ "$phase" = going ] || { [ "$SEAT_NOW" != busy ] && [ "$call" = "$key" ]; }; then
-    line="[squad] Your conversation was cleared; the work goes on. Read $TEAM_DIR/HANDOFF.md, $TEAM_DIR/TASKS.md, \"Decisions and constraints\" in $TEAM_DIR/SPEC.md (it wins over your role file) and the last 60 lines of $TEAM_DIR/events.log, which is newer than HANDOFF.md where they differ. For a task that is not merged and that those lines do not name: grep ' <ID> ' $TEAM_DIR/events.log | tail -5 (an APPROVE with no candidate after it goes into the next candidate). Open a brief or a report only when a step needs it. Then continue from the current state; when every task is merged, that is \"Finishing\". Never redo a merged task."
+    line="[squad] Your conversation was cleared; the work goes on. Read $TEAM_DIR/HANDOFF.md, $TEAM_DIR/TASKS.md, \"Decisions and constraints\" in $TEAM_DIR/SPEC.md (it wins over your role file) and the last 60 lines of $TEAM_DIR/events.log, which is newer than HANDOFF.md where they differ. For a task that is not merged and that those lines do not name: grep -E '[ =]<ID>( |$)' $TEAM_DIR/events.log | tail -5 (an APPROVE with no candidate after it goes into the next candidate). Open a brief or a report only when a step needs it. Then continue from the current state; when every task is merged, that is \"Finishing\". Never redo a merged task."
     tell_lead "$line" || return 0
     put "$f" "line $tokens $now $was $call"
     wait_started "$LEAD" "$line" "${SQUAD_CLEAR_WAIT:-30}" || return 0
@@ -770,7 +786,7 @@ observe_tick() {
   local lines; lines=$(grep -c '' "$TEAM_DIR/events.log" 2>/dev/null || true); lines=${lines:-0}   # before the pass: a line written meanwhile is new for the next one
   # ticket 041: each pass starts with an empty conversation (what the observer knows is in its files); before a change of
   # model, which reads the whole conversation again
-  local clear from; clear=$(clear_cmd "${S_KIND[$i]}")
+  local clear from began; clear=$(clear_cmd "${S_KIND[$i]}")
   if [ "$last" != 0 ] && [ "$clear" != - ]; then
     seat_send command "$name" "$clear" 2>/dev/null || return 0
     sleep "${SQUAD_MODEL_WAIT:-2}"; wait_ready "$name" "${S_KIND[$i]}" 10 || return 0
@@ -778,6 +794,9 @@ observe_tick() {
   from=$(num_in "$dir/.last-line")
   # a team from before this file: from its last pass on
   [ -e "$dir/.last-line" ] || from=$(awk "$LEDGER_AWK"'E == "OBSERVE" { n = NR } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
+  # the last pass did not finish (no line in passes.log): its lines again. .last-line: the lines at the last pass, and those before its first
+  began=$(awk '{ print $2; exit }' "$dir/.last-line" 2>/dev/null) || began=""
+  if [[ "$began" =~ ^[0-9]+$ ]] && ! grep -qE "pass $((pass - 1))([^0-9]|\$)" "$dir/passes.log" 2>/dev/null; then from=$began; fi
   from=$((from + 1))
   # back to the seat's own model after a deep pass
   if [ -f "$dir/.deep" ]; then
@@ -798,7 +817,7 @@ observe_tick() {
     fi
   fi
   seat_send message "$name" "Observer pass $pass ($due). Follow 'A pass' in your role file. events.log is new from line $from." 2>/dev/null || return 0
-  echo "$lines" >"$dir/.last-line"
+  echo "$lines $((from - 1))" >"$dir/.last-line"
   echo "$pass" >"$dir/.pass"; echo "$now" >"$dir/.last-pass"; echo "${marks:-0}" >"$dir/.last-marks"; echo "$work" >"$dir/.last-work"
   log_event "$name" - OBSERVE "pass=$pass $due"
 }

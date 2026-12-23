@@ -3,9 +3,9 @@ Status: Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one"
 Size: L — split: 041a reset; 041b typed skills; 041c test rules and trial
 
 ## Goal
-Measured on a live team (13 to 22 Nov): the lead re-read a mean of 518,885 tokens on each of 5,459
-calls and was never cleared; the observer 512,963 on 4,296 calls. Seats ran a skill 5 times
-in 676 sessions: a skill must be typed or written into the role. 16 of 351 important review
+Measured on a live team (its numbers stay in the owner's local report): the lead read its whole long
+conversation again on each call and was never cleared, and so did the observer. Seats almost never
+ran a skill by themselves: a skill must be typed or written into the role. Some important review
 findings were tests that cannot fail.
 
 ## Scope
@@ -23,8 +23,8 @@ findings were tests that cannot fail.
   writes `~/.config/antislop/settings.json` with `{"mode":"during"}` only when the file
   is missing, so no seat stops on antislop's mode question.
   (Built 23 Dec 2026, 041b to 041d: `seat_skill` in team.conf, for `dev task`, `dev fix` and `reviewer task`, off by default; the test rules in
-  `roles/dev.md`. squad does not write antislop's settings file: it is another tool's file, and a seat with the presets' tools has no tool to ask with.)
-- Out (not in this ticket): skills for the tester, reviewer, planner, consult (rejected in
+  `roles/dev.md`. squad does not write antislop's settings file: it is another tool's file, and a seat with the presets' tools has no tool to ask with. A team that keeps its older seat lines, with all tools, sets the mode first: README. One skill for each case.)
+- Out (not in this ticket; 041d brought the reviewer's in later): skills for the tester, reviewer, planner, consult (rejected in
   the study); `/retro` (run by the owner).
 
 ## Done when
@@ -37,7 +37,7 @@ findings were tests that cannot fail.
       (Run G: Claude Code twice, Codex once. The missing skill: `ts/test/skill.diff.test.ts`.)
 - [ ] 041c (the three rules are in `roles/dev.md`; the comparison is open: it needs a long run and the owner's number of tasks): after a fixed number of tasks on the trial team (set by the owner), `squad
       metrics` compares tests-that-cannot-fail findings and review rounds with that team's
-      baseline (16 of 351; 95 of 151 tasks with more than one round); `/tdd` stays only if
+      baseline (in the owner's local report); `/tdd` stays only if
       both improve.
 - [ ] 041d: a dev seat with antislop installed starts a task without a mode question (real
       trial); a reviewer's report on the trial team names antislop-code findings. (Run G: no mode question. The second half is open: the reviewer
@@ -80,6 +80,10 @@ D and E merge the two tasks one after the other, so that work follows a merge.
 - Run G, with `seat_skill dev task /antislop-code`: 5 min 26 s, 102 calls, 4.46 M tokens; the dev's mean call held 34k (30k in F): the skill, and the
   parts of the antislop core that the dev read. A typed skill needs no `Skill` tool: 0.1k for a small one, where the tool adds 11.6k.
 - What a tool adds to each call (one `claude -p` call with each tool list, the input tokens of its usage; Opus 5.6, this machine): WebFetch 0.4k, WebSearch and WebFetch 0.7k, Agent 4.8k, Skill 11.6k (many skills installed).
+- Review of the whole pull request (23 Dec 2026, four Claude agents and GPT). Fixed, each with a test: a lead that got a message after its handoff was cleared
+  with the old handoff; an observer pass that failed took its log lines with it; the command for a task's last events did not find its candidate; a blank text got
+  a skill and looked started; a `CHANGES` after a `FAIL` hid the fix skill; the token count from before a compaction. Not changed: on bash 3.2 a handoff
+  written in the same second as its question is seen only at the next question; no model answers that fast.
 - Known limits: a message that a queued dispatch types in the 2 seconds before `/clear` can go with the old conversation (its event is in
   events.log, which the lead reads first); when a watch was killed, two other watches that clean its lock in the same instant can both run the tick (as for
   the notices before); squad killed between the new conversation's first line and its mark sends that line twice. Only a lead on Claude Code is
