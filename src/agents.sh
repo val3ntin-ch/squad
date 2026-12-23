@@ -138,6 +138,12 @@ split() { # <pane> <direction> <cwd> [ratio kept by <pane>] -> new pane id
     | jq -er '.result.pane.pane_id' || die "unexpected response from herdr while creating panes."
 }
 
+watch_strip() { # <pane above> <ratio>: the watch; it runs also when herdr refuses its name (no watch: no alerts)
+  local w; w=$(split "$1" down "$WT_ROOT/integration" "$2")
+  herdr pane rename "$w" watch >/dev/null 2>&1 || echo "  herdr refused the name of the watch pane: close that pane before the next 'squad up', which adds one" >&2
+  herdr pane run "$w" "$(squad_cmd) watch" >/dev/null
+}
+
 # lay_row <first pane> <direction> <seat index...> — put the seats in equal
 # parts along <direction>; the first seat takes <first pane>. Sets PANES[].
 lay_row() {
@@ -165,7 +171,7 @@ new_tab() { # <workspace> <label> <cwd> -> root pane of the new tab
 #   mission  (>= 220 cols)  one tab: lead | each dev | reviewers + tester, strip below
 #   focus    (< 120 cols)   tabs: lead + strip · devs · review · changes
 make_layout() { # <workspace> <tab> <root pane>; sets PANES[] and says the mode
-  local ws=$1 tab=$2 root=$3 width height mode i strip p ratio obs="" plnr="" crt=""
+  local ws=$1 tab=$2 root=$3 width height mode i p ratio obs="" plnr="" crt=""
   local devs=() others=()
   for ((i = 0; i < $(seat_count); i++)); do
     case "${S_ROLE[$i]}" in dev) devs+=("$i") ;; reviewer|tester) others+=("$i") ;; observer) obs=$i ;; planner) plnr=$i ;; critic) crt=$i ;; esac
@@ -180,9 +186,7 @@ make_layout() { # <workspace> <tab> <root pane>; sets PANES[] and says the mode
   # live board: 5 rows at the bottom of the first tab
   [ "${height:-0}" -gt 0 ] 2>/dev/null || height=40
   ratio=$(awk -v h="$height" 'BEGIN { r = 1 - 6 / h; if (r < 0.75) r = 0.75; if (r > 0.95) r = 0.95; printf "%.3f", r }')
-  strip=$(split "$root" down "$WT_ROOT/integration" "$ratio")
-  herdr pane rename "$strip" watch >/dev/null 2>&1 || true
-  herdr pane run "$strip" "$(squad_cmd) watch" >/dev/null
+  watch_strip "$root" "$ratio"
   PANES[$LEAD_I]=$root
   case "$mode" in
     mission)
@@ -230,9 +234,9 @@ plan_tab() { # <workspace> <planner index> -> the planner's pane, in its own tab
 }
 
 observe_pane() { # <the observer's pane>: the watcher that drives its passes, below it
-  local w; w=$(split "$1" down "$WT_ROOT/integration" 0.7)
-  if herdr pane rename "$w" observe >/dev/null 2>&1 && herdr pane run "$w" "$(squad_cmd) watch --observe" >/dev/null 2>&1; then return 0; fi
-  herdr pane close "$w" >/dev/null 2>&1 || true   # up finds it by its name: one without a name would get a second one beside it
+  local w; w=$(split "$1" down "$WT_ROOT/integration" 0.7) || w=""
+  if [ -n "$w" ] && herdr pane rename "$w" observe >/dev/null 2>&1 && herdr pane run "$w" "$(squad_cmd) watch --observe" >/dev/null 2>&1; then return 0; fi
+  [ -z "$w" ] || herdr pane close "$w" >/dev/null 2>&1 || true   # up finds it by its name: one without a name would get a second one beside it
   echo "  the observe pane did not start: run 'squad up' again" >&2; return 1
 }
 
@@ -778,8 +782,7 @@ cmd_up() {
       report_tab "$ws"; say "  added the report tab"
     fi
     if [ -z "$(jq -r '.result.panes[] | select(.label == "watch") | .pane_id' <<<"$panes_json" | head -1)" ]; then
-      pane=$(split "$p_lead" down "$WT_ROOT/integration" 0.850)   # no watch: no alerts, no kept lines sent, no repair
-      herdr pane rename "$pane" watch >/dev/null 2>&1 || true; herdr pane run "$pane" "$(squad_cmd) watch" >/dev/null; say "  added the watch strip"
+      watch_strip "$p_lead" 0.850; say "  added the watch strip"   # no watch: no alerts, no kept lines sent, no repair
     fi
     revive_helpers "$panes_json"
   fi

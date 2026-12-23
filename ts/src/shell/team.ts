@@ -210,7 +210,7 @@ function reportTab(t: Team, o: Out, p: Paths, ws: string, self: readonly string[
 
 function watchStrip(t: Team, o: Out, p: Paths, above: string, ratio: string, self: readonly string[]): void {
   const strip = split(t, o, above, 'down', `${p.wtRoot}/integration`, ratio);
-  plain(['pane', 'rename', strip, 'watch']);
+  if (!plain(['pane', 'rename', strip, 'watch']).ok) process.stderr.write("  herdr refused the name of the watch pane: close that pane before the next 'squad up', which adds one\n"); // it runs all the same: no watch, no alerts
   if (!plain(['pane', 'run', strip, `${selfPath(self)} watch`]).ok) throw new Die({ message: '', code: 1, out: o.text });
 }
 

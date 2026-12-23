@@ -97,7 +97,7 @@ test('squad candidate: squad-ts does what bash does', () => {
   };
   const { effects, refused } = compare(cases, CONF, assert);
   // what must happen, whatever the two programs agree on
-  const says: Record<string, RegExp> = { 'a task withdrawn after its approval': /T-2 has a WITHDRAWN/, 'a task the tester failed after its approval': /T-1 has a FAIL/, 'a task that is merged already': /T-2 has a MERGE after the lead's approval/, 'an approved task whose commit is in the base, with no MERGE of it': /^CANDIDATE-1 is /,
+  const says: Record<string, RegExp> = { 'a task withdrawn after its approval': /T-2 has a WITHDRAWN/, 'a task the tester failed after its approval': /T-1 has a FAIL/, 'a task that is merged already': /T-2 is merged already/, 'an approved task whose commit is in the base, with no MERGE of it': /^CANDIDATE-1 is /,
     '--from: a kept task that was withdrawn': /T-2 has a WITHDRAWN/, '--from: a kept task that was merged is left out': /T-2 is merged since CANDIDATE-1 was built: left out\.[\s\S]*, with T-3\./, '--from: every kept task was merged': /CANDIDATE-1 has no task left/ };
   for (const [name, re] of Object.entries(says).filter(([n]) => n.includes(process.env.ONLY ?? ''))) { const o = run('bash', cases[name]!, CONF); assert.match(o.out + o.err, re, name); if (name.startsWith('an approved task')) assert.equal(o.code, 0, o.err); }
   if (!process.env.ONLY) assert.ok(effects >= 4 && refused >= 12, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty

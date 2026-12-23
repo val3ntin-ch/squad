@@ -47,9 +47,10 @@ export function planTab(t: Team, o: Out, p: Paths, ws: string, s: Seat): string 
   return pane;
 }
 export function observePane(t: Team, o: Out, p: Paths, pane: string, self: readonly string[]): boolean { // the watcher that drives the observer's passes, below its pane
-  const w = split(t, o, pane, 'down', `${p.wtRoot}/integration`, '0.7');
-  if (herdr(t.teamDir, ['pane', 'rename', w, 'observe']).ok && herdr(t.teamDir, ['pane', 'run', w, `${selfPath(self)} watch --observe`]).ok) return true;
-  herdr(t.teamDir, ['pane', 'close', w]); // up finds it by its name: one without a name would get a second one beside it
+  let w = '';
+  try { w = split(t, o, pane, 'down', `${p.wtRoot}/integration`, '0.7'); } catch (e) { if (!(e instanceof Die)) throw e; process.stderr.write(`squad: ${e.message}\n`); }
+  if (w !== '' && herdr(t.teamDir, ['pane', 'rename', w, 'observe']).ok && herdr(t.teamDir, ['pane', 'run', w, `${selfPath(self)} watch --observe`]).ok) return true;
+  if (w !== '') herdr(t.teamDir, ['pane', 'close', w]); // up finds it by its name: one without a name would get a second one beside it
   process.stderr.write("  the observe pane did not start: run 'squad up' again\n");
   return false;
 }

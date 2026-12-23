@@ -32,7 +32,7 @@ Before `typescript` goes to `main`, five Claude and two GPT reviews read the who
     - `squad report` starts several processes for each field of each decision.
     - All seats write the usage of the status line through one temporary file.
     - Each Claude seat can ask the model for a suggested prompt after each turn. Now the seats' settings turn it off.
-- Out: the rows of ticket 051 that are not named here. A task text with a blank line in it that stays unsent in a seat's input line with no frame (Codex) can still be taken for started: squad's own task line has one paragraph.
+- Out: the rows of ticket 051 that are not named here. A task text with a blank line in it that stays unsent in a seat's input line with no frame (Codex) can still be taken for started: squad's own task line has one paragraph. A draft with an empty first row in a Codex seat, which has no frame, still reads as an empty input line. A merge that squad's repair logs late ends also an approval that the lead gave in between: the refusal says to approve again. When herdr refuses the name of the watch pane, the watch runs and `up` says to close that pane before the next `up`.
 
 ## Done when
 - [ ] Each defect has a test that fails without the fix; it runs both programs, but for the report's cost and the pane commands of bash, which only bash had (`ts/test/audit-dec23.test.ts`, `merge.e2e`, `candidate.diff`, `lead-clear.diff`, `seatstick.diff`, `up.diff`).

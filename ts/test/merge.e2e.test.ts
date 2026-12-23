@@ -57,6 +57,7 @@ const SCENARIOS: readonly Scenario[] = [
   { name: 'a FAIL after the PASS', before: (t) => appendFileSync(join(t.repo, '.team/events.log'), `${D} tester CANDIDATE-1 FAIL\n`) },
   { name: 'a task withdrawn after its approval', says: /T-2 has a WITHDRAWN after the lead's approval/, before: (t) => appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-2 WITHDRAWN\n`) },
   { name: 'a task the tester failed after its approval', says: /T-1 has a FAIL after the lead's approval/, before: (t) => appendFileSync(join(t.repo, '.team/events.log'), `${D} tester T-1 FAIL\n`) },
+  { name: 'a candidate that is merged already', says: /T-1 is merged already\./, before: (t) => appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-1 MERGE sha=x\n`) },
   { name: 'withdrawn, then approved again', says: /is now CANDIDATE-1/, before: (t) => { const p = join(t.repo, '.team/events.log'), a = /^.* lead T-2 APPROVE .*\n/m.exec(readFileSync(p, 'latin1'))![0]; appendFileSync(p, `${D} lead T-2 WITHDRAWN\n${a}`); } },
   { name: 'a file of the integration worktree written again with the same content', says: /is now CANDIDATE-1/, before: (t) => utimesSync(join(t.I, 'a.txt'), 1, 1) },
   { name: 'a PASS for another build', before: (t) => { const p = join(t.repo, '.team/events.log'); writeFileSync(p, readFileSync(p, 'latin1').replace(/ PASS build=\S+/, ' PASS build=0000')); } },

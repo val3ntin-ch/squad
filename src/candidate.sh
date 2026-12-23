@@ -9,7 +9,7 @@ merge_passed() { # <candidate> <record> <testers>: the tester's newest verdict i
 }
 merge_approved() { # <candidate> <task>:<commit>: the lead's newest verdict approves that commit
   [ "$(lead_verdict "${2%%:*}")" = "APPROVE ${2#*:}" ] || die "merge refused: the lead's newest verdict on ${2%%:*} does not approve the commit in $1."
-  local e; e=$(approval_ended "${2%%:*}"); [ -z "$e" ] || die "merge refused: ${2%%:*} has a $e after the lead's approval. Build a candidate without it, or approve it again."
+  local e; e=$(approval_ended "${2%%:*}"); [ "$e" != MERGE ] || die "merge refused: ${2%%:*} is merged already."; [ -z "$e" ] || die "merge refused: ${2%%:*} has a $e after the lead's approval. Build a candidate without it, or approve it again."
 }
 cmd_merge() { # squad merge CANDIDATE-<n>: the tested candidate becomes the integration branch, exactly (ticket 018)
   find_repo; load_conf
@@ -135,7 +135,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
     h=$(git -C "$I" rev-parse -q --verify "task/$t") || die "no branch task/$t."
     v=$(lead_verdict "$t")
     [ "${v%% *}" = APPROVE ] || die "$t is not approved by the lead (newest verdict: ${v:-none})."
-    r=$(approval_ended "$t"); [ -z "$r" ] || die "$t has a $r after the lead's approval: leave it out, or approve it again (squad done $LEAD $t APPROVE)."
+    r=$(approval_ended "$t"); [ "$r" != MERGE ] || die "$t is merged already: leave it out, or approve its new commit first."; [ -z "$r" ] || die "$t has a $r after the lead's approval: leave it out, or approve it again (squad done $LEAD $t APPROVE)."
     # ticket 033: the fix of a task that failed in a candidate is reviewed before the next candidate (a live team, 22 Nov 2026: a fix
     # approved against the review of the old commit failed the next candidate too). A team with no reviewer seat: the lead's review.
     r=$(sent_back_from "$t")

@@ -2585,6 +2585,7 @@ check "028: a task that was sent back and has no dispatch waits for the lead (th
 cp "$tmp/events.keep" .team/events.log; rm -rf .team/observer/.watchdog
 # a candidate with no receipt (its run wrote none): the tester still names the task, and the rebuild names no log
 cp .team/tasks/CANDIDATE-1.md .team/tasks/CANDIDATE-3.md; printf 'true\n' >.team/tasks/CANDIDATE-3.checks
+for k in 1 3; do evid "T-$k"; "$squad" "done" lead "T-$k" APPROVE >/dev/null 2>&1 || true; done   # both were merged above: a new approval
 "$squad" candidate CANDIDATE-3 T-1 T-3 >/dev/null 2>&1 || true
 printf 'RESULT: FAIL\n' >.team/reports/CANDIDATE-3-test.md
 check "028: FAIL --task works for a candidate that has no receipt" sh -c "MOCK_AGENTS='$ag28' '$squad' 'done' tester CANDIDATE-3 FAIL --task T-3 >/dev/null 2>&1 && grep -q ' tester CANDIDATE-3 CANDIDATE_FAIL task=T-3\$' .team/events.log"

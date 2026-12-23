@@ -129,6 +129,7 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
       const v0 = v.split(' ')[0]!, vh = v.includes(' ') ? v.slice(v.indexOf(' ') + 1) : v;
       if (v0 !== 'APPROVE') return yield* die(`${task} is not approved by the lead (newest verdict: ${v || 'none'}).`);
       const ended = approvalEnded(lines, conf, task);
+      if (ended === 'MERGE') return yield* die(`${task} is merged already: leave it out, or approve its new commit first.`);
       if (ended !== '') return yield* die(`${task} has a ${ended} after the lead's approval: leave it out, or approve it again (squad done ${conf.lead} ${task} APPROVE).`);
       // ticket 033: the fix of a task that failed in a candidate is reviewed before the next candidate
       const r = sentBackFrom(lines, task);
