@@ -42,6 +42,22 @@ Before `typescript` goes to `main`, five Claude and two GPT reviews read the who
 - [x] One GPT and four Claude reviewers read the full diff, one GPT and two Claude reviewers the fixes; each finding is fixed with a test or answered (above, "Out").
 - [ ] A fresh verifier says READY on the final commit.
 
+## The review before `main` (23 Dec 2026)
+Four Claude and one GPT reviewer read the whole change against `main`. Fixed in both programs, each with a test that fails without the fix:
+- A lead with text in its input line (a suggested prompt of an older seat, or a draft) was asked for HANDOFF.md again and again, and never cleared. Now squad asks only when the line is empty.
+- In a pane of fewer than about 42 columns the first 40 characters of a task stand on two rows: squad did not find its own text and pressed no Enter (older than this change).
+- A running observer with its old role file is cleared before each pass: the pass message now says which files to read first.
+- `squad decisions`: a tab in a title becomes a space in `squad-ts` too.
+- bash: a status line that is ended while it works leaves no temporary file (no test: the time is too short to hit).
+
+Accepted, with the reason:
+- FAIL, then PASS of the same commit, then the lead's new APPROVE counts, but `squad state --check` lists that APPROVE as illegal: a rule of ticket 039, and it refuses nothing.
+- `/clear` to an observer can go in behind a text that a person is typing there. A check of the line would stop every pass of an older observer that shows a suggested prompt.
+- Background work of the lead does not hold its clear: a server that it keeps running would stop the clear for good. HANDOFF.md names what the lead waits for.
+- A heavy queue entry of a killed waiter whose process number is in use again holds the queue until that process ends (older).
+- One look of the watch with nothing to do starts 216 processes, 211 on `main`; 232 with the lead clear on, after a merge.
+- While a team changes from the old program to this one: an old `squad heavy` that waits can free the lock of a killed new run and not stop that run's processes. Update when `squad heavy --status` shows no queue.
+
 ## What a running team sees
 - After WITHDRAWN, or a FAIL of the tester, the lead's older APPROVE does not count any more; the same after its MERGE.
 - A batch step that hid a failure behind a pipe can fail now, also a step whose reader stops early (`| head -1`, `| grep -q x`: exit 141).

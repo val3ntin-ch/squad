@@ -98,7 +98,7 @@ test('the observer tick: squad-ts does what bash does', () => {
     assert.deepEqual(t.events, b.events, `${name}: events.log`);
     // each pass after the first starts with an empty conversation, before a change of model; it is told where the new lines begin
     if (name === 'the first pass') { assert.doesNotMatch(b.herdr, /\/clear/); assert.match(b.herdr, /new from line 1\b/); }
-    if (name === 'new marks: a pass') assert.match(b.herdr, /observer \/clear[\s\S]*Observer pass 4 [\s\S]*new from line 2\b/);
+    if (name === 'new marks: a pass') assert.match(b.herdr, /observer \/clear[\s\S]*Observer pass 4 [^\n]*NOW\.md, SUGGESTIONS\.md and the end of passes\.log[^\n]*new from line 2\b/);
     const line = b.files.find((f) => f.startsWith('.last-line: ')), sends = b.herdr.match(/agent prompt observer/g)?.length ?? 0;
     if (name === 'new marks: a pass') assert.equal(line, '.last-line: 3 1\n', name);
     if (/^(the last pass did not|no pass has|another pass)/.test(name)) { assert.match(b.herdr, /new from line 1\b/, name); assert.equal(line, '.last-line: 3 0\n', name); }

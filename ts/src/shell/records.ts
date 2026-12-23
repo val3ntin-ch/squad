@@ -58,7 +58,7 @@ export function decisionsOf(text: string): Decision[] {
     if (l.includes('<!--')) comment = true;
     if (comment) { if (l.includes('-->')) comment = false; continue; }
     // bash's [·:-] is one character in a UTF-8 locale, one byte in the C locale
-    if (/^## D-[0-9]+/.test(l)) { flush(); v = new Map(); id = l.trim().split(/[ \t]+/)[1] ?? ''; title = l.replace(utf8Locale() ? /^## D-[0-9]+ *(?:\xc2\xb7|[:-])? */ : /^## D-[0-9]+ *[\xc2\xb7:-]? */, ''); last = ''; continue; }
+    if (/^## D-[0-9]+/.test(l)) { flush(); v = new Map(); id = l.trim().split(/[ \t]+/)[1] ?? ''; title = l.replace(utf8Locale() ? /^## D-[0-9]+ *(?:\xc2\xb7|[:-])? */ : /^## D-[0-9]+ *[\xc2\xb7:-]? */, '').replace(/\t/g, ' '); last = ''; continue; }
     if (l.startsWith('## ')) { flush(); id = ''; continue; }
     if (id !== '' && /^- [A-Za-z]+:/.test(l)) { last = (l.trim().split(/[ \t]+/)[1] ?? '').replace(/:$/, ''); v.set(last, l.replace(/^- [A-Za-z]+: */, '').replace(/\t/g, ' ')); continue; }
     if (id !== '' && /^  +[^ ]/.test(l) && last !== '') v.set(last, `${v.get(last) ?? ''} ${l.replace(/^ +/, '')}`);

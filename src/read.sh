@@ -473,12 +473,12 @@ cmd_usage() { usage_line; }
 # squad statusline — Claude Code status line: saves the plan usage Claude
 # passes on stdin (for 'squad watch') and prints a compact line.
 cmd_statusline() {
-  local input model tmp="$CLAUDE_USAGE.$$"   # each seat runs this: a name of its own
+  local input model use tmp="$CLAUDE_USAGE.$$"   # each seat runs this: a name of its own
   input=$(cat)
   mkdir -p "$(dirname "$CLAUDE_USAGE")"
-  jq -c '.rate_limits // empty | {p5: .five_hour.used_percentage, r5: .five_hour.resets_at, p7: .seven_day.used_percentage, r7: .seven_day.resets_at}' \
-    <<<"$input" 2>/dev/null >"$tmp" && [ -s "$tmp" ] && mv "$tmp" "$CLAUDE_USAGE"
-  rm -f "$tmp"
+  # the file is there for a moment only: Claude Code ends a status line that is still at work, and what it leaves stays
+  use=$(jq -c '.rate_limits // empty | {p5: .five_hour.used_percentage, r5: .five_hour.resets_at, p7: .seven_day.used_percentage, r7: .seven_day.resets_at}' <<<"$input" 2>/dev/null) || true
+  [ -z "$use" ] || { printf '%s\n' "$use" >"$tmp" && mv "$tmp" "$CLAUDE_USAGE"; } || rm -f "$tmp"
   model=$(jq -r '.model.display_name // empty' <<<"$input" 2>/dev/null)
   local json; json=$(usage_claude)
   if [ -n "$json" ]; then

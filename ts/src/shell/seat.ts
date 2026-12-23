@@ -153,9 +153,11 @@ export function waitReady(t: Team, seat: string, kind: string, secs: number): bo
   }
 }
 
+const noBlanks = (s: string): string => s.replace(/[ \t\n\v\f\r]/g, ''); // a narrow pane breaks a text between two words
+
 // wait_started: the pane shows a running turn, or the task left the input line (Gas Town: submit_verify.go)
 export function waitStarted(t: Team, seat: string, task: string, secs: number): boolean {
-  const key = (task.split('\n').find((l) => /[^ \t\n\r\f\v]/.test(l)) ?? '').slice(0, 40) || '(empty)';
+  const key = noBlanks((task.split('\n').find((l) => /[^ \t\n\r\f\v]/.test(l)) ?? '').slice(0, 40)) || '(empty)';
   const start = nowS(), end = start + secs, half = start + Math.trunc(secs / 2);
   let nudged = false;
   for (;;) {
@@ -163,8 +165,8 @@ export function waitStarted(t: Team, seat: string, task: string, secs: number): 
     if (hasMenu(all)) return true; // it started and now asks: never press Enter on a menu
     const text = all.split('\n').slice(-15).join('\n');
     if (/esc to interrupt/i.test(text)) return true;
-    const cur = inputLine(all);
-    if (!cur.includes(key) && text.includes(key)) return true; // submitted: in the transcript, not in the input line
+    const cur = noBlanks(inputLine(all));
+    if (!cur.includes(key) && noBlanks(text).includes(key)) return true; // submitted: in the transcript, not in the input line
     if (stateNow(t, seat) === 'working' && !cur.includes(key)) return true;
     // still in the input line halfway: press Enter once, never into a dialog (seatPress asks)
     if (!nudged && nowS() >= half && cur.includes(key) && seatPress(t, 'enter', seat, 'enter') !== 2) nudged = true;

@@ -187,7 +187,7 @@ export function observeTick(t: Team): void {
       due = `deep pass: pass ${pass - 1} found a loss of ${loss.minutes} min; find its cause and the change that prevents it`;
     }
   }
-  if (seatSend(t, 'message', name, `Observer pass ${pass} (${due}). Follow 'A pass' in your role file. events.log is new from line ${from}.`) !== 0) return;
+  if (seatSend(t, 'message', name, `Observer pass ${pass} (${due}). First read your NOW.md, SUGGESTIONS.md and the end of passes.log, if they are there: your conversation is new. Follow 'A pass' in your role file. events.log is new from line ${from}.`) !== 0) return;
   echo(`${dir}/.last-line`, `${text.replace(/\n$/, '').split('\n').length} ${from - 1}`);
   echo(`${dir}/.pass`, pass); echo(`${dir}/.last-pass`, now); echo(`${dir}/.last-marks`, marks); echo(`${dir}/.last-work`, work);
   log(t, name, '-', 'OBSERVE', `pass=${pass} ${due}`);

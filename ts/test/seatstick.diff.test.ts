@@ -133,7 +133,8 @@ test('the per-seat tick: squad-ts does what bash does', () => {
       const b = run('bash', c, sleeper.pid!);
       const t = run('ts', c, sleeper.pid!);
       assert.equal(t.code, b.code, `${name}: exit`);
-      assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);
+      const once = (s: string): string => (name.includes('it does not exit in time') ? s.replace(/^(herdr agent list\n)\1+/gm, '$1') : s); // a look each second: their number is the clock's
+      assert.equal(once(t.herdr), once(b.herdr), `${name}: herdr calls`);
       assert.deepEqual(t.events, b.events, `${name}: events`);
       assert.deepEqual(t.kept, b.kept, `${name}: files kept`);
       const undone = b.kept.some((x) => x.includes('restart-dev-a.undone'));

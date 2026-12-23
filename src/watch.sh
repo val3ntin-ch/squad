@@ -72,7 +72,8 @@ lead_clear_tick_1() {
   ! lead_news || return 0   # it has reports to act on
   if [ -z "$phase" ]; then
     [ "${ctx:-0}" -gt "$LEAD_CLEAR_TOKENS" ] || { rm -f "$f"; return 0; }
-    seat_may_type task "$LEAD" || return 0   # only at its empty prompt: a /clear that was not taken can still stand there
+    # only at its empty prompt: a /clear that was not taken can still stand there; with any text in the line the clear would not follow
+    seat_may_type task "$LEAD" && input_empty "$LEAD" || return 0
     put "$f" "asked $ctx $now $id $call"   # before the send: the handoff is newer than its question
     tell_lead "[squad] Your conversation holds $ctx tokens, and each step reads them again. First put what $OWNER_NAME told you where it belongs: a decision in DECISIONS.md, a requirement in SPEC.md or the brief. Then write $TEAM_DIR/HANDOFF.md, about 40 lines: what $OWNER_NAME told you that is in no other file, in their own words (keep the lines of the old HANDOFF.md that still hold); what you wait for; your next step. Then end your turn: squad clears the conversation when you are free. When anything happens before that, correct HANDOFF.md before you end that turn." \
       || rm -f "$f"
@@ -822,7 +823,7 @@ observe_tick() {
       due="deep pass: pass $((pass - 1)) found a loss of $loss min; find its cause and the change that prevents it"
     fi
   fi
-  seat_send message "$name" "Observer pass $pass ($due). Follow 'A pass' in your role file. events.log is new from line $from." 2>/dev/null || return 0
+  seat_send message "$name" "Observer pass $pass ($due). First read your NOW.md, SUGGESTIONS.md and the end of passes.log, if they are there: your conversation is new. Follow 'A pass' in your role file. events.log is new from line $from." 2>/dev/null || return 0
   echo "$lines $((from - 1))" >"$dir/.last-line"
   echo "$pass" >"$dir/.pass"; echo "$now" >"$dir/.last-pass"; echo "${marks:-0}" >"$dir/.last-marks"; echo "$work" >"$dir/.last-work"
   log_event "$name" - OBSERVE "pass=$pass $due"

@@ -132,6 +132,7 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'compacted since its last call: not measured': { want: 'nothing', left: '', log: merged, session: big + compacted },
     'a call after a compaction counts': { want: 'ask', log: merged, session: small + compacted + big },
     'a /clear is stuck in its input line: no question is typed behind it': { want: 'nothing', left: '', log: merged, session: big, env: { MOCK_PANE_TEXT: 'Claude Code\n❯ /clear' } },
+    'a text stands in its input line (the owner writes, or a suggested prompt): no question, the clear could not follow': { want: 'nothing', left: '', log: merged, session: big, env: { MOCK_PANE_TEXT: 'Claude Code\n❯ run the next candidate' } },
     'the handoff is written, a notice came: the clear waits': { want: 'nothing', left: 'written', log: merged, session: big, files: { ...wrote, ...notice }, age: later },
     'the handoff is written, the lead works: the clear waits': { want: 'nothing', left: 'asked', log: merged, session: big, files: wrote, age: later, env: { MOCK_AGENTS: agents('working') } },
     'the clear is refused and no new conversation comes': { want: 'nothing', left: 'going', log: merged, session: big, files: wrote, age: later, env: { MOCK_FAIL_PROMPT: 'lead' } },

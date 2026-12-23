@@ -291,17 +291,19 @@ wait_ready() { # <seat> <kind> <seconds>: the pane shows the agent's ready promp
   done
 }
 
+no_blanks() { LC_ALL=C tr -d '[:space:]'; }   # a narrow pane breaks a text between two words
 wait_started() { # <seat> <task text> <seconds>
   local seat=$1 key end text half nudged=0 rc
-  key=$(grep -m1 '[^[:space:]]' <<<"$2" | cut -c1-40 || true)
+  key=$(grep -m1 '[^[:space:]]' <<<"$2" | cut -c1-40 | no_blanks || true)
   [ -n "$key" ] || key="(empty)"
   end=$(( $(date +%s) + $3 )); half=$(( $(date +%s) + $3 / 2 ))
   while :; do
     text=$(pane_text "$seat")
     has_menu "$text" && return 0   # it started and now asks: the watcher reports it as blocked; never press Enter on a menu
-    local cur; cur=$(input_line "$text")
+    local cur; cur=$(input_line "$text" | no_blanks)
     text=$(printf '%s\n' "$text" | tail -15)
     grep -qi 'esc to interrupt' <<<"$text" && return 0
+    text=$(no_blanks <<<"$text")
     # submitted: the task text is in the transcript, not in the input line (also a turn that already ended)
     if ! grep -qF -- "$key" <<<"$cur" && grep -qF -- "$key" <<<"$text"; then return 0; fi
     if [ "$(seat_state "$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')" "$seat")" = working ] \

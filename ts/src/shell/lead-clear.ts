@@ -60,7 +60,8 @@ export function leadClearTick(t: Team, repo: string): void {
   if (news(t)) return; // it has reports to act on
   if (m.phase === '') {
     if (ctx === undefined || ctx.tokens <= limit) { drop(f); return; }
-    if (!seatMayTypeIO(t, 'task', lead)) return; // only at its empty prompt: a /clear that was not taken can still stand there
+    // only at its empty prompt: a /clear that was not taken can still stand there; with any text in the line the clear would not follow
+    if (!seatMayTypeIO(t, 'task', lead) || !inputEmpty(paneText(td, lead))) return;
     mkdirSync(B(d), { recursive: true });
     put(d, '.lead-clear', text({ phase: 'asked', tokens: String(ctx.tokens), at: now, was: id, key: call })); // before the send: the handoff is newer than its question
     if (!tellLead(t, `[squad] Your conversation holds ${ctx.tokens} tokens, and each step reads them again. First put what ${owner} told you where it belongs: a decision in DECISIONS.md, a requirement in SPEC.md or the brief. Then write ${td}/HANDOFF.md, about 40 lines: what ${owner} told you that is in no other file, in their own words (keep the lines of the old HANDOFF.md that still hold); what you wait for; your next step. Then end your turn: squad clears the conversation when you are free. When anything happens before that, correct HANDOFF.md before you end that turn.`)) drop(f);

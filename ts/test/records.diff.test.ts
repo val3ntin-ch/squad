@@ -22,6 +22,7 @@ test('feedback and decisions: squad-ts does what bash does', () => {
     'decisions: none': { args: ['decisions'] },
     'decisions: a list, a UTF-8 locale (the whole · goes)': { args: ['decisions'], env: { LC_ALL: 'en_US.UTF-8' }, files: () => ({ 'DECISIONS.md': `# D\n${D('D-1', 'final, 2 Dec')}` }) },
     'decisions: a list': { args: ['decisions'], files: () => ({ 'DECISIONS.md': `# D\n<!-- ## D-0 · example\n-->\n${D('D-1', 'final, 2 Dec')}${D('D-2', 'provisional until the trial ends')}## Other\n` }) },
+    'decisions: a tab in a title': { args: ['decisions'], files: () => ({ 'DECISIONS.md': D('D-1 a\tb', 'final, 2 Dec') }) },
     'decisions --check: all filled, logged once': { args: ['decisions', '--check'], log: () => '2026-12-01 10:00:00 lead - DECISION D-1 final,\n', files: () => ({ 'DECISIONS.md': D('D-1', 'final, 2 Dec') + D('D-2', 'to test on Friday', 'the trial log') }) },
     'decisions --check: a field empty, a bad status, no See': { args: ['decisions', '--check'], files: () => ({ 'DECISIONS.md': D('D-1', 'maybe').replace('- Why: fast', '- Why: ') + D('D-2', 'to test') }) },
   };

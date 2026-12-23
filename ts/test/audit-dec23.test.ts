@@ -54,8 +54,11 @@ for (const who of BOTH) {
         mkdirSync(dir); symlinkSync(live, join(dir, 'lock'));
         if (who === 'ts') symlinkSync('squad-ts', join(w, '.team/.runtime'));
         const [p, script] = program(who);
-        spawnSync(p, [script, 'heavy', 'lead', '--', 'true'], { cwd: w, timeout: 4000, env: { ...process.env, LC_ALL: 'C', SQUAD_HEAVY_DIR: dir, SQUAD_HEAVY_POLL: '1' } }); // it waits: the timeout ends it
-        assert.doesNotMatch(readFileSync(join(w, '.team/events.log'), 'latin1'), /HEAVY_STALE|HEAVY_START/);
+        // it ends itself or says that it waits: then it has judged the lock
+        spawnSync('sh', ['-c', '"$@" & n=0; while kill -0 $! 2>/dev/null && ! grep -q HEAVY_WAIT .team/events.log && [ $n -lt 600 ]; do sleep 0.1; n=$((n + 1)); done; kill $! 2>/dev/null; wait', 'sh', p, script, 'heavy', 'lead', '--', 'true'],
+          { cwd: w, timeout: 90_000, env: { ...process.env, LC_ALL: 'C', SQUAD_HEAVY_DIR: dir, SQUAD_HEAVY_POLL: '1' } });
+        const events = readFileSync(join(w, '.team/events.log'), 'latin1');
+        assert.match(events, /HEAVY_WAIT/); assert.doesNotMatch(events, /HEAVY_STALE|HEAVY_START/);
         assert.ok(readdirSync(dir).includes('lock'), 'the lock of the live run is still there');
       } finally { for (const d of [w, dir]) rmSync(d, { recursive: true, force: true }); }
     } finally { spawnSync('kill', ['-9', String(c.pid)]); }
@@ -112,6 +115,17 @@ for (const who of BOTH) for (const [frame, rule] of [['a frame', '────�
     } finally { rmSync(d, { recursive: true, force: true }); }
   });
 }
+
+// a pane of 24 columns: the first 40 characters of the task stand on more than one row
+const NARROW = `case "$4" in /*) ;; *) { printf 'Claude Code\\n────────────────\\n'; printf '❯ %s\\n' "$4" | fold -s -w 24 | sed '2,$s/^/  /'; printf '────────────────\\n  ? for shortcuts\\n'; } >"$MOCK_PANE_FILE" ;; esac`;
+for (const who of BOTH) test(`${who}: a task text that a narrow pane wraps early gets its Enter too`, () => {
+  const d = mkdtempSync(join(tmpdir(), 'sqts-pane-'));
+  try {
+    const env = { MOCK_DYNAMIC: '1', MOCK_NEVER_WORK: '1', MOCK_PANE_FILE: join(d, 'pane'), MOCK_ON_PROMPT: NARROW, SQUAD_DISPATCH_WAIT: '4' };
+    const r = runCmd(who, { ...DISPATCH, env }, CONF.replace(/^seat tester.*\n/m, ''));
+    assert.equal(r.herdr.split('\n').filter((l) => /send-keys dev-a enter/i.test(l)).length, 1, r.herdr);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
 
 test('the input line: every row of a long text, one row of an empty prompt, no submitted text above the output', () => {
   const rule = '─'.repeat(12);
