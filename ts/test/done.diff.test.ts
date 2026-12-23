@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { compare, day, type Case } from './cmdlib.ts';
+import { compare, day, nowS, run, type Case } from './cmdlib.ts';
 
 const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude tester\nseat rev codex reviewer dev-a\nowner_name Maria\n';
 const AGENTS = (lead: string) => JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: lead }, { name: 'dev-a', agent_status: 'idle' }, { name: 'tester', agent_status: 'idle' }, { name: 'rev', agent_status: 'idle' }] } });
@@ -87,4 +87,13 @@ test('squad done: squad-ts does what bash does', () => {
   };
   const { effects, refused } = compare(cases, CONF, assert);
   assert.ok(effects >= 15 && refused >= 15, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty
+});
+
+test('a report while the lead is being cleared is held, with the reason', () => {
+  for (const cmd of ['bash', 'ts'] as const) {
+    const o = run(cmd, { args: ['done', 'dev-a', 'T-1', 'DONE'], role: 'dev-a', log: open, env: env(), files: () => ({ 'observer/.lead-clear': `going 250600 ${nowS()} sess-1 b\n` }) }, CONF);
+    assert.match(o.out + o.err, /held: lead is being cleared/, cmd);
+    assert.doesNotMatch(o.herdr, /agent prompt lead/, cmd);
+    assert.match(o.kept.join('\n'), /observer\/\.notices\//, cmd);
+  }
 });

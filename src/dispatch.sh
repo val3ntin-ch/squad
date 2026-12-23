@@ -47,10 +47,10 @@ default_task_line() { # <role> <task> <round> [<seat>]
 
 skill_line() { # <seat index> <task> <text> -> what to type before it: team.conf's seat_skill for this role and case, or nothing. A skill that is typed needs no Skill tool.
   local role=${S_ROLE[$1]} kind=${S_KIND[$1]} when=task name mark home d
-  if [ -z "$SEAT_SKILLS" ] || [[ "$3" == [/$]* ]] || [[ "$3" != *[![:space:]]* ]]; then return 0; fi   # (a blank text: the skill alone would look like a task that started)
+  if [ -z "$SEAT_SKILLS" ] || [[ "$3" == [/$]* ]] || [[ "$3" != *[!$' \t\n\r\f\v']* ]]; then return 0; fi   # (a blank text: the skill alone would look like a task that started)
   d="$TEAM_DIR/events.log"; [ -f "$d" ] || d=/dev/null
-  # fix: a FAIL or SENT_BACK that no DONE followed yet, also with a CHANGES after it
-  [ "$role" != dev ] || when=$(awk -v t="$2" "$LEDGER_AWK"'D ~ / / && K == t { if (E ~ /^(SENT_BACK|FAIL)$/) f = 1; else if (E ~ /^(DONE|APPROVE|PASS|MERGE)$/) f = 0
+  # fix: a FAIL or SENT_BACK that no DONE or PASS followed yet: a reviewer's verdict does not end it
+  [ "$role" != dev ] || when=$(awk -v t="$2" "$LEDGER_AWK"'D ~ / / && K == t { if (E ~ /^(SENT_BACK|FAIL)$/) f = 1; else if (E ~ /^(DONE|PASS|MERGE)$/) f = 0
     if (E ~ /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/) v = 1 } END { print (f ? "fix" : v ? "-" : "task") }' "$d")
   name=$(awk -v r="$role" -v w="$when" '$1 == r && $2 == w { n = $3 } END { print n }' <<<"$SEAT_SKILLS")
   case "$kind" in claude) mark=/ home=.claude ;; codex) mark='$' home=.agents ;; *) name="" ;; esac

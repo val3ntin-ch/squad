@@ -78,6 +78,8 @@ test('the observer tick: squad-ts does what bash does', () => {
     'a team from before .last-line: from its last pass': { log: `${open}${D} observer - OBSERVE pass=3 x\n${D} lead T-9 MERGE sha=abc\n`, files: { ...done, '.last-line': undefined! } },
     'the last pass did not finish: its lines again': { log: `${open}${D} dev-a T-1 DONE\n${D} lead T-9 MERGE sha=abc\n`, files: { ...done, '.last-line': '2 0\n', 'passes.log': '10:00 pass 2: no loss\n10:20 pass 31: x\n' } },
     'no pass has finished yet: from the start': { log: `${open}${D} dev-a T-1 DONE\n${D} lead T-9 MERGE sha=abc\n`, files: { ...done, '.last-line': '2 0\n' } },
+    'the last pass finished, its line in another form': { log: `${open}${D} dev-a T-1 DONE\n${D} lead T-9 MERGE sha=abc\n`, files: { ...done, '.last-line': '2 0\n', 'passes.log': '10:00 **Pass** #03: no loss\n' } },
+    'another pass whose text has the number': { log: `${open}${D} dev-a T-1 DONE\n${D} lead T-9 MERGE sha=abc\n`, files: { ...done, '.last-line': '2 0\n', 'passes.log': '10:00 pass 2: the tester passed 3 of 3\n' } },
     'the last pass finished: only the new lines': { log: `${open}${D} dev-a T-1 DONE\n${D} lead T-9 MERGE sha=abc\n`, files: { ...done, '.last-line': '2 0\n', 'passes.log': '10:00 pass 3: no loss\n' } },
     'an event comes during the pass: new for the next pass': { log: open, env: { MOCK_ON_PROMPT: `echo "${D} dev-a T-1 DONE" >>.team/events.log` } },
     'an agent with no clear command': { log: `${open}${D} lead T-2 MERGE sha=abc\n`, files: done, conf: CONF.replace('observer claude', 'observer gemini') },
@@ -99,7 +101,7 @@ test('the observer tick: squad-ts does what bash does', () => {
     if (name === 'new marks: a pass') assert.match(b.herdr, /observer \/clear[\s\S]*Observer pass 4 [\s\S]*new from line 2\b/);
     const line = b.files.find((f) => f.startsWith('.last-line: ')), sends = b.herdr.match(/agent prompt observer/g)?.length ?? 0;
     if (name === 'new marks: a pass') assert.equal(line, '.last-line: 3 1\n', name);
-    if (/^(the last pass did not|no pass has)/.test(name)) { assert.match(b.herdr, /new from line 1\b/, name); assert.equal(line, '.last-line: 3 0\n', name); }
+    if (/^(the last pass did not|no pass has|another pass)/.test(name)) { assert.match(b.herdr, /new from line 1\b/, name); assert.equal(line, '.last-line: 3 0\n', name); }
     if (name.startsWith('the last pass finished')) { assert.match(b.herdr, /new from line 3\b/, name); assert.equal(line, '.last-line: 3 2\n', name); }
     if (name === 'the message is not sent') assert.equal(line, undefined, name);
     if (name.startsWith('an event comes during')) assert.equal(line, '.last-line: 1 0\n', name);
@@ -110,6 +112,6 @@ test('the observer tick: squad-ts does what bash does', () => {
     passes += b.events.filter((l) => l.includes(' OBSERVE ')).length;
     deeps += b.events.filter((l) => l.includes('deep pass')).length;
   }
-  assert.equal(passes, 15, 'bash gave 15 passes'); // the test is not empty
+  assert.equal(passes, 17, 'bash gave 17 passes'); // the test is not empty
   assert.equal(deeps, 2, 'bash gave 2 deep passes');
 });

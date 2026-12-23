@@ -110,6 +110,8 @@ test("a team's life: squad-ts does what bash does", () => {
     'up: an agent of that name in another workspace': { steps: [['up']], conf: SMALL, agents: { lead: 'w9' } },
     'up: a start fails': { steps: [['up']], conf: SMALL, env: { MOCK_FAIL: 'dev-a', MOCK_PANE_TEXT: 'Do you trust the files in this folder?' } },
     'up: from outside herdr': { steps: [['up']], conf: SMALL, outside: true },
+    'brief: the mark of a clear that a stopped watch left holds nothing back': { steps: [['brief']], conf: SMALL, ws: true, panes: smallSeats, agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])),
+      files: { 'proj/.team/observer/.lead-clear': `going 250600 ${Math.floor(Date.now() / 1000) + 3600} sess-1 b\n` } },
     'brief': { steps: [['brief']], conf: SMALL, ws: true, panes: smallSeats, agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])) },
     'brief: a non-ASCII socket path is kept as its bytes': { steps: [['brief']], conf: SMALL, ws: true, panes: smallSeats, agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])), env: { HERDR_SOCKET_PATH: '/tmp/café.sock' } },
     'down: the workspace closes': { steps: [['down']], conf: SMALL, ws: true },
@@ -136,6 +138,7 @@ test("a team's life: squad-ts does what bash does", () => {
     assert.deepEqual(t.events, b.events, `${name}: events`);
     assert.deepEqual(t.files, b.files, `${name}: files`);
     if (b.herdr.includes('agent prompt lead squad restarted')) { notes += 1; assert.match(b.herdr, /agent prompt lead squad restarted .* first follow "After a restart" in \S*lead\.md\./, name); }
+    if (name.startsWith('brief: the mark')) { assert.match(b.herdr, /agent prompt lead /); assert.doesNotMatch(b.files.join('\n'), /\.lead-clear/); }
     if (name === 'up: the watch pane is gone') assert.match(b.herdr, /pane run \S+ PROG watch\n/);
     if (name.startsWith("up: a dev's setup")) { assert.deepEqual(b.code, [1, 0, 0]); assert.equal((b.out.match(/running setup in dev-a\n/g) ?? []).length, 2); assert.equal((b.out.match(/running setup in integration\n/g) ?? []).length, 1); }
     if (name.startsWith('up: the setup fails inside a pipe')) { assert.deepEqual(b.code, [1, 1]); continue; }

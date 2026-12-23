@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 for (const k of Object.keys(process.env)) if (/^(HERDR_|TEAM_|SQUAD_|XDG_|CODEX_HOME$|CLAUDE_CONFIG_DIR$)/.test(k)) delete process.env[k];
 // every temporary folder of the test, and of the programs it starts, is in this one, which goes when the test ends
+// (not those of mktemp with no template on macOS: it does not read TMPDIR)
 const tmp = mkdtempSync(join(tmpdir(), 'sqts-'));
 process.env.TMPDIR = tmp;
 const home = mkdtempSync(join(tmp, 'home-'));

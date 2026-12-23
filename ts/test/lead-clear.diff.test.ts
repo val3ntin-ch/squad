@@ -23,7 +23,7 @@ const PANE = 'Claude Code\n> [squad] Your conversation was cleared; the work goe
 const CLEARS = '[ "$3 $4" != "lead /clear" ] || echo sess-2 >"$SESSION"'; // as Claude Code's hook does at a /clear
 
 // The first herdr call of a tick starts this in the background: it acts once the lead's mark is `going`
-const onceGoing = (act: string): string => `{ mkdir "$ROOT/hooked" && { n=0; until grep -q '^going' .team/observer/.lead-clear || [ $((n += 1)) -gt 100 ]; do sleep 0.05; done; ${act}; }; } >/dev/null 2>&1 &`;
+const onceGoing = (act: string): string => `{ mkdir "$ROOT/hooked" && { n=0; until grep -q '^going' .team/observer/.lead-clear || [ $((n += 1)) -gt 400 ]; do sleep 0.05; done; ${act}; }; } >/dev/null 2>&1 &`;
 
 // codex: the text of the lead's Codex session. hook: runs at each herdr call. files: under .team, @60 in a text is the time 60 seconds before the run; age: seconds before now (default: 2 days); tick: bash's function and squad-ts's word for it
 interface Case { log: string; session?: string; files?: Record<string, string>; age?: Record<string, number>; conf?: string; env?: Record<string, string>; now?: string; tick?: readonly [string, string]; lock?: boolean; codex?: string; hook?: string }
@@ -33,16 +33,16 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
   const repo = teamRepo(c.conf ?? CONF, c.log);
   const root = join(repo, '..', `${repo.split('/').pop()}-bin`);
   const [fn, word] = c.tick ?? ['lead_clear_tick', 'lead-clear'];
+  const now = Math.floor(Date.now() / 1000);
   try {
     for (const d of ['bin', 'heavy', 'claude/projects/p/sess-1/subagents']) mkdirSync(join(root, d), { recursive: true });
     writeFileSync(join(root, 'bin/herdr'), `${HERDR.replace('\n', () => `\n${c.hook ?? ''}\n`)}\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
     if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime'));
     mkdirSync(join(repo, '.team/seats'), { recursive: true });
     writeFileSync(join(repo, '.team/seats/lead.session'), `${c.now ?? 'sess-1'}\n`);
-    if (c.session !== undefined) writeFileSync(join(root, `claude/projects/p/${c.now ?? 'sess-1'}.jsonl`), c.session.replace(/@iso(\d+)/g, (_, ago) => new Date(Date.now() - Number(ago) * 1000).toISOString()));
+    if (c.session !== undefined) writeFileSync(join(root, `claude/projects/p/${c.now ?? 'sess-1'}.jsonl`), c.session.replace(/@iso(\d+)/g, (_, ago) => new Date((now - Number(ago)) * 1000 + 999).toISOString()));
     if (c.codex !== undefined) { mkdirSync(join(root, 'codex/sessions'), { recursive: true }); writeFileSync(join(root, 'codex/sessions/rollout-x-sess-1.jsonl'), c.codex); }
     writeFileSync(join(root, 'claude/projects/p/sess-1/subagents/a.jsonl'), call('sub', 900000)); // a subagent's context is not the lead's
-    const now = Math.floor(Date.now() / 1000);
     for (const [n, text] of Object.entries(c.files ?? {})) {
       const f = join(repo, '.team', n); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text.replace(/@(\d+)/, (_, ago) => String(now - Number(ago))));
       const at = now - (c.age?.[n] ?? 2 * DAY); utimesSync(f, at, at);
@@ -74,6 +74,11 @@ const tokenCount = (n: number): string => `${JSON.stringify({ timestamp: '2026-1
 // a message that reached the lead some seconds before the run, and the mark of a compaction, as Claude Code writes them
 const told = (ago: number, more: object = {}): string => `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'x' }, timestamp: `@iso${ago}`, ...more })}\n`;
 const queued = (ago: number): string => `${JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', prompt: 'x' }, timestamp: `@iso${ago}` })}\n`;
+// the last 2,000,000 bytes of it start at the second byte of a letter
+const cutLetter = ((): string => {
+  const end = `\n${call('a', 100)}${call('b', 250000)}`, text = 'ă'.repeat(1_100_000);
+  return text + ((Buffer.byteLength(end) % 2) === 0 ? 'x' : '') + end;
+})();
 const compacted = `${JSON.stringify({ type: 'system', subtype: 'compact_boundary', content: 'x' })}\n`;
 const M = 'observer/.lead-clear';
 const mark = (phase: string, ago = 120, key = 'b'): Record<string, string> => ({ [M]: `${phase} 250600 @${ago} sess-1 ${key}\n` });
@@ -120,8 +125,10 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'the lead went on after the handoff: asked again at the next look': { want: 'nothing', left: '', log: merged, session: big, files: { ...mark('written', 120, 'a'), 'HANDOFF.md': 'x\n' } },
     'the lead went on and corrected the handoff: the clear': { want: 'clear', log: merged, session: big, files: { ...mark('written', 120, 'a'), 'HANDOFF.md': 'x\n' }, age: later },
     'a message came after the handoff, before any look: asked again at the next look': { want: 'nothing', left: '', log: merged, session: told(100) + big + told(30) + call('c', 250000), files: wrote, age: later },
+    'a message came in the second of the handoff: asked again at the next look': { want: 'nothing', left: '', log: merged, session: big + told(60) + call('c', 250000), files: wrote, age: later },
     'a message was queued into the turn after the handoff: asked again at the next look': { want: 'nothing', left: '', log: merged, session: big + queued(30) + call('c', 250000), files: wrote, age: later },
     'only tool results and meta lines after the handoff: the clear': { want: 'clear', log: merged, session: told(100) + big + told(30, { message: { role: 'user', content: [{ type: 'tool_result', content: 'x' }] } }) + told(20, { isMeta: true }), files: wrote, age: later },
+    'the part that is read starts inside a letter (UTF-8)': { want: 'ask', log: merged, session: cutLetter, env: { LC_ALL: 'en_US.UTF-8' } },
     'compacted since its last call: not measured': { want: 'nothing', left: '', log: merged, session: big + compacted },
     'a call after a compaction counts': { want: 'ask', log: merged, session: small + compacted + big },
     'a /clear is stuck in its input line: no question is typed behind it': { want: 'nothing', left: '', log: merged, session: big, env: { MOCK_PANE_TEXT: 'Claude Code\n❯ /clear' } },
@@ -130,9 +137,9 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'the clear is refused and no new conversation comes': { want: 'nothing', left: 'going', log: merged, session: big, files: wrote, age: later, env: { MOCK_FAIL_PROMPT: 'lead' } },
     "the clear is typed but herdr's answer fails: the line goes out": { want: 'clear', log: merged, session: big, files: wrote, age: later, env: { MOCK_ON_PROMPT: `${CLEARS}; [ "$4" != /clear ] || exit 1` } },
     'the clear is typed, no new conversation yet: no line': { want: 'nothing', left: 'going', log: merged, session: big, files: wrote, age: later, env: { MOCK_ON_PROMPT: '' } },
-    'a notice comes just before the clear: it waits': { want: 'nothing', left: 'written', log: merged, session: big, files: wrote, age: later, env: { SQUAD_MODEL_WAIT: '2' },
+    'a notice comes just before the clear: it waits': { want: 'nothing', left: 'written', log: merged, session: big, files: wrote, age: later, env: { SQUAD_MODEL_WAIT: '4' },
       hook: onceGoing('mkdir -p .team/observer/.notices; echo x >.team/observer/.notices/dev-a-T-2') },
-    'the lead starts to work just before the clear: it waits': { want: 'nothing', left: 'written', log: merged, session: big, files: wrote, age: later, env: { SQUAD_MODEL_WAIT: '2', NEXT: call('c', 250000) },
+    'the lead starts to work just before the clear: it waits': { want: 'nothing', left: 'written', log: merged, session: big, files: wrote, age: later, env: { SQUAD_MODEL_WAIT: '4', NEXT: call('c', 250000) },
       hook: onceGoing('printf "%s" "$NEXT" >>"$ROOT/claude/projects/p/sess-1.jsonl"') },
     'the prompt comes a moment after the clear: the line goes out in the same tick': { want: 'clear', log: merged, session: big, files: wrote, age: later,
       env: { MOCK_ON_PROMPT: `${CLEARS}; [ "$4" != /clear ] || { echo "❯ /clear" >"$ROOT/pane"; ( sleep 2; rm "$ROOT/pane" ) & }` } },

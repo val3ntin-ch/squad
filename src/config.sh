@@ -39,7 +39,7 @@ CONSULT_CMD="codex --search exec -m gpt-6.1-sol -c model_reasoning_effort=medium
 SESSION_NAME=""         # herdr session of this team (default: the repository's name)
 
 load_conf() {
-  local conf="$TEAM_DIR/team.conf" kw name kind role reviews rest n=0 line_no=0
+  local conf="$TEAM_DIR/team.conf" kw name kind role reviews rest n=0 line_no=0 b
   [ -f "$conf" ] || die "$conf not found. Run 'squad init' first."
   S_NAME=() S_KIND=() S_ROLE=() S_REVIEWS=() S_ARGS=()
   DONE_CHECKS=""; SEAT_SKILLS=""
@@ -94,7 +94,8 @@ load_conf() {
                 elif [ "$rest" = none ]; then SEAT_MCP="*"
                 elif [[ "$rest" =~ ^none([[:space:]]+[a-z][a-z0-9_-]*)+$ ]]; then SEAT_MCP="$(printf '%s' "${rest#none}" | tr -s '[:space:]' ' ') "
                 else die "team.conf line $line_no: 'seat_mcp' is inherit, none, or none <seat> [<seat>...]."; fi ;;
-      seat_skill) [[ "$rest" =~ ^(dev[[:space:]]+(task|fix)|reviewer[[:space:]]+task)[[:space:]]+/[A-Za-z0-9_-]+$ ]] || die "team.conf line $line_no: 'seat_skill' is dev task, dev fix or reviewer task, then /<skill>, e.g. seat_skill dev fix /diagnosing-bugs"
+      seat_skill) b=$'[ \t\n\r\f\v]+'   # not [[:space:]]: in a UTF-8 locale that takes a no-break space too
+                  [[ "$rest" =~ ^(dev$b(task|fix)|reviewer$b"task")$b/[A-Za-z0-9_-]+$ ]] || die "team.conf line $line_no: 'seat_skill' is dev task, dev fix or reviewer task, then /<skill>, e.g. seat_skill dev fix /diagnosing-bugs"
                   rest=$(printf '%s' "${rest/\//}" | tr -s '[:space:]' ' ')
                   case $'\n'"$SEAT_SKILLS" in *$'\n'"${rest% *} "*) die "team.conf line $line_no: 'seat_skill ${rest% *}' is there twice: one skill for each case." ;; esac
                   SEAT_SKILLS="$SEAT_SKILLS$rest"$'\n' ;;

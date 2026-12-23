@@ -222,9 +222,9 @@ export function defaultTaskLine(role: string, task: string, round: number, seat:
 
 // team.conf's seat_skill for this role and case, '' for none. A skill that is typed needs no Skill tool.
 export function seatSkill(conf: Conf, role: string, task: string, lines: readonly Line[]): string {
-  let fix = false, verdict = false; // fix: a FAIL or SENT_BACK that no DONE followed yet, also with a CHANGES after it
+  let fix = false, verdict = false; // fix: a FAIL or SENT_BACK that no DONE or PASS followed yet: a reviewer's verdict does not end it
   for (const l of lines) if (!l.intent && dated(l) && l.task === task) {
-    if (/^(SENT_BACK|FAIL)$/.test(l.event)) fix = true; else if (/^(DONE|APPROVE|PASS|MERGE)$/.test(l.event)) fix = false;
+    if (/^(SENT_BACK|FAIL)$/.test(l.event)) fix = true; else if (/^(DONE|PASS|MERGE)$/.test(l.event)) fix = false;
     if (/^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/.test(l.event)) verdict = true;
   }
   const when = role !== 'dev' ? 'task' : fix ? 'fix' : verdict ? '-' : 'task';

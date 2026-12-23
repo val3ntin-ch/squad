@@ -227,7 +227,7 @@ CONSULT_CMD="codex --search exec -m gpt-6.1-sol -c model_reasoning_effort=medium
 SESSION_NAME=""         # herdr session of this team (default: the repository's name)
 
 load_conf() {
-  local conf="$TEAM_DIR/team.conf" kw name kind role reviews rest n=0 line_no=0
+  local conf="$TEAM_DIR/team.conf" kw name kind role reviews rest n=0 line_no=0 b
   [ -f "$conf" ] || die "$conf not found. Run 'squad init' first."
   S_NAME=() S_KIND=() S_ROLE=() S_REVIEWS=() S_ARGS=()
   DONE_CHECKS=""; SEAT_SKILLS=""
@@ -282,7 +282,8 @@ load_conf() {
                 elif [ "$rest" = none ]; then SEAT_MCP="*"
                 elif [[ "$rest" =~ ^none([[:space:]]+[a-z][a-z0-9_-]*)+$ ]]; then SEAT_MCP="$(printf '%s' "${rest#none}" | tr -s '[:space:]' ' ') "
                 else die "team.conf line $line_no: 'seat_mcp' is inherit, none, or none <seat> [<seat>...]."; fi ;;
-      seat_skill) [[ "$rest" =~ ^(dev[[:space:]]+(task|fix)|reviewer[[:space:]]+task)[[:space:]]+/[A-Za-z0-9_-]+$ ]] || die "team.conf line $line_no: 'seat_skill' is dev task, dev fix or reviewer task, then /<skill>, e.g. seat_skill dev fix /diagnosing-bugs"
+      seat_skill) b=$'[ \t\n\r\f\v]+'   # not [[:space:]]: in a UTF-8 locale that takes a no-break space too
+                  [[ "$rest" =~ ^(dev$b(task|fix)|reviewer$b"task")$b/[A-Za-z0-9_-]+$ ]] || die "team.conf line $line_no: 'seat_skill' is dev task, dev fix or reviewer task, then /<skill>, e.g. seat_skill dev fix /diagnosing-bugs"
                   rest=$(printf '%s' "${rest/\//}" | tr -s '[:space:]' ' ')
                   case $'\n'"$SEAT_SKILLS" in *$'\n'"${rest% *} "*) die "team.conf line $line_no: 'seat_skill ${rest% *}' is there twice: one skill for each case." ;; esac
                   SEAT_SKILLS="$SEAT_SKILLS$rest"$'\n' ;;
@@ -2707,10 +2708,10 @@ default_task_line() { # <role> <task> <round> [<seat>]
 
 skill_line() { # <seat index> <task> <text> -> what to type before it: team.conf's seat_skill for this role and case, or nothing. A skill that is typed needs no Skill tool.
   local role=${S_ROLE[$1]} kind=${S_KIND[$1]} when=task name mark home d
-  if [ -z "$SEAT_SKILLS" ] || [[ "$3" == [/$]* ]] || [[ "$3" != *[![:space:]]* ]]; then return 0; fi   # (a blank text: the skill alone would look like a task that started)
+  if [ -z "$SEAT_SKILLS" ] || [[ "$3" == [/$]* ]] || [[ "$3" != *[!$' \t\n\r\f\v']* ]]; then return 0; fi   # (a blank text: the skill alone would look like a task that started)
   d="$TEAM_DIR/events.log"; [ -f "$d" ] || d=/dev/null
-  # fix: a FAIL or SENT_BACK that no DONE followed yet, also with a CHANGES after it
-  [ "$role" != dev ] || when=$(awk -v t="$2" "$LEDGER_AWK"'D ~ / / && K == t { if (E ~ /^(SENT_BACK|FAIL)$/) f = 1; else if (E ~ /^(DONE|APPROVE|PASS|MERGE)$/) f = 0
+  # fix: a FAIL or SENT_BACK that no DONE or PASS followed yet: a reviewer's verdict does not end it
+  [ "$role" != dev ] || when=$(awk -v t="$2" "$LEDGER_AWK"'D ~ / / && K == t { if (E ~ /^(SENT_BACK|FAIL)$/) f = 1; else if (E ~ /^(DONE|PASS|MERGE)$/) f = 0
     if (E ~ /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/) v = 1 } END { print (f ? "fix" : v ? "-" : "task") }' "$d")
   name=$(awk -v r="$role" -v w="$when" '$1 == r && $2 == w { n = $3 } END { print n }' <<<"$SEAT_SKILLS")
   case "$kind" in claude) mark=/ home=.claude ;; codex) mark='$' home=.agents ;; *) name="" ;; esac
@@ -4090,8 +4091,8 @@ lead_context() { # <kind> <session> -> "<tokens> <call>": all that the lead's la
   local f
   while IFS= read -r f; do
     case "$f" in */subagents/*) continue ;; esac
-    # a call before the last compaction says nothing about the conversation now
-    tail -c 2000000 "$f" 2>/dev/null | awk '/"subtype":"compact_boundary"/ { n = 0; next } { l[n++] = $0 } END { for (i = 0; i < n; i++) print l[i] }' | token_extract "$1" /dev/stdin 2>/dev/null | awk -F '\t' '{ n = $3 + $4 + $5 + $6; k = $1; sub(/^.*:/, "", k) } END { if (NR) print n, k }' || true
+    # a call before the last compaction says nothing about the conversation now. LC_ALL=C: the cut can be inside a letter, and macOS's awk stops there
+    tail -c 2000000 "$f" 2>/dev/null | LC_ALL=C awk '/"subtype":"compact_boundary"/ { n = 0; next } { l[n++] = $0 } END { for (i = 0; i < n; i++) print l[i] }' 2>/dev/null | token_extract "$1" /dev/stdin 2>/dev/null | awk -F '\t' '{ n = $3 + $4 + $5 + $6; k = $1; sub(/^.*:/, "", k) } END { if (NR) print n, k }' || true
     return 0
   done < <(token_files "$1" "$2")
 }
@@ -4129,9 +4130,9 @@ lead_clear_tick_1() {
   read -r ctx call <<<"$(lead_context "$kind" "$id")" || true
   if [ -n "$phase" ]; then
     if [ "$TEAM_DIR/HANDOFF.md" -nt "$f" ]; then
-      # a message that came after the handoff, before any look: what it said can be in no file: asked again
+      # a message that came after the handoff, or in its second, before any look: what it said can be in no file: asked again
       wrote=$(stat -c %Y "$TEAM_DIR/HANDOFF.md" 2>/dev/null || stat -f %m "$TEAM_DIR/HANDOFF.md" 2>/dev/null) || wrote=0
-      [ "$(lead_told "$kind" "$id")" -le "$wrote" ] || { rm -f "$f"; return 0; }
+      [ "$(lead_told "$kind" "$id")" -lt "$wrote" ] || { rm -f "$f"; return 0; }
       phase=written; key=$call; put "$f" "$phase $tokens $at $was $key"
     elif [ "$phase" = written ] && [ "$key" != "$call" ]; then rm -f "$f"; return 0   # it went on after the handoff: asked again
     elif [ "$phase" = asked ]; then [ $((now - at)) -ge 1800 ] || return 0; phase=""; fi
@@ -4863,7 +4864,7 @@ observe_tick() {
   [ -e "$dir/.last-line" ] || from=$(awk "$LEDGER_AWK"'E == "OBSERVE" { n = NR } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
   # the last pass did not finish (no line in passes.log): its lines again. .last-line: the lines at the last pass, and those before its first
   began=$(awk '{ print $2; exit }' "$dir/.last-line" 2>/dev/null) || began=""
-  if [[ "$began" =~ ^[0-9]+$ ]] && ! grep -qE "pass $((pass - 1))([^0-9]|\$)" "$dir/passes.log" 2>/dev/null; then from=$began; fi
+  if [[ "$began" =~ ^[0-9]+$ ]] && ! grep -qiE "pass[ #*_:]*0*$((pass - 1))([^0-9]|\$)" "$dir/passes.log" 2>/dev/null; then from=$began; fi
   from=$((from + 1))
   # back to the seat's own model after a deep pass
   if [ -f "$dir/.deep" ]; then

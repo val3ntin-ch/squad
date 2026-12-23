@@ -49,8 +49,8 @@ export function leadClearTick(t: Team, repo: string): void {
   const ctx = seatContext(kind, id), call = ctx?.call ?? '';
   if (m.phase !== '') {
     if (mtime(`${td}/HANDOFF.md`) > mtime(f)) {
-      // a message that came after the handoff, before any look: what it said can be in no file: asked again
-      if (toldAt(kind, id) > Math.floor(mtime(`${td}/HANDOFF.md`) / 1000)) { drop(f); return; }
+      // a message that came after the handoff, or in its second, before any look: what it said can be in no file: asked again
+      if (toldAt(kind, id) >= Math.floor(mtime(`${td}/HANDOFF.md`) / 1000)) { drop(f); return; }
       m.phase = 'written'; m.key = call; put(d, '.lead-clear', text(m)); }
     else if (m.phase === 'written' && m.key !== call) { drop(f); return; } // it went on after the handoff: asked again
     else if (m.phase === 'asked') { if (now - m.at < 1800) return; m.phase = ''; }

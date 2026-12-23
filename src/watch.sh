@@ -23,8 +23,8 @@ lead_context() { # <kind> <session> -> "<tokens> <call>": all that the lead's la
   local f
   while IFS= read -r f; do
     case "$f" in */subagents/*) continue ;; esac
-    # a call before the last compaction says nothing about the conversation now
-    tail -c 2000000 "$f" 2>/dev/null | awk '/"subtype":"compact_boundary"/ { n = 0; next } { l[n++] = $0 } END { for (i = 0; i < n; i++) print l[i] }' | token_extract "$1" /dev/stdin 2>/dev/null | awk -F '\t' '{ n = $3 + $4 + $5 + $6; k = $1; sub(/^.*:/, "", k) } END { if (NR) print n, k }' || true
+    # a call before the last compaction says nothing about the conversation now. LC_ALL=C: the cut can be inside a letter, and macOS's awk stops there
+    tail -c 2000000 "$f" 2>/dev/null | LC_ALL=C awk '/"subtype":"compact_boundary"/ { n = 0; next } { l[n++] = $0 } END { for (i = 0; i < n; i++) print l[i] }' 2>/dev/null | token_extract "$1" /dev/stdin 2>/dev/null | awk -F '\t' '{ n = $3 + $4 + $5 + $6; k = $1; sub(/^.*:/, "", k) } END { if (NR) print n, k }' || true
     return 0
   done < <(token_files "$1" "$2")
 }
@@ -62,9 +62,9 @@ lead_clear_tick_1() {
   read -r ctx call <<<"$(lead_context "$kind" "$id")" || true
   if [ -n "$phase" ]; then
     if [ "$TEAM_DIR/HANDOFF.md" -nt "$f" ]; then
-      # a message that came after the handoff, before any look: what it said can be in no file: asked again
+      # a message that came after the handoff, or in its second, before any look: what it said can be in no file: asked again
       wrote=$(stat -c %Y "$TEAM_DIR/HANDOFF.md" 2>/dev/null || stat -f %m "$TEAM_DIR/HANDOFF.md" 2>/dev/null) || wrote=0
-      [ "$(lead_told "$kind" "$id")" -le "$wrote" ] || { rm -f "$f"; return 0; }
+      [ "$(lead_told "$kind" "$id")" -lt "$wrote" ] || { rm -f "$f"; return 0; }
       phase=written; key=$call; put "$f" "$phase $tokens $at $was $key"
     elif [ "$phase" = written ] && [ "$key" != "$call" ]; then rm -f "$f"; return 0   # it went on after the handoff: asked again
     elif [ "$phase" = asked ]; then [ $((now - at)) -ge 1800 ] || return 0; phase=""; fi
@@ -796,7 +796,7 @@ observe_tick() {
   [ -e "$dir/.last-line" ] || from=$(awk "$LEDGER_AWK"'E == "OBSERVE" { n = NR } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
   # the last pass did not finish (no line in passes.log): its lines again. .last-line: the lines at the last pass, and those before its first
   began=$(awk '{ print $2; exit }' "$dir/.last-line" 2>/dev/null) || began=""
-  if [[ "$began" =~ ^[0-9]+$ ]] && ! grep -qE "pass $((pass - 1))([^0-9]|\$)" "$dir/passes.log" 2>/dev/null; then from=$began; fi
+  if [[ "$began" =~ ^[0-9]+$ ]] && ! grep -qiE "pass[ #*_:]*0*$((pass - 1))([^0-9]|\$)" "$dir/passes.log" 2>/dev/null; then from=$began; fi
   from=$((from + 1))
   # back to the seat's own model after a deep pass
   if [ -f "$dir/.deep" ]; then
