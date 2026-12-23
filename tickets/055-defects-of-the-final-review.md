@@ -1,5 +1,5 @@
 # 055 · Defects that the final review of the whole program found
-Status: Approved (val3ntin-ch, 23 Dec 2026: "make the fixes, all approved"); in work
+Status: Approved (val3ntin-ch, 23 Dec 2026: "make the fixes, all approved"); built (PR 62). The last two boxes are answered for the final commit in the pull request to `main`
 Size: M
 
 ## Goal

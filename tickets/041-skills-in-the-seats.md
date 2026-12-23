@@ -1,5 +1,5 @@
 # 041 · Skills in the seats: context reset for the lead and observer, typed skills, test rules
-Status: Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
+Status: Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one"); merged (PR 61). Open: the comparison of 041c and the second half of 041d, both need a longer trial
 Size: L — split: 041a reset; 041b typed skills; 041c test rules and trial
 
 ## Goal
@@ -42,7 +42,7 @@ findings were tests that cannot fail.
 - [ ] 041d: a dev seat with antislop installed starts a task without a mode question (real
       trial); a reviewer's report on the trial team names antislop-code findings. (Run G: no mode question. The second half is open: the reviewer
       had no finding.)
-- [ ] `test/smoke.sh` passes in CI, with tests for each code item.
+- [x] `test/smoke.sh` passes in CI, with tests for each code item. (PR 62, 23 Dec 2026: Ubuntu, macOS with bash 5 and bash 3.2.)
 
 ## Plan
 - 041a first (largest measured number), then 041b, then 041c.
