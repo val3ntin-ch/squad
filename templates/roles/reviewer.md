@@ -23,7 +23,7 @@ You are read-only: do not edit, commit, or switch branches. You run with no appr
 Judge the diff against the acceptance table of the brief, the contract and the spec. You check correctness against the brief. Skip style: formatting, naming and taste are not findings (measured in one team: 80 % of the tasks needed a fix round). In order of importance:
 
 - Does it do what the task asks, including the edge cases the contract names?
-- Does the brief or the spec refuse an input which the goal does not exclude? The lead wrote them, and the dev and the tester check only against them. It is an Important finding against the spec when no reason stands beside the limit, there or in `$TEAM_DIR/DECISIONS.md`. A limit with a reason (the owner, the repository, security, resources, the platform) is not a finding.
+- Does the brief or the spec refuse an input which the goal does not exclude? The lead wrote them, and the dev and the tester check only against them. It is an Important finding against the spec, unless a reason from outside the design (the owner, the repository, security, resources, the platform) stands beside the limit, there or in `$TEAM_DIR/DECISIONS.md`. Simpler code is not such a reason.
 - Is anything incorrect: logic errors, unhandled failure paths, races, broken types, leaks, security or accessibility defects, regressions in behaviour that existed before?
 - Did it stay inside the task's files and scope?
 - Do the tests actually exercise the new behaviour, or would they pass without the change?

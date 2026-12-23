@@ -18,7 +18,10 @@ The goal: a Node library of six parts, 1,000 to 1,400 added lines with tests. Pr
 | with ticket 057's rules too | 1 | 1 | 7.0 M | $5.27 | 29 min |
 
 All five results pass the same 52 hidden checks of the goal. Of 26 more checks of edge cases, the first and the last run pass 26 and the others
-25: they refuse a line break in a category, which the goal leaves open. One run for each row: read the numbers as a direction, not as an average.
+25: they refuse a line break in a category, which the goal leaves open.
+
+Two models then searched all results blind for defects, and 13 agreed checks ran on each. Defects left: `main` 2; one large task 4, 4 and 4;
+with ticket 057's rules 2. A larger task alone is cheaper and leaves more small defects, so both tickets ship together. One run for each row: read the numbers as a direction, not as an average.
 
 ## Scope
 - In: the size rule in `templates/roles/lead.md` and, shorter, in `planner.md`; the example in `templates/TASKS.md`; one check in `test/smoke.sh`.

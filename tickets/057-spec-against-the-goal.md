@@ -21,7 +21,8 @@ limit without a reason remained: a running sum outside the safe integers is refu
 ## Scope
 - In: the rule for limits in `templates/roles/lead.md` and `reviewer.md`; what the lead does with a finding against the spec; the goal in the
   lead's last comparison, which also covers a team with no reviewer; one check in `test/smoke.sh`.
-- Out: a contract from a second model; held-out checks.
+- Out: a contract from a second model; held-out checks; the queue itself, which drops a second contract request while the old contract file is
+  there (both programs). The lead deletes the file first.
 
 ## Done when
 - [x] The role files hold both rules; a check fails on `main`.
