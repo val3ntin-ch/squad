@@ -1,5 +1,5 @@
 # 053 · Fixes of the audit in bash's squad, and Opus 5.6 in the presets
-Status: In review. Approved by val3ntin-ch, 22 Dec 2026: "fix all, also update the squad to always use opus 5.6"
+Status: Done (PR 56, merged 22 Dec 2026). Approved by val3ntin-ch, 22 Dec 2026: "fix all, also update the squad to always use opus 5.6"
 Size: M
 
 ## Goal
@@ -9,7 +9,7 @@ their fixes to `main`, so that a team of bash's squad gets them. And every Opus 
 ## Scope
 - In:
   - `squad git` refuses force, delete and rename also when the option is joined (`-qf`), cut (`branch --forc`), `--discard-changes` or `-C`. Before,
-    each of these passed the guard. It also refuses `rebase --exec` (it runs any command, with no question to the owner in a Codex seat)
+    each of these passed the guard. It also refuses `rebase --exec` (it runs any command, with no question to the owner in a Codex seat),
     `rebase --update-refs` (it moves other branches), `stash clear` (every worktree of the repository shares the stash) and `stash export` (it
     can overwrite a branch).
   - The lead and the observer get each worktree of the devs and the tester by name (`--add-dir`), not the folder above them: Claude Code
@@ -21,11 +21,11 @@ their fixes to `main`, so that a team of bash's squad gets them. And every Opus 
 - Out: `squad-ts` (branch `typescript`); the Sonnet seats; a running team's own team.conf (its owner changes it); the rows of ticket 051.
 
 ## Done when
-- [ ] Each refused form of `squad git` has a check in `test/smoke.sh` that fails on `main`, and a message that contains `-f` still commits.
-- [ ] No seat gets the folder above the worktrees; a check fails on `main`.
-- [ ] No rendered role file has a bare `squad` command that an agent runs; a check fails on `main`.
-- [ ] No preset, fixture or README line names Opus 5.5.
-- [ ] `./build.sh --check`, shellcheck and `test/smoke.sh` pass in CI (Ubuntu; macOS with bash 5 and bash 3.2).
+- [x] Each refused form of `squad git` has a check in `test/smoke.sh` that fails on `main`, and a message that contains `-f` still commits.
+- [x] No seat gets the folder above the worktrees; a check fails on `main`.
+- [x] No rendered role file has a bare `squad` command that an agent runs; a check fails on `main`.
+- [x] No preset, fixture or README line names Opus 5.5.
+- [x] `./build.sh --check`, shellcheck and `test/smoke.sh` pass in CI (Ubuntu; macOS with bash 5 and bash 3.2).
 
 ## Assumptions & open questions
 - A team made before this change keeps `claude-opus-5-5` in its team.conf until its owner edits it: `squad update-conf` adds missing lines and
@@ -39,6 +39,6 @@ and `report`, commands with no words after them in the role files, and a wrong s
 twice that a value (`rebase --strategy -- --exec ...`) hid the options after it. The guard no longer guesses which word is a value: in `add`,
 `rebase`, `switch` and `branch` every word with a `-` counts as an option. The cost: `branch --sort -key` and `add -- -f` are refused
 (`--sort=-key` and `./-f` work). 10,000 random commands
-run against git 2.56: none that the guard lets through forced, deleted, moved a branch or ran a command. A later run of the
+run against git 2.56: none that the guard lets through forced, deleted, moved another branch or ran a command (a rebase moves the branch it names, as asked). A later run of the
 verifier found `stash export` and `rebase --update-refs`; both are refused. `rebase --trailer` stays: it changes only the commits being rebased.
 CodeRabbit: `squad notify` left a seat out of its "not told" list when herdr refused the message; the seat is named now.

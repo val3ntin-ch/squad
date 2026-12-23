@@ -1,10 +1,10 @@
 # 026 · Candidate runs lose less time: one number one commit, logs kept, a flake rule, the lock wait logged
-Status: Done — awaiting PR review
+Status: Done — merged (PR 27, 22 Nov 2026)
 Size: M (≤ 1 day)
 
 ## Goal
 The candidate step and the test lock stop losing time for reasons that are not product
-defects. In hive, 16 of 50 candidate runs failed (8.0 h), the run log was deleted, one
+defects. In the live team, 16 of 50 candidate runs failed (8.0 h), the run log was deleted, one
 number meant two commits, the wait for the lock could not be measured, and 372 of 588
 observer passes ran while the team had no work (report ranks 4, 5, 6 and 9).
 

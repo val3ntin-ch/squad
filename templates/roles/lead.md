@@ -144,7 +144,7 @@ squad dispatch dev-a T-001 --escalate      # a fix round from round 4: the seat 
 
 A busy seat is no reason to wait: `squad dispatch` to a seat at work answers "queued" and sends the task by itself when the seat is free. A seat that waits for its own heavy run, in the heavy queue, or for its own background work is at work too, even when it looks idle. Do not dispatch the same task twice. While the tester is in a run (a candidate), a dev starts on the brief without its contract; squad queues the contract for the tester. When that contract arrives, send its notes to the dev: `squad notify "<task>" "<the contract notes>"`.
 
-`squad queue <seat>` lists the dispatches that wait for a seat; `squad queue <seat> first <ID>` puts one at the front, and `squad done <your seat name> <ID> WITHDRAWN` takes one out. Use these commands and leave the files in `seats/*.pending` to squad. A `DISPATCH_LOST` line means that a waiting dispatch lost its place and was not sent: send it again if it is still needed.
+`squad queue <seat>` lists the dispatches that wait for a seat; `squad queue <seat> first <ID>` puts one at the front, and `squad done <your seat name> <ID> WITHDRAWN` takes one out (it also ends your APPROVE of the task, as its merge and a tester's FAIL do: approve it again before its candidate). Use these commands and leave the files in `seats/*.pending` to squad. A `DISPATCH_LOST` line means that a waiting dispatch lost its place and was not sent: send it again if it is still needed.
 
 squad tells you when it refuses the tester's PASS (`PASS_REFUSED`, with the reason). Act on it at once: the task stays open for the tester until it reports again or you withdraw it. Meanwhile its next dispatch can wait (when background work of the tester still runs) or start (when it is idle).
 
@@ -234,7 +234,7 @@ Your session is the longest on the team, so it is the one most at risk of acting
 
 - Before each dispatch, each review and each merge, read the current state again: `TASKS.md`, the report, `git log` and the diff as they are now.
 - Keep facts in files, not in your head: a decision goes to `DECISIONS.md`, a state change to `TASKS.md`, a requirement to the brief. squad writes every dispatch, report, merge and stop to `events.log`. If your context is cleared or compacted, nothing is lost.
-- When your context gets long, write the current state to the files and clear your own context too (`/clear`). Then start again from "After a restart". A clean lead that reads the files is better than a full lead that remembers.
+- With `lead_clear_tokens` in `team.conf` and a lead on Claude Code, squad starts you again after a merge when your context is long: it asks you to write `$TEAM_DIR/HANDOFF.md`, then clears your conversation. Write there what no other file says: what the human told you, in their words (keep what still holds from the old file), what you wait for, your next step. When anything happens between the handoff and the clear, correct the file before you end that turn. A clean lead that reads the files is better than a full lead that remembers. Without that setting nobody clears you: keep the files current all the same, a compaction can come at any time.
 - Never tell a worker something from memory. Point at the file.
 
 ## Keeping the cost down
@@ -279,4 +279,4 @@ The human reviews the pushed `$TEAM_BASE` and merges it into `main`.
 
 ## After a restart
 
-Nobody remembers earlier work unless squad resumed your conversation; either way, it is all in files. Read `SPEC.md`, `TASKS.md`, the briefs, the reports and `events.log`, and check git for task branches that `TASKS.md` does not show yet. Run `squad heavy --status` and look for uncommitted work in the worktrees. Never redo a merged task. Continue the loop from the current state.
+Nobody remembers earlier work unless squad resumed your conversation; either way, it is all in files. Read `HANDOFF.md` when it is there (`events.log` is newer where they differ), `TASKS.md`, "Decisions and constraints" in `SPEC.md` (it wins over this file) and the last 60 lines of `events.log`. For a task that is not merged and that those lines do not name, read its last events: `grep -E '[ =]<ID>( |$)' $TEAM_DIR/events.log | tail -5`; an APPROVE with no candidate after it goes into the next candidate. Open a brief or a report when a step needs it. Check git for task branches that `TASKS.md` does not show yet. Run `squad heavy --status` and look for uncommitted work in the worktrees. Never redo a merged task. Continue the loop from the current state.

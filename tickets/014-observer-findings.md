@@ -1,5 +1,5 @@
 # 014 · The observer's open findings (S-8, S-17, S-24, S-31, S-41, S-44, S-45, S-48, S-49, S-50)
-Status: Approved (the owner, 17 Nov 2026: "fix all")
+Status: Done — merged (PR 19, 17 Nov 2026). Approved (the owner, 17 Nov 2026: "fix all")
 Size: M
 
 ## Goal

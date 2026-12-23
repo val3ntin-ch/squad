@@ -109,8 +109,8 @@ kill_tree() { # <pid> [signal]: the process and everything it started
   kill "-$sig" "$1" 2>/dev/null || true
 }
 
-proc_start() { [ -n "${1:-}" ] || return 0; { ps -o lstart= -p "$1" 2>/dev/null || true; } | tr -s ' ' | sed 's/^ //; s/ $//'; }
-proc_id() { printf '%s-%s\n' "$1" "$(LC_ALL=C TZ=UTC0 proc_start "$1" | cksum | cut -d' ' -f1)"; }   # <pid>: its number and its start, for a number that is used again
+proc_start() { [ -n "${1:-}" ] || return 0; { LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null || true; } | tr -s ' ' | sed 's/^ //; s/ $//'; }
+proc_id() { printf '%s-%s\n' "$1" "$(proc_start "$1" | cksum | cut -d' ' -f1)"; }   # <pid>: its number and its start, for a number that is used again
 proc_runs() { # <proc_id>; with no start in one of the two (a sandbox has no ps: the checksum of nothing), the number decides
   local now e; now=$(proc_id "${1%%-*}")
   case "$1 $now" in *-4294967295*) ;; *) [ "$1" = "$now" ]; return ;; esac
@@ -185,4 +185,7 @@ ago_min() { # <"YYYY-MM-DD HH:MM:SS"> -> minutes since, as "12m" or "3h05"
 # read with a default, so a missing, empty or damaged file never stops the watch on an arithmetic error.
 put() { local f=$1 t; shift; t="$(dirname "$f")/.tmp.$$.$(basename "$f")"; printf '%s\n' "$@" >"$t" && mv "$t" "$f"; }   # <file> <line...>
 num_in() { local x=""; { read -r x _ <"$1"; } 2>/dev/null || true; [[ "$x" =~ ^[0-9]+$ ]] || x=0; echo "$x"; }   # <file> -> the number that starts it, or 0
+sq_quote() { printf "'%s'" "$(printf '%s' "$SQUAD_HOME/bin/squad" | sed "s/'/'\\\\''/g")"; }   # this program as one word of a shell command
+squad_cmd() { case "$SQUAD_HOME" in *[!A-Za-z0-9_./@%+,:=-]*) sq_quote ;; *) printf '%s' "$SQUAD_HOME/bin/squad" ;; esac; }   # the same, quoted only when it needs it
+str_esc() { sed 's/[\\"]/\\&/g'; }   # stdin as the inside of a "..." of TOML or of a Codex rule
 detached() { ( "$@" ) >/dev/null 2>&1 </dev/null & disown $! 2>/dev/null || true; }   # <command...>: started, not waited for (a hook returns at once)

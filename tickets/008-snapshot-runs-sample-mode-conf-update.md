@@ -1,5 +1,5 @@
 # 008 · Heavy runs from a snapshot, in their own process group, a sample mode for devs, and team.conf kept up to date
-Status: Approved (the owner, 13 Nov 2026)
+Status: Done — merged (PR 10, 13 Nov 2026). Approved (the owner, 13 Nov 2026)
 Size: M
 
 ## Goal

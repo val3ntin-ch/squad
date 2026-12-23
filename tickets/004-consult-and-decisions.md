@@ -1,5 +1,5 @@
 # 004 · Lead on a real issue: GPT consult with official sources, decisions as HTML
-Status: Done — awaiting the owner's review (approved 13 Nov 2026)
+Status: Done — merged (PR 10, 13 Nov 2026) (approved 13 Nov 2026)
 Size: M
 
 ## Goal

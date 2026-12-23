@@ -1,5 +1,5 @@
 # 020 · Honest numbers: unknown cost, PASS with untested rows, queued tasks that survive
-Status: Done — awaiting PR review (approved by the owner on 18 Nov 2026; the lost-task rule changed by the owner the same day)
+Status: Done — merged (PR 24, 18 Nov 2026) (approved by the owner on 18 Nov 2026; the lost-task rule changed by the owner the same day)
 Size: M (≤ 1 day)
 
 ## Goal

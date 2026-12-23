@@ -1,5 +1,5 @@
 # 054 · Defects in bash's squad that two more reviews found
-Status: In review. Requested by val3ntin-ch, 22 Dec 2026: "continue, reiterate, review, brutal code review, improvements until all is done and fixed"
+Status: Done, merged on 22 Dec 2026 (PR 59, 5cf62b0). Requested by val3ntin-ch, 22 Dec 2026: "continue, reiterate, review, brutal code review, improvements until all is done and fixed"
 Size: M
 
 ## Goal
@@ -39,9 +39,9 @@ bash's squad has too. This ticket brings their fixes to `main`, so that a team o
 ## Done when
 - [x] Each defect above has a check "054: …" in `test/smoke.sh`. 33 checks: 28 fail on `main` (85c417c). The other five are the test's own setup and four counter-checks.
 - [x] The 33 checks pass with bash 5 and bash 3.2.
-- [ ] `./build.sh --check`, shellcheck and `test/smoke.sh` pass in CI (Ubuntu; macOS with bash 5 and bash 3.2).
+- [x] `./build.sh --check`, shellcheck and `test/smoke.sh` pass in CI (Ubuntu; macOS with bash 5 and bash 3.2): 1,627 checks, 0 failed, on each.
 - [x] One GPT and four Claude reviewers read the full diff (22 Dec 2026): 9 findings, none critical or major, 0 lost or doubled tasks. All are fixed, each one of the program with a check.
-- [ ] A fresh verifier says READY on the final commit.
+- [x] A fresh verifier says READY on the final commit (e047b22).
 
 ## Assumptions
 - The stopped row, the seat lock and the second read of the verdicts change what a running team sees only in the cases above. No setting changes. In `events.log` only the event name and the `contract=` ending of the lines above change; lines of an older squad are still read.

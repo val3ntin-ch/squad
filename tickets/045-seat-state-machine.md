@@ -1,5 +1,5 @@
 # 045 · The seat state machine: one answer to "may squad type into this seat now?"
-Status: Done — awaiting PR review. Approved (val3ntin-ch, 27 Nov 2026: "add best solution for our squad based on the
+Status: Done — merged (PR 39, 30 Nov 2026). Approved (val3ntin-ch, 27 Nov 2026: "add best solution for our squad based on the
 findings ... begin")
 Size: M (≤ 1 day)
 

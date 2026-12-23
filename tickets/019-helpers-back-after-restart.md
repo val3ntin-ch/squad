@@ -1,5 +1,5 @@
 # 019 · The helper tabs come back after a herdr restart; tests leave nothing running
-Status: Done — awaiting PR review (approved by the owner on 18 Nov 2026)
+Status: Done — merged (PR 24, 18 Nov 2026) (approved by the owner on 18 Nov 2026)
 Size: S (≤ 2 h)
 
 ## Goal

@@ -1,9 +1,9 @@
 # 028 · One task that fails leaves the candidate; the other tasks still merge
-Status: Done — awaiting PR review
+Status: Done — merged (PR 28, 22 Nov 2026)
 Size: M (≤ 1 day)
 
 ## Goal
-A candidate that fails because of one task does not cost the whole batch. In hive on
+A candidate that fails because of one task does not cost the whole batch. In the live team on
 21 Nov, 11 of 19 candidate runs failed; each failure cost 20 to 30 minutes of the one
 test lock, and every task of the batch waited for a new candidate.
 

@@ -1,5 +1,5 @@
 # 031 · A withdrawn task is not dispatched; a short lock has an owner
-Status: Done — awaiting PR review. Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
+Status: Done — merged (PR 41, 30 Nov 2026). Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one")
 Size: M (≤ 1 day)
 
 ## Goal

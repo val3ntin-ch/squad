@@ -1,5 +1,5 @@
 # 022 · The team pushes its integration branch; never main, never production
-Status: Done — awaiting PR review
+Status: Done — merged (PR 26, 20 Nov 2026)
 Size: S (≤ 2 h)
 
 ## Goal
@@ -35,7 +35,7 @@ squad's protocol says "never push", so the work stays on the owner's machine unt
 - A push does not wait for the owner's visual review: the owner tests the merged result on screen, and
   `main` and production stay closed.
 - No seat check: only the lead works on the integration branch; other seats are on `task/*` branches.
-- Running teams get the new protocol and role file at their next `squad up` (hive: the lead is told with
+- Running teams get the new protocol and role file at their next `squad up` (the live team: the lead is told with
   `squad notify`).
 
 ## Verification

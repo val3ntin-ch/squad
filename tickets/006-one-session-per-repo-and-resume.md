@@ -1,5 +1,5 @@
 # 006 · One herdr session per repository, and resume where the team stopped
-Status: Done — awaiting the owner's review (approved 13 Nov 2026)
+Status: Done — merged (PR 10, 13 Nov 2026) (approved 13 Nov 2026)
 Size: M
 
 ## Goal

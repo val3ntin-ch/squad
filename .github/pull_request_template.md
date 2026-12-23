@@ -8,19 +8,19 @@
 
 ## Changes
 
-<!-- One bullet per user-visible change, grouped by area (install, shells, nvim, herdr, agents, docs). -->
+<!-- One bullet per user-visible change, grouped by area (commands, seats, templates, presets, install, squad-ts, docs). -->
 
 -
 
 ## How it was tested
 
-<!-- Commands run and what they showed. `test/smoke.sh` always; plus anything manual. -->
+<!-- Commands run and what they showed. The changed block of `test/smoke.sh`, or the test files of `ts/`; plus anything manual. -->
 
-- [ ] `bash test/smoke.sh` and shellcheck pass locally
+- [ ] shellcheck and `./build.sh --check` pass locally, and CI is green (it runs the whole `test/smoke.sh`)
 -
 
 ## After merging
 
-<!-- Steps needed on an existing machine (squad upgrade, squad permissions, restart shell, …), or "Nothing". -->
+<!-- Steps needed on an existing machine (squad upgrade, squad permissions, squad ui-setup, …), or "Nothing". -->
 
 Nothing.

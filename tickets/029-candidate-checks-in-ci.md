@@ -1,9 +1,9 @@
 # 029 · A fast gate for each candidate, the full suite once a night; squad reads the night's result
-Status: Done — awaiting PR review
+Status: Done — merged (PR 28, 22 Nov 2026)
 Size: S (≤ 2 h) for squad; the workflow is the team's own task
 
 ## Goal
-The one test lock of the machine stops being the team's queue, at no cloud cost. In hive
+The one test lock of the machine stops being the team's queue, at no cloud cost. In the live team
 on 21 Nov the lock was held 17.2 of 18.6 hours, 84 % of it by Storybook browser tests, and
 11 of 19 candidates failed. val3ntin-ch decided (21 Nov): each candidate runs only fast checks
 (lint, types, build, unit tests, the Storybook tests of the changed components); the full
@@ -41,7 +41,7 @@ One smoke test per "Done when" item.
 
 ## Assumptions & open questions
 - Built after tickets 023 to 028 are merged.
-- Hive applies the decision at once through its own rules; squad's part only reports.
+- The live team applies the decision at once through its own rules; squad's part only reports.
 
 ## Verification
 Two reviewers (GPT and Claude) on the full diff, findings fixed with tests; one real trial on a throwaway team (real git, real seats, a read-only `gh` call), 22 Nov 2026.

@@ -107,6 +107,7 @@ evid() { # <task>: the tester's PASS and a reviewer's verdict on the task's comm
   [ -z "$r" ] || printf '%s %s %s CHANGES head=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$r" "$1" "$h" >>.team/events.log
 }
 refuses() { ! "$@"; }
+says_not() { local t=$1 o; shift; o=$("$@" 2>&1) || true; case $'\n'"$o" in $'\n'|*": line "[0-9]*|*"$t"*) return 1 ;; esac; }   # <text> <command...>: it said something, no error of the shell and not the text
 log_has() { grep -qF -- "$1" "$MOCK_LOG"; }
 wait_log() { local k=0; until log_has "$1"; do k=$((k + 1)); [ "$k" -lt 80 ] || return 1; sleep 0.1; done; }   # a line a background command writes
 reset_log() { : >"$MOCK_LOG"; rm -f "$tmp/n"; }
@@ -333,6 +334,7 @@ shipped="$here/../presets"
 check "the shipped default has a GPT Sol reviewer at medium effort" grep -qE '^seat +rev-gpt +codex +reviewer +dev-a,dev-b,dev-c +-m gpt-6.1-sol -c model_reasoning_effort=medium -a never$' "$shipped/default.conf"
 check "the shipped default has an observer on Sonnet" grep -qE '^seat +observer +claude +observer +- +--model claude-sonnet-5-5' "$shipped/default.conf"
 check "every shipped preset has one lead and a tester" sh -c "for f in '$shipped'/*.conf; do test \"\$(grep -cE '^seat .* lead ' \$f)\" = 1 && grep -qE '^seat .* tester ' \$f || exit 1; done"
+check "041: every Claude seat of a shipped preset has only the tools of its role, and no MCP server" sh -c "for f in '$shipped'/*.conf; do ! grep -E '^seat +[^ ]+ +claude ' \$f | grep -vE -- ' --strict-mcp-config --tools Bash,Read,Edit,Write(,WebSearch)?(,WebFetch)?( |\$)' || exit 1; done"
 check "every shipped preset turns the verify hook off and consults GPT Sol" sh -c "for f in '$shipped'/*.conf; do grep -qx 'verify_hook off' \$f && grep -q '^consult codex --search exec -m gpt-6.1-sol' \$f || exit 1; done"
 cd "$tmp"
 check "new creates a project with the shipped default team" "$squad" new proj4
@@ -351,7 +353,7 @@ mv .team/team.conf.bak .team/team.conf; sed -i.bak 's/^plan .*/plan required/' .
 printf '# Plan: tests\n\nStatus: approved by the owner 2026-11-16 10:00\n' >.team/PLAN.md   # the dispatch tests below start tasks
 mkdir -p "$HOME/.config/squad/approvals"; { shasum -a 256 .team/PLAN.md 2>/dev/null || sha256sum .team/PLAN.md; } | cut -d' ' -f1 >"$HOME/.config/squad/approvals/proj4-PLAN.md.sha256"   # the owner's seal
 check "up starts the shipped team" "$squad" up
-check "the lead runs the strongest model and may read the devs' worktrees" grep -qE "^herdr agent start lead --kind claude .* -- --model claude-opus-5-6 --add-dir $tmp/proj4/.team --add-dir [^ ]+ --add-dir $tmp/proj4-team/dev-a --add-dir $tmp/proj4-team/dev-b .*--add-dir $tmp/proj4-team/tester " "$MOCK_LOG"
+check "the lead runs the strongest model and may read the devs' worktrees" grep -qE "^herdr agent start lead --kind claude .* -- --model claude-opus-5-6 --strict-mcp-config --tools [A-Za-z,]+ --add-dir $tmp/proj4/.team --add-dir [^ ]+ --add-dir $tmp/proj4-team/dev-a --add-dir $tmp/proj4-team/dev-b .*--add-dir $tmp/proj4-team/tester " "$MOCK_LOG"
 check "no seat gets the folder above the worktrees: Claude Code asks to trust it at every start" refuses grep -qE -- "--add-dir $tmp/proj4-team( |\$)" "$MOCK_LOG"
 check "devs run at medium effort" grep -qE '^herdr agent start dev-a --kind claude .* -- --model claude-opus-5-6 --effort medium ' "$MOCK_LOG"
 check "devs get no access to other worktrees" refuses grep -qE "^herdr agent start dev-a .* --add-dir $tmp/proj4-team" "$MOCK_LOG"
@@ -378,7 +380,7 @@ board=$("$squad" watch --once)
 check "the board shows the progress of the goal" sh -c "printf '%s' \"\$1\" | grep -qF '1/4 merged · review 1 · dev 1 · todo 1'" _ "$board"
 check "the board shows each task with its state and owner" sh -c "printf '%s' \"\$1\" | grep -qF '◆ T-002 review-2 dev-b' && printf '%s' \"\$1\" | grep -qF '● T-003 dev dev-c' && printf '%s' \"\$1\" | grep -qF '✔ T-001'" _ "$board"
 check "the board is plain text when it is not a terminal" sh -c "! printf '%s' \"\$1\" | grep -q '\[3[0-9]m'" _ "$board"
-check "usage shows no other vendor without data" sh -c "! '$squad' usage | grep -q Codex"
+check "usage shows no other vendor without data" says_not Codex "$squad" usage
 
 # ---- v2 (tickets 001-006), on the shipped default team in proj4 ----------------
 ev() { grep -qE "$1" .team/events.log; }
@@ -673,9 +675,9 @@ sed -i.bak 's/^plan required/plan optional/' .team/team.conf; rm -f .team/team.c
 sha() { { shasum -a 256 "$1" 2>/dev/null || sha256sum "$1"; } | cut -d' ' -f1; }
 # the owner types APPROVE at a terminal: the tests give the command a pseudo-terminal
 approve() { if grep -q util-linux < <(script --version 2>/dev/null); then (sleep 2; printf 'APPROVE\n'; sleep 2) | script -qec "$squad plan --approve" /dev/null; else (sleep 2; printf 'APPROVE\n'; sleep 2) | script -q /dev/null "$squad" plan --approve; fi; }
-check "a team without a PLAN.md (started before the planner) goes on: the gate asks only for feature plans" sh -c "! '$squad' dispatch dev-a T-779 2>&1 | grep -q 'approves the plan'"
+check "a team without a PLAN.md (started before the planner) goes on: the gate asks only for feature plans" says_not 'approves the plan' "$squad" dispatch dev-a T-779
 check "a goal that starts with F- stays a goal" sh -c "rm -f .team/PLAN.md; '$squad' plan 'F-35 flight sim' >/dev/null && grep -qx '# Plan: F-35 flight sim' .team/PLAN.md"
-check "a feature id with more than F-<number> never becomes a path" sh -c "! '$squad' plan --check 'F-1/../x' 2>&1 | grep -q 'F-1/../x'"
+check "a feature id with more than F-<number> never becomes a path" says_not 'F-1/../x' "$squad" plan --check 'F-1/../x'
 printf '# Plan: (the goal: squad plan "<goal>")\n\nStatus: draft\n' >.team/PLAN.md
 check "the draft plan from init gets the goal" sh -c "'$squad' plan 'a notes app' >/dev/null && grep -qx '# Plan: a notes app' .team/PLAN.md"
 rm -f .team/PLAN.md
@@ -726,7 +728,7 @@ check "a 'Status: approved' line written into the plan does not open the gate" s
 sed -i.bak 's/^Status: approved by the owner 2026-01-01 00:00/Status: draft/' .team/PLAN.md; rm -f .team/PLAN.md.bak
 approve >/dev/null 2>&1 || true
 check "the owner approves a complete plan at a terminal, with the date" grep -qE '^Status: approved by the owner [0-9]{4}-' .team/PLAN.md
-check "dispatch passes the plan gate once the plan is approved" sh -c "! '$squad' dispatch dev-a T-777 2>&1 | grep -q 'approves the plan'"
+check "dispatch passes the plan gate once the plan is approved" says_not 'approves the plan' "$squad" dispatch dev-a T-777
 printf '# T-778\n- Plan: F-1\n' >.team/tasks/T-778.md
 check "a task of a feature plan waits for that plan's approval" sh -c "'$squad' dispatch dev-a T-778 2>&1 | grep -q 'feature plan F-1, which the owner has not approved'"
 echo "- one more task" >>.team/PLAN.md
@@ -755,6 +757,7 @@ reset_log
 check "no second pass while nothing happened" sh -c "MOCK_DYNAMIC=1 '$squad' watch --once --observe >/dev/null; ! grep -q 'Observer pass 2' '$MOCK_LOG'"
 printf '%s lead T-401 MERGE abc\n' "$(date '+%Y-%m-%d %H:%M:%S')" >>.team/events.log
 check "a merge starts the next pass" sh -c "MOCK_DYNAMIC=1 '$squad' watch --once --observe >/dev/null; grep -q 'Observer pass 2 (new events)' '$MOCK_LOG'"
+check "041: a later pass starts with an empty conversation and names the first new line" sh -c "sed -n '/agent prompt observer \/clear/,\$p' '$MOCK_LOG' | grep -qE 'Observer pass 2 .* new from line [0-9]+\.'"
 printf '# Now — pass 2\nLargest loss: 45 min\n' >.team/observer/NOW.md; echo 0 >.team/observer/.last-pass; reset_log
 check "a loss over 30 min gets a deep pass on the stronger model" sh -c "MOCK_DYNAMIC=1 '$squad' watch --once --observe >/dev/null; grep -q 'agent prompt observer /model claude-opus-5-6' '$MOCK_LOG' && grep -q 'deep pass' '$MOCK_LOG'"
 echo 0 >.team/observer/.last-pass; reset_log
@@ -1039,7 +1042,7 @@ rc=0; SQUAD_HEAVY_LIMIT_SECONDS=1 "$squad" heavy tester T-805 -- sh -c 'sleep 42
 check "a timed-out run ends every process of its group" sh -c "test $rc = 124 && ! pgrep -f 'sleep 42[.]25' >/dev/null && ! pgrep -f 'sleep 42[.]5' >/dev/null"
 check "a stopped run never passes, even when it exits 0 on the signal" sh -c "SQUAD_HEAVY_LIMIT_SECONDS=1 '$squad' heavy tester T-806 -- sh -c 'trap \"exit 0\" TERM; sleep 43.1 & wait' >/dev/null 2>&1; test \$? = 124"
 perl -e 'setpgrp(0, 0); exec "sh", "-c", "sleep 44.4 & sleep 44.5"' & orphan=$!
-sleep 0.5; ln -s "dev-a:999999:$(date +%s)" "$HV"/lock; printf '%s %s\n' "$orphan" "$(ps -o lstart= -p "$orphan" | tr -s ' ' | sed 's/^ //; s/ $//')" >"$HV"/lock.pgid
+sleep 0.5; ln -s "dev-a:999999:$(date +%s)" "$HV"/lock; printf '%s %s\n' "$orphan" "$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$orphan" | tr -s ' ' | sed 's/^ //; s/ $//')" >"$HV"/lock.pgid
 check "a dead owner's leftover run is ended before the lock is free" sh -c "'$squad' heavy tester T-807 -- true >/dev/null 2>&1 && ! pgrep -f 'sleep 44.[45]' >/dev/null"
 wait "$orphan" 2>/dev/null || true
 
@@ -1069,7 +1072,7 @@ cp .team/team.conf "$tmp/old42"; o42=$("$squad" update-conf);
 check "042: update-conf writes plan optional into an existing team and says so" sh -c "grep -qx 'plan optional' .team/team.conf && printf '%s' \"\$1\" | grep -q 'plan optional'" _ "$o42"
 cp "$tmp/old42" .team/team.conf
 check "update-conf adds what an old team.conf lacks and says so" sh -c "'$squad' update-conf | grep -q 'line(s) added from preset .default.'"
-check "it adds the new settings" sh -c "for k in heavy_timeout heavy_timeout_dev sample_percent verify_hook consult stall_minutes observe_minutes escalate_model; do grep -qE \"^\$k \" .team/team.conf || exit 1; done"
+check "it adds the new settings" sh -c "for k in heavy_timeout heavy_timeout_dev sample_percent verify_hook consult stall_minutes observe_minutes lead_clear_tokens escalate_model; do grep -qE \"^\$k \" .team/team.conf || exit 1; done"
 check "it adds the GPT reviewer for the team's own devs, and the observer" sh -c "grep -qE '^seat rev-gpt codex reviewer dev-a,dev-b -m gpt-6.1-sol' .team/team.conf && grep -qE '^seat +observer +claude +observer' .team/team.conf"
 check "it keeps what was there" sh -c "grep -qx 'rounds 4' .team/team.conf && grep -qx 'setup npm ci' .team/team.conf && test \$(grep -c '^rounds' .team/team.conf) = 1"
 check "the updated file is valid" "$squad" status
@@ -1256,6 +1259,14 @@ agents_d='{"result":{"agents":[{"name":"dev-b","agent_status":"idle"},{"name":"l
 mkdir -p .team/observer/.idle && echo $(( $(date +%s) - 600 )) >.team/observer/.idle/dev-b
 MOCK_AGENTS="$agents_d" "$squad" watch --once >/dev/null; MOCK_AGENTS="$agents_d" "$squad" watch --once >/dev/null
 check "an idle dev with no task is told to the lead once" sh -c "test \$(grep -c 'agent prompt lead \[squad\] dev-b has had no task' '$MOCK_LOG') = 1 && grep -q ' dev-b - IDLE ' .team/events.log"
+reset_log; rm -f .team/observer/.idle/dev-b.told; cp .team/TASKS.md "$tmp/tasks.idle"
+printf '| T-001 | a | dev-b | merged | |\n' >.team/TASKS.md; : >.team/READY.md
+MOCK_AGENTS="$agents_d" "$squad" watch --once >/dev/null
+check "048: the work is done (READY.md, no open row): the lead is not told of an idle dev" sh -c "! grep -q 'has had no task' '$MOCK_LOG'"
+check "048: the idle time of a finished work does not count for the next one" test ! -e .team/observer/.idle/dev-b
+printf '| T-002 | b | - | todo | |\n' >>.team/TASKS.md; echo $(( $(date +%s) - 600 )) >.team/observer/.idle/dev-b; MOCK_AGENTS="$agents_d" "$squad" watch --once >/dev/null
+check "048: with an open row the lead is told" grep -q 'agent prompt lead \[squad\] dev-b has had no task' "$MOCK_LOG"
+rm -f .team/READY.md; cp "$tmp/tasks.idle" .team/TASKS.md
 
 # GPT review of 010
 cd "$tmp/proj4"; printf 'x\n' >.team/reports/T-860-contract.md; reset_log
@@ -1399,7 +1410,7 @@ off=$(printf q | MOCK_AGENTS='{"error":{"message":"offline"}}' "$squad" report -
 check "017: herdr's error answer does not stop the report; the seats show off" sh -c "printf '%s' \"\$1\" | grep -q EVENTS && printf '%s' \"\$1\" | grep -qE 'dev-a +dev +off'" _ "$off"
 mkdir -p "$tmp/fresh017" && cd "$tmp/fresh017" && git init -q && git commit -q --allow-empty -m init && "$squad" init >/dev/null 2>&1
 check "017: a new team without events.log shows the whole report" sh -c "printf q | '$squad' report --live 2>/dev/null | grep -q EVENTS"
-check "017: a new team does not show 'your feedback open: 0'" sh -c "! printf q | '$squad' report --live 2>/dev/null | grep -q 'feedback open: 0'"
+check "017: a new team does not show 'your feedback open: 0'" says_not 'feedback open: 0' sh -c "printf q | '$squad' report --live"
 cd "$tmp/proj4"
 tty_report() { if grep -q util-linux < <(script --version 2>/dev/null); then printf q | script -qec "$squad report --live" /dev/null; else printf q | script -q /dev/null "$squad" report --live; fi; }
 col=$(tty_report 2>/dev/null || true); plain=$(NO_COLOR=1 tty_report 2>/dev/null || true)
@@ -2574,6 +2585,7 @@ check "028: a task that was sent back and has no dispatch waits for the lead (th
 cp "$tmp/events.keep" .team/events.log; rm -rf .team/observer/.watchdog
 # a candidate with no receipt (its run wrote none): the tester still names the task, and the rebuild names no log
 cp .team/tasks/CANDIDATE-1.md .team/tasks/CANDIDATE-3.md; printf 'true\n' >.team/tasks/CANDIDATE-3.checks
+for k in 1 3; do evid "T-$k"; "$squad" "done" lead "T-$k" APPROVE >/dev/null 2>&1 || true; done   # both were merged above: a new approval
 "$squad" candidate CANDIDATE-3 T-1 T-3 >/dev/null 2>&1 || true
 printf 'RESULT: FAIL\n' >.team/reports/CANDIDATE-3-test.md
 check "028: FAIL --task works for a candidate that has no receipt" sh -c "MOCK_AGENTS='$ag28' '$squad' 'done' tester CANDIDATE-3 FAIL --task T-3 >/dev/null 2>&1 && grep -q ' tester CANDIDATE-3 CANDIDATE_FAIL task=T-3\$' .team/events.log"
@@ -3003,6 +3015,7 @@ e33 rev T-344 APPROVE report=T-344-review-2.md "head=$(git -C "$I33" rev-parse t
 e33 lead T-344 SENT_BACK from=CANDIDATE-8
 check "033: an APPROVE from before the newest send-back does not count" grep -q 'T-344 was sent back from CANDIDATE-8' <<<"$(c33 3 T-344 || true)"
 e33 lead T-344 MERGE abc
+evid T-344; "$squad" "done" lead T-344 APPROVE >/dev/null 2>&1 || true   # the merge ended the approval too
 check "033: a merge clears the send-back mark" c33 3 T-344
 e33 dev-a T-345 DISPATCH round=1; e33 dev-a T-345 BLOCKED report=T-345-dev.md
 check "033: a BLOCKED dev holds nothing" refuses grep -q 'is with' <<<"$(d33 dev-b T-345)"
@@ -4153,7 +4166,7 @@ sed '/^cmd=\${1:-help}/,$d' "$here/../bin/squad" >"$tmp/lib50"; sed 's/printf .%
 check "050b: an intent that another watch ended is not ended again" bash -c '. "$1"; find_repo; load_conf; ! transact intent_end "$2" dev-a T-5005 && [ "$(grep -c " T-5005 DISPATCH_FAILED" .team/events.log)" = 1 ]' _ "$tmp/lib50" "$id50"
 kill50 dev-a T-5010; e50 lead T-5010 WITHDRAWN; reset_log; sq50 watch --once >/dev/null 2>&1 || true
 check "050b: the intent of a killed dispatch ends with a withdrawal: the lead hears nothing of it" sh -c "! grep -q ' T-5010 DISPATCH_FAILED' .team/events.log && ! grep -q 'T-5010 to dev-a stopped' '$MOCK_LOG'"
-check "050b: squad state of a withdrawn task is as before too" sh -c "! '$squad' state T-5010 | grep -q '^gone'"
+check "050b: squad state of a withdrawn task is as before too" says_not $'\ngone' "$squad" state T-5010
 kill50 dev-a T-5012
 sq50 dispatch dev-a T-5012 >/dev/null 2>&1 || true
 check "050b: the intent of a dead process does not hold its own seat: the lead sends the task again before the watch looks" test "$(n50 'dev-a T-5012 DISPATCH round')" = 1

@@ -1,5 +1,5 @@
 # 015 · squad's future versions under the Functional Source License (FSL)
-Status: Approved (the owner, 17 Nov 2026; licensor name: val3ntin-ch)
+Status: Done — merged (PR 21, 17 Nov 2026). Approved (the owner, 17 Nov 2026; licensor name: val3ntin-ch)
 Size: S (≤ 2 h)
 
 ## Goal

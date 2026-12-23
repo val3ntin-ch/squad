@@ -1,5 +1,5 @@
 # 021 · The review and observer tabs show what each seat does now, in colour
-Status: Approved (the owner, 18 Nov 2026: "ok")
+Status: Approved, not built (the owner, 18 Nov 2026: "ok"). Only this text was merged (PR 24)
 Size: S (≤ 2 h)
 
 ## Goal
@@ -15,7 +15,7 @@ for how long, in the same colours as the sidebar and the report.
 - Out: the agents' own panes (squad does not draw inside them); new tabs; the HTML page.
 
 ## Done when
-- [ ] The owner sees a live preview of both tabs in hive and says it is clear (before any merge).
+- [ ] The owner sees a live preview of both tabs in the live team and says it is clear (before any merge).
 - [ ] The line uses the report's NOW format and colours; NO_COLOR gives plain text.
 - [ ] Smoke passes on `/bin/bash` 3.2 and in CI; shellcheck is clean.
 
@@ -26,7 +26,7 @@ for how long, in the same colours as the sidebar and the report.
 
 ## Tests
 - Smoke: `squad seats tester reviewer` prints those seats' lines and no other.
-- Preview in hive (read only) before the merge.
+- Preview in the live team (read only) before the merge.
 
 ## Assumptions & open questions
 - The pane height follows the number of seats in the tab, so every seat has its own line.

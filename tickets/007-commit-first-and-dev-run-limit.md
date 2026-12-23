@@ -1,5 +1,5 @@
 # 007 · Heavy runs on committed code, and a shorter limit for dev runs
-Status: Approved (the owner, 13 Nov 2026)
+Status: Done — merged (PR 10, 13 Nov 2026). Approved (the owner, 13 Nov 2026)
 Size: S
 
 ## Goal

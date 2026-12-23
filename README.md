@@ -2,7 +2,7 @@
 
 Give one strong agent a large task. It writes the spec, splits the work into small tasks, hands them to a team of developer agents, has every task tested and reviewed by another vendor's model, decides on every finding, and merges. An observer watches the team and writes down what goes wrong and what to change. You see the work once, at the end, when everything is green, and one report page shows every decision and why it was taken.
 
-squad runs inside [herdr](https://herdr.dev). It is one bash program (`squad metrics` also needs `python3`). It does not run agents itself: herdr hosts the real Claude Code and Codex sessions, and squad sets up the worktrees, panes, roles and rules that make them work as a team.
+squad runs inside [herdr](https://herdr.dev). It is one bash program (`squad metrics` also needs `python3`). A second program with the same commands, `squad-ts` (TypeScript), is built next to it and is not released yet: see "squad-ts". It does not run agents itself: herdr hosts the real Claude Code and Codex sessions, and squad sets up the worktrees, panes, roles and rules that make them work as a team.
 
 ```bash
 cd my-app
@@ -40,6 +40,14 @@ squad permissions             # once per machine: Claude usage status line, Code
 ```
 
 **Releases.** A team runs a release (a tag): the one that created it (`squad new`, `squad init`), or for a team from before releases the one that its first `squad up` ran (its pin). A merge to `main`, another team's upgrade and a new `install.sh` do not change a team that has its pin. `squad version` in the repository prints the release. `squad upgrade` there moves the team to the newest release, and `squad upgrade v<x.y.z>` to a named one, which is also the way back. It checks that the release can read the team's `team.conf`, writes the role files and the seats' instruction files again, logs `UPGRADE from=<a> to=<b>` when the release changes, and the running `squad watch` starts again on it. A Codex seat reads its new instructions after its next clear; a Claude seat has them after `squad down` and `squad up`. If squad ran from a checkout before the first `install.sh`: run `squad permissions` (and `squad ui-setup` if you use it), then `squad down` and `squad up`, because the seats and the Codex rules name the checkout's path until then. `install.sh --link` runs the checkout itself (for work on squad). A repository that moves to another path gets a new pin at its next `squad up`. How a release is made: [docs/RELEASE.md](docs/RELEASE.md).
+
+## squad-ts
+
+`squad-ts` is squad written again in TypeScript with Effect (`ts/`, ticket 048), with the same commands. It is not released: every command is built and compared with bash's, and the trial of a whole team with real agents (048f) is open. Use it only on a throwaway team.
+
+- **Install:** `install.sh --link` in a checkout, with Node 24 or newer and npm, then `squad-ts permissions` once per machine (the Codex rules name the program's path, so `squad permissions` does not cover it). After a pull, run `install.sh --link` again: `squad-ts` runs what was built last. It also points `~/.local/bin/squad` at this checkout, so the `squad` command changes for every team on this machine. It builds `ts/dist/squad-ts.mjs` and writes `~/.local/bin/squad-ts`. Without Node 24 only bash's `squad` is installed. An install of a release removes `squad-ts`.
+- **One team, one program.** A team that `squad-ts new`, `init` or `up` makes has the mark `.team/.runtime`. `squad` refuses to change such a team, and `squad-ts` refuses to change a team of `squad`; `state`, `status` and `doctor` read both.
+- **Build and test:** `cd ts && npm ci --ignore-scripts && npm run verify`.
 
 ## Make it your default
 
@@ -101,14 +109,14 @@ seat <name> <agent> <role> <reviews> [agent arguments...]
 ```
 
 ```
-seat lead      claude  lead      -                  --model claude-opus-5-6
-seat dev-a     claude  dev       -                  --model claude-opus-5-6 --effort medium
-seat dev-b     claude  dev       -                  --model claude-opus-5-6 --effort medium
-seat dev-c     claude  dev       -                  --model claude-opus-5-6 --effort medium
-seat tester    claude  tester    -                  --model claude-sonnet-5-5 --effort low
+seat lead      claude  lead      -                  --model claude-opus-5-6 --strict-mcp-config --tools Bash,Read,Edit,Write,WebSearch,WebFetch
+seat dev-a     claude  dev       -                  --model claude-opus-5-6 --effort medium --strict-mcp-config --tools Bash,Read,Edit,Write,WebFetch
+seat dev-b     claude  dev       -                  --model claude-opus-5-6 --effort medium --strict-mcp-config --tools Bash,Read,Edit,Write,WebFetch
+seat dev-c     claude  dev       -                  --model claude-opus-5-6 --effort medium --strict-mcp-config --tools Bash,Read,Edit,Write,WebFetch
+seat tester    claude  tester    -                  --model claude-sonnet-5-5 --effort low --strict-mcp-config --tools Bash,Read,Edit,Write,WebFetch
 seat rev-gpt   codex   reviewer  dev-a,dev-b,dev-c  -m gpt-6.1-sol -c model_reasoning_effort=medium -a never
-seat observer  claude  observer  -                  --model claude-sonnet-5-5 --effort low --permission-mode dontAsk
-seat planner   claude  planner   -                  --model claude-opus-5-6
+seat observer  claude  observer  -                  --model claude-sonnet-5-5 --effort low --strict-mcp-config --tools Bash,Read,Edit,Write --permission-mode dontAsk
+seat planner   claude  planner   -                  --model claude-opus-5-6 --strict-mcp-config --tools Bash,Read,Edit,Write,WebSearch,WebFetch
 seat plan-gpt  codex   critic    -                  -m gpt-6.1-sol -c model_reasoning_effort=high -a never
 
 base team/integration
@@ -121,12 +129,14 @@ heavy_timeout_dev 10
 sample_percent 10
 stall_minutes 15
 observe_minutes 20
+lead_clear_tokens 200000
 verify_hook off
 plan required
 setup pnpm install --frozen-lockfile
 ```
 
 - **arguments** after the fourth column go to the agent's own CLI unchanged. That is how you choose the model and the effort.
+- **The tools of a Claude seat**: every step of a seat reads its whole conversation again, tool descriptions included. The shipped teams give each seat the tools of its role (`--tools Bash,Read,Edit,Write`, with the web tools for the seats that look things up) and no MCP server (`--strict-mcp-config`). On the trial team (two small tasks, one run each; the dev and the tester without `WebFetch`, which adds 0.4k per call) a dev's context per call went from 88k to 27k tokens, a tester's from 82k to 25k and the lead's from 127k to 56k: 59 % fewer tokens in all, and every check still passed. Nearly all of the lead's part comes from its tools: its clear (below) ran once, at a limit of 50000. Add a tool to a seat's list when its work needs one: `Skill` for your installed skills (about 12k tokens per call with many skills), `Agent` for subagents (5k); take `--strict-mcp-config` out for a seat that needs an MCP server, for example a browser. A team that exists keeps its seat lines.
 - **role** is `lead`, `dev`, `tester`, `reviewer`, `observer`, `planner` or `critic`. There is exactly one lead. Without a `reviewer` seat the lead reviews; without an `observer` nobody watches.
 - **base** is the branch finished tasks are merged into.
 - **rounds** (or **round_limit**, the same number; 5) is how many review rounds a task may take before the lead brings it to you. `squad dispatch` refuses the next round, logs `ROUND_LIMIT` and sends you one notification that names the task and its review files.
@@ -141,14 +151,16 @@ setup pnpm install --frozen-lockfile
 - **owner visual** (in the shipped presets, and added to older teams by `update-conf`): you test what can be seen and give feedback; the lead decides everything else from sources and marks only a visible difference `to test by the owner`, with a `See:` line (where to look). **owner all**: every provisional decision waits for you. Your name in squad's messages and the agents' role files is "the owner"; set `owner_name <name>` in `.team/team.conf` (for example `owner_name Alice`) to have them use your name.
 - **upgrade off** keeps squad from adding new settings and seats to this file. Without it, `squad up` and `squad init` run `squad update-conf`: whatever the team's preset has and team.conf lacks is added at the end, with a note; nothing that is there is changed.
 - **stall_minutes**: a seat with an open task that has not worked for this long is stalled.
-- **observe_minutes** is the longest gap between two observer passes; a timed pass comes only when a work event (not an observer, idle or stall line) was logged since the last pass. The observer gets no pass while no task is open (every dispatched task is merged or withdrawn, and no candidate run is in progress); the first event that opens work starts the timer again.
+- **observe_minutes** is the longest gap between two observer passes; a timed pass comes only when a work event (not an observer, idle or stall line) was logged since the last pass. The observer gets no pass while no task is open (every dispatched task is merged or withdrawn, and no candidate run is in progress); the first event that opens work starts the timer again. Each pass starts with an empty conversation (`/clear`): what the observer knows is in its files.
+- **lead_clear_tokens** (200000; 0: off): after a merge, a lead whose conversation holds more tokens than this is started again from the files, because every step reads the whole conversation again. While the lead is free and no report waits for it, squad asks it to write `.team/HANDOFF.md` (what no file says yet), then types `/clear` and one line that names the files to read (`SEAT_CLEARED` in `events.log`). Not while `READY.md` exists and no task is open: you may be talking to the lead. Only for a lead on Claude Code. A long run near 200000 is not measured yet. A team.conf without this line keeps it off; the presets have it, and `squad up` adds it to an older team (not with `upgrade off`).
 - **notice_redeliver_minutes** (15): a `DONE`, a verdict or a `BLOCKED` that the lead has not acted on is sent to the lead again this often. **notice_owner_minutes** (30): after this long without an action of the lead, you get one notification.
 - **owner_reminder_hours** (4): how often `squad wait-owner` reminds you while the team waits for you.
 - **notify_os** (on): a notification to you is also an operating-system notification (macOS, through `osascript`). **notify_os off** keeps herdr's notification only.
 - **seat_restart** (off): `squad watch` ends and starts no seat. For a seat that is gone with a task open, or that runs without its squad options, it writes the event and tells you to run `squad up`. **seat_restart on**: the watch starts such a seat again by itself, with the guards in "The watch" below.
-- **flake_rerun** (1): a step of a `squad heavy --batch` run that fails is run once more alone. When it passes then, the batch goes on, and the flake is on record: a `FLAKE` event, one line in `.team/flakes.log`, and `flakes=<step>` in the candidate's receipt. `flake_rerun 0`: any failure fails the batch.
+- **flake_rerun** (1): a step of a `squad heavy --batch` run that fails is run once more alone. When it passes then, the batch goes on, and the flake is on record: a `FLAKE` event, one line in `.team/flakes.log`, and `flakes=<step>` in the candidate's receipt. `flake_rerun 0`: any failure fails the batch. Each step runs with bash's `pipefail`: in `yarn test | tee log` a failed `yarn test` fails the step. A command whose reader stops early (`… | head -1`, `… | grep -q x`) can end with 141 and fail the step too: let the reader take all of it (`… | grep x >/dev/null`).
 - **done_check** (none): each `done_check <command>` line names a cheap check that a dev runs before DONE, for example `done_check yarn knip`. `squad done <dev> <task> DONE` is refused unless, for each line, that dev has a `squad heavy <dev> <task> -- <command>` run of exactly that command, on the commit the dev's worktree is at, with exit 0. The text is the whole command: a run with one more argument (one test file) or a command that only contains the text does not count, and a `--sample` run does not count. A step of a `--batch` file that is exactly the command counts. The refusal lists each missing check as the command to run, and the commit. The command has no quote, `&&`, `;` or `|` (`team.conf` refuses it: a run is logged without its quotes and could never match): put such a command in a script or a package script and name that. Runs of spaces count as one. A `#` ends the line, as in every `team.conf` line. Only a dev's DONE is checked (not BLOCKED, not the tester's PASS). No `done_check` line: nothing changes.
-- **seat_mcp** (inherit): `seat_mcp none` starts every Claude seat with no MCP server (`claude --strict-mcp-config --mcp-config .team/seats/no-mcp.json`, a file with an empty server list: fewer processes on the machine, and no MCP tools in the seat); `seat_mcp none tester observer` does that only for the seats it names; `seat_mcp inherit` starts each seat with the MCP servers of your Claude Code configuration, as before. It takes effect when a seat starts (`squad up`). Codex seats are not affected: they keep the MCP servers of your Codex configuration.
+- **seat_mcp** (inherit): `seat_mcp none` starts every Claude seat with no MCP server (`claude --strict-mcp-config --mcp-config .team/seats/no-mcp.json`, a file with an empty server list: fewer processes on the machine, and no MCP tools in the seat); `seat_mcp none tester observer` does that only for the seats it names; `seat_mcp inherit` starts each seat with the MCP servers of your Claude Code configuration, unless the seat's own line has `--strict-mcp-config`, as in the shipped presets (take it out there to get your servers back). It takes effect when a seat starts (`squad up`). Codex seats are not affected: they keep the MCP servers of your Codex configuration.
+- **seat_skill** (none): `seat_skill <role> <case> /<skill>` types a skill before the task line of a dispatch. Cases: `dev task` (a hand-out before any verdict on the task), `dev fix` (after a tester's `FAIL`, or sent back from a candidate, until the dev's next `DONE` or a `PASS`; a task that a failed candidate names is sent back when you build the candidate without it) and `reviewer task`. For example `seat_skill dev fix /diagnosing-bugs`. A typed skill needs no `Skill` tool, so it adds only its own text. squad looks for it in the seat's worktree and in your home folder (`.claude/skills` for Claude Code, `.agents/skills` for Codex); a seat that has no such skill gets the plain line, and `squad dispatch` says so. One skill for each case: a second line for the same role and case is refused. Choose skills that ask no question: nobody answers in a seat (antislop asks for its mode on first use; a seat that keeps all tools can stop there, so set the mode first).
 - **nightly_workflow** (empty: off): the file name of the GitHub Actions workflow that runs the full suite once a night on the integration branch, for example `nightly_workflow nightly.yml`. With it, `squad nightly` reads the newest scheduled run through `gh`, and `squad watch` asks GitHub every 10 minutes: each new run is one `NIGHTLY PASS` or `NIGHTLY FAIL` event; a failed run is one line to the lead and one notification to you, with the number of failed jobs and the first 5 (name and URL); for more, the line gives the run's URL.
 - **plan required** refuses a task's first dispatch until you approved a plan (`squad plan "<goal>"`, then `squad plan --approve`), also when there is no `PLAN.md`. New teams have it. `plan optional`: a team with no `PLAN.md` works without one; `squad update-conf` writes it into an existing team, so nothing stops there.
 - **verify_hook off** writes `.agents-verify-off` into every team worktree, so a global Stop hook that runs the whole repository's verify at every turn end skips them. The tester's runs are the gate.
@@ -349,6 +361,7 @@ Then `nightly_workflow nightly.yml` in `.team/team.conf`. `squad nightly` prints
 | `flakes.log` | One line per batch step that failed once and passed when run again alone. |
 | `observer/NOW.md`, `observer/SUGGESTIONS.md` | What is wrong now and what it costs; ranked changes with their evidence and status. |
 | `LESSONS.md` | At the end: each finding that came back, and the cheapest change that stops it next time. |
+| `HANDOFF.md` | What the lead writes before squad clears its conversation: what no other file says, what it waits for, its next step. |
 | `READY.md` | The lead's final summary: what to look at, rows not verified, decisions open for you. |
 | `report.html` | All of the above on one page (`squad report`). |
 
@@ -433,7 +446,7 @@ Known limits:
 
 ## Contributing
 
-Change the program in `src/`, run `./build.sh`, and commit both: `bin/squad` is the joined file. Run `bash test/smoke.sh` and `shellcheck -S warning bin/squad build.sh install.sh test/smoke.sh` before sending a change (CI runs both, also under bash 3.2). The role prompts in `templates/roles/` matter as much as the script.
+Change the program in `src/`, run `./build.sh`, and commit both: `bin/squad` is the joined file. Run `bash test/smoke.sh` and `shellcheck -S warning bin/squad build.sh install.sh test/smoke.sh` before sending a change (CI runs both, also under bash 3.2). A change in `ts/`: `cd ts && npm ci --ignore-scripts && npm run verify`. The role prompts in `templates/roles/` matter as much as the script.
 
 ## License
 

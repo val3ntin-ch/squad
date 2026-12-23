@@ -1,5 +1,5 @@
 # 001 · Machine rules in the script: lock, dispatch, ledger, Stop hook switch
-Status: Done — awaiting the owner's review (approved 13 Nov 2026)
+Status: Done — merged (PR 10, 13 Nov 2026) (approved 13 Nov 2026)
 Size: M
 
 ## Goal
