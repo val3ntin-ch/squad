@@ -85,7 +85,7 @@ lead_restart() { # in lead_clear_tick_1, with its variables: the first line of t
     wait_started "$LEAD" "$line" "${SQUAD_CLEAR_WAIT:-30}" || return 0
   fi
   put "$TEAM_DIR/observer/.lead-cleared" "$(lead_merges)"; rm -f "$f"
-  log_event "$LEAD" - SEAT_CLEARED "tokens=$tokens" || true
+  seat_log_event "$LEAD" - SEAT_CLEARED "tokens=$tokens" || true
 }
 
 intents_tick() { # a dispatch whose process died between its intent and its send: the intent ends and the lead is told; squad sends nothing again
@@ -767,7 +767,7 @@ observe_tick() {
   elif [ $((now - last)) -ge $((OBSERVE_MINUTES * 60)) ] && [ "$work" != "$(cat "$dir/.last-work" 2>/dev/null || echo -)" ]; then due="$OBSERVE_MINUTES min"; fi
   [ -n "$due" ] || return 0
   pass=$(( $(cat "$dir/.pass" 2>/dev/null || echo 0) + 1 ))
-  local lines; lines=$(awk 'END { print NR }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)   # before the pass: a line written meanwhile is new for the next one
+  local lines; lines=$(grep -c '' "$TEAM_DIR/events.log" 2>/dev/null || true); lines=${lines:-0}   # before the pass: a line written meanwhile is new for the next one
   # ticket 041: each pass starts with an empty conversation (what the observer knows is in its files); before a change of
   # model, which reads the whole conversation again
   local clear from; clear=$(clear_cmd "${S_KIND[$i]}")

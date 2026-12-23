@@ -28,7 +28,7 @@ const FACTS = [
 ] as const;
 const SEAT_FACTS = [
   'ROUND_LIMIT', 'SEEN', 'STALLED', 'HUNG', 'FLAKE', 'SEAT_STALLED', 'SEAT_BLOCKED', 'SEAT_DEAD', 'SEAT_LOGIN',
-  'SEAT_GONE', 'SEAT_STOPPED', 'SEAT_NO_OPTIONS', 'SEAT_RESTART', 'SEAT_RESTART_FAILED', 'SEAT_RESTART_STOPPED',
+  'SEAT_GONE', 'SEAT_STOPPED', 'SEAT_NO_OPTIONS', 'SEAT_RESTART', 'SEAT_RESTART_FAILED', 'SEAT_RESTART_STOPPED', 'SEAT_CLEARED',
   'HEAVY_START', 'HEAVY_END', 'HEAVY_WAIT', 'HEAVY_STALE', 'DECISION', 'DEFECT', 'ILLEGAL_TRANSITION',
 ] as const;
 
@@ -120,6 +120,7 @@ export type Move =
   | '*:SEAT_RESTART'
   | '*:SEAT_RESTART_FAILED'
   | '*:SEAT_RESTART_STOPPED'
+  | '*:SEAT_CLEARED'
   | '*:HEAVY_START'
   | '*:HEAVY_END'
   | '*:HEAVY_WAIT'
@@ -178,6 +179,7 @@ export const MOVES: { readonly [M in Move]: Cells } = {
   '*:SEAT_RESTART':              ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
   '*:SEAT_RESTART_FAILED':       ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
   '*:SEAT_RESTART_STOPPED':      ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
+  '*:SEAT_CLEARED':              ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
   '*:HEAVY_START':               ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
   '*:HEAVY_END':                 ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],
   '*:HEAVY_WAIT':                ['=',         '=',         '=',         '=',         '=',         '=',         '=',         '='],

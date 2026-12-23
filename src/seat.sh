@@ -238,6 +238,7 @@ SEAT_NO_OPTIONS       -
 SEAT_RESTART          starting
 SEAT_RESTART_FAILED   -
 SEAT_RESTART_STOPPED  -
+SEAT_CLEARED          -
 '
 seat_log_event() { # <seat> <task> <SEAT_EVENT> [detail...]: the only writer of a SEAT_ event; the state it says is kept too
   local ev st

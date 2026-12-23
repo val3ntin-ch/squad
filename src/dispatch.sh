@@ -45,18 +45,17 @@ default_task_line() { # <role> <task> <round> [<seat>]
   esac
 }
 
-skill_line() { # <seat index> <task> <text> -> the text, after team.conf's seat_skill for this role and case. A skill that is typed needs no Skill tool.
+skill_line() { # <seat index> <task> <text> -> what to type before it: team.conf's seat_skill for this role and case, or nothing. A skill that is typed needs no Skill tool.
   local role=${S_ROLE[$1]} kind=${S_KIND[$1]} when=task name mark home d
-  case "$SEAT_SKILLS|$3" in "|"*|*"|/"*|*'|$'*) printf '%s\n' "$3"; return 0 ;; esac
+  if [ -z "$SEAT_SKILLS" ] || [[ "$3" == [/$]* ]]; then return 0; fi
   [ "$role" != dev ] || when=$(awk -v t="$2" "$LEDGER_AWK"'D ~ / / && K == t && E ~ /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/ { e = E } END { print (e == "" ? "task" : e ~ /^(SENT_BACK|FAIL)$/ ? "fix" : "-") }' "$TEAM_DIR/events.log" 2>/dev/null || echo task)
   name=$(awk -v r="$role" -v w="$when" '$1 == r && $2 == w { n = $3 } END { print n }' <<<"$SEAT_SKILLS")
   case "$kind" in claude) mark=/ home=.claude ;; codex) mark='$' home=.agents ;; *) name="" ;; esac
-  [ -n "$name" ] || { printf '%s\n' "$3"; return 0; }
+  [ -n "$name" ] || return 0
   for d in "$(seat_cwd "$1")/$home" "$([ "$kind" = claude ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ] && echo "$CLAUDE_CONFIG_DIR" || echo "$HOME/$home")"; do
-    [ ! -f "$d/skills/$name/SKILL.md" ] || { printf '%s\n' "$mark$name $3"; return 0; }
+    [ ! -f "$d/skills/$name/SKILL.md" ] || { printf '%s' "$mark$name "; return 0; }
   done
   echo "squad dispatch: ${S_NAME[$1]} has no skill '$name' (seat_skill in team.conf): it gets the plain task line." >&2
-  printf '%s\n' "$3"
 }
 
 REASSIGN_FROM=""
@@ -114,7 +113,7 @@ cmd_dispatch() {
     text=${*:-$(default_task_line "$role" "$task" "$round" "$seat")}
     [ "$role" != reviewer ] || rfile=$(review_file "$task" "$round" "$seat")
     [ $# = 0 ] || [ "$role" != reviewer ] || text="$text (Follow your role file, and write your review to $rfile.)"
-    text=$(skill_line "$i" "$task" "$text")
+    text="$(skill_line "$i" "$task" "$text")$text"
   fi
   [ "$deferred" = 0 ] || text="$text The contract is not written yet: the tester is in a run. Start on the brief; the tester's contract notes come to you as a RULE line."
   # a direct dispatch holds the seat's delivery lock, as a waiter does, until the seat has started: two at once for one

@@ -25,7 +25,7 @@ const CLEARS = '[ "$3 $4" != "lead /clear" ] || echo sess-2 >"$SESSION"'; // as 
 // The first herdr call of a tick starts this in the background: it acts once the lead's mark is `going`
 const onceGoing = (act: string): string => `{ mkdir "$ROOT/hooked" && { n=0; until grep -q '^going' .team/observer/.lead-clear || [ $((n += 1)) -gt 100 ]; do sleep 0.05; done; ${act}; }; } >/dev/null 2>&1 &`;
 
-// codex: the text of the lead's Codex session. hook: runs at each herdr call. files: under .team; age: seconds before now (default: 2 days); tick: bash's function and squad-ts's word for it
+// codex: the text of the lead's Codex session. hook: runs at each herdr call. files: under .team, @60 in a text is the time 60 seconds before the run; age: seconds before now (default: 2 days); tick: bash's function and squad-ts's word for it
 interface Case { log: string; session?: string; files?: Record<string, string>; age?: Record<string, number>; conf?: string; env?: Record<string, string>; now?: string; tick?: readonly [string, string]; lock?: boolean; codex?: string; hook?: string }
 interface Out { code: number | null; herdr: string; sent: string; files: string[]; events: string[] }
 
@@ -44,7 +44,7 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
     writeFileSync(join(root, 'claude/projects/p/sess-1/subagents/a.jsonl'), call('sub', 900000)); // a subagent's context is not the lead's
     const now = Math.floor(Date.now() / 1000);
     for (const [n, text] of Object.entries(c.files ?? {})) {
-      const f = join(repo, '.team', n); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text);
+      const f = join(repo, '.team', n); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text.replace(/@(\d+)/, (_, ago) => String(now - Number(ago))));
       const at = now - (c.age?.[n] ?? 2 * DAY); utimesSync(f, at, at);
     }
     if (c.lock) { mkdirSync(join(repo, '.team/observer'), { recursive: true }); symlinkSync(String(process.pid), join(repo, '.team/observer/.lead-clear.tick')); }
@@ -60,20 +60,19 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
     const sent = herdr.split('\n').filter((l) => l.includes('agent prompt lead')).join('\n');
     const obs = join(repo, '.team/observer');
     const files = existsSync(obs) ? readdirSync(obs).sort().filter((n) => n.startsWith('.lead') && lstatSync(join(obs, n)).isFile())
-      .map((n) => `${n}: ${readFileSync(join(obs, n), 'latin1').replace(/\b[0-9]{10}\b/, (x) => (Number(x) >= now ? 'NOW' : x)).trimEnd()}`) : [];
+      .map((n) => `${n}: ${readFileSync(join(obs, n), 'latin1').replace(/\b[0-9]{10}\b/, (x) => (Number(x) >= now ? 'NOW' : `@${now - Number(x)}`)).trimEnd()}`) : [];
     const all = readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '');
     const events = all.slice(c.log.split('\n').filter((l) => l !== '').length).map((l) => l.slice(20));
     return { code: r.status, herdr, sent, files, events };
   } finally { rmSync(repo, { recursive: true, force: true }); rmSync(root, { recursive: true, force: true }); }
 }
 
-const start = Math.floor(Date.now() / 1000);
 const merged = `${D} dev-a T-1 DISPATCH round=1\n${D} lead T-1 MERGE sha=abc\n`;
 const big = call('a', 100) + call('b', 250000), small = call('a', 250000) + call('b', 90000);
 // 250000 in, 600 out: as many as big
 const tokenCount = (n: number): string => `${JSON.stringify({ timestamp: '2026-12-01T10:00:00.000Z', type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: n, cached_input_tokens: n - 100, output_tokens: 600, total_tokens: n + 600 }, last_token_usage: { input_tokens: n, cached_input_tokens: n - 100, output_tokens: 600, total_tokens: n + 600 } } } })}\n`;
 const M = 'observer/.lead-clear';
-const mark = (phase: string, ago = 120, key = 'b'): Record<string, string> => ({ [M]: `${phase} 250600 ${start - ago} sess-1 ${key}\n` });
+const mark = (phase: string, ago = 120, key = 'b'): Record<string, string> => ({ [M]: `${phase} 250600 @${ago} sess-1 ${key}\n` });
 const wrote = { ...mark('asked'), 'HANDOFF.md': 'next: T-2\n' }, later = { [M]: 120, 'HANDOFF.md': 60 };
 const notice = { 'observer/.notices/dev-a-T-2': '1 1 dev-a DONE T-2\nx\n' };
 
@@ -94,7 +93,7 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'the setting is higher': { want: 'nothing', log: merged, session: big, conf: `${BASE}lead_clear_tokens 300000\n` },
     'the setting is lower': { want: 'ask', log: merged, session: small, conf: `${BASE}lead_clear_tokens 80000\n` },
     'the lead works': { want: 'nothing', log: merged, session: big, env: { MOCK_AGENTS: agents('working') } },
-    'the lead runs a heavy check': { want: 'nothing', log: merged, session: big, files: { 'seats/lead.heartbeat': `${start}\n` } },
+    'the lead runs a heavy check': { want: 'nothing', log: merged, session: big, files: { 'seats/lead.heartbeat': '@0\n' } },
     'an agent with no clear command': { want: 'nothing', left: 'asked', log: merged, session: big, files: wrote, age: later, conf: CONF.replace('lead claude', 'lead gemini') },
     'a merge line with no date': { want: 'nothing', log: '10:00:00 lead T-1 MERGE sha=abc\n', session: big },
     'exactly the limit': { want: 'nothing', log: merged, session: big, conf: `${BASE}lead_clear_tokens 250600\n` },
