@@ -187,6 +187,7 @@ check "squad herdr uses the team's socket, not the caller's" sh -c "HERDR_SOCKET
 check "squad herdr works from a team worktree" sh -c "cd '$tmp/proj-team/dev-a' && '$squad' herdr agent list >/dev/null"
 check "role files send git writes through squad git" grep -qF "$squad_abs git switch -c task/" .team/roles/dev.md
 check "the lead merges through squad merge" grep -qF "$squad_abs merge CANDIDATE-<n>" .team/roles/lead.md
+check "056: the lead makes one task of parts that one dev builds in order" sh -c "grep -q 'one dev would build one after the other into one task' .team/roles/lead.md && ! grep -q 'split it;' .team/roles/lead.md"
 check "squad git runs an allowed write" sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git switch -c t-probe >/dev/null 2>&1 && git branch --show-current | grep -qx t-probe"
 # 022: the integration branch, and only it, is pushed to origin, with no arguments
 git init -q --bare "$tmp/origin.git"; git remote add origin "$tmp/origin.git"
