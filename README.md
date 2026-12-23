@@ -109,14 +109,14 @@ seat <name> <agent> <role> <reviews> [agent arguments...]
 ```
 
 ```
-seat lead      claude  lead      -                  --model claude-opus-5-6
-seat dev-a     claude  dev       -                  --model claude-opus-5-6 --effort medium
-seat dev-b     claude  dev       -                  --model claude-opus-5-6 --effort medium
-seat dev-c     claude  dev       -                  --model claude-opus-5-6 --effort medium
-seat tester    claude  tester    -                  --model claude-sonnet-5-5 --effort low
+seat lead      claude  lead      -                  --model claude-opus-5-6 --strict-mcp-config --tools Bash,Read,Edit,Write,WebSearch,WebFetch
+seat dev-a     claude  dev       -                  --model claude-opus-5-6 --effort medium --strict-mcp-config --tools Bash,Read,Edit,Write,WebFetch
+seat dev-b     claude  dev       -                  --model claude-opus-5-6 --effort medium --strict-mcp-config --tools Bash,Read,Edit,Write,WebFetch
+seat dev-c     claude  dev       -                  --model claude-opus-5-6 --effort medium --strict-mcp-config --tools Bash,Read,Edit,Write,WebFetch
+seat tester    claude  tester    -                  --model claude-sonnet-5-5 --effort low --strict-mcp-config --tools Bash,Read,Edit,Write
 seat rev-gpt   codex   reviewer  dev-a,dev-b,dev-c  -m gpt-6.1-sol -c model_reasoning_effort=medium -a never
-seat observer  claude  observer  -                  --model claude-sonnet-5-5 --effort low --permission-mode dontAsk
-seat planner   claude  planner   -                  --model claude-opus-5-6
+seat observer  claude  observer  -                  --model claude-sonnet-5-5 --effort low --strict-mcp-config --tools Bash,Read,Edit,Write --permission-mode dontAsk
+seat planner   claude  planner   -                  --model claude-opus-5-6 --strict-mcp-config --tools Bash,Read,Edit,Write,WebSearch,WebFetch
 seat plan-gpt  codex   critic    -                  -m gpt-6.1-sol -c model_reasoning_effort=high -a never
 
 base team/integration
@@ -136,6 +136,7 @@ setup pnpm install --frozen-lockfile
 ```
 
 - **arguments** after the fourth column go to the agent's own CLI unchanged. That is how you choose the model and the effort.
+- **The tools of a Claude seat**: every step of a seat reads its whole conversation again, tool descriptions included. The shipped teams give each seat the tools of its role (`--tools Bash,Read,Edit,Write`, with the web tools for the seats that look things up) and no MCP server (`--strict-mcp-config`). On the trial team this took a dev's context per call from 88k to 28k tokens and a tester's from 82k to 24k, with the same results. Add a tool to a seat's list when its work needs one: `Skill` for your installed skills (about 12k tokens per call with many skills), `Agent` for subagents (5k); take `--strict-mcp-config` out for a seat that needs an MCP server, for example a browser. A team that exists keeps its seat lines.
 - **role** is `lead`, `dev`, `tester`, `reviewer`, `observer`, `planner` or `critic`. There is exactly one lead. Without a `reviewer` seat the lead reviews; without an `observer` nobody watches.
 - **base** is the branch finished tasks are merged into.
 - **rounds** (or **round_limit**, the same number; 5) is how many review rounds a task may take before the lead brings it to you. `squad dispatch` refuses the next round, logs `ROUND_LIMIT` and sends you one notification that names the task and its review files.

@@ -333,6 +333,7 @@ shipped="$here/../presets"
 check "the shipped default has a GPT Sol reviewer at medium effort" grep -qE '^seat +rev-gpt +codex +reviewer +dev-a,dev-b,dev-c +-m gpt-6.1-sol -c model_reasoning_effort=medium -a never$' "$shipped/default.conf"
 check "the shipped default has an observer on Sonnet" grep -qE '^seat +observer +claude +observer +- +--model claude-sonnet-5-5' "$shipped/default.conf"
 check "every shipped preset has one lead and a tester" sh -c "for f in '$shipped'/*.conf; do test \"\$(grep -cE '^seat .* lead ' \$f)\" = 1 && grep -qE '^seat .* tester ' \$f || exit 1; done"
+check "041: every Claude seat of a shipped preset has only the tools of its role, and no MCP server" sh -c "for f in '$shipped'/*.conf; do ! grep -E '^seat +[^ ]+ +claude ' \$f | grep -vE -- ' --strict-mcp-config --tools Bash,Read,Edit,Write(,WebSearch)?(,WebFetch)?( |\$)' || exit 1; done"
 check "every shipped preset turns the verify hook off and consults GPT Sol" sh -c "for f in '$shipped'/*.conf; do grep -qx 'verify_hook off' \$f && grep -q '^consult codex --search exec -m gpt-6.1-sol' \$f || exit 1; done"
 cd "$tmp"
 check "new creates a project with the shipped default team" "$squad" new proj4
