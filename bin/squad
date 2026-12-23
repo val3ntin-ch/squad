@@ -4173,6 +4173,7 @@ alert_trouble() { # <index> <trouble> <task>: once per seat and kind
 # ticket 035: a row is open unless its status says merged, done, closed or not needed (a live team writes "**merged** 21 Nov …");
 # the open rows that wait for the owner are named, so the owner sees what unblocks the team
 open_rows() { # -> "<n> <id>...": the open rows of TASKS.md, and those that wait for the owner
+  [ -f "$TEAM_DIR/TASKS.md" ] || { echo 0; return 0; }   # gawk prints its END for a missing file, then fails
   awk -F'|' -v o="$(printf '%s' "$OWNER_NAME" | tr '[:upper:]' '[:lower:]')" '/^\| *T-[0-9]/ { st = tolower($5); h = st; gsub(/[*_`]/, "", h); sub(/^ +/, "", h)
       if (h ~ /^(merged|done|closed|not needed)([^a-z]|$)/) next   # only the first word of the status: unmerged or reopened rows stay open
       n++; if (h ~ /^stopped([^a-z]|$)/ || st ~ /open decision|decision for|waits for d-[0-9]/ || index(st, "waits for " o)) { id = $2; gsub(/ /, "", id); w = w " " id } }
@@ -4184,11 +4185,11 @@ idle_dev_check() { # <index> <state> <open task> <its state (seat_now)>: a dev w
   f="$TEAM_DIR/observer/.idle/$name"; a="$TEAM_DIR/observer/.idle/$name.told"
   [ "$IDLE_MINUTES" -gt 0 ] || return 0
   if [ -n "$3" ] || [ "$2" = working ] || [ "$2" = off ] || seat_busy "$name" || [ "$4" = dialog ]; then rm -f "$f" "$a" "$a.owner"; return 0; fi
+  # the work is done: the reminder would only cost the lead a turn; the idle time counts from the next open row
+  if [ -f "$TEAM_DIR/READY.md" ] && [ "$(open_rows | cut -d' ' -f1)" = 0 ]; then rm -f "$f" "$a" "$a.owner"; return 0; fi
   mkdir -p "$(dirname "$f")"; now=$(date +%s)
   [ -f "$f" ] || echo "$now" >"$f"
   since=$(cat "$f")
-  # the work is done: the reminder would only cost the lead a turn
-  [ ! -f "$TEAM_DIR/READY.md" ] || [ "$(open_rows | cut -d' ' -f1)" != 0 ] || return 0
   if [ $((now - since)) -ge $((IDLE_MINUTES * 60)) ] && [ ! -f "$a" ] \
      && tell_lead "[squad] $name has had no task for $(( (now - since) / 60 )) min: write its next brief and dispatch it (squad dispatch $name <ID>). (Notification: first finish what you were doing.)"; then
     : >"$a"   # told; a lead that shows a dialog is told at a later tick

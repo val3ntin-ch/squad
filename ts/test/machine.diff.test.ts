@@ -31,7 +31,7 @@ function walk(root: string, d = ''): string[] {
 
 function run(cmd: 'bash' | 'ts', c: Case): Out {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'sqts-mach-')));
-  const norm = (s: string): string => s.replaceAll('run: squad-ts permissions', 'run: squad permissions').replaceAll(`"${process.execPath}", "${TS}"`, '"PROG"').replaceAll(`${process.execPath} ${TS}`, 'PROG').replaceAll(SQ, 'PROG').replaceAll(root, 'ROOT');
+  const norm = (s: string): string => s.replaceAll('run: squad permissions', cmd === 'ts' ? 'NOT squad-ts' : 'PERMISSIONS').replaceAll('run: squad-ts permissions', 'PERMISSIONS').replaceAll(`"${process.execPath}", "${TS}"`, '"PROG"').replaceAll(`${process.execPath} ${TS}`, 'PROG').replaceAll(SQ, 'PROG').replaceAll(root, 'ROOT');
   try {
     mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'home')); mkdirSync(join(root, 'work'));
     writeFileSync(join(root, 'bin/herdr'), `${HERDR}\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
