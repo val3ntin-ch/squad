@@ -2,7 +2,8 @@
 // HANDOFF.md and starts again from the files.
 // observer/.lead-clear: <phase> <tokens> <since> <session> <last call>
 //   asked: HANDOFF.md is asked for. written: it is there, and the lead did nothing after it. going: /clear is typed next,
-//   and squad's other messages to the lead wait (seatSend). line: the new conversation got its first line.
+//   and squad's other messages to the lead wait (seatSend). line: the new conversation got its first line;
+//   <last call> is then the call before that line, often none.
 import { Effect } from 'effect';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { clearCmd } from '../core/guards.ts';
@@ -77,10 +78,11 @@ function restart(t: Team, kind: string, m: Mark, id: string, now: number): void 
   if (id === m.was) { if (now - m.at >= 120) drop(f); return; } // the clear was not taken: from the start again
   if (!seatMayTypeIO(t, 'task', lead) && !(m.phase === 'line' && SEAT_NOW === 'busy')) return; // only at its empty prompt
   // going: the line was not sent, also when another message came first in the new conversation
-  if (m.phase === 'going' || (SEAT_NOW !== 'busy' && seatContext(kind, id) === undefined)) {
+  const call = seatContext(kind, id)?.call ?? '';
+  if (m.phase === 'going' || (SEAT_NOW !== 'busy' && call === m.key)) {
     const line = `[squad] Your conversation was cleared; the work goes on. Read ${td}/HANDOFF.md, ${td}/TASKS.md, "Decisions and constraints" in ${td}/SPEC.md (it wins over your role file) and the last 60 lines of ${td}/events.log, which is newer than HANDOFF.md where they differ. For a task that is not merged and that those lines do not name: grep ' <ID> ' ${td}/events.log | tail -5 (an APPROVE with no candidate after it goes into the next candidate). Open a brief or a report only when a step needs it. Then continue from the current state; when every task is merged, that is "Finishing". Never redo a merged task.`;
     if (!whileClearing(() => tellLead(t, line))) return;
-    put(d, '.lead-clear', text({ ...m, phase: 'line', at: now }));
+    put(d, '.lead-clear', text({ ...m, phase: 'line', at: now, key: call }));
     if (!waitStarted(t, lead, line, WAIT())) return;
   }
   put(d, '.lead-cleared', String(merges(t))); drop(f);

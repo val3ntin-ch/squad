@@ -2456,7 +2456,7 @@ cmd_up() {
         observer) seat_send message "$name" "$(restart_note) Write that as your next pass." && rm -f "$TEAM_DIR/seats/$name.resumed" || true ;;
         lead) case " ${STARTED[*]:-} " in
                 *" $name "*) rm -f "$TEAM_DIR/seats/$name.resumed" ;;
-                *) seat_send message "$name" "$(restart_note)" && rm -f "$TEAM_DIR/seats/$name.resumed" || true ;;
+                *) seat_send message "$name" "$(restart_note lead)" && rm -f "$TEAM_DIR/seats/$name.resumed" || true ;;
               esac ;;
         *) rm -f "$TEAM_DIR/seats/$name.resumed" ;;
       esac
@@ -4076,7 +4076,8 @@ lead_news() { local f; for f in "$TEAM_DIR"/observer/.notices/* "$TEAM_DIR"/obse
 # ticket 041: after a merge, a lead with a large conversation writes HANDOFF.md and starts again from the files.
 # observer/.lead-clear: <phase> <tokens> <since> <session> <last call>
 #   asked: HANDOFF.md is asked for. written: it is there, and the lead did nothing after it. going: /clear is typed next, and
-#   squad's other messages to the lead wait (lead_held). line: the new conversation got its first line.
+#   squad's other messages to the lead wait (lead_held). line: the new conversation got its
+#   first line; <last call> is then the call before that line, often none.
 lead_clear_tick() { mkdir -p "$TEAM_DIR/observer"; one_watch "$TEAM_DIR/observer/.lead-clear.tick" lead_clear_tick_1; }
 lead_clear_tick_1() {
   local f="$TEAM_DIR/observer/.lead-clear" i kind clear phase="" tokens=0 at=0 was="" key="" id now ctx call i2 rc
@@ -4119,10 +4120,11 @@ lead_restart() { # in lead_clear_tick_1, with its variables: the first line of t
   if [ "$id" = "$was" ]; then [ $((now - at)) -lt 120 ] || rm -f "$f"; return 0; fi   # the clear was not taken: from the start again
   seat_may_type task "$LEAD" || [ "$phase:$SEAT_NOW" = line:busy ] || return 0   # only at its empty prompt
   # going: the line was not sent, also when another message came first in the new conversation
-  if [ "$phase" = going ] || { [ "$SEAT_NOW" != busy ] && [ -z "$(lead_context "$kind" "$id")" ]; }; then
+  ctx=""; call=""; read -r ctx call <<<"$(lead_context "$kind" "$id")" || true
+  if [ "$phase" = going ] || { [ "$SEAT_NOW" != busy ] && [ "$call" = "$key" ]; }; then
     line="[squad] Your conversation was cleared; the work goes on. Read $TEAM_DIR/HANDOFF.md, $TEAM_DIR/TASKS.md, \"Decisions and constraints\" in $TEAM_DIR/SPEC.md (it wins over your role file) and the last 60 lines of $TEAM_DIR/events.log, which is newer than HANDOFF.md where they differ. For a task that is not merged and that those lines do not name: grep ' <ID> ' $TEAM_DIR/events.log | tail -5 (an APPROVE with no candidate after it goes into the next candidate). Open a brief or a report only when a step needs it. Then continue from the current state; when every task is merged, that is \"Finishing\". Never redo a merged task."
     tell_lead "$line" || return 0
-    put "$f" "line $tokens $now $was $key"
+    put "$f" "line $tokens $now $was $call"
     wait_started "$LEAD" "$line" "${SQUAD_CLEAR_WAIT:-30}" || return 0
   fi
   put "$TEAM_DIR/observer/.lead-cleared" "$(lead_merges)"; rm -f "$f"

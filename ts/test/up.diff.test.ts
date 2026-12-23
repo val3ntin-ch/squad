@@ -84,6 +84,8 @@ test("a team's life: squad-ts does what bash does", () => {
   };
   const cases: Record<string, Case> = {
     'up: seats resume their conversations (Claude, one after an empty one, one behind its floor, Codex)': { steps: [['up']], conf: SMALL, files: talks },
+    'up: the lead runs, but its restart note was not sent': { steps: [['up']], conf: SMALL, ...FULL, agents: Object.fromEntries(smallSeats.map((x) => [x, 'w1'])),
+      files: { ...Object.fromEntries(smallSeats.map((x) => [`proj/.team/.briefed/${x}`, ''])), 'proj/.team/seats/lead.resumed': '' }, env: { MOCK_PANE_TEXT: 'Claude Code\n❯ ' } },
     'up: the resume of one seat fails': { steps: [['up']], conf: SMALL, files: talks, env: { MOCK_FAIL_RESUME: 'dev-a' } },
     'up --fresh dev-a: only that seat starts a new conversation': { steps: [['up', '--fresh', 'dev-a']], conf: SMALL, files: talks },
     'up: an agent without a name in the pane of a seat, the key left out as herdr 0.9.5 does': { steps: [['up']], conf: SMALL, ...FULL, env: agents([{ agent: 'claude', pane_id: 'w1:p1' }, ...smallSeats.slice(1).map((name, i) => ({ name, pane_id: `w1:p${i + 2}` }))]) },
@@ -141,5 +143,5 @@ test("a team's life: squad-ts does what bash does", () => {
     started += (b.herdr.match(/agent start /g) ?? []).length;
   }
   if (!process.env.ONLY) assert.ok(started >= 10, `bash started ${started} agents`); // the test is not empty
-  if (!process.env.ONLY) assert.ok(notes >= 1, 'no resumed lead got its note');
+  if (!process.env.ONLY) assert.ok(notes >= 2, `${notes} resumed leads got their note`);
 });

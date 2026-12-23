@@ -826,7 +826,7 @@ cmd_up() {
         observer) seat_send message "$name" "$(restart_note) Write that as your next pass." && rm -f "$TEAM_DIR/seats/$name.resumed" || true ;;
         lead) case " ${STARTED[*]:-} " in
                 *" $name "*) rm -f "$TEAM_DIR/seats/$name.resumed" ;;
-                *) seat_send message "$name" "$(restart_note)" && rm -f "$TEAM_DIR/seats/$name.resumed" || true ;;
+                *) seat_send message "$name" "$(restart_note lead)" && rm -f "$TEAM_DIR/seats/$name.resumed" || true ;;
               esac ;;
         *) rm -f "$TEAM_DIR/seats/$name.resumed" ;;
       esac
