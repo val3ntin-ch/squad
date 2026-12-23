@@ -755,6 +755,7 @@ reset_log
 check "no second pass while nothing happened" sh -c "MOCK_DYNAMIC=1 '$squad' watch --once --observe >/dev/null; ! grep -q 'Observer pass 2' '$MOCK_LOG'"
 printf '%s lead T-401 MERGE abc\n' "$(date '+%Y-%m-%d %H:%M:%S')" >>.team/events.log
 check "a merge starts the next pass" sh -c "MOCK_DYNAMIC=1 '$squad' watch --once --observe >/dev/null; grep -q 'Observer pass 2 (new events)' '$MOCK_LOG'"
+check "041: a later pass starts with an empty conversation and names the first new line" sh -c "sed -n '/agent prompt observer \/clear/,\$p' '$MOCK_LOG' | grep -qE 'Observer pass 2 .* new from line [0-9]+\.'"
 printf '# Now — pass 2\nLargest loss: 45 min\n' >.team/observer/NOW.md; echo 0 >.team/observer/.last-pass; reset_log
 check "a loss over 30 min gets a deep pass on the stronger model" sh -c "MOCK_DYNAMIC=1 '$squad' watch --once --observe >/dev/null; grep -q 'agent prompt observer /model claude-opus-5-6' '$MOCK_LOG' && grep -q 'deep pass' '$MOCK_LOG'"
 echo 0 >.team/observer/.last-pass; reset_log

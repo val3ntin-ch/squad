@@ -695,6 +695,12 @@ observe_tick() {
   elif [ $((now - last)) -ge $((OBSERVE_MINUTES * 60)) ] && [ "$work" != "$(cat "$dir/.last-work" 2>/dev/null || echo -)" ]; then due="$OBSERVE_MINUTES min"; fi
   [ -n "$due" ] || return 0
   pass=$(( $(cat "$dir/.pass" 2>/dev/null || echo 0) + 1 ))
+  local lines; lines=$(awk 'END { print NR }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)   # before the pass: a line written meanwhile is new for the next one
+  # ticket 041: each pass starts with an empty conversation (what the observer knows is in its files); before a change of
+  # model, which reads the whole conversation again
+  local clear from; clear=$(clear_cmd "${S_KIND[$i]}")
+  if [ "$last" != 0 ] && [ "$clear" != - ]; then seat_send command "$name" "$clear" 2>/dev/null || true; sleep "${SQUAD_MODEL_WAIT:-2}"; fi
+  from=$(( $(cat "$dir/.last-line" 2>/dev/null || echo 0) + 1 ))
   # back to the seat's own model after a deep pass
   if [ -f "$dir/.deep" ]; then
     seat_send command "$name" "/model $(seat_model_arg "$i")" 2>/dev/null || true
@@ -713,7 +719,8 @@ observe_tick() {
       due="deep pass: pass $((pass - 1)) found a loss of $loss min; find its cause and the change that prevents it"
     fi
   fi
-  seat_send message "$name" "Observer pass $pass ($due). Follow 'A pass' in your role file." 2>/dev/null || return 0
+  seat_send message "$name" "Observer pass $pass ($due). Follow 'A pass' in your role file. events.log is new from line $from." 2>/dev/null || return 0
+  echo "$lines" >"$dir/.last-line"
   echo "$pass" >"$dir/.pass"; echo "$now" >"$dir/.last-pass"; echo "${marks:-0}" >"$dir/.last-marks"; echo "$work" >"$dir/.last-work"
   log_event "$name" - OBSERVE "pass=$pass $due"
 }

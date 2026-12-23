@@ -51,7 +51,7 @@ test('the observer tick: squad-ts does what bash does', () => {
   const start = Math.floor(Date.now() / 1000);
   const m = (n: number): string => `${start - n * 60}\n`;
   const open = `${D} dev-a T-1 DISPATCH round=1\n`;
-  const done = { '.pass': '3\n', '.last-pass': m(5), '.last-marks': '0\n', '.last-work': '1\n' };
+  const done = { '.pass': '3\n', '.last-pass': m(5), '.last-marks': '0\n', '.last-work': '1\n', '.last-line': '1\n' };
   const deep = 'seat lead claude lead\nseat dev-a claude dev\nseat observer claude observer - --model sonnet\nobserver_deep_model opus\nnotify_os off\n';
   const cases: Record<string, Case> = {
     'no observer seat': { log: open, conf: 'seat lead claude lead\nseat dev-a claude dev\nnotify_os off\n' },
@@ -74,7 +74,7 @@ test('the observer tick: squad-ts does what bash does', () => {
     'the same loss again: a plain pass': { log: `${open}${D} lead T-9 MERGE sha=abc\n`, conf: deep, files: { ...done, 'NOW.md': 'Largest loss: 45 min, from 10:12\n', '.deep-keys': '10:12\n' } },
     'a loss with no time: its words are its key': { log: open, conf: deep, files: { 'NOW.md': 'Largest loss: 31 min of 2 seats idle\n', '.deep-keys': 'other\n' } },
     'a loss of 20 min: no deep pass': { log: open, conf: deep, files: { 'NOW.md': 'Largest loss: 20 min, from 10:12\n' } },
-    'after a deep pass: back to the seat model': { log: open, conf: deep, files: { '.deep': '', '.deep-for': '0\n' } },
+    'after a deep pass: back to the seat model': { log: open, conf: deep, files: { ...done, '.last-pass': m(25), '.last-work': '0\n', '.deep': '', '.deep-for': '0\n' } },
     'the message is not sent': { log: open, env: { MOCK_FAIL_PROMPT: 'observer' } },
   };
   let passes = 0; let deeps = 0;
@@ -85,6 +85,10 @@ test('the observer tick: squad-ts does what bash does', () => {
     assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);
     assert.deepEqual(t.files, b.files, `${name}: the observer's files`);
     assert.deepEqual(t.events, b.events, `${name}: events.log`);
+    // each pass after the first starts with an empty conversation, before a change of model; it is told where the new lines begin
+    if (name === 'the first pass') { assert.doesNotMatch(b.herdr, /\/clear/); assert.match(b.herdr, /new from line 1\b/); }
+    if (name === 'new marks: a pass') assert.match(b.herdr, /observer \/clear[\s\S]*Observer pass 4 [\s\S]*new from line 2\b/);
+    if (name === 'after a deep pass: back to the seat model') assert.match(b.herdr, /\/clear[\s\S]*\/model sonnet[\s\S]*Observer pass/);
     passes += b.events.filter((l) => l.includes(' OBSERVE ')).length;
     deeps += b.events.filter((l) => l.includes('deep pass')).length;
   }

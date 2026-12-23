@@ -3,7 +3,7 @@ import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
-import { seatModelArg } from '../core/guards.ts';
+import { clearCmd, seatModelArg } from '../core/guards.ts';
 import { seatState } from '../core/seat.ts';
 import { failedJobs, largestLoss, nightlyNames, nightlyOld, nightlyRun, numIn, observeDue, observeMarks, observeWork, readOwnerWait, reminderDue, teamHasWork, waitDispatched } from '../core/watch-b.ts';
 import { allToOs, toOs } from './bytes.ts';
@@ -159,6 +159,11 @@ export function observeTick(t: Team): void {
   if (due === '') return;
   const pass = Number(cat(`${dir}/.pass`, '0')) + 1;
   const wait = Number(process.env.SQUAD_MODEL_WAIT || '2');
+  // ticket 041: each pass starts with an empty conversation (what the observer knows is in its files); before a change of
+  // model, which reads the whole conversation again
+  const clear = clearCmd(seat.kind);
+  if (last !== '0' && clear !== '-') { seatSend(t, 'command', name, clear); sleep(wait); }
+  const from = Number(cat(`${dir}/.last-line`, '0')) + 1;
   const deepModel = setting(t, 'observer_deep_model', '');
   if (existsSync(bytes(`${dir}/.deep`))) { // back to the seat's own model after a deep pass
     seatSend(t, 'command', name, `/model ${seatModelArg(seat.args)}`);
@@ -174,7 +179,8 @@ export function observeTick(t: Team): void {
       due = `deep pass: pass ${pass - 1} found a loss of ${loss.minutes} min; find its cause and the change that prevents it`;
     }
   }
-  if (seatSend(t, 'message', name, `Observer pass ${pass} (${due}). Follow 'A pass' in your role file.`) !== 0) return;
+  if (seatSend(t, 'message', name, `Observer pass ${pass} (${due}). Follow 'A pass' in your role file. events.log is new from line ${from}.`) !== 0) return;
+  echo(`${dir}/.last-line`, text.replace(/\n$/, '').split('\n').length);
   echo(`${dir}/.pass`, pass); echo(`${dir}/.last-pass`, now); echo(`${dir}/.last-marks`, marks); echo(`${dir}/.last-work`, work);
   log(t, name, '-', 'OBSERVE', `pass=${pass} ${due}`);
 }
