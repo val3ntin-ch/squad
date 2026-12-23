@@ -47,6 +47,9 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
 - [ ] 048f: a throwaway team on `squad-ts` (one Claude and one Codex seat) runs a whole task (contract,
       build, test, review, candidate, merge, restart); its log passes `squad state --check` of bash and of
       `squad-ts`, and a bash team runs next to it on the same Mac with no lock or file conflict.
+      (23 Dec 2026, run F of ticket 041: the whole task, the restart and both checks pass. The bash team next to it had its watch and 25 heavy runs,
+      with the one machine lock: never two runs at once, the squad-ts runs waited 5 to 10 s. Its agents did not start: a new folder asks the owner
+      "Trust this repository?", and squad answers no such question. Open: the same with the agents of both teams.)
 - [ ] CI is green for `ts/` (unit, differential, race and kill tests) and for `test/smoke.sh` on bash.
 
 ## Plan
