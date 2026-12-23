@@ -48,7 +48,7 @@ Four Claude and one GPT reviewer read the whole change against `main`. Fixed in 
 - In a pane of fewer than about 42 columns the first 40 characters of a task stand on two rows: squad did not find its own text and pressed no Enter (older than this change).
 - A running observer with its old role file is cleared before each pass: the pass message now says which files to read first.
 - `squad decisions`: a tab in a title becomes a space in `squad-ts` too.
-- bash: a status line that is ended while it works leaves no temporary file (no test: the time is too short to hit).
+- bash: a status line that is ended while it works leaves its temporary file only when it ends between two commands (no test: the time is too short to hit).
 
 Accepted, with the reason:
 - FAIL, then PASS of the same commit, then the lead's new APPROVE counts, but `squad state --check` lists that APPROVE as illegal: a rule of ticket 039, and it refuses nothing.

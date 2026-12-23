@@ -54,6 +54,7 @@ test('the read commands: squad-ts does what bash does', () => {
     'usage: Claude near its limit': { args: ['usage'], setup: (_r, h) => usage(h, { p5: 91.5, r5: nowS() + 3600, p7: 40, r7: nowS() - 10 }) },
     'statusline: saves the usage': { args: ['statusline'], stdin: JSON.stringify({ model: { display_name: 'Opus' }, rate_limits: { five_hour: { used_percentage: 12, resets_at: nowS() + 600 }, seven_day: { used_percentage: 55 } } }) },
     'statusline: no rate limits, an old cache': { args: ['statusline'], stdin: JSON.stringify({ model: { display_name: 'Sonnet' } }), setup: (_r, h) => usage(h, { p5: 5, r5: null, p7: null, r7: null }) },
+    'statusline: a text after the JSON': { args: ['statusline'], stdin: '{"rate_limits":{"five_hour":{"used_percentage":7}}} junk' },
     'statusline: not JSON': { args: ['statusline'], stdin: 'x' },
     'herdr-line: nobody': { args: ['herdr-line'] },
     'herdr-line: a team that needs the owner, a gone team, a team at rest': {

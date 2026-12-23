@@ -477,7 +477,7 @@ cmd_statusline() {
   input=$(cat)
   mkdir -p "$(dirname "$CLAUDE_USAGE")"
   # the file is there for a moment only: Claude Code ends a status line that is still at work, and what it leaves stays
-  use=$(jq -c '.rate_limits // empty | {p5: .five_hour.used_percentage, r5: .five_hour.resets_at, p7: .seven_day.used_percentage, r7: .seven_day.resets_at}' <<<"$input" 2>/dev/null) || true
+  use=$(jq -c '.rate_limits // empty | {p5: .five_hour.used_percentage, r5: .five_hour.resets_at, p7: .seven_day.used_percentage, r7: .seven_day.resets_at}' <<<"$input" 2>/dev/null) || use=""
   [ -z "$use" ] || { printf '%s\n' "$use" >"$tmp" && mv "$tmp" "$CLAUDE_USAGE"; } || rm -f "$tmp"
   model=$(jq -r '.model.display_name // empty' <<<"$input" 2>/dev/null)
   local json; json=$(usage_claude)

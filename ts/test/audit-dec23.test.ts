@@ -127,6 +127,20 @@ for (const who of BOTH) test(`${who}: a task text that a narrow pane wraps early
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
+for (const who of BOTH) for (const [name, text, on, enters] of [
+  ['words that stand joined in the output are no sent text', 'go test', `case "$4" in /*) ;; *) printf 'Claude Code\\nBuild folder: /work/gotest\\n❯ \\n' >"$MOCK_PANE_FILE" ;; esac`, 0],
+  ['a text that starts with 40 blanks gets its Enter', `${' '.repeat(40)}run tests`, screen('────────────────\\n'), 1],
+] as const) test(`${who}: a dispatch with a text of its own: ${name}`, () => {
+  const d = mkdtempSync(join(tmpdir(), 'sqts-pane-'));
+  try {
+    const env = { MOCK_DYNAMIC: '1', MOCK_NEVER_WORK: '1', MOCK_PANE_FILE: join(d, 'pane'), MOCK_ON_PROMPT: on, SQUAD_DISPATCH_WAIT: '4' };
+    const r = runCmd(who, { ...DISPATCH, args: [...DISPATCH.args, text], env }, CONF.replace(/^seat tester.*\n/m, ''));
+    assert.ok(r.herdr.includes(text), r.herdr);
+    assert.equal(r.herdr.split('\n').filter((l) => /send-keys dev-a enter/i.test(l)).length, enters, r.herdr);
+    assert.ok(r.events.some((e) => e.includes('T-1 DISPATCH_NOT_STARTED')), r.events.join('\n'));
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
 test('the input line: every row of a long text, one row of an empty prompt, no submitted text above the output', () => {
   const rule = '─'.repeat(12);
   assert.equal(inputLine(l1(`a\n${rule}\n❯ one\n  2\n  3\n  4\n  5\n  6\n  7\n${rule}\n  status`)), l1('❯ one\n  2\n  3\n  4\n  5\n  6\n  7'));
