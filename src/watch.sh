@@ -36,9 +36,9 @@ lead_news() { local f; for f in "$TEAM_DIR"/observer/.notices/* "$TEAM_DIR"/obse
 #   squad's other messages to the lead wait (lead_held). line: the new conversation got its first line.
 lead_clear_tick() { mkdir -p "$TEAM_DIR/observer"; one_watch "$TEAM_DIR/observer/.lead-clear.tick" lead_clear_tick_1; }
 lead_clear_tick_1() {
-  local f="$TEAM_DIR/observer/.lead-clear" i kind clear phase="" tokens=0 at=0 was="" key="" id now ctx call i2
+  local f="$TEAM_DIR/observer/.lead-clear" i kind clear phase="" tokens=0 at=0 was="" key="" id now ctx call i2 rc
   i=$(seat_index "$LEAD") || return 0
-  kind=${S_KIND[$i]}; clear=$(clear_cmd "$kind"); [ "$clear" != - ] || return 0
+  kind=${S_KIND[$i]}; clear=$(clear_cmd "$kind"); [ "$kind" = claude ] || return 0   # Codex: not measured when its new session id shows
   { read -r phase tokens at was key <"$f"; } 2>/dev/null || true
   id=$(lead_session); now=$(date +%s)
   case "$phase" in going|line) lead_restart; return 0 ;; esac
@@ -64,7 +64,8 @@ lead_clear_tick_1() {
   put "$f" "going $tokens $now $was $key"
   sleep "${SQUAD_MODEL_WAIT:-2}"   # a message that was typed just before now shows: the lead works on it
   read -r ctx call <<<"$(lead_context "$kind" "$id")" || true
-  if lead_news || [ "$call" != "$key" ] || ! seat_send command "$LEAD" "$clear" 2>/dev/null; then put "$f" "written $tokens $now $was $key"; return 0; fi
+  if lead_news || [ "$call" != "$key" ]; then rc=2; else rc=0; seat_send command "$LEAD" "$clear" 2>/dev/null || rc=$?; fi
+  if [ "$rc" = 2 ]; then put "$f" "written $tokens $now $was $key"; return 0; fi   # nothing was typed. 1: herdr can have typed it all the same, and the session tells
   phase=going; at=$now
   for ((i2 = 0; i2 < ${SQUAD_CLEAR_WAIT:-30}; i2++)); do id=$(lead_session); [ "$id" = "$was" ] || break; sleep 1; done
   [ "$id" = "$was" ] || wait_ready "$LEAD" "$kind" 10 || true
@@ -74,7 +75,8 @@ lead_restart() { # in lead_clear_tick_1, with its variables: the first line of t
   local LEAD_CLEARING=1 line
   if [ "$id" = "$was" ]; then [ $((now - at)) -lt 120 ] || rm -f "$f"; return 0; fi   # the clear was not taken: from the start again
   seat_may_type task "$LEAD" || [ "$phase:$SEAT_NOW" = line:busy ] || return 0   # only at its empty prompt
-  if [ "$SEAT_NOW" != busy ] && [ -z "$(lead_context "$kind" "$id")" ]; then
+  # going: the line was not sent, also when another message came first in the new conversation
+  if [ "$phase" = going ] || { [ "$SEAT_NOW" != busy ] && [ -z "$(lead_context "$kind" "$id")" ]; }; then
     line="[squad] Your conversation was cleared; the work goes on. Read $TEAM_DIR/HANDOFF.md, $TEAM_DIR/TASKS.md, \"Decisions and constraints\" in $TEAM_DIR/SPEC.md (it wins over your role file) and the last 60 lines of $TEAM_DIR/events.log, which is newer than HANDOFF.md where they differ. For a task that is not merged and that those lines do not name: grep ' <ID> ' $TEAM_DIR/events.log | tail -5 (an APPROVE with no candidate after it goes into the next candidate). Open a brief or a report only when a step needs it. Then continue from the current state; when every task is merged, that is \"Finishing\". Never redo a merged task."
     tell_lead "$line" || return 0
     put "$f" "line $tokens $now $was $key"
@@ -289,7 +291,7 @@ seat_restart() { # <index> <open task> <why>: start the seat again with its full
     round=$(awk -v s="$name" -v t="$task" "$LEDGER_AWK"'D ~ / / && S == s && K == t && E == "DISPATCH" { r = 1; for (k = A; k <= NF; k++) if ($k ~ /^round=[0-9]+$/) r = substr($k, 7) } END { print r + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 1)
     [ "$round" -ge 1 ] 2>/dev/null || round=1
     note="[squad] squad started you again at $(date +%H:%M) ($why). Your open task: $(default_task_line "${S_ROLE[$i]}" "$task" "$round" "$name")"
-  elif [ "${S_ROLE[$i]}" = lead ]; then note=$(restart_note); fi
+  elif [ "${S_ROLE[$i]}" = lead ]; then note=$(restart_note lead); fi
   [ -n "$note" ] || return 0
   if [ "$name" = "$LEAD" ]; then lead_line "$note" || true
   elif seat_send message "$name" "$note" 2>/dev/null; then rm -f "$TEAM_DIR/seats/$name.note"
@@ -644,9 +646,9 @@ watchdog_tick() {
   fi
   # 4. each seat by itself (ticket 023); 5. notices the lead has not acted on, the lead's wait for the owner (ticket 025)
   seats_tick "$agents" || true
+  lead_clear_tick || true   # first: a lead that was just cleared gets its line before a notice
   notices_tick || true
   lead_lines_tick || true
-  lead_clear_tick || true
   owner_wait_tick || true
   nightly_tick || true
   return 0

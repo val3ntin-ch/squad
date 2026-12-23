@@ -34,7 +34,7 @@ function run(cmd: 'bash' | 'ts', c: Case, start: number): Out {
     const obs = join(repo, '.team/observer');
     for (const [n, text] of Object.entries(c.files ?? {})) if (text !== undefined) { mkdirSync(obs, { recursive: true }); writeFileSync(join(obs, n), text); }
     const e = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), MOCK_AGENTS: agents('idle'),
-      SQUAD_HEAVY_DIR: join(root, 'heavy'), SQUAD_MODEL_WAIT: '0', MOCK_PANE_TEXT: 'Claude Code\n❯ ', ...c.env };
+      SQUAD_HEAVY_DIR: join(root, 'heavy'), SQUAD_MODEL_WAIT: '0', MOCK_PANE_TEXT: 'Claude Code\n❯ ', MOCK_PANE_FILE: join(root, 'pane'), ...c.env };
     const r = cmd === 'bash'
       ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env: e })
       : spawnSync('node', [TS, '_tick', 'observe'], { cwd: repo, encoding: 'latin1', env: e });
@@ -76,6 +76,10 @@ test('the observer tick: squad-ts does what bash does', () => {
     'a loss of 20 min: no deep pass': { log: open, conf: deep, files: { 'NOW.md': 'Largest loss: 20 min, from 10:12\n' } },
     'after a deep pass: back to the seat model': { log: open, conf: deep, files: { ...done, '.last-pass': m(25), '.last-work': '0\n', '.deep': '', '.deep-for': '0\n' } },
     'a team from before .last-line: from its last pass': { log: `${open}${D} observer - OBSERVE pass=3 x\n${D} lead T-9 MERGE sha=abc\n`, files: { ...done, '.last-line': undefined! } },
+    'an event comes during the pass: new for the next pass': { log: open, env: { MOCK_ON_PROMPT: `echo "${D} dev-a T-1 DONE" >>.team/events.log` } },
+    'an agent with no clear command': { log: `${open}${D} lead T-2 MERGE sha=abc\n`, files: done, conf: CONF.replace('observer claude', 'observer gemini') },
+    'the clear is refused: no pass': { log: `${open}${D} lead T-2 MERGE sha=abc\n`, files: done, env: { MOCK_ON_PROMPT: '[ "$4" != /clear ] || exit 1' } },
+    'no prompt after the clear: no pass': { log: `${open}${D} lead T-2 MERGE sha=abc\n`, files: done, env: { MOCK_ON_PROMPT: 'echo "❯ /clear" >"$MOCK_PANE_FILE"' } },
     'the message is not sent': { log: open, env: { MOCK_FAIL_PROMPT: 'observer' } },
   };
   let passes = 0; let deeps = 0;
@@ -83,17 +87,24 @@ test('the observer tick: squad-ts does what bash does', () => {
     const b = run('bash', c, start);
     const t = run('ts', c, start);
     assert.equal(t.code, b.code, `${name}: exit`);
-    assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);
+    const once = (s: string): string => (name.startsWith('no prompt after') ? s.replace(/^(.*\n)\1+/gm, '$1') : s); // it looks each second for 10 s
+    assert.equal(once(t.herdr), once(b.herdr), `${name}: herdr calls`);
     assert.deepEqual(t.files, b.files, `${name}: the observer's files`);
     assert.deepEqual(t.events, b.events, `${name}: events.log`);
     // each pass after the first starts with an empty conversation, before a change of model; it is told where the new lines begin
     if (name === 'the first pass') { assert.doesNotMatch(b.herdr, /\/clear/); assert.match(b.herdr, /new from line 1\b/); }
     if (name === 'new marks: a pass') assert.match(b.herdr, /observer \/clear[\s\S]*Observer pass 4 [\s\S]*new from line 2\b/);
+    const line = b.files.find((f) => f.startsWith('.last-line: ')), sends = b.herdr.match(/agent prompt observer/g)?.length ?? 0;
+    if (name === 'new marks: a pass') assert.equal(line, '.last-line: 3\n', name);
+    if (name === 'the message is not sent') assert.equal(line, undefined, name);
+    if (name.startsWith('an event comes during')) assert.equal(line, '.last-line: 1\n', name);
+    if (name === 'an agent with no clear command') assert.equal(sends, 1, name);
+    if (name.endsWith(': no pass') && name.includes('the clear')) { assert.equal(sends, 1, name); assert.equal(line, '.last-line: 1\n', name); }
     if (name.startsWith('a team from before')) assert.match(b.herdr, /new from line 3\b/);
     if (name === 'after a deep pass: back to the seat model') assert.match(b.herdr, /\/clear[\s\S]*\/model sonnet[\s\S]*Observer pass/);
     passes += b.events.filter((l) => l.includes(' OBSERVE ')).length;
     deeps += b.events.filter((l) => l.includes('deep pass')).length;
   }
-  assert.equal(passes, 10, 'bash gave 10 passes'); // the test is not empty
+  assert.equal(passes, 12, 'bash gave 12 passes'); // the test is not empty
   assert.equal(deeps, 2, 'bash gave 2 deep passes');
 });

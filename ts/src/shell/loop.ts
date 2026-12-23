@@ -42,9 +42,9 @@ function look(t: Team, repo: string, observe: boolean, self: readonly string[]):
     let agents: string | undefined; // bash: set -e is off inside watchdog_tick, so its later ticks run when an early part fails
     quiet(() => { agents = watchdogTick(t); });
     quiet(() => seatsTick(t, repo, agents ?? agentList(t.teamDir), self));
+    quiet(() => leadClearTick(t, repo)); // first: a lead that was just cleared gets its line before a notice
     quiet(() => noticesTick(t));
     quiet(() => leadLinesTick(t));
-    quiet(() => leadClearTick(t, repo));
     quiet(() => ownerWaitTick(t));
     quiet(() => nightlyTick(t));
     quiet(() => uiSyncTick(t));

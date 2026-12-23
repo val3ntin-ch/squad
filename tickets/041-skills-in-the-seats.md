@@ -3,7 +3,7 @@ Status: Approved (val3ntin-ch, 23 Nov 2026: "ok all, only defer the sandbox one"
 Size: L — split: 041a reset; 041b typed skills; 041c test rules and trial
 
 ## Goal
-Measured on hive (13 to 22 Nov): the lead re-read a mean of 518,885 tokens on each of 5,459
+Measured on a live team (13 to 22 Nov): the lead re-read a mean of 518,885 tokens on each of 5,459
 calls and was never cleared; the observer 512,963 on 4,296 calls. Seats ran a skill 5 times
 in 676 sessions: a skill must be typed or written into the role. 16 of 351 important review
 findings were tests that cannot fail.
@@ -28,11 +28,12 @@ findings were tests that cannot fail.
 ## Done when
 - [x] 041a: on the trial team the lead's mean context per call after a merge is below
       200,000 tokens, and no task is dispatched twice and no notice is lost across a reset
-      (events.log and `squad metrics`).
+      (events.log and `squad metrics`). (No reset is needed for the number on this small trial: without one the lead's largest call held
+      150,665. The resets ran at lower limits. A run that passes 200,000 is not measured.)
 - [ ] 041b: a typed skill line passes `squad dispatch`'s start check on a real seat; a seat
       without the skill installed gets the plain line and a warning, not a failed dispatch.
 - [ ] 041c: after a fixed number of tasks on the trial team (set by the owner), `squad
-      metrics` compares tests-that-cannot-fail findings and review rounds with hive's
+      metrics` compares tests-that-cannot-fail findings and review rounds with that team's
       baseline (16 of 351; 95 of 151 tasks with more than one round); `/tdd` stays only if
       both improve.
 - [ ] 041d: a dev seat with antislop installed starts a task without a mode question (real
@@ -62,9 +63,16 @@ D and E merge the two tasks one after the other, so that work follows a merge.
 
 - E takes 59 % fewer tokens than C and 63 % fewer than A. First dispatch to last merge: A 9 min 57 s (one more review round), B 6 min 0 s, C 6 min 4 s,
   D 5 min 59 s, E 6 min 14 s.
+- Most of the lead's gain is its tool list: its mean call held 58k before the clear and 52k after it in E, 106k and 94k in D. The dev and the tester ran
+  without WebFetch; the presets give it to them.
 - D and E: one review round per task, all tests of the merged commit pass (30 and 27, written by the devs), 0 lost, failed or illegal events, no task sent twice.
 - The lead was cleared once per run, after the first merge (at 118k and 68k tokens; the trial's limits were 90000 and 50000). What it was told by word
-  ("the first line of READY.md must be: blue heron") was there at the end. In E a report came between the handoff and the clear: the lead
+  ("the first line of READY.md must be: blue heron") was there at the end; the lead had also put it in SPEC.md, as the question asks. D ran an earlier
+  build of the clear; E ran the one with the confirmed steps. In E a report came between the handoff and the clear: the lead
   corrected HANDOFF.md first, and was cleared after that.
 - What a tool adds to each call (Opus 5.6, this machine): WebFetch 0.4k, WebSearch and WebFetch 0.7k, Agent 4.8k, Skill 11.6k (many skills installed).
+- Known limits: a message that a queued dispatch types in the 2 seconds before `/clear` can go with the old conversation (its event is in
+  events.log, which the lead reads first); when a watch was killed, two other watches that clean its lock in the same instant can both run the tick (as for
+  the notices before); squad killed between the new conversation's first line and its mark sends that line twice. Only a lead on Claude Code is
+  cleared: when Codex's new session id shows is not measured.
 - Not measured: a long run near the 200000 limit of the presets, a Codex lead, a project with a user interface.

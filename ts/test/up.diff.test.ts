@@ -39,7 +39,7 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
   const repo = join(root, c.name ?? 'proj');
   const L = (x: string): string => Buffer.from(x, 'utf8').toString('latin1'); // a path as the output's latin1-held bytes
   const norm = (s: string): string => s.replaceAll(`${process.execPath} ${TS}`, 'PROG').replaceAll(`'${process.execPath}' '${TS}'`, "'PROG'").replaceAll(SQ, 'PROG')
-    .replaceAll(L(repo), 'REPO').replaceAll(repo, 'REPO').replaceAll(root, 'ROOT').replace(/ sock=\S*/g, '').replace(/\b[0-9a-f]{7,40}\b/g, 'SHA')
+    .replaceAll(L(repo), 'REPO').replaceAll(repo, 'REPO').replaceAll(root, 'ROOT').replace(/ sock=\S*/g, '').replace(/ at [0-9]{2}:[0-9]{2};/g, ' at HH:MM;').replace(/\b[0-9a-f]{7,40}\b/g, 'SHA')
     .replace(/^.*: line [0-9]+: +[0-9]+ Killed(: 9)? .*\n/gm, ''); // bash's own report of the group it killed, macOS and Linux forms (bash only: ticket 051)
   try {
     mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'home'));
@@ -123,7 +123,7 @@ test("a team's life: squad-ts does what bash does", () => {
     'up, then clean, in a repository under a non-ASCII path': { steps: [['up'], ['clean']], conf: SMALL, name: 'projé' },
     'timed: bad seconds, no command': { steps: [['timed', 'x', '--', 'true'], ['timed', '5', '--'], ['timed']] },
   };
-  let started = 0;
+  let started = 0, notes = 0;
   for (const [name, c] of Object.entries(cases).filter(([n]) => n.includes(process.env.ONLY ?? ''))) { // ONLY: a part of the case names, to run fewer
     const b = run('bash', c);
     const t = run('ts', c);
@@ -133,6 +133,7 @@ test("a team's life: squad-ts does what bash does", () => {
     assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);
     assert.deepEqual(t.events, b.events, `${name}: events`);
     assert.deepEqual(t.files, b.files, `${name}: files`);
+    if (b.herdr.includes('agent prompt lead squad restarted')) { notes += 1; assert.match(b.herdr, /agent prompt lead squad restarted .* first follow "After a restart" in \S*lead\.md\./, name); }
     if (name === 'up: the watch pane is gone') assert.match(b.herdr, /pane run \S+ PROG watch\n/);
     if (name.startsWith("up: a dev's setup")) { assert.deepEqual(b.code, [1, 0, 0]); assert.equal((b.out.match(/running setup in dev-a\n/g) ?? []).length, 2); assert.equal((b.out.match(/running setup in integration\n/g) ?? []).length, 1); }
     if (name.startsWith('up: the setup fails inside a pipe')) { assert.deepEqual(b.code, [1, 1]); continue; }
@@ -140,4 +141,5 @@ test("a team's life: squad-ts does what bash does", () => {
     started += (b.herdr.match(/agent start /g) ?? []).length;
   }
   if (!process.env.ONLY) assert.ok(started >= 10, `bash started ${started} agents`); // the test is not empty
+  if (!process.env.ONLY) assert.ok(notes >= 1, 'no resumed lead got its note');
 });

@@ -111,7 +111,7 @@ brief() { # [seat names...] — none: every seat. The lead goes last.
     grep -qE '^Status: *APPROVED' "$TEAM_DIR/SPEC.md" 2>/dev/null \
       && lead_msg="Resume after a restart: follow \"After a restart\" in your role file (SPEC.md is approved), tell me where things stand, then continue from the current state."
   fi
-  case " ${RESUMED[*]:-} " in *" $LEAD "*) lead_msg=$(restart_note) ;; esac
+  case " ${RESUMED[*]:-} " in *" $LEAD "*) lead_msg=$(restart_note lead) ;; esac
   rm -f "$TEAM_DIR/observer/.lead-clear"   # this start replaces a clear that a stopped watch left
   if seat_send message "$LEAD" "$lead_msg"; then
     say "  briefed $LEAD"; mark_briefed "$LEAD"
@@ -122,8 +122,8 @@ brief() { # [seat names...] — none: every seat. The lead goes last.
   return $failed
 }
 
-restart_note() {
-  echo "squad restarted the team at $(date +%H:%M); your conversation is resumed. Before you go on, check what the stop left behind: squad heavy --status (the lock and the queue), uncommitted work in each worktree under $WT_ROOT, and $TEAM_DIR/events.log since the stop. Then continue from the files."
+restart_note() { # [lead]
+  echo "squad restarted the team at $(date +%H:%M); your conversation is resumed. Before you go on, check what the stop left behind: squad heavy --status (the lock and the queue), uncommitted work in each worktree under $WT_ROOT, and $TEAM_DIR/events.log since the stop. Then continue from the files.${1:+ When nothing is above this line, squad had just cleared your conversation: first follow \"After a restart\" in $(role_file lead).}"
 }
 
 cmd_brief() {

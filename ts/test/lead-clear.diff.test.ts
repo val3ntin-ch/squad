@@ -22,8 +22,11 @@ const DAY = 86400;
 const PANE = 'Claude Code\n> [squad] Your conversation was cleared; the work goes on.\n❯ ';
 const CLEARS = '[ "$3 $4" != "lead /clear" ] || echo sess-2 >"$SESSION"'; // as Claude Code's hook does at a /clear
 
-// files: under .team; age: seconds before now (default: 2 days); tick: bash's function and squad-ts's word for it
-interface Case { log: string; session?: string; files?: Record<string, string>; age?: Record<string, number>; conf?: string; env?: Record<string, string>; now?: string; tick?: readonly [string, string]; lock?: boolean }
+// The first herdr call of a tick starts this in the background: it acts once the lead's mark is `going`
+const onceGoing = (act: string): string => `{ mkdir "$ROOT/hooked" && { n=0; until grep -q '^going' .team/observer/.lead-clear || [ $((n += 1)) -gt 100 ]; do sleep 0.05; done; ${act}; }; } >/dev/null 2>&1 &`;
+
+// codex: the text of the lead's Codex session. hook: runs at each herdr call. files: under .team; age: seconds before now (default: 2 days); tick: bash's function and squad-ts's word for it
+interface Case { log: string; session?: string; files?: Record<string, string>; age?: Record<string, number>; conf?: string; env?: Record<string, string>; now?: string; tick?: readonly [string, string]; lock?: boolean; codex?: string; hook?: string }
 interface Out { code: number | null; herdr: string; sent: string; files: string[]; events: string[] }
 
 function run(cmd: 'bash' | 'ts', c: Case): Out {
@@ -32,11 +35,12 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
   const [fn, word] = c.tick ?? ['lead_clear_tick', 'lead-clear'];
   try {
     for (const d of ['bin', 'heavy', 'claude/projects/p/sess-1/subagents']) mkdirSync(join(root, d), { recursive: true });
-    writeFileSync(join(root, 'bin/herdr'), `${HERDR}\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
+    writeFileSync(join(root, 'bin/herdr'), `${HERDR.replace('\n', () => `\n${c.hook ?? ''}\n`)}\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
     if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime'));
     mkdirSync(join(repo, '.team/seats'), { recursive: true });
     writeFileSync(join(repo, '.team/seats/lead.session'), `${c.now ?? 'sess-1'}\n`);
     if (c.session !== undefined) writeFileSync(join(root, `claude/projects/p/${c.now ?? 'sess-1'}.jsonl`), c.session);
+    if (c.codex !== undefined) { mkdirSync(join(root, 'codex/sessions'), { recursive: true }); writeFileSync(join(root, 'codex/sessions/rollout-x-sess-1.jsonl'), c.codex); }
     writeFileSync(join(root, 'claude/projects/p/sess-1/subagents/a.jsonl'), call('sub', 900000)); // a subagent's context is not the lead's
     const now = Math.floor(Date.now() / 1000);
     for (const [n, text] of Object.entries(c.files ?? {})) {
@@ -46,6 +50,7 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
     if (c.lock) { mkdirSync(join(repo, '.team/observer'), { recursive: true }); symlinkSync(String(process.pid), join(repo, '.team/observer/.lead-clear.tick')); }
     const e = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), MOCK_AGENTS: agents('idle'), MOCK_PANE_TEXT: PANE,
       MOCK_ON_PROMPT: CLEARS, SESSION: join(repo, '.team/seats/lead.session'), SQUAD_HEAVY_DIR: join(root, 'heavy'), CLAUDE_CONFIG_DIR: join(root, 'claude'),
+      CODEX_HOME: join(root, 'codex'), ROOT: root, MOCK_PANE_FILE: join(root, 'pane'),
       SQUAD_MODEL_WAIT: '0', SQUAD_CLEAR_WAIT: '1', ...c.env };
     const r = cmd === 'bash'
       ? spawnSync('bash', [driver(`${fn}\n`)], { cwd: repo, encoding: 'latin1', env: e })
@@ -65,13 +70,15 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
 const start = Math.floor(Date.now() / 1000);
 const merged = `${D} dev-a T-1 DISPATCH round=1\n${D} lead T-1 MERGE sha=abc\n`;
 const big = call('a', 100) + call('b', 250000), small = call('a', 250000) + call('b', 90000);
+// 250000 in, 600 out: as many as big
+const tokenCount = (n: number): string => `${JSON.stringify({ timestamp: '2026-12-01T10:00:00.000Z', type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: n, cached_input_tokens: n - 100, output_tokens: 600, total_tokens: n + 600 }, last_token_usage: { input_tokens: n, cached_input_tokens: n - 100, output_tokens: 600, total_tokens: n + 600 } } } })}\n`;
 const M = 'observer/.lead-clear';
 const mark = (phase: string, ago = 120, key = 'b'): Record<string, string> => ({ [M]: `${phase} 250600 ${start - ago} sess-1 ${key}\n` });
 const wrote = { ...mark('asked'), 'HANDOFF.md': 'next: T-2\n' }, later = { [M]: 120, 'HANDOFF.md': 60 };
 const notice = { 'observer/.notices/dev-a-T-2': '1 1 dev-a DONE T-2\nx\n' };
 
 test('the lead is cleared after a merge when its conversation is large: squad-ts does what bash does', () => {
-  type Want = 'nothing' | 'ask' | 'clear' | 'line' | 'done';
+  type Want = 'nothing' | 'ask' | 'clear' | 'sent' | 'line' | 'done';
   // left: the mark that stays (its phase), '' for none
   const cases: Record<string, Case & { want: Want; left?: string }> = {
     'a merge and a large conversation: the handoff is asked for': { want: 'ask', log: merged, session: big },
@@ -87,6 +94,14 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'the setting is higher': { want: 'nothing', log: merged, session: big, conf: `${BASE}lead_clear_tokens 300000\n` },
     'the setting is lower': { want: 'ask', log: merged, session: small, conf: `${BASE}lead_clear_tokens 80000\n` },
     'the lead works': { want: 'nothing', log: merged, session: big, env: { MOCK_AGENTS: agents('working') } },
+    'the lead runs a heavy check': { want: 'nothing', log: merged, session: big, files: { 'seats/lead.heartbeat': `${start}\n` } },
+    'an agent with no clear command': { want: 'nothing', left: 'asked', log: merged, session: big, files: wrote, age: later, conf: CONF.replace('lead claude', 'lead gemini') },
+    'a merge line with no date': { want: 'nothing', log: '10:00:00 lead T-1 MERGE sha=abc\n', session: big },
+    'exactly the limit': { want: 'nothing', log: merged, session: big, conf: `${BASE}lead_clear_tokens 250600\n` },
+    'a limit of seven digits': { want: 'nothing', log: merged, session: big, conf: `${BASE}lead_clear_tokens 1000000\n` },
+    'a limit with a leading zero': { want: 'nothing', log: merged, session: big, conf: `${BASE}lead_clear_tokens 0300000\n` },
+    'a long line after the last call': { want: 'ask', log: merged, session: `${big}{"type":"user","x":"${'x'.repeat(100000)}"}\n` },
+    'a lead on Codex: not cleared': { want: 'nothing', log: merged, codex: tokenCount(250000), conf: CONF.replace('lead claude', 'lead codex'), env: { MOCK_PANE_TEXT: '› ' } },
     'a notice is open': { want: 'nothing', log: merged, session: big, files: notice },
     'a line for the lead is kept': { want: 'nothing', log: merged, session: big, files: { 'observer/.lead-lines/1-1-1': 'x\n' } },
     'the work is done: the owner may talk to the lead': { want: 'nothing', log: merged, session: big, files: { 'READY.md': 'x\n' } },
@@ -94,6 +109,7 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'the question is not sent: asked again later': { want: 'nothing', left: '', log: merged, session: big, env: { MOCK_FAIL_PROMPT: 'lead' } },
     'asked, no handoff yet': { want: 'nothing', left: 'asked', log: merged, session: big, files: mark('asked') },
     'an old handoff does not count': { want: 'nothing', left: 'asked', log: merged, session: big, files: wrote, age: { [M]: 60, 'HANDOFF.md': 600 } },
+    'asked 25 min ago, no handoff: waits': { want: 'nothing', left: 'asked', log: merged, session: big, files: mark('asked', 1500) },
     'asked over 30 min ago, no handoff: asked again': { want: 'ask', log: merged, session: big, files: mark('asked', 1900) },
     'asked, but another conversation runs now': { want: 'nothing', left: '', log: merged, now: 'sess-7', session: big, files: wrote, age: later },
     'the handoff is written: the clear, then the line': { want: 'clear', log: merged, session: big, files: wrote, age: later },
@@ -102,11 +118,20 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'the lead went on and corrected the handoff: the clear': { want: 'clear', log: merged, session: big, files: { ...mark('written', 120, 'a'), 'HANDOFF.md': 'x\n' }, age: later },
     'the handoff is written, a notice came: the clear waits': { want: 'nothing', left: 'written', log: merged, session: big, files: { ...wrote, ...notice }, age: later },
     'the handoff is written, the lead works: the clear waits': { want: 'nothing', left: 'asked', log: merged, session: big, files: wrote, age: later, env: { MOCK_AGENTS: agents('working') } },
-    'the clear is refused: tried again later': { want: 'nothing', left: 'written', log: merged, session: big, files: wrote, age: later, env: { MOCK_FAIL_PROMPT: 'lead' } },
+    'the clear is refused and no new conversation comes': { want: 'nothing', left: 'going', log: merged, session: big, files: wrote, age: later, env: { MOCK_FAIL_PROMPT: 'lead' } },
+    "the clear is typed but herdr's answer fails: the line goes out": { want: 'clear', log: merged, session: big, files: wrote, age: later, env: { MOCK_ON_PROMPT: `${CLEARS}; [ "$4" != /clear ] || exit 1` } },
     'the clear is typed, no new conversation yet: no line': { want: 'nothing', left: 'going', log: merged, session: big, files: wrote, age: later, env: { MOCK_ON_PROMPT: '' } },
+    'a notice comes just before the clear: it waits': { want: 'nothing', left: 'written', log: merged, session: big, files: wrote, age: later, env: { SQUAD_MODEL_WAIT: '2' },
+      hook: onceGoing('mkdir -p .team/observer/.notices; echo x >.team/observer/.notices/dev-a-T-2') },
+    'the lead starts to work just before the clear: it waits': { want: 'nothing', left: 'written', log: merged, session: big, files: wrote, age: later, env: { SQUAD_MODEL_WAIT: '2', NEXT: call('c', 250000) },
+      hook: onceGoing('printf "%s" "$NEXT" >>"$ROOT/claude/projects/p/sess-1.jsonl"') },
+    'the prompt comes a moment after the clear: the line goes out in the same tick': { want: 'clear', log: merged, session: big, files: wrote, age: later,
+      env: { MOCK_ON_PROMPT: `${CLEARS}; [ "$4" != /clear ] || { echo "❯ /clear" >"$ROOT/pane"; ( sleep 2; rm "$ROOT/pane" ) & }` } },
+    'the first line starts no turn: not cleared yet': { want: 'sent', left: 'line', log: merged, session: big, files: wrote, age: later, env: { MOCK_PANE_TEXT: 'Claude Code\n❯ ' } },
     'a watch stopped before the clear: waits, then starts over': { want: 'nothing', left: 'going', log: merged, session: big, files: mark('going', 60) },
     'a watch stopped before the clear, 2 min ago': { want: 'nothing', left: '', log: merged, session: big, files: mark('going', 130) },
     'a watch stopped between the clear and the line: the line goes out': { want: 'line', log: merged, now: 'sess-2', files: mark('going', 600) },
+    'another message came first in the new conversation: the line still goes out': { want: 'line', log: merged, now: 'sess-2', session: small, files: mark('going', 200) },
     'the new conversation is not at its prompt: the line waits': { want: 'nothing', left: 'going', log: merged, now: 'sess-2', files: mark('going', 60), env: { MOCK_PANE_TEXT: '❯ /clear' } },
     'the line did not start a turn: sent again': { want: 'line', log: merged, now: 'sess-2', files: mark('line', 60) },
     'the line started a turn: done, nothing sent again': { want: 'done', log: merged, now: 'sess-2', session: small, files: mark('line', 60) },
@@ -115,18 +140,36 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
   for (const [name, { want, left, ...c }] of Object.entries(cases)) {
     const b = run('bash', c), t = run('ts', c);
     assert.equal(t.code, b.code, `${name}: exit`);
-    assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);
+    const once = (s: string): string => (name.startsWith('the prompt comes a moment') ? s.replace(/^(.*\n)\1+/gm, '$1') : s); // a look each second
+    assert.equal(once(t.herdr), once(b.herdr), `${name}: herdr calls`);
     assert.deepEqual(t.files, b.files, `${name}: the observer's files`);
     assert.deepEqual(t.events, b.events, `${name}: events.log`);
     const phase = b.files.find((f) => f.startsWith('.lead-clear: '))?.split(' ')[1] ?? '';
+    assert.equal(b.code, 0, `${name}: bash's exit`);
     if (left !== undefined) assert.equal(phase, left, `${name}: the mark`);
     if (want === 'nothing') { assert.doesNotMatch(b.sent, /was cleared/, name); assert.deepEqual(b.events, [], name); }
     if (want === 'nothing' && c.env?.MOCK_FAIL_PROMPT === undefined && c.env?.MOCK_ON_PROMPT === undefined) assert.equal(b.sent, '', name);
-    if (want === 'ask') { assert.match(b.sent, /HANDOFF\.md/, name); assert.doesNotMatch(b.sent, /\/clear/, name); assert.match(b.files.join('\n'), /^\.lead-clear: asked [0-9]+ NOW sess-1 b$/m, name); }
-    if (want === 'clear') assert.match(b.herdr, /agent prompt lead \/clear[\s\S]*agent prompt lead \[squad\] Your conversation was cleared/, name);
+    if (want === 'ask') { assert.match(b.sent, /HANDOFF\.md/, name); assert.doesNotMatch(b.sent, /\/clear/, name); assert.match(b.files.join('\n'), c.conf?.includes('80000') ? /^\.lead-clear: asked 90600 NOW sess-1 b$/m : /^\.lead-clear: asked 250600 NOW sess-1 \S+$/m, name); }
+    if (want === 'clear' || want === 'sent') assert.match(b.herdr, /agent prompt lead \/clear[\s\S]*agent prompt lead \[squad\] Your conversation was cleared/, name);
+    if (want === 'sent') assert.deepEqual(b.events, [], name);
     if (want === 'line') { assert.doesNotMatch(b.sent, /\/clear/, name); assert.match(b.sent, /was cleared/, name); }
     if (want === 'done') assert.equal(b.sent, '', name);
     if (want === 'clear' || want === 'line' || want === 'done') { assert.deepEqual(b.events, ['lead - SEAT_CLEARED tokens=250600'], name); assert.deepEqual(b.files, ['.lead-cleared: 1'], name); }
+  }
+});
+
+test('the number of merges is kept; a limit of eight digits is refused', () => {
+  for (const cmd of ['bash', 'ts'] as const) {
+    const two = run(cmd, { log: `${merged}${D} lead T-2 MERGE sha=abd\n`, now: 'sess-2', session: small, files: mark('line', 60) });
+    assert.deepEqual(two.files, ['.lead-cleared: 2'], cmd);
+    assert.notEqual(run(cmd, { log: merged, conf: `${BASE}lead_clear_tokens 10000000\n` }).code, 0, cmd);
+  }
+});
+
+test('a cleared lead gets its line before a kept message', () => {
+  for (const cmd of ['bash', 'ts'] as const) {
+    const o = run(cmd, { log: merged, now: 'sess-2', files: { ...mark('going', 200), 'observer/.lead-lines/1-1-1': 'the nightly run failed\n' }, tick: ['cmd_watch --once', 'watch'] });
+    assert.match(o.sent, /^[^\n]*was cleared/, cmd);
   }
 });
 

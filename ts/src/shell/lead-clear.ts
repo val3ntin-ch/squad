@@ -34,7 +34,7 @@ const text = (m: Mark): string => [m.phase, m.tokens, m.at, m.was, m.key].join('
 export function leadClearTick(t: Team, repo: string): void {
   const lead = t.conf.lead, td = t.teamDir, d = `${td}/observer`, f = `${d}/.lead-clear`;
   const kind = t.conf.seats.find((s) => s.name === lead)?.kind ?? '', clear = clearCmd(kind);
-  if (clear === '-') return;
+  if (kind !== 'claude') return; // Codex: not measured when its new session id shows
   const [phase = '', tokens = '0', at = '0', was = '', key = ''] = read(f).split('\n')[0]!.split(' ');
   const m: Mark = { phase, tokens, at: Number(at) || 0, was, key };
   const id = session(t), now = nowS();
@@ -62,7 +62,8 @@ export function leadClearTick(t: Team, repo: string): void {
   const back = { ...m, phase: 'written', at: now };
   put(d, '.lead-clear', text({ ...m, phase: 'going', at: now }));
   sleep(Number(process.env.SQUAD_MODEL_WAIT || '2')); // a message that was typed just before now shows: the lead works on it
-  if (news(t) || (seatContext(kind, id)?.call ?? '') !== m.key || seatSend(t, 'command', lead, clear) !== 0) { put(d, '.lead-clear', text(back)); return; }
+  // 2: nothing was typed. 1: herdr can have typed it all the same, and the session tells
+  if (news(t) || (seatContext(kind, id)?.call ?? '') !== m.key || seatSend(t, 'command', lead, clear) === 2) { put(d, '.lead-clear', text(back)); return; }
   let next = id;
   for (let i = 0; i < WAIT() && (next = session(t)) === m.was; i++) sleep(1);
   if (next !== m.was) waitReady(t, lead, kind, 10);
@@ -75,7 +76,8 @@ function restart(t: Team, kind: string, m: Mark, id: string, now: number): void 
   const lead = t.conf.lead, td = t.teamDir, d = `${td}/observer`, f = `${d}/.lead-clear`;
   if (id === m.was) { if (now - m.at >= 120) drop(f); return; } // the clear was not taken: from the start again
   if (!seatMayTypeIO(t, 'task', lead) && !(m.phase === 'line' && SEAT_NOW === 'busy')) return; // only at its empty prompt
-  if (SEAT_NOW !== 'busy' && seatContext(kind, id) === undefined) {
+  // going: the line was not sent, also when another message came first in the new conversation
+  if (m.phase === 'going' || (SEAT_NOW !== 'busy' && seatContext(kind, id) === undefined)) {
     const line = `[squad] Your conversation was cleared; the work goes on. Read ${td}/HANDOFF.md, ${td}/TASKS.md, "Decisions and constraints" in ${td}/SPEC.md (it wins over your role file) and the last 60 lines of ${td}/events.log, which is newer than HANDOFF.md where they differ. For a task that is not merged and that those lines do not name: grep ' <ID> ' ${td}/events.log | tail -5 (an APPROVE with no candidate after it goes into the next candidate). Open a brief or a report only when a step needs it. Then continue from the current state; when every task is merged, that is "Finishing". Never redo a merged task.`;
     if (!whileClearing(() => tellLead(t, line))) return;
     put(d, '.lead-clear', text({ ...m, phase: 'line', at: now }));
