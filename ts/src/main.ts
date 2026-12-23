@@ -276,7 +276,7 @@ const program = (argv: readonly string[]) => {
     transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat: process.env.TEAM_ROLE || 'owner', task, event: 'DEFECT', detail: what.join(' ') }] }));
     return '';
   });
-  if (cmd === 'report') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* Effect.promise(() => report(t, repo, rest)); }); // it writes report.html
+  if (cmd === 'report') return Effect.gen(function* () { const { repo, t } = yield* team; return yield* Effect.tryPromise({ try: () => report(t, repo, rest), catch: (e) => (e instanceof Die ? e : systemDie(e)) }); }); // it writes report.html
   if (cmd === 'tokens') return Effect.gen(function* () { const { t } = yield* team; return tokens(t.teamDir, t.conf); }); // it keeps a cache in the team
   if (cmd === 'metrics') return Effect.gen(function* () { // bash's python program, as bash runs it
     const { repo, t } = yield* team;

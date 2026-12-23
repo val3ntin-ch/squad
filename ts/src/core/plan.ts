@@ -29,6 +29,7 @@ export interface PlanFiles {
   readonly plan: string | undefined;
   readonly planPath: string;
   readonly critique: string | undefined;
+  readonly clip: (s: string, n: number) => string; // the first n characters, as cut -c
   readonly proof: (name: string) => boolean; // .team/plan/proofs/<name> is a file and not empty
 }
 
@@ -71,7 +72,7 @@ export function planCheck(f: PlanFiles): string[] {
   if (ci === '') out.push("the critique has no 'ITEMS: <n>' line: it is not complete");
   else if (ci !== String(cn)) out.push(`the critique says ITEMS: ${ci} but has ${cn} item lines`);
   cr.forEach((l, i) => { if (/^[ \t\n\v\f\r]*- \[x\]/.test(l) && !l.includes('no item: GPT verified') && !/answer: *[^ ]/i.test(`${i + 1}:${l}`)) out.push(`critique line ${i + 1} is marked done but has no "Answer:"`); });
-  cr.forEach((l, i) => { if (/^[ \t\n\v\f\r]*- \[ \]/.test(l)) out.push(`critique line ${i + 1} has no answer: ${l.replace(/^[ \t\n\v\f\r]*- \[ \] */, '')}`.slice(0, 160)); });
+  cr.forEach((l, i) => { if (/^[ \t\n\v\f\r]*- \[ \]/.test(l)) out.push(f.clip(`critique line ${i + 1} has no answer: ${l.replace(/^[ \t\n\v\f\r]*- \[ \] */, '')}`, 160)); });
   return out;
 }
 

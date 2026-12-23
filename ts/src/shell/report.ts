@@ -6,8 +6,10 @@ import { basename } from 'node:path';
 import type { Line } from '../core/codec.ts';
 import { decisionsTsv, esc, field, mdHtml, reportRows, taskStats } from '../core/report.ts';
 import { reviewRound } from '../core/guards.ts';
+import { inCase } from '../core/look.ts';
 import { clip, planState, seatFollow, seatPhase, taskTitle, tasksDone } from '../core/watch-a.ts';
 import { heavyDir } from './busy.ts';
+import { Die } from './die.ts';
 import { herdr } from './herdr.ts';
 import { readLines } from './ledger.ts';
 import { nowS, type Team } from './seat.ts';
@@ -207,7 +209,7 @@ export function reportText(t: Team, repo: string): string {
   const fbN = fbText === undefined ? 0 : fbText.split('\n').filter((l) => l.startsWith('- Status: open')).length;
   const fb = fbN === 0 ? '' : String(fbN);
   const tt = decisions(t).filter((r) => !field(r, 'Status').startsWith('final')).map((r) => { const f = r.split('\t'); return `${f[0]}\t${f[1]}\t${field(r, 'See')}`; }).slice(0, 8);
-  const owner = (t.conf.settings.get('owner_name') ?? 'the owner').replace(/[a-z]/g, (c) => c.toUpperCase());
+  const owner = inCase(t.conf.settings.get('owner_name') ?? 'the owner', true);
   out += head(`WAITS FOR ${owner}`, C.yel, `${tt.filter((x) => x !== '').length} to test ${DOT} then: squad feedback "${ELL}"${fb ? ` ${DOT} your feedback open: ${fb}` : ''}`);
   if (tt.length === 0) out += `  ${C.sub}nothing to test${R}\n`;
   for (const r of tt) {
@@ -259,13 +261,14 @@ function eventRow(l: Line): string {
   return `${l.date.replace(/.* /, '')} ${l.seat} ${l.task} ${l.event} ${x}`;
 }
 
-// open_url: open, else xdg-open
-const openUrl = (p: string): void => {
-  for (const o of ['open', 'xdg-open']) if (spawnSync('sh', ['-c', `command -v ${o}`], { stdio: 'ignore' }).status === 0) { spawnSync(o, [Buffer.from(p, 'latin1').toString()], { stdio: 'inherit' }); return; }
+// open_url: open, else xdg-open; its exit code
+const openUrl = (p: string): number => {
+  for (const o of ['open', 'xdg-open']) if (spawnSync('sh', ['-c', `command -v ${o}`], { stdio: 'ignore' }).status === 0) return spawnSync(o, [Buffer.from(p, 'latin1').toString()], { stdio: 'inherit' }).status ?? 1;
+  return 0;
 };
 
 export async function report(t: Team, repo: string, args: readonly string[]): Promise<string> {
-  if (args[0] === '--open') { openUrl(reportHtml(t, repo)); return ''; }
+  if (args[0] === '--open') { const code = openUrl(reportHtml(t, repo)); if (code !== 0) throw new Die({ message: '', code }); return ''; }
   if (args[0] !== '--live') return `${reportHtml(t, repo)}\n`;
   for (;;) {
     process.stdout.write(B(reportText(t, repo)));

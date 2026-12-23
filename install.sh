@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: FSL-1.1-MIT
 # Install squad for the current user, from a clone of the repository:
 #   ./install.sh [<tag>]   a release (the newest, or the named tag) into its own folder: the release of new teams
-#   ./install.sh --link    ~/.local/bin/squad runs this checkout: every change of it at once (for work on squad itself)
+#   ./install.sh --link    ~/.local/bin/squad runs this checkout: every change of it at once (for work on squad itself);
+#                          squad-ts runs what was built here last: after a pull, run this again
 # A running team keeps its release; it moves to another one with 'squad upgrade [<tag>]'.
 set -euo pipefail
 
@@ -26,13 +27,13 @@ install_ts() { # <root>
     echo "squad-ts is not installed: it needs Node 24 or newer, and npm." >&2; no_ts; return 0
   fi
   if ! ( cd "$root/ts" &&
-         { { [ -f node_modules/.package-lock.json ] && ! [ package-lock.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts --no-audit --no-fund >&2; } &&
+         { { [ -f node_modules/.package-lock.json ] && [ -x node_modules/.bin/esbuild ] && ! [ package-lock.json -nt node_modules/.package-lock.json ]; } || npm ci --include=dev --ignore-scripts --no-audit --no-fund >&2; } &&
          npm run -s build >&2 ); then
     echo "install.sh: squad-ts did not build (above); bash's squad is installed." >&2; no_ts; return 0
   fi
   printf '#!/bin/sh\nexec %s %s "$@"\n' "$(quote "$node")" "$(quote "$root/ts/dist/squad-ts.mjs")" >"$bindir/squad-ts.tmp"
   chmod +x "$bindir/squad-ts.tmp" && mv -f "$bindir/squad-ts.tmp" "$bindir/squad-ts"
-  echo "Installed $bindir/squad-ts: $root/ts/dist/squad-ts.mjs, run by $node (after a change of Node: run install.sh again, then 'squad-ts permissions', then 'squad-ts down' and 'squad-ts up' in each team)"
+  echo "Installed $bindir/squad-ts: $root/ts/dist/squad-ts.mjs, run by $node. Once per machine: 'squad-ts permissions' (Codex rules for its own path) (after a change of Node: run install.sh again, then 'squad-ts permissions', then 'squad-ts down' and 'squad-ts up' in each team)"
 }
 
 if [ "${1:-}" = --link ]; then

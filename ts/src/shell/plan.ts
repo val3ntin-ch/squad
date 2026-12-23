@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { crossMark, planCheck, subst } from '../core/plan.ts';
-import { allToOs, toOs, envL } from './bytes.ts';
+import { allToOs, clip, toOs, envL } from './bytes.ts';
 import { Die } from './die.ts';
 import { transactSync } from './ledger.ts';
 import { leadLine } from './queue.ts';
@@ -127,7 +127,7 @@ export const plan = (t: Team, repo: string, args: readonly string[], self: reado
   const critOf = (f: string): string => (f ? `${teamDir}/plan/critique-${f}.md` : `${teamDir}/plan/critique.md`);
   const rel = (p: string): string => (p.startsWith(`${repo}/`) ? p.slice(repo.length + 1) : p);
   const proof = (name: string): boolean => { const f = `${teamDir}/plan/proofs/${name}`; try { const st = statSync(B(f)); return st.isFile() && st.size > 0; } catch { return false; } }; // bash: [ -f ] && [ -s ]
-  const check = (p: string, c: string): string[] => planCheck({ plan: isFile(p) ? readOr(p) : undefined, planPath: p, critique: isFile(c) ? readOr(c) : undefined, proof });
+  const check = (p: string, c: string): string[] => planCheck({ plan: isFile(p) ? readOr(p) : undefined, planPath: p, critique: isFile(c) ? readOr(c) : undefined, proof, clip });
   const problems = (ps: string[]): void => { process.stderr.write(B(ps.map((x) => `  ${crossMark} ${x}\n`).join(''))); };
   const roleFile = (r: string): string => `${teamDir}/roles/${r}.md`;
   if (mode === 'check') {
@@ -170,7 +170,7 @@ export const plan = (t: Team, repo: string, args: readonly string[], self: reado
     if (!isatty(0)) return yield* fail('approve from your own terminal: it asks you to type APPROVE.');
     // the owner approves one snapshot: the one checked, shown and sealed; any other content gets no seal
     const snap = readOr(p) ?? '';
-    const ps = planCheck({ plan: snap, planPath: p, critique: isFile(crit) ? readOr(crit) : '', proof }); // bash checks a snapshot of the critique: it always exists
+    const ps = planCheck({ plan: snap, planPath: p, critique: isFile(crit) ? readOr(crit) : '', proof, clip }); // bash checks a snapshot of the critique: it always exists
     if (ps.length) { problems(ps); return yield* fail('not approved: the plan does not pass the check.'); }
     process.stderr.write(B(`Approve ${rel(p)}? It starts the work. Type APPROVE: `));
     if (readLine() !== 'APPROVE') return yield* fail('not approved.');

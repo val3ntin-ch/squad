@@ -38,8 +38,9 @@ const after = (nr: number, n: string): boolean => (AWK_NUM.test(n) ? nr > Number
 // a dated DISPATCH asked for after the line the wait began at ends the wait
 export function waitDispatched(log: readonly Line[], nr: string): boolean {
   const asked = new QueuedAt(), own = new Set<string>(); // squad sends a deferred contract itself: it is no answer
+  let at = 0;
   return log.some((l) => {
-    const at = asked.step(l);
+    if (l.date.includes(' ')) at = asked.step(l); // an undated line asks for nothing (bash's ASKED_AWK)
     if (l.event === 'CONTRACT_DEFERRED') own.add(l.task);
     if (/^DISPATCH_(FAILED|LOST|DROPPED)$/.test(l.event) && asked.contract && (at < l.nr || l.raw.includes('contract=1'))) own.delete(l.task); // it was never sent: a later one is the lead's
     if (l.event !== 'DISPATCH' || (l.raw.includes('contract=1') && own.delete(l.task))) return false;

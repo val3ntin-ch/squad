@@ -69,7 +69,7 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     else tasks += ` ${a}`;
   }
   const lock = `${teamDir}/.candidate.lock`;
-  const held = mutex(lock); // builds and promotions one at a time; before --from is read: a merge meanwhile changes the answer
+  const held = mutex(lock, undefined, true); // builds and promotions one at a time; before --from is read: a merge meanwhile changes the answer
   if (held !== '') return yield* die(held);
   return yield* Effect.gen(function* () {
     if (from !== '' || without !== '') { // ticket 028: the earlier candidate's tasks, minus the task that failed

@@ -10,7 +10,8 @@ const CODEX = bytes('›');
 const SP = '[ \\t\\n\\v\\f\\r]'; // [[:space:]] in the C locale; JS \s also takes byte 0xA0
 const LEAD = `(?:${SP}|${BAR})*`;
 const PROMPT = new RegExp(`^${LEAD}(?:${CLAUDE}|${CODEX})`);
-const PICK = new RegExp(`^${LEAD}(?:${CLAUDE}|${CODEX})${SP}*[0-9]+\\.`);
+const GAP = `(?:${SP}|\\xc2\\xa0)*`; // after the mark: also a no-break space (macOS awk's [[:space:]] in a UTF-8 locale)
+const PICK = new RegExp(`^${LEAD}(?:${CLAUDE}|${CODEX})${GAP}[0-9]+\\.`);
 const RULE = new RegExp(`^(?:${bytes('─')}|${bytes('╌')}){4,}$`);
 const asciiLower = (s: string): string => s.replace(/[A-Z]+/g, (m) => m.toLowerCase());
 
@@ -64,7 +65,7 @@ export function screenLook(text: string): Look {
   if (!m && p > 0 && p > nr - 6) {
     const t = l[p]!;
     const c = new RegExp(`^${LEAD}${CLAUDE}`).test(t) ? 'c' : 'x';
-    if (!new RegExp(`^${LEAD}(?:${CLAUDE}|${CODEX})${SP}*/`).test(t)) pr = c;
+    if (!new RegExp(`^${LEAD}(?:${CLAUDE}|${CODEX})${GAP}/`).test(t)) pr = c;
   }
   return `${m} ${pr}`;
 }

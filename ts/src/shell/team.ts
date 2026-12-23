@@ -18,7 +18,7 @@ import { seatOptions, restartNote } from './seats.ts';
 import { paths, startSeat, type Paths } from './start.ts';
 import { selfPath } from './self.ts';
 import { newTab, Out, observerTab, planTab, split } from './up.ts';
-import { alive } from './watch.ts';
+import { linkHeld } from './busy.ts';
 import { socketCall } from './watch-a.ts';
 import { parseConf } from '../core/conf.ts';
 
@@ -93,7 +93,7 @@ export async function timed(args: readonly string[]): Promise<number> {
   if (cmd[0] === '--') cmd = cmd.slice(1);
   if (cmd.length === 0) return usage();
   if (!has('perl')) { process.stderr.write('squad: squad timed needs perl (it gives the command its own process group, so all of it can be stopped).\n'); return 1; }
-  const c = spawnCommand(cmd, { detached: true, stdio: 'inherit' });
+  const c = spawnCommand(cmd, { detached: true, stdio: ['ignore', 'inherit', 'inherit'] });
   let stopped = false;
   const kill = (sig: NodeJS.Signals): void => { try { process.kill(-c.pid!, sig); } catch { try { c.kill(sig); } catch { /* gone */ } } };
   const groupAlive = (): boolean => { try { process.kill(-c.pid!, 0); return true; } catch { return false; } };
@@ -111,8 +111,8 @@ export async function timed(args: readonly string[]): Promise<number> {
     c.on('error', (e: NodeJS.ErrnoException) => { const f = cannotRun(cmd[0]!, e); process.stderr.write(B(f.line)); res(f.code); });
     c.on('exit', (code, sig) => res(code ?? 128 + (sig ? ({ SIGHUP: 1, SIGINT: 2, SIGKILL: 9, SIGTERM: 15 } as Record<string, number>)[sig] ?? 0 : 0)));
   });
+  if (groupAlive()) await stopGroup(); // the deadline still counts while the command's children end
   clearTimeout(t1); clearTimeout(t2);
-  if (groupAlive()) await stopGroup();
   if (signalled) return 130;
   if (stopped) { process.stdout.write(`squad timed: stopped after ${secs} s\n`); return 124; }
   return rc;
@@ -172,7 +172,7 @@ function upLock(o: Out, teamDir: string, repo: string): void {
   for (;;) {
     try { symlinkSync(String(process.pid), B(f)); break; } catch { /* taken */ }
     let pid = ''; try { pid = readlinkSync(B(f), 'latin1'); } catch { /* gone */ }
-    if (pid !== '' && alive(pid)) throw fail(o, `another 'squad up' for this team is running (pid ${pid}; started from outside herdr, it logs to .team/up.log). Wait for it to finish; the team appears in herdr's workspace '${label(repo)}'.`);
+    if (linkHeld(f)) throw fail(o, `another 'squad up' for this team is running (pid ${pid}; started from outside herdr, it logs to .team/up.log). Wait for it to finish; the team appears in herdr's workspace '${label(repo)}'.`);
     const m = mutex(`${teamDir}/.up.clean`); if (m !== '') throw fail(o, m);
     try { let now = ''; try { now = readlinkSync(B(f), 'latin1'); } catch { /* gone */ } if (now === pid) rmSync(B(f), { force: true }); } finally { rmSync(B(`${teamDir}/.up.clean`), { force: true }); }
   }
@@ -187,7 +187,9 @@ function setupWorktree(o: Out, conf: Conf, teamDir: string, wtRoot: string, dir:
   mkdirSync(B(dirname(m)), { recursive: true }); writeFileSync(B(m), '');
   o.say(`  running setup in ${dir.startsWith(`${wtRoot}/`) ? dir.slice(wtRoot.length + 1) : dir}`);
   process.stdout.write(B(o.text)); o.text = ''; // the setup's own output comes after this line
-  if (spawnSync('bash', ['-c', toOs(cmd)], { cwd: toOs(dir), stdio: 'inherit' }).status !== 0) throw fail(o, `the setup command failed in ${dir}: squad up runs it again`);
+  // bash evals it in squad's own shell: pipefail, nounset and squad's folders apply
+  const env = { ...process.env, REPO: toOs(dirname(teamDir)), TEAM_DIR: toOs(teamDir), WT_ROOT: toOs(wtRoot), TEAM_BASE: toOs(conf.settings.get('base') || 'team/integration') };
+  if (spawnSync('bash', ['-c', 'set -uo pipefail; eval "$1"', 'squad', toOs(cmd)], { cwd: toOs(dir), stdio: 'inherit', env }).status !== 0) throw fail(o, `the setup command failed in ${dir}: squad up runs it again`);
   rmSync(B(m), { force: true });
 }
 

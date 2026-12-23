@@ -1,6 +1,6 @@
 # squad: rules for an agent that works on this repository
 
-squad is one bash program, `bin/squad`, joined by `./build.sh` from one file per module in `src/` (and `bin/squad-metrics.py`, python3, for `squad metrics` only). `ts/` holds `squad-ts`, the same commands in TypeScript with Effect (ticket 048): it is not released, its branch is `typescript`, and its trial with real agents (048f) is open. The templates (`templates/`), presets (`presets/`) and role prompts (`templates/roles/`) are part of the product: a change there changes what live agents do.
+squad is one bash program, `bin/squad`, joined by `./build.sh` from one file per module in `src/` (and `bin/squad-metrics.py`, python3, for `squad metrics` only). `ts/` holds `squad-ts`, the same commands in TypeScript with Effect (ticket 048): it is not released, and its trial with real agents (048f) is open. The templates (`templates/`), presets (`presets/`) and role prompts (`templates/roles/`) are part of the product: a change there changes what live agents do.
 
 ## Public repository
 Write `val3ntin-ch` for the owner. Keep the logs, data and names of real teams out of the repository: every fixture is synthetic.

@@ -89,6 +89,15 @@ alert_trouble() { # <index> <trouble> <task>: once per seat and kind
   if tell_lead "[squad] $name is $kind${task:+ on $task}: $hint. (Notification: first finish what you were doing.)"; then rm -f "$f.untold"; else : >"$f.untold"; fi
 }
 
+# ticket 035: a row is open unless its status says merged, done, closed or not needed (a live team writes "**merged** 21 Nov …");
+# the open rows that wait for the owner are named, so the owner sees what unblocks the team
+open_rows() { # -> "<n> <id>...": the open rows of TASKS.md, and those that wait for the owner
+  awk -F'|' -v o="$(printf '%s' "$OWNER_NAME" | tr '[:upper:]' '[:lower:]')" '/^\| *T-[0-9]/ { st = tolower($5); h = st; gsub(/[*_`]/, "", h); sub(/^ +/, "", h)
+      if (h ~ /^(merged|done|closed|not needed)([^a-z]|$)/) next   # only the first word of the status: unmerged or reopened rows stay open
+      n++; if (h ~ /^stopped([^a-z]|$)/ || st ~ /open decision|decision for|waits for d-[0-9]/ || index(st, "waits for " o)) { id = $2; gsub(/ /, "", id); w = w " " id } }
+    END { print n + 0, w }' "$TEAM_DIR/TASKS.md" 2>/dev/null || echo 0
+}
+
 idle_dev_check() { # <index> <state> <open task> <its state (seat_now)>: a dev with nothing to do (GUPP: work on the hook gets run)
   local name=${S_NAME[$1]} f a now since
   f="$TEAM_DIR/observer/.idle/$name"; a="$TEAM_DIR/observer/.idle/$name.told"
@@ -97,6 +106,8 @@ idle_dev_check() { # <index> <state> <open task> <its state (seat_now)>: a dev w
   mkdir -p "$(dirname "$f")"; now=$(date +%s)
   [ -f "$f" ] || echo "$now" >"$f"
   since=$(cat "$f")
+  # the work is done: the reminder would only cost the lead a turn
+  [ ! -f "$TEAM_DIR/READY.md" ] || [ "$(open_rows | cut -d' ' -f1)" != 0 ] || return 0
   if [ $((now - since)) -ge $((IDLE_MINUTES * 60)) ] && [ ! -f "$a" ] \
      && tell_lead "[squad] $name has had no task for $(( (now - since) / 60 )) min: write its next brief and dispatch it (squad dispatch $name <ID>). (Notification: first finish what you were doing.)"; then
     : >"$a"   # told; a lead that shows a dialog is told at a later tick
@@ -105,13 +116,8 @@ idle_dev_check() { # <index> <state> <open task> <its state (seat_now)>: a dev w
   # nothing happened: after IDLE_OWNER_MINUTES the owner is told once, when tasks are open (ticket 024), also when the
   # lead could not be told (it shows a dialog)
   if [ $((now - since)) -ge $((IDLE_OWNER_MINUTES * 60)) ] && [ ! -f "$a.owner" ]; then
-    # ticket 035: a row is open unless its status says merged, done, closed or not needed (a live team writes "**merged** 21 Nov …");
-    # the open rows that wait for the owner are named, so the owner sees what unblocks the team
     local open waits nw
-    read -r open waits < <(awk -F'|' -v o="$(printf '%s' "$OWNER_NAME" | tr '[:upper:]' '[:lower:]')" '/^\| *T-[0-9]/ { st = tolower($5); h = st; gsub(/[*_`]/, "", h); sub(/^ +/, "", h)
-        if (h ~ /^(merged|done|closed|not needed)([^a-z]|$)/) next   # only the first word of the status: unmerged or reopened rows stay open
-        n++; if (h ~ /^stopped([^a-z]|$)/ || st ~ /open decision|decision for|waits for d-[0-9]/ || index(st, "waits for " o)) { id = $2; gsub(/ /, "", id); w = w " " id } }
-      END { print n + 0, w }' "$TEAM_DIR/TASKS.md" 2>/dev/null || echo 0)
+    read -r open waits < <(open_rows)
     [ "${open:-0}" -gt 0 ] || return 0
     nw=0; [ -z "$waits" ] || nw=$(wc -w <<<"$waits" | tr -d ' ')
     : >"$a.owner"
