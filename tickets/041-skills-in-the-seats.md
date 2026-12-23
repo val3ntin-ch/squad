@@ -11,7 +11,7 @@ findings were tests that cannot fail.
 ## Scope
 - In: 041a: after a merge, when the lead's last model call held more than `lead_clear_tokens` (200000 in the presets;
   0 or no line: off) and the lead is free with no report open, squad asks it to write `.team/HANDOFF.md`, types `/clear` and one line
-  that names the files to read (`SEAT_CLEARED` in events.log); the observer starts each pass cleared and gets the first
+  that names the files to read (`SEAT_CLEARED` in events.log); the presets give each Claude seat only the tools of its role and no MCP server; the observer starts each pass cleared and gets the first
   new line of events.log. (Built 23 Dec 2026. The approved text said a `/handoff` skill and a `.team/handoff/` folder.)
   041b: a `team.conf` setting `seat_skill <role> <case> /<skill>` (off by default) that
   prefixes the task line; pinned copies of the chosen skills (commit `abeeaf9`) in the
@@ -26,7 +26,7 @@ findings were tests that cannot fail.
   the study); `/retro` (run by the owner).
 
 ## Done when
-- [ ] 041a: on the trial team the lead's mean context per call after a merge is below
+- [x] 041a: on the trial team the lead's mean context per call after a merge is below
       200,000 tokens, and no task is dispatched twice and no notice is lost across a reset
       (events.log and `squad metrics`).
 - [ ] 041b: a typed skill line passes `squad dispatch`'s start check on a real seat; a seat
@@ -47,3 +47,24 @@ Smoke tests for the setting and the reset sequence; real trials for each item.
 
 ## Assumptions & open questions
 - Assumed: the saving of 041a; measured only after the trial.
+
+## Measured on the trial team (23 Dec 2026, squad-ts, one run each)
+Two small tasks, seven seats, Opus 5.6 for the lead and the dev, Sonnet 5.5 for the tester and the observer. A, B and C: ticket 048.
+D and E merge the two tasks one after the other, so that work follows a merge.
+
+| Run | Setting | Calls | Tokens (Claude seats) | Context at the start: dev / tester / lead | Mean context per call: dev / tester / lead |
+|---|---|---|---|---|---|
+| A | all tools, MCP servers | 107 | 10.67 M | 79k / 80k / 89k | 88k / 83k / 124k |
+| C | the same, bash squad | 95 | 9.59 M | 77k / 78k / 86k | 88k / 82k / 127k |
+| B | no MCP server | 86 | 7.82 M | 66k / 67k / 76k | 75k / 70k / 117k |
+| D | B + four tools for dev, tester, observer; the lead cleared | 99 | 5.58 M | 21k / 22k / 76k | 28k / 24k / 101k |
+| E | D + the lead's own tool list | 105 | 3.98 M | 21k / 22k / 32k | 27k / 25k / 56k |
+
+- E takes 59 % fewer tokens than C and 63 % fewer than A. First dispatch to last merge: A 9 min 57 s (one more review round), B 6 min 0 s, C 6 min 4 s,
+  D 5 min 59 s, E 6 min 14 s.
+- D and E: one review round per task, all tests of the merged commit pass (30 and 27, written by the devs), 0 lost, failed or illegal events, no task sent twice.
+- The lead was cleared once per run, after the first merge (at 118k and 68k tokens; the trial's limits were 90000 and 50000). What it was told by word
+  ("the first line of READY.md must be: blue heron") was there at the end. In E a report came between the handoff and the clear: the lead
+  corrected HANDOFF.md first, and was cleared after that.
+- What a tool adds to each call (Opus 5.6, this machine): WebFetch 0.4k, WebSearch and WebFetch 0.7k, Agent 4.8k, Skill 11.6k (many skills installed).
+- Not measured: a long run near the 200000 limit of the presets, a Codex lead, a project with a user interface.
