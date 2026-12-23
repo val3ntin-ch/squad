@@ -3,6 +3,7 @@
 // review file, request_kind, clear_cmd, seat_model_arg and usage_tag. A guard returns bash's die message, or ''.
 // Texts are bytes as latin1 strings, as bash and awk see them with LC_ALL=C.
 import { arg, field, type Line } from './codec.ts';
+import type { Conf } from './conf.ts';
 import type { Team } from './project.ts';
 import { TASK_TABLE } from './table.ts';
 
@@ -217,6 +218,13 @@ export function defaultTaskLine(role: string, task: string, round: number, seat:
     case 'reviewer': return `Review task ${task}, round ${round}. Read ${teamDir}/tasks/${task}.md, follow your role file, and write your review to ${reviewFile(teamDir, task, round, seat, files)}.`;
     default: return `Task ${task}: read ${teamDir}/tasks/${task}.md.`;
   }
+}
+
+// team.conf's seat_skill for this role and case, '' for none. A skill that is typed needs no Skill tool.
+export function seatSkill(conf: Conf, role: string, task: string, lines: readonly Line[]): string {
+  const last = lines.findLast((l) => !l.intent && dated(l) && l.task === task && /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/.test(l.event))?.event;
+  const when = role !== 'dev' || last === undefined ? 'task' : last === 'SENT_BACK' || last === 'FAIL' ? 'fix' : '-';
+  return conf.skills.findLast((s) => s[0] === role && s[1] === when)?.[2] ?? '';
 }
 
 // The command that resets an agent's conversation, or '-'

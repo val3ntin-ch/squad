@@ -8,7 +8,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import { basename } from 'node:path';
 import { arg, type Line } from '../core/codec.ts';
 import { dispatchFree, line as dispatchLine, accept, type Ask } from '../core/dispatch.ts';
-import { clearCmd, defaultTaskLine, leadVerdict, reviewFile, reviewRound, seatModelArg, taskGuards, usageTag, type GuardInput, type Reports } from '../core/guards.ts';
+import { clearCmd, defaultTaskLine, leadVerdict, reviewFile, reviewRound, seatModelArg, seatSkill, taskGuards, usageTag, type GuardInput, type Reports } from '../core/guards.ts';
+import { seatCwd } from '../core/start.ts';
+import { uiSyncTick } from './watch-a.ts';
 import { allToOs, toOs, envL } from './bytes.ts';
 import { Die, die } from './die.ts';
 import { agentList, notify } from './herdr.ts';
@@ -112,6 +114,13 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
     text = own !== '' ? own : defaultTaskLine(role, task, round, seat, lines, teamDir, reports);
     if (role === 'reviewer') rfile = reviewFile(teamDir, task, round, seat, reports);
     if (rest.length > 0 && role === 'reviewer') text = `${text} (Follow your role file, and write your review to ${rfile}.)`;
+    const skill = /^[/$]/.test(text) || (kind !== 'claude' && kind !== 'codex') ? '' : seatSkill(conf, role, task, lines);
+    if (skill !== '') {
+      const home = kind === 'claude' ? '.claude' : '.agents';
+      const dirs = [`${seatCwd(me, `${repo}-team`)}/${home}`, (kind === 'claude' && envL('CLAUDE_CONFIG_DIR')) || `${envL('HOME')}/${home}`];
+      if (dirs.some((d) => isFile(`${d}/skills/${skill}/SKILL.md`))) text = `${kind === 'claude' ? '/' : '$'}${skill} ${text}`;
+      else process.stderr.write(B(`squad dispatch: ${seat} has no skill '${skill}' (seat_skill in team.conf): it gets the plain task line.\n`));
+    }
   }
   if (deferred === 1) text = `${text} The contract is not written yet: the tester is in a run. Start on the brief; the tester's contract notes come to you as a RULE line.`;
   // a direct dispatch holds the seat's delivery lock, as a waiter does, until the seat has started: two at once for one
@@ -222,6 +231,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
       return yield* die(`${seat} did not start on ${task} within ${DISPATCH_WAIT}s (${seatNowIO(t, seat)}). Read its pane: squad herdr agent read ${seat} --source visible`);
     }
     say(`${seat} started on ${task} (round ${round}${model !== '' ? `, ${model}` : ''}).`);
+    try { uiSyncTick(t); } catch { /* best effort: its sidebar entry now, not at the strip's next tick */ }
     if (deferred === 1) { // the contract follows: queued for the tester, sent when its run ends
       yield* logEvent(teamDir, conf, seat, task, 'CONTRACT_DEFERRED', 'the tester was in a run');
       if (!isFile(`${teamDir}/reports/${task}-contract.md`) && !contractAsked(readLines(teamDir), lead, tester, task, since)) {

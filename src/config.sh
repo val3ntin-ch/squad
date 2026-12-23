@@ -33,6 +33,7 @@ SEAT_RESTART=off             # team.conf "seat_restart on": squad watch starts a
 DONE_CHECKS=""               # team.conf "done_check <command>", one a line: a dev's DONE needs a passed, whole 'squad heavy' run of that command on the task's commit (ticket 030)
 SEAT_MCP=""                  # team.conf "seat_mcp none [<seat>...]": "*" (every Claude seat) or " <seat> <seat> " starts with no MCP server; empty (inherit): the user's configuration
 LEAD_CLEAR_TOKENS=0          # team.conf "lead_clear_tokens <n>": after a merge, a lead whose conversation is larger is cleared (0: never)
+SEAT_SKILLS=""               # team.conf "seat_skill <role> <case> /<skill>", as lines "<role> <case> <skill>": a dispatch types that skill before the task line
 NIGHTLY_WORKFLOW=""          # team.conf "nightly_workflow <file name>": the GitHub workflow that runs the full suite at night (empty: squad nightly is off)
 CONSULT_CMD="codex --search exec -m gpt-6.1-sol -c model_reasoning_effort=medium"
 SESSION_NAME=""         # herdr session of this team (default: the repository's name)
@@ -41,7 +42,7 @@ load_conf() {
   local conf="$TEAM_DIR/team.conf" kw name kind role reviews rest n=0 line_no=0
   [ -f "$conf" ] || die "$conf not found. Run 'squad init' first."
   S_NAME=() S_KIND=() S_ROLE=() S_REVIEWS=() S_ARGS=()
-  DONE_CHECKS=""
+  DONE_CHECKS=""; SEAT_SKILLS=""
   while IFS= read -r line || [ -n "$line" ]; do
     line_no=$((line_no + 1))
     line=${line%%#*}
@@ -93,6 +94,8 @@ load_conf() {
                 elif [ "$rest" = none ]; then SEAT_MCP="*"
                 elif [[ "$rest" =~ ^none([[:space:]]+[a-z][a-z0-9_-]*)+$ ]]; then SEAT_MCP="$(printf '%s' "${rest#none}" | tr -s '[:space:]' ' ') "
                 else die "team.conf line $line_no: 'seat_mcp' is inherit, none, or none <seat> [<seat>...]."; fi ;;
+      seat_skill) [[ "$rest" =~ ^(dev[[:space:]]+(task|fix)|reviewer[[:space:]]+task)[[:space:]]+/[A-Za-z0-9_-]+$ ]] || die "team.conf line $line_no: 'seat_skill' is dev task, dev fix or reviewer task, then /<skill>, e.g. seat_skill dev fix /diagnosing-bugs"
+                  SEAT_SKILLS="$SEAT_SKILLS$(printf '%s' "${rest/\//}" | tr -s '[:space:]' ' ')"$'\n' ;;
       nightly_workflow) [[ "$rest" =~ ^[A-Za-z0-9._-]*$ ]] || die "team.conf line $line_no: 'nightly_workflow' is the file name of a workflow, e.g. nightly.yml."
                         NIGHTLY_WORKFLOW=$rest ;;
       consult) [ -n "$rest" ] || die "team.conf line $line_no: 'consult' needs a command, e.g. consult codex --search exec -m gpt-6.1-sol"
