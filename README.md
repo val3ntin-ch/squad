@@ -129,6 +129,7 @@ heavy_timeout_dev 10
 sample_percent 10
 stall_minutes 15
 observe_minutes 20
+lead_clear_tokens 200000
 verify_hook off
 plan required
 setup pnpm install --frozen-lockfile
@@ -149,8 +150,8 @@ setup pnpm install --frozen-lockfile
 - **owner visual** (in the shipped presets, and added to older teams by `update-conf`): you test what can be seen and give feedback; the lead decides everything else from sources and marks only a visible difference `to test by the owner`, with a `See:` line (where to look). **owner all**: every provisional decision waits for you. Your name in squad's messages and the agents' role files is "the owner"; set `owner_name <name>` in `.team/team.conf` (for example `owner_name Alice`) to have them use your name.
 - **upgrade off** keeps squad from adding new settings and seats to this file. Without it, `squad up` and `squad init` run `squad update-conf`: whatever the team's preset has and team.conf lacks is added at the end, with a note; nothing that is there is changed.
 - **stall_minutes**: a seat with an open task that has not worked for this long is stalled.
-- **observe_minutes** is the longest gap between two observer passes; a timed pass comes only when a work event (not an observer, idle or stall line) was logged since the last pass. The observer gets no pass while no task is open (every dispatched task is merged or withdrawn, and no candidate run is in progress); the first event that opens work starts the timer again.
-- **lead_clear_tokens** (200000; 0: off): after a merge, a lead whose conversation holds more tokens than this is started again from the files, because every step reads the whole conversation again. While the lead is free and no report waits for it, squad asks it to write `.team/HANDOFF.md` (what no file says yet), then types `/clear` and one line that names the files to read (`SEAT_CLEARED` in `events.log`). Not while `READY.md` exists: you may be talking to the lead.
+- **observe_minutes** is the longest gap between two observer passes; a timed pass comes only when a work event (not an observer, idle or stall line) was logged since the last pass. The observer gets no pass while no task is open (every dispatched task is merged or withdrawn, and no candidate run is in progress); the first event that opens work starts the timer again. Each pass starts with an empty conversation (`/clear`): what the observer knows is in its files.
+- **lead_clear_tokens** (200000; 0: off): after a merge, a lead whose conversation holds more tokens than this is started again from the files, because every step reads the whole conversation again. While the lead is free and no report waits for it, squad asks it to write `.team/HANDOFF.md` (what no file says yet), then types `/clear` and one line that names the files to read (`SEAT_CLEARED` in `events.log`). Not while `READY.md` exists and no task is open: you may be talking to the lead. A team.conf without this line keeps it off; the presets have it, and `squad up` adds it to an older team (not with `upgrade off`).
 - **notice_redeliver_minutes** (15): a `DONE`, a verdict or a `BLOCKED` that the lead has not acted on is sent to the lead again this often. **notice_owner_minutes** (30): after this long without an action of the lead, you get one notification.
 - **owner_reminder_hours** (4): how often `squad wait-owner` reminds you while the team waits for you.
 - **notify_os** (on): a notification to you is also an operating-system notification (macOS, through `osascript`). **notify_os off** keeps herdr's notification only.
@@ -358,6 +359,7 @@ Then `nightly_workflow nightly.yml` in `.team/team.conf`. `squad nightly` prints
 | `flakes.log` | One line per batch step that failed once and passed when run again alone. |
 | `observer/NOW.md`, `observer/SUGGESTIONS.md` | What is wrong now and what it costs; ranked changes with their evidence and status. |
 | `LESSONS.md` | At the end: each finding that came back, and the cheapest change that stops it next time. |
+| `HANDOFF.md` | What the lead writes before squad clears its conversation: what no other file says, what it waits for, its next step. |
 | `READY.md` | The lead's final summary: what to look at, rows not verified, decisions open for you. |
 | `report.html` | All of the above on one page (`squad report`). |
 

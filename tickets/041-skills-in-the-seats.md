@@ -9,8 +9,10 @@ in 676 sessions: a skill must be typed or written into the role. 16 of 351 impor
 findings were tests that cannot fail.
 
 ## Scope
-- In: 041a: after a candidate merge, squad types `/handoff` (file under `.team/handoff/`),
-  then `/clear`, then the restart line to the lead; the observer starts each pass cleared.
+- In: 041a: after a merge, when the lead's last model call held more than `lead_clear_tokens` (200000 in the presets;
+  0 or no line: off) and the lead is free with no report open, squad asks it to write `.team/HANDOFF.md`, types `/clear` and one line
+  that names the files to read (`SEAT_CLEARED` in events.log); the observer starts each pass cleared and gets the first
+  new line of events.log. (Built 23 Dec 2026. The approved text said a `/handoff` skill and a `.team/handoff/` folder.)
   041b: a `team.conf` setting `seat_skill <role> <case> /<skill>` (off by default) that
   prefixes the task line; pinned copies of the chosen skills (commit `abeeaf9`) in the
   owner's private agents repo; `/diagnosing-bugs` on a dev's fix after a FAIL.

@@ -32,7 +32,7 @@ NOTIFY_OS=on                 # team.conf "notify_os off": only herdr's notificat
 SEAT_RESTART=off             # team.conf "seat_restart on": squad watch starts a seat again that is gone or runs without its squad options; off: it only tells the owner
 DONE_CHECKS=""               # team.conf "done_check <command>", one a line: a dev's DONE needs a passed, whole 'squad heavy' run of that command on the task's commit (ticket 030)
 SEAT_MCP=""                  # team.conf "seat_mcp none [<seat>...]": "*" (every Claude seat) or " <seat> <seat> " starts with no MCP server; empty (inherit): the user's configuration
-LEAD_CLEAR_TOKENS=200000     # team.conf "lead_clear_tokens <n>": after a merge, a lead whose conversation is larger is cleared (0: never)
+LEAD_CLEAR_TOKENS=0          # team.conf "lead_clear_tokens <n>": after a merge, a lead whose conversation is larger is cleared (0: never)
 NIGHTLY_WORKFLOW=""          # team.conf "nightly_workflow <file name>": the GitHub workflow that runs the full suite at night (empty: squad nightly is off)
 CONSULT_CMD="codex --search exec -m gpt-6.1-sol -c model_reasoning_effort=medium"
 SESSION_NAME=""         # herdr session of this team (default: the repository's name)

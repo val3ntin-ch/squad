@@ -6,63 +6,74 @@ import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { driver, teamRepo } from './bashlib.ts';
 
 const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
 const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFileSync(join(import.meta.dirname, '../../test/smoke.sh'), 'utf8'))![1]!;
-const CONF = 'seat lead claude lead\nseat dev-a claude dev\nnotify_os off\n';
-const DRIVE = driver('lead_clear_tick\n');
+const BASE = 'seat lead claude lead\nseat dev-a claude dev\nnotify_os off\n', CONF = `${BASE}lead_clear_tokens 200000\n`;
 const D = '2026-12-01 10:00:00';
 const agents = (lead: string): string => `{"result":{"agents":[{"name":"lead","agent_status":"${lead}","pane_id":"w1:p1"},{"name":"dev-a","agent_status":"working","pane_id":"w1:p2"}]}}`;
 const call = (id: string, read: number): string => `${JSON.stringify({ type: 'assistant', timestamp: '2026-12-01T10:00:00.000Z', message: { id, model: 'claude-opus-5-6', usage: { input_tokens: 10, cache_read_input_tokens: read, cache_creation_input_tokens: 500, output_tokens: 90 } } })}\n`;
 const DAY = 86400;
 
-// files: under .team; age: seconds before now (default: 2 days)
-interface Case { log: string; session?: string; files?: Record<string, string>; age?: Record<string, number>; conf?: string; env?: Record<string, string> }
-interface Out { code: number | null; herdr: string; files: string[]; events: string[] }
+// The lead's pane: an empty prompt, and the first line of a new conversation above it
+const PANE = 'Claude Code\n> [squad] Your conversation was cleared; the work goes on.\n❯ ';
+const CLEARS = '[ "$3 $4" != "lead /clear" ] || echo sess-2 >"$SESSION"'; // as Claude Code's hook does at a /clear
+
+// files: under .team; age: seconds before now (default: 2 days); tick: bash's function and squad-ts's word for it
+interface Case { log: string; session?: string; files?: Record<string, string>; age?: Record<string, number>; conf?: string; env?: Record<string, string>; now?: string; tick?: readonly [string, string]; lock?: boolean }
+interface Out { code: number | null; herdr: string; sent: string; files: string[]; events: string[] }
 
 function run(cmd: 'bash' | 'ts', c: Case): Out {
   const repo = teamRepo(c.conf ?? CONF, c.log);
   const root = join(repo, '..', `${repo.split('/').pop()}-bin`);
+  const [fn, word] = c.tick ?? ['lead_clear_tick', 'lead-clear'];
   try {
     for (const d of ['bin', 'heavy', 'claude/projects/p/sess-1/subagents']) mkdirSync(join(root, d), { recursive: true });
     writeFileSync(join(root, 'bin/herdr'), `${HERDR}\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
     if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime'));
     mkdirSync(join(repo, '.team/seats'), { recursive: true });
-    writeFileSync(join(repo, '.team/seats/lead.session'), 'sess-1\n');
-    if (c.session !== undefined) writeFileSync(join(root, 'claude/projects/p/sess-1.jsonl'), c.session);
+    writeFileSync(join(repo, '.team/seats/lead.session'), `${c.now ?? 'sess-1'}\n`);
+    if (c.session !== undefined) writeFileSync(join(root, `claude/projects/p/${c.now ?? 'sess-1'}.jsonl`), c.session);
     writeFileSync(join(root, 'claude/projects/p/sess-1/subagents/a.jsonl'), call('sub', 900000)); // a subagent's context is not the lead's
     const now = Math.floor(Date.now() / 1000);
     for (const [n, text] of Object.entries(c.files ?? {})) {
       const f = join(repo, '.team', n); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text);
       const at = now - (c.age?.[n] ?? 2 * DAY); utimesSync(f, at, at);
     }
-    const e = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), MOCK_AGENTS: agents('idle'),
-      SQUAD_HEAVY_DIR: join(root, 'heavy'), CLAUDE_CONFIG_DIR: join(root, 'claude'), SQUAD_MODEL_WAIT: '0', ...c.env };
+    if (c.lock) { mkdirSync(join(repo, '.team/observer'), { recursive: true }); symlinkSync(String(process.pid), join(repo, '.team/observer/.lead-clear.tick')); }
+    const e = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), MOCK_AGENTS: agents('idle'), MOCK_PANE_TEXT: PANE,
+      MOCK_ON_PROMPT: CLEARS, SESSION: join(repo, '.team/seats/lead.session'), SQUAD_HEAVY_DIR: join(root, 'heavy'), CLAUDE_CONFIG_DIR: join(root, 'claude'),
+      SQUAD_MODEL_WAIT: '0', SQUAD_CLEAR_WAIT: '1', ...c.env };
     const r = cmd === 'bash'
-      ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env: e })
-      : spawnSync('node', [TS, '_tick', 'lead-clear'], { cwd: repo, encoding: 'latin1', env: e });
+      ? spawnSync('bash', [driver(`${fn}\n`)], { cwd: repo, encoding: 'latin1', env: e })
+      : spawnSync('node', [TS, ...(word === 'watch' ? ['watch', '--once'] : ['_tick', word])], { cwd: repo, encoding: 'latin1', env: e });
     const flat = (s: string): string => s.split(repo).join('REPO');
     const herdr = existsSync(join(root, 'log')) ? flat(herdrLog(readFileSync(join(root, 'log'), 'latin1'))) : '';
+    const sent = herdr.split('\n').filter((l) => l.includes('agent prompt lead')).join('\n');
     const obs = join(repo, '.team/observer');
-    const files = existsSync(obs) ? readdirSync(obs).sort().filter((n) => statSync(join(obs, n)).isFile()).map((n) => `${n}: ${readFileSync(join(obs, n), 'latin1').replace(/\b[0-9]{10}\b/, (x) => (Number(x) >= now ? 'NOW' : x))}`) : [];
+    const files = existsSync(obs) ? readdirSync(obs).sort().filter((n) => n.startsWith('.lead') && lstatSync(join(obs, n)).isFile())
+      .map((n) => `${n}: ${readFileSync(join(obs, n), 'latin1').replace(/\b[0-9]{10}\b/, (x) => (Number(x) >= now ? 'NOW' : x)).trimEnd()}`) : [];
     const all = readFileSync(join(repo, '.team/events.log'), 'latin1').split('\n').filter((l) => l !== '');
     const events = all.slice(c.log.split('\n').filter((l) => l !== '').length).map((l) => l.slice(20));
-    return { code: r.status, herdr, files, events };
+    return { code: r.status, herdr, sent, files, events };
   } finally { rmSync(repo, { recursive: true, force: true }); rmSync(root, { recursive: true, force: true }); }
 }
 
+const start = Math.floor(Date.now() / 1000);
+const merged = `${D} dev-a T-1 DISPATCH round=1\n${D} lead T-1 MERGE sha=abc\n`;
+const big = call('a', 100) + call('b', 250000), small = call('a', 250000) + call('b', 90000);
+const M = 'observer/.lead-clear';
+const mark = (phase: string, ago = 120, key = 'b'): Record<string, string> => ({ [M]: `${phase} 250600 ${start - ago} sess-1 ${key}\n` });
+const wrote = { ...mark('asked'), 'HANDOFF.md': 'next: T-2\n' }, later = { [M]: 120, 'HANDOFF.md': 60 };
+const notice = { 'observer/.notices/dev-a-T-2': '1 1 dev-a DONE T-2\nx\n' };
+
 test('the lead is cleared after a merge when its conversation is large: squad-ts does what bash does', () => {
-  const merged = `${D} dev-a T-1 DISPATCH round=1\n${D} lead T-1 MERGE sha=abc\n`;
-  const big = call('a', 100) + call('b', 250000), small = call('a', 250000) + call('b', 90000);
-  const start = Math.floor(Date.now() / 1000);
-  const asked = { 'observer/.lead-clear-asked': `250600 ${start - 120}\n` };
-  const wrote = { ...asked, 'HANDOFF.md': 'next: T-2\n' };
-  const later = { 'observer/.lead-clear-asked': 120, 'HANDOFF.md': 60 };
-  type Want = 'nothing' | 'ask' | 'clear' | 'line';
-  const cases: Record<string, Case & { want: Want }> = {
+  type Want = 'nothing' | 'ask' | 'clear' | 'line' | 'done';
+  // left: the mark that stays (its phase), '' for none
+  const cases: Record<string, Case & { want: Want; left?: string }> = {
     'a merge and a large conversation: the handoff is asked for': { want: 'ask', log: merged, session: big },
     'a candidate merge counts too': { want: 'ask', log: `${D} lead CANDIDATE-1 CANDIDATE_MERGED sha=abc\n`, session: big },
     'a line cut in the middle is no call': { want: 'ask', log: merged, session: `${big}{"type":"assist` },
@@ -71,47 +82,65 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'no merge yet': { want: 'nothing', log: `${D} dev-a T-1 DISPATCH round=1\n`, session: big },
     'no merge since the last clear': { want: 'nothing', log: merged, session: big, files: { 'observer/.lead-cleared': '1\n' } },
     'a new merge since the last clear': { want: 'ask', log: `${merged}${D} lead T-2 MERGE sha=abd\n`, session: big, files: { 'observer/.lead-cleared': '1\n' } },
-    'the setting is 0: off': { want: 'nothing', log: merged, session: big, conf: `${CONF}lead_clear_tokens 0\n` },
-    'the setting is higher': { want: 'nothing', log: merged, session: big, conf: `${CONF}lead_clear_tokens 300000\n` },
-    'the setting is lower': { want: 'ask', log: merged, session: small, conf: `${CONF}lead_clear_tokens 80000\n` },
+    'the setting is 0: off': { want: 'nothing', log: merged, session: big, conf: `${BASE}lead_clear_tokens 0\n` },
+    'no setting: off': { want: 'nothing', log: merged, session: big, conf: BASE },
+    'the setting is higher': { want: 'nothing', log: merged, session: big, conf: `${BASE}lead_clear_tokens 300000\n` },
+    'the setting is lower': { want: 'ask', log: merged, session: small, conf: `${BASE}lead_clear_tokens 80000\n` },
     'the lead works': { want: 'nothing', log: merged, session: big, env: { MOCK_AGENTS: agents('working') } },
-    'a notice is open': { want: 'nothing', log: merged, session: big, files: { 'observer/.notices/dev-a-T-2': '1 1 dev-a DONE T-2\nx\n' } },
+    'a notice is open': { want: 'nothing', log: merged, session: big, files: notice },
     'a line for the lead is kept': { want: 'nothing', log: merged, session: big, files: { 'observer/.lead-lines/1-1-1': 'x\n' } },
-    'the team is ready: the owner may talk to the lead': { want: 'nothing', log: merged, session: big, files: { 'READY.md': 'x\n' } },
-    'the question is not sent: asked again later': { want: 'nothing', log: merged, session: big, env: { MOCK_FAIL_PROMPT: 'lead' } },
-    'asked, no handoff yet': { want: 'nothing', log: merged, session: big, files: asked, age: { 'observer/.lead-clear-asked': 60 } },
-    'an old handoff does not count': { want: 'nothing', log: merged, session: big, files: wrote, age: { 'observer/.lead-clear-asked': 60, 'HANDOFF.md': 600 } },
-    'asked over 30 min ago, no handoff: asked again': { want: 'ask', log: merged, session: big, files: { 'observer/.lead-clear-asked': `250600 ${start - 1900}\n` } },
+    'the work is done: the owner may talk to the lead': { want: 'nothing', log: merged, session: big, files: { 'READY.md': 'x\n' } },
+    'an old READY.md and an open task': { want: 'ask', log: merged, session: big, files: { 'READY.md': 'x\n', 'TASKS.md': '| T-9 | a | - | todo | |\n' } },
+    'the question is not sent: asked again later': { want: 'nothing', left: '', log: merged, session: big, env: { MOCK_FAIL_PROMPT: 'lead' } },
+    'asked, no handoff yet': { want: 'nothing', left: 'asked', log: merged, session: big, files: mark('asked') },
+    'an old handoff does not count': { want: 'nothing', left: 'asked', log: merged, session: big, files: wrote, age: { [M]: 60, 'HANDOFF.md': 600 } },
+    'asked over 30 min ago, no handoff: asked again': { want: 'ask', log: merged, session: big, files: mark('asked', 1900) },
+    'asked, but another conversation runs now': { want: 'nothing', left: '', log: merged, now: 'sess-7', session: big, files: wrote, age: later },
     'the handoff is written: the clear, then the line': { want: 'clear', log: merged, session: big, files: wrote, age: later },
-    'the handoff is written, a notice came: the clear waits': { want: 'nothing', log: merged, session: big, files: { ...wrote, 'observer/.notices/dev-a-T-2': '1 1 dev-a DONE T-2\nx\n' }, age: later },
-    'the handoff is written, the lead works: the clear waits': { want: 'nothing', log: merged, session: big, files: wrote, age: later, env: { MOCK_AGENTS: agents('working') } },
-    'the clear is refused: it stays asked': { want: 'nothing', log: merged, session: big, files: wrote, age: later, env: { MOCK_FAIL_PROMPT: 'lead' } },
-    'a watch stopped between the clear and the line: the line goes out': { want: 'line', log: merged, files: { 'observer/.lead-clear-going': '250600 1\n' } },
+    'written at an earlier look, nothing since: the clear': { want: 'clear', log: merged, session: big, files: { ...mark('written'), 'HANDOFF.md': 'x\n' } },
+    'the lead went on after the handoff: asked again at the next look': { want: 'nothing', left: '', log: merged, session: big, files: { ...mark('written', 120, 'a'), 'HANDOFF.md': 'x\n' } },
+    'the lead went on and corrected the handoff: the clear': { want: 'clear', log: merged, session: big, files: { ...mark('written', 120, 'a'), 'HANDOFF.md': 'x\n' }, age: later },
+    'the handoff is written, a notice came: the clear waits': { want: 'nothing', left: 'written', log: merged, session: big, files: { ...wrote, ...notice }, age: later },
+    'the handoff is written, the lead works: the clear waits': { want: 'nothing', left: 'asked', log: merged, session: big, files: wrote, age: later, env: { MOCK_AGENTS: agents('working') } },
+    'the clear is refused: tried again later': { want: 'nothing', left: 'written', log: merged, session: big, files: wrote, age: later, env: { MOCK_FAIL_PROMPT: 'lead' } },
+    'the clear is typed, no new conversation yet: no line': { want: 'nothing', left: 'going', log: merged, session: big, files: wrote, age: later, env: { MOCK_ON_PROMPT: '' } },
+    'a watch stopped before the clear: waits, then starts over': { want: 'nothing', left: 'going', log: merged, session: big, files: mark('going', 60) },
+    'a watch stopped before the clear, 2 min ago': { want: 'nothing', left: '', log: merged, session: big, files: mark('going', 130) },
+    'a watch stopped between the clear and the line: the line goes out': { want: 'line', log: merged, now: 'sess-2', files: mark('going', 600) },
+    'the new conversation is not at its prompt: the line waits': { want: 'nothing', left: 'going', log: merged, now: 'sess-2', files: mark('going', 60), env: { MOCK_PANE_TEXT: '❯ /clear' } },
+    'the line did not start a turn: sent again': { want: 'line', log: merged, now: 'sess-2', files: mark('line', 60) },
+    'the line started a turn: done, nothing sent again': { want: 'done', log: merged, now: 'sess-2', session: small, files: mark('line', 60) },
+    'the lead works on the line: done': { want: 'done', log: merged, now: 'sess-2', files: mark('line', 60), env: { MOCK_AGENTS: agents('working') } },
   };
-  for (const [name, { want, ...c }] of Object.entries(cases)) {
+  for (const [name, { want, left, ...c }] of Object.entries(cases)) {
     const b = run('bash', c), t = run('ts', c);
     assert.equal(t.code, b.code, `${name}: exit`);
     assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);
     assert.deepEqual(t.files, b.files, `${name}: the observer's files`);
     assert.deepEqual(t.events, b.events, `${name}: events.log`);
-    const sent = b.herdr.split('\n').filter((l) => l.includes('agent prompt lead')).join('\n');
-    const ev = b.events.join('\n'), failed = c.env?.MOCK_FAIL_PROMPT !== undefined;
-    if (want === 'nothing') { if (!failed) assert.equal(sent, '', name); assert.equal(ev, '', name); }
-    if (want === 'ask') { assert.match(sent, /HANDOFF\.md/, name); assert.doesNotMatch(sent, /\/clear/, name); assert.match(b.files.join(''), /\.lead-clear-asked: [0-9]+ NOW/, name); }
-    if (want === 'clear') { assert.match(b.herdr, /agent prompt lead \/clear[\s\S]*agent prompt lead \[squad\] Your conversation was cleared/, name); }
-    if (want === 'line') { assert.doesNotMatch(sent, /\/clear/, name); assert.match(sent, /Your conversation was cleared/, name); }
-    if (want === 'clear' || want === 'line') {
-      assert.equal(ev, 'lead - SEAT_CLEARED tokens=250600', name);
-      assert.deepEqual(b.files, ['.lead-cleared: 1\n'], name);
-    }
+    const phase = b.files.find((f) => f.startsWith('.lead-clear: '))?.split(' ')[1] ?? '';
+    if (left !== undefined) assert.equal(phase, left, `${name}: the mark`);
+    if (want === 'nothing') { assert.doesNotMatch(b.sent, /was cleared/, name); assert.deepEqual(b.events, [], name); }
+    if (want === 'nothing' && c.env?.MOCK_FAIL_PROMPT === undefined && c.env?.MOCK_ON_PROMPT === undefined) assert.equal(b.sent, '', name);
+    if (want === 'ask') { assert.match(b.sent, /HANDOFF\.md/, name); assert.doesNotMatch(b.sent, /\/clear/, name); assert.match(b.files.join('\n'), /^\.lead-clear: asked [0-9]+ NOW sess-1 b$/m, name); }
+    if (want === 'clear') assert.match(b.herdr, /agent prompt lead \/clear[\s\S]*agent prompt lead \[squad\] Your conversation was cleared/, name);
+    if (want === 'line') { assert.doesNotMatch(b.sent, /\/clear/, name); assert.match(b.sent, /was cleared/, name); }
+    if (want === 'done') assert.equal(b.sent, '', name);
+    if (want === 'clear' || want === 'line' || want === 'done') { assert.deepEqual(b.events, ['lead - SEAT_CLEARED tokens=250600'], name); assert.deepEqual(b.files, ['.lead-cleared: 1'], name); }
   }
 });
 
-test('a clear whose start line is refused sends it at a later tick', () => {
-  const c: Case = { log: `${D} lead T-1 MERGE sha=abc\n`, files: { 'observer/.lead-clear-going': '250600 1\n' }, env: { MOCK_FAIL_PROMPT: 'lead' } };
+test('while the lead is cleared, other messages to it wait; not longer than 3 minutes', () => {
+  const kept = { 'observer/.lead-lines/1-1-1': 'the nightly run failed\n' }, tick = ['lead_lines_tick', 'lead-lines'] as const;
   for (const cmd of ['bash', 'ts'] as const) {
-    const o = run(cmd, c);
-    assert.deepEqual(o.files, ['.lead-clear-going: 250600 1\n'], cmd);
-    assert.deepEqual(o.events, [], cmd);
+    for (const p of ['going', 'line']) assert.equal(run(cmd, { log: merged, files: { ...kept, ...mark(p, 60) }, tick }).sent, '', `${cmd} ${p}`);
+    assert.match(run(cmd, { log: merged, files: { ...kept, ...mark('going', 200) }, tick }).sent, /nightly run failed/, cmd);
+    assert.match(run(cmd, { log: merged, files: { ...kept, ...mark('written', 60) }, tick }).sent, /nightly run failed/, cmd);
   }
+});
+
+test('the watch itself runs the clear; in bash one watch at a time', () => {
+  const c: Case = { log: merged, session: big };
+  for (const cmd of ['bash', 'ts'] as const) assert.match(run(cmd, { ...c, tick: ['cmd_watch --once', 'watch'] }).sent, /HANDOFF\.md/, cmd);
+  assert.equal(run('bash', { ...c, lock: true }).sent, '', 'another watch holds the tick');
 });

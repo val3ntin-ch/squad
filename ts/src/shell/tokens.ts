@@ -84,14 +84,12 @@ function tokenExtract(kind: string, file: string, tail = Infinity): string {
   return bytes(out.map((l) => `${l}\n`).join(''));
 }
 
-// lead_context: the tokens that a seat's conversation holds (all of its last model call); undefined when it is not measured
-export function seatContext(teamDir: string, name: string, kind: string): number | undefined {
-  const id = (cat(`${teamDir}/seats/${name}.session`) ?? '').replace(/\n+$/, '');
-  if (!/^[A-Za-z0-9-]+$/.test(id)) return undefined;
-  const f = tokenFiles(kind, id).find((x) => !x.includes('/subagents/'));
-  if (f === undefined) return undefined;
-  const last = tokenExtract(kind, f, CONTEXT_TAIL).split('\n').filter((l) => l !== '').pop();
-  return last === undefined ? undefined : last.split('\t').slice(2, 6).reduce((n, x) => n + (Number(x) || 0), 0);
+// lead_context: what a conversation's last model call held in all, and that call's id; undefined when it is not measured
+export function seatContext(kind: string, session: string): { tokens: number; call: string } | undefined {
+  const f = tokenFiles(kind, session).find((x) => !x.includes('/subagents/'));
+  const last = f === undefined ? undefined : tokenExtract(kind, f, CONTEXT_TAIL).split('\n').filter((l) => l !== '').pop()?.split('\t');
+  if (last === undefined) return undefined;
+  return { tokens: last.slice(2, 6).reduce((n, x) => n + (Number(x) || 0), 0), call: last[0]!.replace(/^.*:/, '') };
 }
 const CONTEXT_TAIL = 2_000_000; // bytes from the end: the watch reads it at each look
 

@@ -180,7 +180,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
   const rc = seatSend(t, 'message', lead, msg);
   if (rc !== 0) { // the watch sends the kept notice when the lead is free (the notices tick)
     writeFileSync(B(`${teamDir}/observer/.notices/.unsent-${task}.${seat}`), '');
-    if (rc === 2 && (SEAT_NOW === 'dialog' || SEAT_NOW === 'limit')) say(`held: ${lead} ${seatWhy()}. The event is logged, and squad watch sends your notice when ${lead} is free: ${msg}`);
+    if (rc === 2 && (SEAT_NOW === 'dialog' || SEAT_NOW === 'limit' || SEAT_NOW === 'being cleared')) say(`held: ${lead} ${seatWhy()}. The event is logged, and squad watch sends your notice when ${lead} is free: ${msg}`);
     else say(`not sent: ${lead} could not be reached from here (herdr refused the call or did not answer; a command that runs in a sandbox cannot reach it). The event is logged, and squad watch sends your notice to ${lead}: ${msg}`);
     return out;
   }

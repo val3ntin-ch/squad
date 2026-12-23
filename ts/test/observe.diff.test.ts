@@ -32,9 +32,9 @@ function run(cmd: 'bash' | 'ts', c: Case, start: number): Out {
     if (c.lock) symlinkSync('dev-a@team', join(root, 'heavy/lock'));
     if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime'));
     const obs = join(repo, '.team/observer');
-    for (const [n, text] of Object.entries(c.files ?? {})) { mkdirSync(obs, { recursive: true }); writeFileSync(join(obs, n), text); }
+    for (const [n, text] of Object.entries(c.files ?? {})) if (text !== undefined) { mkdirSync(obs, { recursive: true }); writeFileSync(join(obs, n), text); }
     const e = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), MOCK_AGENTS: agents('idle'),
-      SQUAD_HEAVY_DIR: join(root, 'heavy'), SQUAD_MODEL_WAIT: '0', ...c.env };
+      SQUAD_HEAVY_DIR: join(root, 'heavy'), SQUAD_MODEL_WAIT: '0', MOCK_PANE_TEXT: 'Claude Code\n❯ ', ...c.env };
     const r = cmd === 'bash'
       ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env: e })
       : spawnSync('node', [TS, '_tick', 'observe'], { cwd: repo, encoding: 'latin1', env: e });
@@ -75,6 +75,7 @@ test('the observer tick: squad-ts does what bash does', () => {
     'a loss with no time: its words are its key': { log: open, conf: deep, files: { 'NOW.md': 'Largest loss: 31 min of 2 seats idle\n', '.deep-keys': 'other\n' } },
     'a loss of 20 min: no deep pass': { log: open, conf: deep, files: { 'NOW.md': 'Largest loss: 20 min, from 10:12\n' } },
     'after a deep pass: back to the seat model': { log: open, conf: deep, files: { ...done, '.last-pass': m(25), '.last-work': '0\n', '.deep': '', '.deep-for': '0\n' } },
+    'a team from before .last-line: from its last pass': { log: `${open}${D} observer - OBSERVE pass=3 x\n${D} lead T-9 MERGE sha=abc\n`, files: { ...done, '.last-line': undefined! } },
     'the message is not sent': { log: open, env: { MOCK_FAIL_PROMPT: 'observer' } },
   };
   let passes = 0; let deeps = 0;
@@ -88,10 +89,11 @@ test('the observer tick: squad-ts does what bash does', () => {
     // each pass after the first starts with an empty conversation, before a change of model; it is told where the new lines begin
     if (name === 'the first pass') { assert.doesNotMatch(b.herdr, /\/clear/); assert.match(b.herdr, /new from line 1\b/); }
     if (name === 'new marks: a pass') assert.match(b.herdr, /observer \/clear[\s\S]*Observer pass 4 [\s\S]*new from line 2\b/);
+    if (name.startsWith('a team from before')) assert.match(b.herdr, /new from line 3\b/);
     if (name === 'after a deep pass: back to the seat model') assert.match(b.herdr, /\/clear[\s\S]*\/model sonnet[\s\S]*Observer pass/);
     passes += b.events.filter((l) => l.includes(' OBSERVE ')).length;
     deeps += b.events.filter((l) => l.includes('deep pass')).length;
   }
-  assert.equal(passes, 9, 'bash gave 9 passes'); // the test is not empty
+  assert.equal(passes, 10, 'bash gave 10 passes'); // the test is not empty
   assert.equal(deeps, 2, 'bash gave 2 deep passes');
 });

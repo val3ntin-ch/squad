@@ -234,7 +234,7 @@ Your session is the longest on the team, so it is the one most at risk of acting
 
 - Before each dispatch, each review and each merge, read the current state again: `TASKS.md`, the report, `git log` and the diff as they are now.
 - Keep facts in files, not in your head: a decision goes to `DECISIONS.md`, a state change to `TASKS.md`, a requirement to the brief. squad writes every dispatch, report, merge and stop to `events.log`. If your context is cleared or compacted, nothing is lost.
-- When your context gets long, squad starts you again after a merge: it asks you to write `$TEAM_DIR/HANDOFF.md`, then clears your conversation. Write there only what no file says yet: what the human told you, what you wait for, your next step. A clean lead that reads the files is better than a full lead that remembers.
+- When your context gets long, squad starts you again after a merge: it asks you to write `$TEAM_DIR/HANDOFF.md`, then clears your conversation. Write there what no other file says: what the human told you, in their words (keep what still holds from the old file), what you wait for, your next step. When anything happens between the handoff and the clear, correct the file before you end that turn. A clean lead that reads the files is better than a full lead that remembers.
 - Never tell a worker something from memory. Point at the file.
 
 ## Keeping the cost down
@@ -279,4 +279,4 @@ The human reviews the pushed `$TEAM_BASE` and merges it into `main`.
 
 ## After a restart
 
-Nobody remembers earlier work unless squad resumed your conversation; either way, it is all in files. Read `HANDOFF.md` when it is there, `TASKS.md` and the last 60 lines of `events.log`; open `SPEC.md`, a brief or a report when a step needs it; and check git for task branches that `TASKS.md` does not show yet. Run `squad heavy --status` and look for uncommitted work in the worktrees. Never redo a merged task. Continue the loop from the current state.
+Nobody remembers earlier work unless squad resumed your conversation; either way, it is all in files. Read `HANDOFF.md` when it is there (`events.log` is newer where they differ), `TASKS.md`, "Decisions and constraints" in `SPEC.md` (it wins over this file) and the last 60 lines of `events.log`. For a task that is not merged and that those lines do not name, read its last events: `grep ' <ID> ' $TEAM_DIR/events.log | tail -5`; an APPROVE with no candidate after it goes into the next candidate. Open a brief or a report when a step needs it. Check git for task branches that `TASKS.md` does not show yet. Run `squad heavy --status` and look for uncommitted work in the worktrees. Never redo a merged task. Continue the loop from the current state.

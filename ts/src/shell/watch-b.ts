@@ -12,7 +12,7 @@ import { heavyDir } from './busy.ts';
 import { agentList } from './herdr.ts';
 import { logEvent, readLines, transactSync } from './ledger.ts';
 import { leadKeep, tellLead } from './queue.ts';
-import { nowS, seatMayTypeIO, seatSend, sleep, type Team } from './seat.ts';
+import { nowS, seatMayTypeIO, seatSend, sleep, waitReady, type Team } from './seat.ts';
 
 const bytes = (s: string): Buffer => Buffer.from(s, 'latin1');
 const read = (f: string): string | undefined => { try { return readFileSync(bytes(f)).toString('latin1'); } catch { return undefined; } };
@@ -162,8 +162,13 @@ export function observeTick(t: Team): void {
   // ticket 041: each pass starts with an empty conversation (what the observer knows is in its files); before a change of
   // model, which reads the whole conversation again
   const clear = clearCmd(seat.kind);
-  if (last !== '0' && clear !== '-') { seatSend(t, 'command', name, clear); sleep(wait); }
-  const from = Number(cat(`${dir}/.last-line`, '0')) + 1;
+  if (last !== '0' && clear !== '-') {
+    if (seatSend(t, 'command', name, clear) !== 0) return;
+    sleep(wait); if (!waitReady(t, name, seat.kind, 10)) return;
+  }
+  // a team from before .last-line: from its last pass on
+  const lastLine = read(`${dir}/.last-line`);
+  const from = (lastLine !== undefined ? numIn(lastLine) : lines.reduce((n, l) => (l.event === 'OBSERVE' ? l.nr : n), 0)) + 1;
   const deepModel = setting(t, 'observer_deep_model', '');
   if (existsSync(bytes(`${dir}/.deep`))) { // back to the seat's own model after a deep pass
     seatSend(t, 'command', name, `/model ${seatModelArg(seat.args)}`);

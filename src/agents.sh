@@ -102,16 +102,17 @@ brief() { # [seat names...] — none: every seat. The lead goes last.
   local lead_msg
   lead_msg="You are the lead of an agent team. Read $TEAM_DIR/PROTOCOL.md, $TEAM_DIR/ROSTER.md and $(role_file lead) now, then begin Phase 1: read $TEAM_DIR/GOAL.md (ask me for the goal only if it is empty), write the spec and continue without waiting for me."
   if grep -qE '^Status: *APPROVED' "$TEAM_DIR/SPEC.md" 2>/dev/null; then
-    lead_msg="You are the lead of an agent team that is resuming after a restart; nobody remembers earlier work, it is all in files. Read $TEAM_DIR/PROTOCOL.md, $TEAM_DIR/ROSTER.md and $(role_file lead), then $TEAM_DIR/SPEC.md (already approved), $TEAM_DIR/TASKS.md, the reports in $TEAM_DIR/reports/ and $TEAM_DIR/events.log. Tell me in a few lines where things stand and what you will do next, then continue Phase 3 from the current state: never redo merged tasks, and check git for work on task branches that TASKS.md does not show yet."
+    lead_msg="You are the lead of an agent team that is resuming after a restart; nobody remembers earlier work, it is all in files. Read $TEAM_DIR/PROTOCOL.md, $TEAM_DIR/ROSTER.md and $(role_file lead), then follow \"After a restart\" in the role file ($TEAM_DIR/SPEC.md is already approved). Tell me in a few lines where things stand and what you will do next, then continue Phase 3 from the current state: never redo merged tasks, and check git for work on task branches that TASKS.md does not show yet."
   fi
   local k; for ((k = 0; k < n; k++)); do [ "${S_NAME[$k]}" = "$LEAD" ] && break; done
   if loads_role "${S_KIND[$k]}"; then
     # the role is in the lead's system prompt: one short line to start it
     lead_msg="Start: read GOAL.md (ask me for the goal only if it is empty), write the spec, then run the team until everything is green."
     grep -qE '^Status: *APPROVED' "$TEAM_DIR/SPEC.md" 2>/dev/null \
-      && lead_msg="Resume after a restart: read SPEC.md (approved), TASKS.md, reports/ and events.log, tell me where things stand, then continue Phase 3."
+      && lead_msg="Resume after a restart: follow \"After a restart\" in your role file (SPEC.md is approved), tell me where things stand, then continue from the current state."
   fi
   case " ${RESUMED[*]:-} " in *" $LEAD "*) lead_msg=$(restart_note) ;; esac
+  rm -f "$TEAM_DIR/observer/.lead-clear"   # this start replaces a clear that a stopped watch left
   if seat_send message "$LEAD" "$lead_msg"; then
     say "  briefed $LEAD"; mark_briefed "$LEAD"
   else

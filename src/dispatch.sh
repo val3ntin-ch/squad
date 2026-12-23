@@ -526,7 +526,7 @@ cmd_done() {
   seat_send message "$LEAD" "$msg" || rc=$?
   if [ "$rc" != 0 ]; then   # nothing is typed into a lead that shows a dialog or its limit: the watch sends the kept notice when it is free (notices_tick)
     : >"$unsent"
-    case "$rc:$SEAT_NOW" in 2:dialog|2:limit) say "held: $LEAD $(seat_why). The event is logged, and squad watch sends your notice when $LEAD is free: $msg" ;; *) say "$away" ;; esac
+    case "$rc:$SEAT_NOW" in 2:dialog|2:limit|2:"being cleared") say "held: $LEAD $(seat_why). The event is logged, and squad watch sends your notice when $LEAD is free: $msg" ;; *) say "$away" ;; esac
     return 0
   fi
   say "told $LEAD: $msg"
