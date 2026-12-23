@@ -36,6 +36,7 @@ The reason is cost. An agent that reads another agent's transcript pays for it a
 | `$TEAM_DIR/observer/NOW.md`, `SUGGESTIONS.md` | observer | lead, the human |
 | `$TEAM_DIR/events.log` | squad (every dispatch, report, merge, decision, stop) | lead after a restart, observer, `squad report` |
 | `$TEAM_DIR/LESSONS.md` | lead, at the end | the human, the next run |
+| `$TEAM_DIR/HANDOFF.md` | lead, when squad asks for it | the lead after its conversation is cleared |
 | `$TEAM_DIR/READY.md` | lead | the human |
 
 A task brief is complete: a worker needs `tasks/<ID>.md` and the SPEC sections it names, and nothing else. If a brief is not enough to do the task well, that is a defect of the brief: report `BLOCKED` and say what is missing.

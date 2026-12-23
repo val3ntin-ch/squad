@@ -234,7 +234,7 @@ Your session is the longest on the team, so it is the one most at risk of acting
 
 - Before each dispatch, each review and each merge, read the current state again: `TASKS.md`, the report, `git log` and the diff as they are now.
 - Keep facts in files, not in your head: a decision goes to `DECISIONS.md`, a state change to `TASKS.md`, a requirement to the brief. squad writes every dispatch, report, merge and stop to `events.log`. If your context is cleared or compacted, nothing is lost.
-- When your context gets long, write the current state to the files and clear your own context too (`/clear`). Then start again from "After a restart". A clean lead that reads the files is better than a full lead that remembers.
+- When your context gets long, squad starts you again after a merge: it asks you to write `$TEAM_DIR/HANDOFF.md`, then clears your conversation. Write there only what no file says yet: what the human told you, what you wait for, your next step. A clean lead that reads the files is better than a full lead that remembers.
 - Never tell a worker something from memory. Point at the file.
 
 ## Keeping the cost down
@@ -279,4 +279,4 @@ The human reviews the pushed `$TEAM_BASE` and merges it into `main`.
 
 ## After a restart
 
-Nobody remembers earlier work unless squad resumed your conversation; either way, it is all in files. Read `SPEC.md`, `TASKS.md`, the briefs, the reports and `events.log`, and check git for task branches that `TASKS.md` does not show yet. Run `squad heavy --status` and look for uncommitted work in the worktrees. Never redo a merged task. Continue the loop from the current state.
+Nobody remembers earlier work unless squad resumed your conversation; either way, it is all in files. Read `HANDOFF.md` when it is there, `TASKS.md` and the last 60 lines of `events.log`; open `SPEC.md`, a brief or a report when a step needs it; and check git for task branches that `TASKS.md` does not show yet. Run `squad heavy --status` and look for uncommitted work in the worktrees. Never redo a merged task. Continue the loop from the current state.
