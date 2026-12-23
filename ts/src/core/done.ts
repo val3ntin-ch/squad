@@ -83,7 +83,7 @@ export function checkRan(log: readonly Line[], seat: string, task: string, full:
         x = x.replace(/^sha=[^ ]* limit=[^ ]*/, '').replace(/^ waited=[^ ]*/, '');
         const part = /^ sample=[^ ]*/.test(x); x = x.replace(/^ sample=[^ ]*/, '').replace(/^ in=[^ ]*/, '');
         const st = /^ step=[^ ]*/.test(x); x = x.replace(/^ step=[^ ]*/, '').replace(/^ /, '');
-        ok = !part && (x === check || (st && x === `bash -c ${check}`));
+        ok = !part && (x === check || (st && (x === `bash -o pipefail -c ${check}` || x === `bash -c ${check}`)));
       }
     }
     if (l.event === 'HEAVY_END') { if (ok && a === 'rc=0') pass = true; ok = false; }

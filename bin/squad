@@ -1299,9 +1299,9 @@ lead_verdict() { # <task> -> "APPROVE <head>" or "CHANGES <head>": the lead's ne
       e = E; h = arg("head") } END { if (e != "") print e " " h }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 
-approval_ended() { # <task> -> "WITHDRAWN" or "FAIL": what ended the lead's newest APPROVE (its own withdrawal, or a FAIL of a tester); nothing while it holds
+approval_ended() { # <task> -> "WITHDRAWN", "MERGE" or "FAIL": what ended the lead's newest APPROVE (its own withdrawal, the merge, or a FAIL of a tester); nothing while it holds
   awk -v l="$LEAD" -v t="$1" -v roles=" $(task_roles) " "$LEDGER_AWK"'D ~ / / && K == t {
-      if (S == l && E == "APPROVE") x = ""; else if ((S == l && E == "WITHDRAWN") || (E == "FAIL" && index(roles, " " S "=tester "))) x = E } END { print x }' "$TEAM_DIR/events.log" 2>/dev/null || true
+      if (S == l && E == "APPROVE") x = ""; else if ((S == l && E == "WITHDRAWN") || E == "MERGE" || (E == "FAIL" && index(roles, " " S "=tester "))) x = E } END { print x }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 
 sent_back_from() { # <task> -> "<candidate> <line>": the newest failed candidate that names the task (SENT_BACK, or the tester's
@@ -1359,7 +1359,7 @@ seat_busy() { # <seat> (true: BUSY_WHY says what keeps it busy)
 }
 
 # the agent's input line: from the last prompt-marked row to the rule below it (no rule: to the next blank row), so a long
-# text that wraps is read whole. It ends among the last 6 rows of the pane; a submitted text has the output below it.
+# text that wraps is read whole. With no rule it ends among the last 6 rows of the pane; a submitted text has the output below it.
 NBSP=$'\302\240'   # a no-break space can stand after the prompt mark; [[:space:]] has it in some locales only
 input_line() {
   awk -v nb="$NBSP" '
@@ -1370,13 +1370,13 @@ input_line() {
     END {
       if (!p) exit
       t = l[p]; gsub(nb, " ", t)
-      if (t ~ /^([[:space:]]|│)*(❯|›)([[:space:]]|│)*$/) e = p
-      else if (r) e = r
+      if (r) e = r
+      else if (t ~ /^([[:space:]]|│)*(❯|›)([[:space:]]|│)*$/) e = p
       else if (!e) e = NR
-      if (e > NR - 6) for (i = p; i <= e; i++) print l[i]
+      if (r || e > NR - 6) for (i = p; i <= e; i++) print l[i]
     }' <<<"$1"
 }
-input_empty() { ! grep -q "[^[:space:]│❯›$NBSP]" <<<"$(input_line "$(pane_text "$1")")"; }   # <seat>: nothing stands in its input line, no hint either
+input_empty() { local l; l=$(input_line "$(pane_text "$1")"); [ -n "$l" ] && ! grep -q "[^[:space:]│❯›$NBSP]" <<<"$l"; }   # <seat>: its input line is on the screen and nothing stands in it, no hint either
 
 # <screen text>: it shows a dialog. The sign is the dialog's structure, never its words in the transcript (an idle screen
 # holds the seat's last message and each submitted prompt as "❯ <text>"; the real captures of 21 Nov 2026):
@@ -1894,14 +1894,15 @@ plan_tab() { # <workspace> <planner index> -> the planner's pane, in its own tab
 
 observe_pane() { # <the observer's pane>: the watcher that drives its passes, below it
   local w; w=$(split "$1" down "$WT_ROOT/integration" 0.7)
-  herdr pane rename "$w" observe >/dev/null 2>&1 || true
-  herdr pane run "$w" "$(squad_cmd) watch --observe" >/dev/null
+  if herdr pane rename "$w" observe >/dev/null 2>&1 && herdr pane run "$w" "$(squad_cmd) watch --observe" >/dev/null 2>&1; then return 0; fi
+  herdr pane close "$w" >/dev/null 2>&1 || true   # up finds it by its name: one without a name would get a second one beside it
+  echo "  the observe pane did not start: run 'squad up' again" >&2; return 1
 }
 
 observer_tab() { # <workspace> <observer index> -> the observer's pane; the watcher that drives its passes below
   local p
   p=$(new_tab "$1" observer "$WT_ROOT/integration")
-  observe_pane "$p"
+  observe_pane "$p" || true
   herdr pane rename "$p" "${S_NAME[$2]}" >/dev/null 2>&1 || true
   echo "$p"
 }
@@ -2424,7 +2425,7 @@ cmd_up() {
       PANES[$i]=$(jq -r --arg l "${S_NAME[$i]}" '.result.panes[] | select(.label == $l) | .pane_id' <<<"$panes_json" | head -1)
     done
     if i=$(observer_index) && [ -n "${PANES[$i]}" ] && [ -z "$(jq -r '.result.panes[] | select(.label == "observe") | .pane_id' <<<"$panes_json" | head -1)" ]; then
-      observe_pane "${PANES[$i]}"; say "  added the observe pane"   # without it no pass starts
+      if observe_pane "${PANES[$i]}"; then say "  added the observe pane"; fi   # without it no pass starts
     fi
     p_lead=${PANES[$lead_i]:-$(jq -r '.result.panes[0].pane_id' <<<"$panes_json")}
     for ((i = 0; i < n; i++)); do
@@ -2441,7 +2442,7 @@ cmd_up() {
     fi
     if [ -z "$(jq -r '.result.panes[] | select(.label == "watch") | .pane_id' <<<"$panes_json" | head -1)" ]; then
       pane=$(split "$p_lead" down "$WT_ROOT/integration" 0.850)   # no watch: no alerts, no kept lines sent, no repair
-      herdr pane rename "$pane" watch >/dev/null; herdr pane run "$pane" "$(squad_cmd) watch" >/dev/null; say "  added the watch strip"
+      herdr pane rename "$pane" watch >/dev/null 2>&1 || true; herdr pane run "$pane" "$(squad_cmd) watch" >/dev/null; say "  added the watch strip"
     fi
     revive_helpers "$panes_json"
   fi
@@ -2670,7 +2671,7 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
 
 done_checks() { # <index> <task>: a dev's DONE needs, for each done_check of team.conf, a 'squad heavy' run of this seat for
   # this task on the task's commit now (the head of the seat's worktree, as 'squad heavy' reads it), whose command is the
-  # check's command, whole (as written, or as a batch step with its step= field: bash -c <command>), not a --sample run, and which
+  # check's command, whole (as written, or as a batch step with its step= field: bash -o pipefail -c <command>; bash -c in a log of an older squad), not a --sample run, and which
   # ended with exit 0 (ticket 030). No done_check line: nothing is asked.
   [ -n "$DONE_CHECKS" ] || return 0
   local seat=${S_NAME[$1]} task=$2 full c missing="" n=0
@@ -2685,7 +2686,7 @@ done_checks() { # <index> <task>: a dev's DONE needs, for each done_check of tea
         if ($A == sha) { x = substr($0, index($0, " HEAVY_START ") + 13); c = ENVIRON["DONE_CHECK"]
           sub(/^sha=[^ ]* limit=[^ ]*/, "", x); sub(/^ waited=[^ ]*/, "", x); part = sub(/^ sample=[^ ]*/, "", x)
           sub(/^ in=[^ ]*/, "", x); st = sub(/^ step=[^ ]*/, "", x); sub(/^ /, "", x)
-          ok = !part && (x == c || (st && x == "bash -c " c)) } }
+          ok = !part && (x == c || (st && (x == "bash -o pipefail -c " c || x == "bash -c " c))) } }
       E == "HEAVY_END" { if (ok && $A == "rc=0") pass = 1; ok = 0 }
       END { exit !pass }' "$TEAM_DIR/events.log" 2>/dev/null && continue
     missing="$missing"$'\n'"  squad heavy $seat $task -- $c"; n=$((n + 1))
@@ -3304,7 +3305,7 @@ heavy_clear_stale() {
       # a leader that is gone leaves its group id reserved while members live; a living leader
       # with another start time is a reused pid
       local st; st=$(proc_start "$pg")
-      [ -z "$pg" ] || [ -z "$st" ] || [ "$st" = "$pgstart" ] || pg=""
+      [ -z "$pg" ] || [ -z "$st" ] || [ "$st" = "$pgstart" ] || [ "$(ps -o lstart= -p "$pg" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//')" = "$pgstart" ] || pg=""   # an older squad wrote the local time
       # an owner that is still alive learns that its run was stopped: it never reports a pass
       : >"$HEAVY_DIR/stopped.$pid"
       if [ -n "$pg" ] && group_alive "$pg"; then stop_group "$pg"; fi
@@ -3791,7 +3792,6 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
       fi
     fi
     [ "${v#* }" = "$h" ] || die "$t changed after the lead approved it: review the new commit first."
-    ! git -C "$I" merge-base --is-ancestor "$h" "$base" || die "$t is in $TEAM_BASE already (${h:0:12}): leave it out."
     heads+=("$t:$h")
   done
   [ -z "$norec" ] || say "$from has no record of its tasks' commits (it is from an older squad): $cand is built from today's approved commits."
@@ -4054,7 +4054,7 @@ decisions_tsv() { # DECISIONS.md -> one line per decision: id \t title \t field=
     BEGIN { nf = split(fields, f, " ") }
     /<!--/ { incomment = 1 }
     incomment { if ($0 ~ /-->/) incomment = 0; next }
-    /^## D-[0-9]+/ { flush(); delete v; id = $2; title = $0; sub(/^## D-[0-9]+ *[·:-]? */, "", title); last = ""; next }
+    /^## D-[0-9]+/ { flush(); delete v; id = $2; title = $0; sub(/^## D-[0-9]+ *[·:-]? */, "", title); gsub(/\t/, " ", title); last = ""; next }
     /^## / { flush(); id = ""; next }
     id != "" && /^- [A-Za-z]+:/ { key = $2; sub(/:$/, "", key); val = $0; sub(/^- [A-Za-z]+: */, "", val); gsub(/\t/, " ", val); v[key] = val; last = key; next }
     id != "" && /^  +[^ ]/ && last != "" { t = $0; sub(/^ +/, "", t); v[last] = v[last] " " t; next }
@@ -4858,6 +4858,10 @@ watch_once() {
 # pass on observer_deep_model.
 observer_index() { local i n; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = observer ] && { echo "$i"; return 0; }; done; return 1; }
 
+pass_done() { # <passes.log> <n>: a line of pass n; its number is the first "pass <number>" of the line, another pass can be named after it
+  LC_ALL=C awk -v n="$2" '{ t = tolower($0); if (match(t, /pass[ #*_:]*[0-9]+/)) { t = substr(t, RSTART, RLENGTH); gsub(/[^0-9]/, "", t); if (t + 0 == n + 0) f = 1 } } END { exit !f }' "$1" 2>/dev/null
+}
+
 team_has_work() { # a task is open (a dispatch with no merge or withdrawal after it), or a candidate run holds the lock
   # a dispatch that failed or did not start (the seat's next event) closes what that attempt opened, not another seat's dispatch
   local lock=0; [ ! -L "$HEAVY_DIR/lock" ] || lock=1
@@ -4870,10 +4874,6 @@ team_has_work() { # a task is open (a dispatch with no merge or withdrawal after
       else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && a == K && (K in open)) { if (--open[K] < 1) delete open[K] }
       else if (E == "MERGE" || E == "WITHDRAWN") delete open[K] }
     END { for (t in open) exit 0; if (lock) for (s in run) if (run[s]) exit 0; exit 1 }' "$TEAM_DIR/events.log" 2>/dev/null
-}
-
-pass_done() { # <passes.log> <n>: a line of pass n; its number is the first "pass <number>" of the line, another pass can be named after it
-  LC_ALL=C awk -v n="$2" '{ t = tolower($0); if (match(t, /pass[ #*_:]*[0-9]+/)) { t = substr(t, RSTART, RLENGTH); gsub(/[^0-9]/, "", t); if (t + 0 == n + 0) f = 1 } } END { exit !f }' "$1" 2>/dev/null
 }
 
 observe_tick() {
@@ -5161,8 +5161,8 @@ MD_AWK='
       else { close_all(); out(cap ? inline(x) : "<p>" inline(x) "</p>") } }'
 md_html() { awk "$MD_AWK"'{ md(esc($0)) } END { close_all() }'; }
 
-decision_cards() { # DECISIONS.md as cards, in one awk: a process for each field made the report of 60 decisions take 20 s
-  decisions_tsv | awk -F'\t' -v dir="$TEAM_DIR/" "$MD_AWK"'{
+decision_cards() { # DECISIONS.md as cards, in one awk: a process for each field made the report of 60 decisions take 20 s. C: a bad byte in one consult file must not end them all
+  decisions_tsv | LC_ALL=C awk -F'\t' -v dir="$TEAM_DIR/" "$MD_AWK"'{
       st = ""; gpt = ""; for (i = 3; i <= NF; i++) { if ($i ~ /^Status=/) st = substr($i, 8); if ($i ~ /^GPT=/) gpt = substr($i, 5) }
       k = (st ~ /^final/) ? "final" : "prov"   # provisional and "to test" both wait for the owner
       printf "<div class=\"card dec\" data-k=%s><h3>%s · %s<span class=\"badge %s\">%s</span></h3><dl>\n", k, esc($1), esc($2), k, esc(st == "" ? "no status" : st)
@@ -5221,7 +5221,7 @@ HEAD
         if (s ~ /^(to test|provisional)/) print $1 "\t" $2 "\t" see "\t" d }')
     if [ -n "$tt" ]; then
       echo '<div class=tw><table><tr><th>Decision</th><th>Where to look</th><th>What was decided</th></tr>'
-      awk -F'\t' "$MD_AWK"'{ printf "<tr><td>%s · %s</td><td>%s</td><td>%s</td></tr>\n", esc($1), esc($2), esc($3), esc($4) }' <<<"$tt"
+      LC_ALL=C awk -F'\t' "$MD_AWK"'{ printf "<tr><td>%s · %s</td><td>%s</td><td>%s</td></tr>\n", esc($1), esc($2), esc($3), esc($4) }' <<<"$tt"
       echo '</table></div>'
     else
       echo '<p class=empty>Nothing to test right now.</p>'

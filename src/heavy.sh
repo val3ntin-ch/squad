@@ -60,7 +60,7 @@ heavy_clear_stale() {
       # a leader that is gone leaves its group id reserved while members live; a living leader
       # with another start time is a reused pid
       local st; st=$(proc_start "$pg")
-      [ -z "$pg" ] || [ -z "$st" ] || [ "$st" = "$pgstart" ] || pg=""
+      [ -z "$pg" ] || [ -z "$st" ] || [ "$st" = "$pgstart" ] || [ "$(ps -o lstart= -p "$pg" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//')" = "$pgstart" ] || pg=""   # an older squad wrote the local time
       # an owner that is still alive learns that its run was stopped: it never reports a pass
       : >"$HEAVY_DIR/stopped.$pid"
       if [ -n "$pg" ] && group_alive "$pg"; then stop_group "$pg"; fi

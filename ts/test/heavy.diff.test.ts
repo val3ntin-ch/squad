@@ -141,7 +141,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     },
   };
   let runs = 0;
-  for (const [name, c] of Object.entries(cases)) {
+  for (const [name, c] of Object.entries(cases).filter(([n]) => n.includes(process.env.ONLY ?? ''))) { // ONLY: a part of the case names, to run fewer
     const b = run('bash', c);
     const t = run('ts', c);
     assert.equal(t.code, b.code, `${name}: exit\n${t.err}\n---\n${b.err}`);

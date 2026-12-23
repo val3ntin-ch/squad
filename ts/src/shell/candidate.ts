@@ -141,7 +141,6 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
         else if (vh !== c) return yield* die(`${task} is not the commit that ${from} carried: ${from} has ${c}, the lead's approval is now for ${vh}. ${cand} is not built. Build a plain new candidate from today's approved commits: squad candidate ${cand} <task> [<task>...]`);
       }
       if (vh !== h.out) return yield* die(`${task} changed after the lead approved it: review the new commit first.`);
-      if (git(['-C', I, 'merge-base', '--is-ancestor', h.out, base], true).ok) return yield* die(`${task} is in ${teamBase} already (${h.out.slice(0, 12)}): leave it out.`);
       heads.push([task, h.out]);
     }
     if (norec) say(`${from} has no record of its tasks' commits (it is from an older squad): ${cand} is built from today's approved commits.`);

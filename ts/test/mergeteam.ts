@@ -52,7 +52,8 @@ export function team(): Team {
   const heads: Record<string, string> = {};
   for (const t of ['T-1', 'T-2']) {
     git(repo, 'switch', '-q', '-c', `task/${t}`, 'team/integration');
-    writeFileSync(join(repo, `${t}.txt`), `${t}\n`); git(repo, 'add', `${t}.txt`); git(repo, 'commit', '-qm', t);
+    writeFileSync(join(repo, `${t}.txt`), `${t}\n`); if (t === 'T-2') writeFileSync(join(repo, 'a.txt'), 'a2\n');
+    git(repo, 'add', '-u'); git(repo, 'add', `${t}.txt`); git(repo, 'commit', '-qm', t);
     heads[t] = git(repo, 'rev-parse', 'HEAD');
   }
   git(repo, 'switch', '-q', 'main');

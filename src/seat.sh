@@ -28,7 +28,7 @@ seat_busy() { # <seat> (true: BUSY_WHY says what keeps it busy)
 }
 
 # the agent's input line: from the last prompt-marked row to the rule below it (no rule: to the next blank row), so a long
-# text that wraps is read whole. It ends among the last 6 rows of the pane; a submitted text has the output below it.
+# text that wraps is read whole. With no rule it ends among the last 6 rows of the pane; a submitted text has the output below it.
 NBSP=$'\302\240'   # a no-break space can stand after the prompt mark; [[:space:]] has it in some locales only
 input_line() {
   awk -v nb="$NBSP" '
@@ -39,13 +39,13 @@ input_line() {
     END {
       if (!p) exit
       t = l[p]; gsub(nb, " ", t)
-      if (t ~ /^([[:space:]]|│)*(❯|›)([[:space:]]|│)*$/) e = p
-      else if (r) e = r
+      if (r) e = r
+      else if (t ~ /^([[:space:]]|│)*(❯|›)([[:space:]]|│)*$/) e = p
       else if (!e) e = NR
-      if (e > NR - 6) for (i = p; i <= e; i++) print l[i]
+      if (r || e > NR - 6) for (i = p; i <= e; i++) print l[i]
     }' <<<"$1"
 }
-input_empty() { ! grep -q "[^[:space:]│❯›$NBSP]" <<<"$(input_line "$(pane_text "$1")")"; }   # <seat>: nothing stands in its input line, no hint either
+input_empty() { local l; l=$(input_line "$(pane_text "$1")"); [ -n "$l" ] && ! grep -q "[^[:space:]│❯›$NBSP]" <<<"$l"; }   # <seat>: its input line is on the screen and nothing stands in it, no hint either
 
 # <screen text>: it shows a dialog. The sign is the dialog's structure, never its words in the transcript (an idle screen
 # holds the seat's last message and each submitted prompt as "❯ <text>"; the real captures of 21 Nov 2026):

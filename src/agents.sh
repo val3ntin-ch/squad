@@ -231,14 +231,15 @@ plan_tab() { # <workspace> <planner index> -> the planner's pane, in its own tab
 
 observe_pane() { # <the observer's pane>: the watcher that drives its passes, below it
   local w; w=$(split "$1" down "$WT_ROOT/integration" 0.7)
-  herdr pane rename "$w" observe >/dev/null 2>&1 || true
-  herdr pane run "$w" "$(squad_cmd) watch --observe" >/dev/null
+  if herdr pane rename "$w" observe >/dev/null 2>&1 && herdr pane run "$w" "$(squad_cmd) watch --observe" >/dev/null 2>&1; then return 0; fi
+  herdr pane close "$w" >/dev/null 2>&1 || true   # up finds it by its name: one without a name would get a second one beside it
+  echo "  the observe pane did not start: run 'squad up' again" >&2; return 1
 }
 
 observer_tab() { # <workspace> <observer index> -> the observer's pane; the watcher that drives its passes below
   local p
   p=$(new_tab "$1" observer "$WT_ROOT/integration")
-  observe_pane "$p"
+  observe_pane "$p" || true
   herdr pane rename "$p" "${S_NAME[$2]}" >/dev/null 2>&1 || true
   echo "$p"
 }
@@ -761,7 +762,7 @@ cmd_up() {
       PANES[$i]=$(jq -r --arg l "${S_NAME[$i]}" '.result.panes[] | select(.label == $l) | .pane_id' <<<"$panes_json" | head -1)
     done
     if i=$(observer_index) && [ -n "${PANES[$i]}" ] && [ -z "$(jq -r '.result.panes[] | select(.label == "observe") | .pane_id' <<<"$panes_json" | head -1)" ]; then
-      observe_pane "${PANES[$i]}"; say "  added the observe pane"   # without it no pass starts
+      if observe_pane "${PANES[$i]}"; then say "  added the observe pane"; fi   # without it no pass starts
     fi
     p_lead=${PANES[$lead_i]:-$(jq -r '.result.panes[0].pane_id' <<<"$panes_json")}
     for ((i = 0; i < n; i++)); do
@@ -778,7 +779,7 @@ cmd_up() {
     fi
     if [ -z "$(jq -r '.result.panes[] | select(.label == "watch") | .pane_id' <<<"$panes_json" | head -1)" ]; then
       pane=$(split "$p_lead" down "$WT_ROOT/integration" 0.850)   # no watch: no alerts, no kept lines sent, no repair
-      herdr pane rename "$pane" watch >/dev/null; herdr pane run "$pane" "$(squad_cmd) watch" >/dev/null; say "  added the watch strip"
+      herdr pane rename "$pane" watch >/dev/null 2>&1 || true; herdr pane run "$pane" "$(squad_cmd) watch" >/dev/null; say "  added the watch strip"
     fi
     revive_helpers "$panes_json"
   fi

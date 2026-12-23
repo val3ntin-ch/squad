@@ -358,7 +358,7 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
     const byLabel = (l: string): string => str(P.map((x) => (at(x, 'label') === l ? at(x, 'pane_id') : undefined)).find((x) => x !== undefined));
     for (const s of conf.seats) panes.set(s.name, byLabel(s.name));
     const obs = panes.get(conf.seats.find((s) => s.role === 'observer')?.name ?? '');
-    if (obs && byLabel('observe') === '') { observePane(t, o, p, obs, self); o.say('  added the observe pane'); } // without it no pass starts
+    if (obs && byLabel('observe') === '') { if (observePane(t, o, p, obs, self)) o.say('  added the observe pane'); } // without it no pass starts
     const pLead = panes.get(conf.lead) || str(at(P[0], 'pane_id'));
     for (const s of conf.seats) {
       if (panes.get(s.name)) continue;

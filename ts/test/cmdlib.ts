@@ -97,7 +97,7 @@ export function run(who: 'bash' | 'ts', c: Case, conf: string): Out {
 // runs every case in both programs and returns how many events and herdr calls bash made (a test that is not empty)
 export function compare(cases: Record<string, Case>, conf: string, assert: typeof import('node:assert/strict')): { effects: number; refused: number } {
   let effects = 0, refused = 0;
-  for (const [name, c] of Object.entries(cases)) {
+  for (const [name, c] of Object.entries(cases).filter(([n]) => n.includes(process.env.ONLY ?? ''))) { // ONLY: a part of the case names, to run fewer
     const b = run('bash', c, conf);
     const t = run('ts', c, conf);
     assert.equal(t.code, b.code, `${name}: exit`);

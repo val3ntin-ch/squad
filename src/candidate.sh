@@ -150,7 +150,6 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
       fi
     fi
     [ "${v#* }" = "$h" ] || die "$t changed after the lead approved it: review the new commit first."
-    ! git -C "$I" merge-base --is-ancestor "$h" "$base" || die "$t is in $TEAM_BASE already (${h:0:12}): leave it out."
     heads+=("$t:$h")
   done
   [ -z "$norec" ] || say "$from has no record of its tasks' commits (it is from an older squad): $cand is built from today's approved commits."

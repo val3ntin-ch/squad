@@ -748,6 +748,10 @@ watch_once() {
 # pass on observer_deep_model.
 observer_index() { local i n; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = observer ] && { echo "$i"; return 0; }; done; return 1; }
 
+pass_done() { # <passes.log> <n>: a line of pass n; its number is the first "pass <number>" of the line, another pass can be named after it
+  LC_ALL=C awk -v n="$2" '{ t = tolower($0); if (match(t, /pass[ #*_:]*[0-9]+/)) { t = substr(t, RSTART, RLENGTH); gsub(/[^0-9]/, "", t); if (t + 0 == n + 0) f = 1 } } END { exit !f }' "$1" 2>/dev/null
+}
+
 team_has_work() { # a task is open (a dispatch with no merge or withdrawal after it), or a candidate run holds the lock
   # a dispatch that failed or did not start (the seat's next event) closes what that attempt opened, not another seat's dispatch
   local lock=0; [ ! -L "$HEAVY_DIR/lock" ] || lock=1
@@ -760,10 +764,6 @@ team_has_work() { # a task is open (a dispatch with no merge or withdrawal after
       else if ((E == "DISPATCH_FAILED" || E == "DISPATCH_NOT_STARTED") && a == K && (K in open)) { if (--open[K] < 1) delete open[K] }
       else if (E == "MERGE" || E == "WITHDRAWN") delete open[K] }
     END { for (t in open) exit 0; if (lock) for (s in run) if (run[s]) exit 0; exit 1 }' "$TEAM_DIR/events.log" 2>/dev/null
-}
-
-pass_done() { # <passes.log> <n>: a line of pass n; its number is the first "pass <number>" of the line, another pass can be named after it
-  LC_ALL=C awk -v n="$2" '{ t = tolower($0); if (match(t, /pass[ #*_:]*[0-9]+/)) { t = substr(t, RSTART, RLENGTH); gsub(/[^0-9]/, "", t); if (t + 0 == n + 0) f = 1 } } END { exit !f }' "$1" 2>/dev/null
 }
 
 observe_tick() {

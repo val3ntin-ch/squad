@@ -176,6 +176,20 @@ test('merge: killed after the branch moved, a file in the way of the repair: the
   } finally { rmSync(t.root, { recursive: true, force: true }); }
 });
 
+test('merge: killed after the branch moved, a file written again with the same content: the repair brings the files along', () => {
+  const t = team();
+  try {
+    writeFileSync(join(t.root, 'bin/git'), `#!/bin/sh\ncase "$*" in *" read-tree -m -u "*) kill -9 "$PPID"; exit 1 ;; esac\nexec "${realGit}" "$@"\n`);
+    chmodSync(join(t.root, 'bin/git'), 0o755);
+    node(t, 'merge', 'CANDIDATE-1');
+    rmSync(join(t.root, 'bin/git'));
+    utimesSync(join(t.I, 'a.txt'), 1, 1);
+    assert.equal(node(t, '_repair').status, 0);
+    assert.equal(readFileSync(join(t.I, 'a.txt'), 'latin1'), 'a2\n');
+    assert.doesNotMatch(kept(t), /could not follow|cannot follow/);
+  } finally { rmSync(t.root, { recursive: true, force: true }); }
+});
+
 test('merge: an intent ended by the repair: the line for the lead is kept for the watch', () => {
   const t = team();
   try {

@@ -10,7 +10,7 @@ Before `typescript` goes to `main`, five Claude and two GPT reviews read the who
 - In, by what goes wrong:
   - **A wrong merge or candidate**
     - A task that the lead withdrew, or that the tester failed, after the lead's APPROVE can still be put in a candidate and merged. Now such a line ends the approval; the lead approves the task again.
-    - `candidate --from --without` sends back a task that another candidate merged meanwhile, and a plain build takes a task that is in the base already.
+    - `candidate --from --without` sends back a task that another candidate merged meanwhile, and a plain build takes a task that is merged already.
     - `merge` refuses when a file of the integration worktree was written again with the same content.
     - In a batch step such as `yarn test | tee log`, a failed test passes. Now each step runs with `pipefail`.
   - **A text lost or sent twice**
@@ -32,17 +32,17 @@ Before `typescript` goes to `main`, five Claude and two GPT reviews read the who
     - `squad report` starts several processes for each field of each decision.
     - All seats write the usage of the status line through one temporary file.
     - Each Claude seat can ask the model for a suggested prompt after each turn. Now the seats' settings turn it off.
-- Out: the rows of ticket 051 that are not named here.
+- Out: the rows of ticket 051 that are not named here. A task text with a blank line in it that stays unsent in a seat's input line with no frame (Codex) can still be taken for started: squad's own task line has one paragraph.
 
 ## Done when
-- [ ] Each defect has a test that runs both programs and fails without the fix (`ts/test/audit-dec23.test.ts`, `merge.e2e`, `candidate.diff`, `lead-clear.diff`, `seatstick.diff`, `up.diff`).
+- [ ] Each defect has a test that fails without the fix; it runs both programs, but for the report's cost and the pane commands of bash, which only bash had (`ts/test/audit-dec23.test.ts`, `merge.e2e`, `candidate.diff`, `lead-clear.diff`, `seatstick.diff`, `up.diff`).
 - [ ] Six checks of `test/smoke.sh` that passed also when the command crashed now need its output.
-- [x] The report of a team with 60 decisions: 35.8 s before, 0.35 s after, on the same busy Mac, and the page is the same byte for byte.
+- [x] The report of a team with 60 decisions: 35.8 s before, 0.35 s after, on the same busy Mac, and that page is the same byte for byte. Pages differ from before only for a decision with no title or with a tab in its title.
 - [ ] CI is green (Ubuntu; macOS with bash 5 and bash 3.2).
 - [ ] One GPT and four Claude reviewers read the full diff; each finding is fixed with a test or answered.
 - [ ] A fresh verifier says READY on the final commit.
 
 ## What a running team sees
-- After WITHDRAWN, or a FAIL of the tester, the lead's older APPROVE does not count any more.
-- A batch step that hid a failure behind a pipe can fail now.
+- After WITHDRAWN, or a FAIL of the tester, the lead's older APPROVE does not count any more; the same after its MERGE.
+- A batch step that hid a failure behind a pipe can fail now, also a step whose reader stops early (`| head -1`, `| grep -q x`: exit 141).
 - The seats show no suggested prompts after their next start.

@@ -71,6 +71,31 @@ for (const who of BOTH) {
       assert.doesNotMatch(spawnSync('ps', ['-o', 'stat=', '-p', String(c.pid)], { encoding: 'utf8' }).stdout.trim(), /^[^Z]/);
     } finally { spawnSync('kill', ['-9', String(c.pid)]); }
   });
+
+  test(`${who}: a stale lock of an older squad (the start in local time): the group of its run is stopped`, () => {
+    const c = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' }); c.unref();
+    try {
+      const local = { LC_ALL: 'C', TZ: 'Asia/Tokyo' };
+      const start = spawnSync('ps', ['-o', 'lstart=', '-p', String(c.pid)], { encoding: 'utf8', env: { ...process.env, ...local } }).stdout.replace(/ +/g, ' ').trim();
+      heavy(who, () => ['lead', '--', 'true'], { env: local, setup: (_repo, dir) => {
+        symlinkSync(`dev-b@x:999999:${nowS() - 60}:1200`, join(dir, 'lock')); writeFileSync(join(dir, 'lock.pgid'), `${c.pid} ${start}\n`);
+      } });
+      assert.doesNotMatch(spawnSync('ps', ['-o', 'stat=', '-p', String(c.pid)], { encoding: 'utf8' }).stdout.trim(), /^[^Z]/);
+    } finally { spawnSync('kill', ['-9', String(c.pid)]); }
+  });
+
+  test(`${who}: a done_check that ran as a step of a batch counts for DONE`, () => {
+    const [p, script] = program(who);
+    let done = '';
+    const r = plain(who, ['heavy', 'dev-a', 'T-1', '--batch', 'checks'], { conf: `${CONF}done_check true\n`,
+      setup: (repo) => { const g = (...a: string[]): void => { spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a]); };
+        g('commit', '-q', '--allow-empty', '-m', 'first'); g('worktree', 'add', '-q', '--detach', `${repo}-team/dev-a`);
+        writeFileSync(join(repo, 'checks'), 'true\n'); writeFileSync(join(repo, '.team/events.log'), `${day(9)} dev-a T-1 DISPATCH round=1\n`); },
+      after: (repo, env) => { const d = spawnSync(p, [script, 'done', 'dev-a', 'T-1', 'DONE'], { cwd: repo, encoding: 'latin1', env }); done = `${d.stdout}${d.stderr}`; } });
+    assert.equal(r.code, 0, r.err);
+    assert.doesNotMatch(done, /done_check/);
+    assert.match(done, /./);
+  });
 }
 
 // the task text needs more rows than the last six of the seat's narrow pane: its prompt mark is above them
@@ -92,6 +117,7 @@ test('the input line: every row of a long text, one row of an empty prompt, no s
   const rule = '─'.repeat(12);
   assert.equal(inputLine(l1(`a\n${rule}\n❯ one\n  2\n  3\n  4\n  5\n  6\n  7\n${rule}\n  status`)), l1('❯ one\n  2\n  3\n  4\n  5\n  6\n  7'));
   assert.equal(inputLine(l1(`❯ sent\n\n⏺ done\n${rule}\n❯ \n${rule}\n  status`)), l1('❯ '));
+  assert.equal(inputLine(l1(`${rule}\n❯ look at @src/\n${rule}\n  1\n  2\n  3\n  4\n  5\n  6`)), l1('❯ look at @src/')); // a list or a long status below the box
   assert.equal(inputLine(l1('❯ \n  status')), l1('❯ '));
   assert.equal(inputLine(l1('❯ sent\n\n⏺ 1\n2\n3\n4\n5\n6\n7')), '');
   assert.equal(screenLook(l1('Claude Code\n❯\u00a0/clear')), '0 -');
@@ -200,16 +226,18 @@ for (const who of BOTH) {
 }
 
 // one command in a plain team folder, without the stand-in herdr
-function plain(who: Who, args: string[], o: { input?: string; setup: (repo: string, bin: string) => void }): { code: number | null; bin: (f: string) => string } {
-  const repo = teamRepo(CONF, ''), bin = `${repo}-bin`;
+function plain(who: Who, args: string[], o: { input?: string; conf?: string; setup: (repo: string, bin: string) => void; after?: (repo: string, env: NodeJS.ProcessEnv) => void }): { code: number | null; err: string; bin: (f: string) => string } {
+  const repo = teamRepo(o.conf ?? CONF, ''), bin = `${repo}-bin`;
   try {
     mkdirSync(bin);
     if (who === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime'));
     o.setup(repo, bin);
     const [p, script] = program(who);
-    const r = spawnSync(p, [script, ...args], { cwd: repo, encoding: 'latin1', input: o.input ?? '', timeout: 120_000, env: { ...process.env, LC_ALL: 'C', HOME: bin, XDG_CACHE_HOME: '', PATH: `${bin}:${process.env.PATH}` } });
+    const env = { ...process.env, LC_ALL: 'C', HOME: bin, XDG_CACHE_HOME: '', SQUAD_HEAVY_DIR: join(bin, 'heavy'), PATH: `${bin}:${process.env.PATH}` };
+    const r = spawnSync(p, [script, ...args], { cwd: repo, encoding: 'latin1', input: o.input ?? '', timeout: 120_000, env });
+    o.after?.(repo, env);
     const files = new Map(['calls', '.cache/squad/claude-usage.json'].map((f) => { try { return [f, readFileSync(join(bin, f), 'latin1')]; } catch { return [f, '']; } }));
-    return { code: r.status, bin: (f) => files.get(f) ?? '' };
+    return { code: r.status, err: `${r.stdout}${r.stderr}`, bin: (f) => files.get(f) ?? '' };
   } finally { for (const d of [repo, bin, `${repo}-team`]) rmSync(d, { recursive: true, force: true }); }
 }
 

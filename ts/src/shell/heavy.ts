@@ -34,7 +34,7 @@ class HeavyDie extends Error { constructor(m: string) { super(m); } }
 const die = (m: string): never => { throw new HeavyDie(m); };
 
 const owner = (): string => { try { return readlinkSync(B(`${heavyDir()}/lock`), 'latin1'); } catch { return ''; } };
-const procStart = (pid: string): string => pid === '' ? '' : (spawnSync('ps', ['-o', 'lstart=', '-p', pid], { encoding: 'latin1', env: { ...process.env, LC_ALL: 'C', TZ: 'UTC0' } }).stdout ?? '').replace(/ +/g, ' ').split('\n').map((l) => l.replace(/^ /, '').replace(/ $/, '')).join('\n').replace(/\n$/, ''); // bash: tr -s ' ' | sed 's/^ //; s/ $//'
+const procStart = (pid: string, env: Record<string, string> = { LC_ALL: 'C', TZ: 'UTC0' }): string => pid === '' ? '' : (spawnSync('ps', ['-o', 'lstart=', '-p', pid], { encoding: 'latin1', env: { ...process.env, ...env } }).stdout ?? '').replace(/ +/g, ' ').split('\n').map((l) => l.replace(/^ /, '').replace(/ $/, '')).join('\n').replace(/\n$/, ''); // bash: tr -s ' ' | sed 's/^ //; s/ $//'
 const groupAlive = (pg: number | string): boolean => spawnSync('pgrep', ['-g', String(pg)], { stdio: 'ignore' }).status === 0;
 const pidAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
 const signal = (pid: number, sig: NodeJS.Signals): void => { try { process.kill(pid, sig); } catch { /* gone */ } };
@@ -93,7 +93,7 @@ export class Heavy {
       const rec = /^[ \t]*(\S*)[ \t]*(.*?)[ \t]*$/.exec((cat(`${this.dir}/lock.pgid`) ?? '').split('\n')[0]!)!; const pg0 = rec[1]!, pgstart = rec[2]!; // bash's read -r pg pgstart: the start keeps its spaces
       let pg = pg0;
       const st = procStart(pg);
-      if (pg !== '' && st !== '' && st !== pgstart) pg = ''; // a living leader with another start: a reused pid
+      if (pg !== '' && st !== '' && st !== pgstart && procStart(pg, {}) !== pgstart) pg = ''; // a living leader with another start: a reused pid (an older squad wrote the local time)
       writeFileSync(B(`${this.dir}/stopped.${pid}`), ''); // an owner that still lives never reports a pass
       if (pg !== '' && groupAlive(pg)) await stopGroup(Number(pg));
       rm(`${this.dir}/lock`, `${this.dir}/lock.cmd`, `${this.dir}/lock.pgid`);

@@ -89,7 +89,7 @@ export function reportHtml(t: Team, repo: string): string {
     .filter((x) => /^(to test|provisional)/.test(x.s)).map((x) => x.row);
   if (tt.length) {
     h += '<div class=tw><table><tr><th>Decision</th><th>Where to look</th><th>What was decided</th></tr>\n';
-    for (const r of tt) { const [id = '', title = '', see = '', d = ''] = readTabs(r, 4); h += `<tr><td>${esc(id)} ${DOT} ${esc(title)}</td><td>${esc(see || DASH)}</td><td>${esc(d)}</td></tr>\n`; }
+    for (const r of tt) { const [id = '', title = '', see = '', d = ''] = r.split('\t'); h += `<tr><td>${esc(id)} ${DOT} ${esc(title)}</td><td>${esc(see || DASH)}</td><td>${esc(d)}</td></tr>\n`; }
     h += '</table></div>\n';
   } else h += '<p class=empty>Nothing to test right now.</p>\n';
   h += '</div><div class=card><h3>Your feedback</h3>\n' + section(`${t.teamDir}/FEEDBACK.md`, 'No feedback yet.');
@@ -97,8 +97,8 @@ export function reportHtml(t: Team, repo: string): string {
   h += '<section id=Decisions><div class=f><button data-f=all aria-pressed=true>All</button><button data-f=prov aria-pressed=false>Open for the owner</button><button data-f=final aria-pressed=false>Final</button></div>\n';
   if (dec.length) {
     for (const r of dec) {
-      const [id = '', title = '', fields = ''] = readTabs(r, 3);
-      const status = fields.split('\t').filter((x) => x.startsWith('Status=')).map((x) => x.slice(7)).join('\n');
+      const [id = '', title = '', ...fs] = r.split('\t'), fields = fs.join('\t');
+      const status = fs.filter((x) => x.startsWith('Status=')).map((x) => x.slice(7)).join('\n');
       const k = status.startsWith('final') ? 'final' : 'prov'; // provisional and "to test" both wait for the owner
       h += `<div class="card dec" data-k=${k}><h3>${esc(id)} ${DOT} ${esc(title)}<span class="badge ${k}">${esc(status || 'no status')}</span></h3><dl>\n`;
       for (const v of fields.split('\t')) {

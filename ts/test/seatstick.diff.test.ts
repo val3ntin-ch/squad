@@ -128,7 +128,7 @@ test('the per-seat tick: squad-ts does what bash does', () => {
       'restart on, healthy: its stop and its waits end': () => ({ conf: ON, env: { MOCK_AGENTS: ALL('working') }, files: { 'observer/.watchdog/restart-dev-a.stopped': '', 'observer/.watchdog/restart-dev-a.undone': '', 'observer/.watchdog/defer-dev-a': '1\n', 'observer/.watchdog/held-restart-dev-a': '1 1\n' } }),
     };
     let told = 0; let logged = 0; let started = 0;
-    for (const [name, make] of Object.entries(cases)) {
+    for (const [name, make] of Object.entries(cases).filter(([n]) => n.includes(process.env.ONLY ?? ''))) { // ONLY: a part of the case names, to run fewer
       const c = make();
       const b = run('bash', c, sleeper.pid!);
       const t = run('ts', c, sleeper.pid!);

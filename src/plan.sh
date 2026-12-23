@@ -219,7 +219,7 @@ decisions_tsv() { # DECISIONS.md -> one line per decision: id \t title \t field=
     BEGIN { nf = split(fields, f, " ") }
     /<!--/ { incomment = 1 }
     incomment { if ($0 ~ /-->/) incomment = 0; next }
-    /^## D-[0-9]+/ { flush(); delete v; id = $2; title = $0; sub(/^## D-[0-9]+ *[·:-]? */, "", title); last = ""; next }
+    /^## D-[0-9]+/ { flush(); delete v; id = $2; title = $0; sub(/^## D-[0-9]+ *[·:-]? */, "", title); gsub(/\t/, " ", title); last = ""; next }
     /^## / { flush(); id = ""; next }
     id != "" && /^- [A-Za-z]+:/ { key = $2; sub(/:$/, "", key); val = $0; sub(/^- [A-Za-z]+: */, "", val); gsub(/\t/, " ", val); v[key] = val; last = key; next }
     id != "" && /^  +[^ ]/ && last != "" { t = $0; sub(/^ +/, "", t); v[last] = v[last] " " t; next }
