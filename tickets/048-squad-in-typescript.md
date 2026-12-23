@@ -407,7 +407,7 @@ part for `main` (ticket 054): 9 minor findings, no lost or doubled task, all fix
 ### The last review of the whole branch (23 Dec 2026)
 Four new Claude Opus reviewers and GPT read the branch at 7dd4830. GPT's first pass (2.5 min) said "no findings"; asked again in two parts, file by
 file, it found 7. No task was lost or sent twice in any run, and no reachable security hole was found. A fresh verifier took each fix out: the tests fail
-without it, except for the installer's text, the lock's age check in `candidate`, `feedback` and the merge repair (one shared function, tested through
+without it, except for the installer's text, the lock's age check when `up`, `candidate`, `feedback` and the merge repair take their lock (one shared function, tested through
 `merge`), and `new` when `git init` itself fails.
 - squad-ts, fixed: a hook of another program named `... seat-hook` was removed from a worktree's settings; `timed` forgot its deadline while the
   command's children ended, and gave the command squad's stdin; a setup command that failed inside a pipe counted as done, and `$REPO` was empty in it;
@@ -430,12 +430,13 @@ transition. The same plan, once per setting, on the same machine:
 | Run | Program | Claude seats' tools | First dispatch to merge | Review rounds | Model calls | Tokens (Claude seats) | Mean context per call: dev / tester / lead |
 |---|---|---|---|---|---|---|---|
 | A | squad-ts | all | 9 min 57 s | T-001 1, T-002 2 | 107 | 10.67 M | 88k / 83k / 124k |
-| B | squad-ts | no MCP server (`seat_mcp none`) | 5 min 57 s | 1, 1 | 86 | 7.82 M | 75k / 70k / 117k |
-| C | bash squad | all | 6 min 4 s | 1, 1 | 96 | 9.74 M | 88k / 82k / 127k |
+| B | squad-ts | no MCP server (`seat_mcp none`) | 6 min 0 s | 1, 1 | 86 | 7.82 M | 75k / 70k / 117k |
+| C | bash squad | all | 6 min 4 s | 1, 1 | 95 | 9.59 M | 88k / 82k / 127k |
 
 One run each: the second review round of A is chance, so compare the context per call, not the totals. squad-ts and bash cost the same per call;
 `seat_mcp none` takes 13k tokens from each seat's start (15 % less per call for a dev and a tester, 6 % for the lead). The devs' tests passed
-(A 28, B 28, C 29); in all three runs the final check passed and no task was lost or sent twice.
+(A 28, B 28, C 29); in A and C the final check passed; in B the lead left it out, because the candidate's full
+run had passed on the same commit. In all three runs no task was lost or sent twice.
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:
