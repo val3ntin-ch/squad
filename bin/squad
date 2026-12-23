@@ -1622,27 +1622,30 @@ wait_ready() { # <seat> <kind> <seconds>: the pane shows the agent's ready promp
   done
 }
 
-one_line() { LC_ALL=C tr -s '[:space:]' ' '; }   # a narrow pane breaks a text between two words
+# a narrow pane breaks a text between two words or inside one: the input line is compared without blanks, the output above it with one for each run
+one_line() { LC_ALL=C tr -s '[:space:]' ' '; }
+no_blanks() { LC_ALL=C tr -d '[:space:]'; }
 wait_started() { # <seat> <task text> <seconds>
-  local seat=$1 key end text half nudged=0 rc
+  local seat=$1 key typed end text half nudged=0 rc
   key=$(grep -m1 '[^[:space:]]' <<<"$2" | one_line | LC_ALL=C sed 's/^ //; s/ $//' | cut -c1-40 || true)
   [ -n "$key" ] || key="(empty)"
+  typed=$(no_blanks <<<"$key")
   end=$(( $(date +%s) + $3 )); half=$(( $(date +%s) + $3 / 2 ))
   while :; do
     text=$(pane_text "$seat")
     has_menu "$text" && return 0   # it started and now asks: the watcher reports it as blocked; never press Enter on a menu
-    local cur; cur=$(input_line "$text" | one_line)
+    local cur; cur=$(input_line "$text" | no_blanks)
     text=$(printf '%s\n' "$text" | tail -15)
     grep -qi 'esc to interrupt' <<<"$text" && return 0
     text=$(one_line <<<"$text")
     # submitted: the task text is in the transcript, not in the input line (also a turn that already ended)
-    if ! grep -qF -- "$key" <<<"$cur" && grep -qF -- "$key" <<<"$text"; then return 0; fi
+    if ! grep -qF -- "$typed" <<<"$cur" && grep -qF -- "$key" <<<"$text"; then return 0; fi
     if [ "$(seat_state "$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')" "$seat")" = working ] \
-       && ! grep -qF -- "$key" <<<"$cur"; then return 0; fi
+       && ! grep -qF -- "$typed" <<<"$cur"; then return 0; fi
     # still in the input line halfway: press Enter once (Gas Town re-submits a stranded prompt)
     # never into a dialog: herdr or the seat's hook can show one that this screen does not (the Enter would answer it).
     # (seat_press asks). No Enter then, and a dispatch whose text stays in the input line ends as not started.
-    if [ "$nudged" = 0 ] && [ "$(date +%s)" -ge "$half" ] && grep -qF -- "$key" <<<"$cur"; then
+    if [ "$nudged" = 0 ] && [ "$(date +%s)" -ge "$half" ] && grep -qF -- "$typed" <<<"$cur"; then
       rc=0; seat_press enter "$seat" enter 2>/dev/null || rc=$?; [ "$rc" = 2 ] || nudged=1
     fi
     [ "$(date +%s)" -lt "$end" ] || return 1

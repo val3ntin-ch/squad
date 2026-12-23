@@ -27,6 +27,8 @@ export interface Case {
   probe?: (repo: string) => string; // more state to compare after the command (git refs, worktrees) // before the files: git branches, worktrees
   wt?: string[]; // worktree folders <repo>-team/<name> (a seat's working directory)
   bin?: Record<string, string>; // more stand-ins on PATH, by name
+  prefix?: string; // of the repository's folder name
+  program?: string; // another copy of squad-ts
   settle?: boolean; // a detached part runs on: wait until herdr's log and events.log are quiet for 4 s
   unordered?: boolean; // bash walks seats in awk's hash order: the herdr calls and output lines compare as sets
 }
@@ -53,7 +55,7 @@ function walk(root: string, d = ''): string[] {
 export function run(who: 'bash' | 'ts', c: Case, conf: string): Out {
   t0 = nowS();
   const log = c.log?.() ?? '';
-  const repo = teamRepo(c.conf ?? conf, log);
+  const repo = teamRepo(c.conf ?? conf, log, c.prefix);
   repoName = repo.split('/').pop()!;
   const root = join(repo, '..', `${repoName}-bin`);
   try {
@@ -78,7 +80,7 @@ export function run(who: 'bash' | 'ts', c: Case, conf: string): Out {
     if (c.role === undefined) delete e.TEAM_ROLE;
     const r = who === 'bash'
       ? spawnSync('bash', [SQUAD, ...c.args], { cwd: repo, encoding: 'latin1', env: e, input: c.stdin ?? '' })
-      : spawnSync('node', [TS, ...c.args], { cwd: repo, encoding: 'latin1', env: e, input: c.stdin ?? '' });
+      : spawnSync('node', [c.program ?? TS, ...c.args], { cwd: repo, encoding: 'latin1', env: e, input: c.stdin ?? '' });
     if (c.settle) {
       let last = '', still = 0;
       for (let i = 0; i < 300 && still < 20; i++) {

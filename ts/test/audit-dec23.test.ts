@@ -4,7 +4,8 @@ import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inputLine, screenLook } from '../src/core/seat.ts';
@@ -20,7 +21,7 @@ const l1 = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 const program = (who: Who): [string, string] => (who === 'bash' ? ['bash', join(ROOT, 'bin/squad')] : [process.execPath, TS]);
 
 // squad heavy in a team whose repository folder has this prefix; returns the exit code, the output and the events
-function heavy(who: Who, args: (repo: string) => string[], o: { prefix?: string; env?: Record<string, string>; setup?: (repo: string, dir: string) => void } = {}): { code: number | null; all: string; events: string; dir: string[] } {
+function heavy(who: Who, args: (repo: string) => string[], o: { prefix?: string; env?: Record<string, string>; setup?: (repo: string, dir: string) => void; after?: (repo: string) => void } = {}): { code: number | null; all: string; events: string; dir: string[] } {
   const repo = teamRepo(CONF, '', o.prefix), dir = `${repo}-heavy`;
   try {
     mkdirSync(dir);
@@ -29,6 +30,7 @@ function heavy(who: Who, args: (repo: string) => string[], o: { prefix?: string;
     const [p, script] = program(who);
     const r = spawnSync(p, [script, 'heavy', ...args(repo)], { cwd: repo, encoding: 'latin1', timeout: 60_000,
       env: { ...process.env, LC_ALL: 'C', SQUAD_HEAVY_DIR: dir, SQUAD_HEAVY_POLL: '1', SQUAD_STOP_GRACE: '1', SQUAD_WATCH_TICK: '1', ...o.env } });
+    if (r.status === 0) o.after?.(repo);
     return { code: r.status, all: `${r.stdout}${r.stderr}`, events: readFileSync(join(repo, '.team/events.log'), 'latin1'), dir: readdirSync(dir) };
   } finally { for (const d of [repo, dir, `${repo}-team`]) rmSync(d, { recursive: true, force: true }); }
 }
@@ -117,11 +119,11 @@ for (const who of BOTH) for (const [frame, rule] of [['a frame', '────�
 }
 
 // a pane of 24 columns: the first 40 characters of the task stand on more than one row
-const NARROW = `case "$4" in /*) ;; *) { printf 'Claude Code\\n────────────────\\n'; printf '❯ %s\\n' "$4" | fold -s -w 24 | sed '2,$s/^/  /'; printf '────────────────\\n  ? for shortcuts\\n'; } >"$MOCK_PANE_FILE" ;; esac`;
-for (const who of BOTH) test(`${who}: a task text that a narrow pane wraps early gets its Enter too`, () => {
+const narrow = (fold: string): string => `case "$4" in /*) ;; *) { printf 'Claude Code\\n────────────────\\n'; printf '❯ %s\\n' "$4" | ${fold} | sed '2,$s/^/  /'; printf '────────────────\\n  ? for shortcuts\\n'; } >"$MOCK_PANE_FILE" ;; esac`;
+for (const who of BOTH) for (const [at, fold] of [['between words', 'fold -s -w 24'], ['inside a word', 'fold -w 9']] as const) test(`${who}: a task text that a narrow pane wraps early (${at}) gets its Enter too`, () => {
   const d = mkdtempSync(join(tmpdir(), 'sqts-pane-'));
   try {
-    const env = { MOCK_DYNAMIC: '1', MOCK_NEVER_WORK: '1', MOCK_PANE_FILE: join(d, 'pane'), MOCK_ON_PROMPT: NARROW, SQUAD_DISPATCH_WAIT: '4' };
+    const env = { MOCK_DYNAMIC: '1', MOCK_NEVER_WORK: '1', MOCK_PANE_FILE: join(d, 'pane'), MOCK_ON_PROMPT: narrow(fold), SQUAD_DISPATCH_WAIT: '4' };
     const r = runCmd(who, { ...DISPATCH, env }, CONF.replace(/^seat tester.*\n/m, ''));
     assert.equal(r.herdr.split('\n').filter((l) => /send-keys dev-a enter/i.test(l)).length, 1, r.herdr);
   } finally { rmSync(d, { recursive: true, force: true }); }
@@ -225,6 +227,46 @@ test('bash: the hooks of a seat name squad also when its install path has a quot
     assert.ok(commands.length >= 2, `${r.stdout}${r.stderr}`);
     for (const c of commands) assert.equal(spawnSync('sh', ['-c', `set -- ${c}\nprintf %s "$1"`], { encoding: 'latin1' }).stdout, `${home}/bin/squad`, c);
   } finally { rmSync(repo, { recursive: true, force: true }); }
+});
+
+test('squad-ts: the settings of a seat name the program and the team by their real paths, also with a letter outside ASCII', () => {
+  const home = mkdtempSync(join(tmpdir(), 'sqts-caf\u00e9-'));
+  try {
+    mkdirSync(join(home, 'ts/dist'), { recursive: true });
+    for (const d of ['templates', 'presets']) symlinkSync(join(ROOT, d), join(home, d));
+    const program = join(home, 'ts/dist/squad-ts.mjs'); cpSync(TS, program);
+    let seen = '';
+    runCmd('ts', { args: ['up'], conf: `${CONF}seat observer claude observer\n`, prefix: 'caf\u00e9-', program, repoFiles: () => ({ 'a.txt': 'a\n' }), bin: { claude: '#!/bin/sh\n' }, env: { SQUAD_NO_ATTACH: '1' },
+      probe: (repo) => {
+        const files = ['.team/seats/dev-a.settings.json', '.team/seats/observer.settings.json', '../dev-a'].map((f) => (f === '../dev-a' ? `${repo}-team/dev-a/.claude/settings.local.json` : join(repo, f)));
+        for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(/"command": "(.*seat-hook Stop)"/g)) { seen += 'x'; assert.ok(m[1]!.includes('caf\u00e9-') && existsSync(/'([^']*squad-ts\.mjs)'/.exec(m[1]!)![1]!), `${f}: ${m[1]}`); }
+        const edit = /"Edit\(\/(.*)\/observer\/\*\*\)"/.exec(readFileSync(files[1]!, 'utf8'))![1]!;
+        assert.ok(existsSync(edit), edit);
+        return '';
+      } }, CONF);
+    assert.equal(seen, 'xxx');
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+// macOS has no second file system that a test may write to: there only with OTHER_FS=<a folder on one>
+const SHM = process.env.OTHER_FS ?? '/dev/shm', other = existsSync(SHM) && statSync(SHM).dev !== statSync(tmpdir()).dev;
+for (const who of BOTH) test(`${who}: a candidate's step log is kept when the heavy folder is on another file system`, { skip: !other }, () => {
+  const d = mkdtempSync(join(SHM, 'sqts-'));
+  try {
+    let log = '';
+    const r = heavy(who, () => ['tester', 'CANDIDATE-1', '--batch', '.team/tasks/CANDIDATE-1.checks'], { env: { SQUAD_HEAVY_DIR: d },
+      setup: (repo) => {
+        const git = (...a: string[]): string => spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' }).stdout.trim();
+        git('commit', '-q', '--allow-empty', '-m', 'first'); git('worktree', 'add', '-q', '--detach', `${repo}-team/tester`);
+        const checks = 'echo hello\n';
+        for (const f of ['tasks', 'candidates']) mkdirSync(join(repo, '.team', f));
+        writeFileSync(join(repo, '.team/tasks/CANDIDATE-1.checks'), checks);
+        writeFileSync(join(repo, '.team/candidates/CANDIDATE-1'), `sha=${git('rev-parse', 'HEAD')}\nchecks=${createHash('sha256').update(checks).digest('hex')}\n`);
+      },
+      after: (repo) => { log = readFileSync(join(repo, '.team/receipts/CANDIDATE-1/step-1.log'), 'utf8'); } });
+    assert.equal(r.code, 0, r.all); assert.match(r.events, /HEAVY_END rc=0/); assert.match(log, /hello/);
+    assert.deepEqual(readdirSync(d).filter((f) => /log/.test(f)), []);
+  } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
 test('bash: no command for a pane or a file is written with the bare install path', () => {

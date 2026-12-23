@@ -303,7 +303,8 @@ export class Heavy {
       rm(`${dir}/stopped.${process.pid}`);
       let rc = await this.step(seat, task, cur, runDir, shard, limit, minutes, silent);
       if (this.cancelled) await new Promise<never>(() => {}); // as bash's trap: no HEAVY_END, no receipt
-      if (ldir !== '') { renameSync(B(this.log), B(`${ldir}/step-${step + 1}.log`)); } else rm(this.log);
+      if (ldir !== '') copyFileSync(B(this.log), B(`${ldir}/step-${step + 1}.log`)); // no rename: the heavy folder can be on another file system
+      rm(this.log);
       this.log = '';
       this.event(seat, task, 'HEAVY_END', `rc=${rc} ${Math.trunc((nowS() - start + 30) / 60)}m${batch ? ` step=${step + 1}/${nsteps}` : ''}`);
       if (crec !== '' && (head(wt) !== full || wtChanges(wt) !== '')) changed = true;

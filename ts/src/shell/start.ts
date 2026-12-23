@@ -54,7 +54,7 @@ function writeLocalHooks(p: Paths, dir: string, self: readonly string[]): void {
   if (cur === null || typeof cur !== 'object' || Array.isArray(cur)) return;
   mkdirSync(B(`${dir}/.claude`), { recursive: true });
   const tmp = `${f}.squad.${process.pid}`;
-  writeFileSync(B(tmp), B(`${bytes(jqPretty(localHooks(cur as Record<string, unknown>, seatHooks(selfCmd(self)))))}\n`));
+  writeFileSync(B(tmp), B(`${bytes(jqPretty(localHooks(cur as Record<string, unknown>, seatHooks(utf8(selfCmd(self))))))}\n`));
   renameSync(B(tmp), B(f));
   const ex = `${p.gitCommon}/info/exclude`;
   mkdirSync(B(`${p.gitCommon}/info`), { recursive: true });
@@ -161,7 +161,7 @@ export function startSeat(t: Team, p: Paths, s: Seat, pane: string, self: readon
   if (s.kind === 'claude') {
     mkdirSync(B(sd), { recursive: true });
     settings = `${sd}/${s.name}.settings.json`;
-    writeFileSync(B(settings), B(`${bytes(jqPretty(seatSettings(selfCmd(self), selfPath(self), s, t.teamDir)))}\n`));
+    writeFileSync(B(settings), B(`${bytes(jqPretty(seatSettings(utf8(selfCmd(self)), utf8(selfPath(self)), s, utf8(t.teamDir))))}\n`));
     writeLocalHooks(p, seatCwd(s, p.wtRoot), self);
   }
   let a = agentArgs({ s, teamDir: t.teamDir, gitCommon: p.gitCommon, worktrees: t.conf.seats.filter((x) => x.role === 'dev' || x.role === 'tester').map((x) => seatCwd(x, p.wtRoot)), seatFile, mcp, settings });

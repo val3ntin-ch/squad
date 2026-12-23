@@ -43,11 +43,13 @@ Before `typescript` goes to `main`, five Claude and two GPT reviews read the who
 - [ ] A fresh verifier says READY on the final commit.
 
 ## The review before `main` (23 Dec 2026)
-Four Claude and one GPT reviewer read the whole change against `main`. Fixed in both programs, each with a test that fails without the fix:
+Four Claude and one GPT reviewer read the whole change against `main`, then GitHub's Codex. Fixed, each with a test that fails without the fix, but for the status line:
 - A lead with text in its input line (a suggested prompt of an older seat, or a draft) was asked for HANDOFF.md again and again, and never cleared. Now squad asks only when the line is empty.
-- In a pane of fewer than about 42 columns the first 40 characters of a task stand on two rows: squad did not find its own text and pressed no Enter (older than this change).
+- In a pane of fewer than about 42 columns the first 40 characters of a task stand on two rows: squad did not find its own text and pressed no Enter (older than this change). Fixed in the input line, for a break between two words and inside one.
 - A running observer with its old role file is cleared before each pass: the pass message now says which files to read first.
 - `squad decisions`: a tab in a title becomes a space in `squad-ts` too.
+- `squad-ts`: with a letter outside ASCII in the path of the program or the team, the hooks in the seats' settings named a program that does not exist, and the observer could not write its files.
+- `squad-ts`: with the heavy folder on another file system than the repository, a candidate's run ended with no receipt. (The test runs on Linux in CI; on macOS it ran once with a disk image, `OTHER_FS`.)
 - bash: a status line that is ended while it works leaves its temporary file only when it ends between two commands (no test: the time is too short to hit).
 
 Accepted, with the reason:
