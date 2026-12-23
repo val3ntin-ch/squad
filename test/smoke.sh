@@ -3015,6 +3015,7 @@ e33 rev T-344 APPROVE report=T-344-review-2.md "head=$(git -C "$I33" rev-parse t
 e33 lead T-344 SENT_BACK from=CANDIDATE-8
 check "033: an APPROVE from before the newest send-back does not count" grep -q 'T-344 was sent back from CANDIDATE-8' <<<"$(c33 3 T-344 || true)"
 e33 lead T-344 MERGE abc
+evid T-344; "$squad" "done" lead T-344 APPROVE >/dev/null 2>&1 || true   # the merge ended the approval too
 check "033: a merge clears the send-back mark" c33 3 T-344
 e33 dev-a T-345 DISPATCH round=1; e33 dev-a T-345 BLOCKED report=T-345-dev.md
 check "033: a BLOCKED dev holds nothing" refuses grep -q 'is with' <<<"$(d33 dev-b T-345)"
