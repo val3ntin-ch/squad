@@ -75,6 +75,7 @@ open|blocked                             *:SENT_BACK                     =
 *                                        *:SEAT_RESTART                  =
 *                                        *:SEAT_RESTART_FAILED           =
 *                                        *:SEAT_RESTART_STOPPED          =
+*                                        *:SEAT_CLEARED                  =
 *                                        *:HEAVY_START                   =
 *                                        *:HEAVY_END                     =
 *                                        *:HEAVY_WAIT                    =

@@ -31,16 +31,18 @@ OWNER_REMINDER_HOURS=4       # team.conf "owner_reminder_hours": squad wait-owne
 NOTIFY_OS=on                 # team.conf "notify_os off": only herdr's notification, none from the operating system
 SEAT_RESTART=off             # team.conf "seat_restart on": squad watch starts a seat again that is gone or runs without its squad options; off: it only tells the owner
 DONE_CHECKS=""               # team.conf "done_check <command>", one a line: a dev's DONE needs a passed, whole 'squad heavy' run of that command on the task's commit (ticket 030)
-SEAT_MCP=""                  # team.conf "seat_mcp none [<seat>...]": "*" (every Claude seat) or " <seat> <seat> " starts with no MCP server; empty (inherit): the user's configuration
+SEAT_MCP=""                  # team.conf "seat_mcp none [<seat>...]": "*" (every Claude seat) or " <seat> <seat> " starts with no MCP server; empty (inherit): the user's configuration, unless the seat's own line has --strict-mcp-config
+LEAD_CLEAR_TOKENS=0          # team.conf "lead_clear_tokens <n>": after a merge, a lead whose conversation is larger is cleared (0: never)
+SEAT_SKILLS=""               # team.conf "seat_skill <role> <case> /<skill>", as lines "<role> <case> <skill>": a dispatch types that skill before the task line
 NIGHTLY_WORKFLOW=""          # team.conf "nightly_workflow <file name>": the GitHub workflow that runs the full suite at night (empty: squad nightly is off)
 CONSULT_CMD="codex --search exec -m gpt-6.1-sol -c model_reasoning_effort=medium"
 SESSION_NAME=""         # herdr session of this team (default: the repository's name)
 
 load_conf() {
-  local conf="$TEAM_DIR/team.conf" kw name kind role reviews rest n=0 line_no=0
+  local conf="$TEAM_DIR/team.conf" kw name kind role reviews rest n=0 line_no=0 b
   [ -f "$conf" ] || die "$conf not found. Run 'squad init' first."
   S_NAME=() S_KIND=() S_ROLE=() S_REVIEWS=() S_ARGS=()
-  DONE_CHECKS=""
+  DONE_CHECKS=""; SEAT_SKILLS=""
   while IFS= read -r line || [ -n "$line" ]; do
     line_no=$((line_no + 1))
     line=${line%%#*}
@@ -56,6 +58,9 @@ load_conf() {
               [[ "$rest" =~ ^[0-9]{1,3}$ ]] || die "team.conf line $line_no: '$kw' needs a number of minutes (0 to 999; 0 turns it off)."
               rest=$((10#$rest))   # decimal: a leading 0 must not make it octal
               if [ "$kw" = heavy_silent_minutes ]; then HEAVY_SILENT_MINUTES=$rest; else IDLE_MINUTES=$rest; fi ;;
+      lead_clear_tokens)
+              [[ "$rest" =~ ^[0-9]{1,7}$ ]] || die "team.conf line $line_no: '$kw' needs a number of tokens (0 to 9999999; 0 turns it off)."
+              LEAD_CLEAR_TOKENS=$((10#$rest)) ;;
       heavy_timeout|heavy_timeout_dev|stall_minutes|observe_minutes)
               [[ "$rest" =~ ^[1-9][0-9]{0,2}$ ]] || die "team.conf line $line_no: '$kw' needs a number of minutes (1 to 999)."
               rest=$((10#$rest))
@@ -89,6 +94,11 @@ load_conf() {
                 elif [ "$rest" = none ]; then SEAT_MCP="*"
                 elif [[ "$rest" =~ ^none([[:space:]]+[a-z][a-z0-9_-]*)+$ ]]; then SEAT_MCP="$(printf '%s' "${rest#none}" | tr -s '[:space:]' ' ') "
                 else die "team.conf line $line_no: 'seat_mcp' is inherit, none, or none <seat> [<seat>...]."; fi ;;
+      seat_skill) b=$'[ \t\n\r\f\v]+'   # not [[:space:]]: in a UTF-8 locale that takes a no-break space too
+                  [[ "$rest" =~ ^(dev$b(task|fix)|reviewer$b"task")$b/[A-Za-z0-9_-]+$ ]] || die "team.conf line $line_no: 'seat_skill' is dev task, dev fix or reviewer task, then /<skill>, e.g. seat_skill dev fix /diagnosing-bugs"
+                  rest=$(printf '%s' "${rest/\//}" | tr -s '[:space:]' ' ')
+                  case $'\n'"$SEAT_SKILLS" in *$'\n'"${rest% *} "*) die "team.conf line $line_no: 'seat_skill ${rest% *}' is there twice: one skill for each case." ;; esac
+                  SEAT_SKILLS="$SEAT_SKILLS$rest"$'\n' ;;
       nightly_workflow) [[ "$rest" =~ ^[A-Za-z0-9._-]*$ ]] || die "team.conf line $line_no: 'nightly_workflow' is the file name of a workflow, e.g. nightly.yml."
                         NIGHTLY_WORKFLOW=$rest ;;
       consult) [ -n "$rest" ] || die "team.conf line $line_no: 'consult' needs a command, e.g. consult codex --search exec -m gpt-6.1-sol"

@@ -39,7 +39,7 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
   const repo = join(root, c.name ?? 'proj');
   const L = (x: string): string => Buffer.from(x, 'utf8').toString('latin1'); // a path as the output's latin1-held bytes
   const norm = (s: string): string => s.replaceAll(`${process.execPath} ${TS}`, 'PROG').replaceAll(`'${process.execPath}' '${TS}'`, "'PROG'").replaceAll(SQ, 'PROG')
-    .replaceAll(L(repo), 'REPO').replaceAll(repo, 'REPO').replaceAll(root, 'ROOT').replace(/ sock=\S*/g, '').replace(/\b[0-9a-f]{7,40}\b/g, 'SHA')
+    .replaceAll(L(repo), 'REPO').replaceAll(repo, 'REPO').replaceAll(root, 'ROOT').replace(/ sock=\S*/g, '').replace(/ at [0-9]{2}:[0-9]{2};/g, ' at HH:MM;').replace(/\b[0-9a-f]{7,40}\b/g, 'SHA')
     .replace(/^.*: line [0-9]+: +[0-9]+ Killed(: 9)? .*\n/gm, ''); // bash's own report of the group it killed, macOS and Linux forms (bash only: ticket 051)
   try {
     mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'home'));
@@ -84,6 +84,8 @@ test("a team's life: squad-ts does what bash does", () => {
   };
   const cases: Record<string, Case> = {
     'up: seats resume their conversations (Claude, one after an empty one, one behind its floor, Codex)': { steps: [['up']], conf: SMALL, files: talks },
+    'up: the lead runs, but its restart note was not sent': { steps: [['up']], conf: SMALL, ...FULL, agents: Object.fromEntries(smallSeats.map((x) => [x, 'w1'])),
+      files: { ...Object.fromEntries(smallSeats.map((x) => [`proj/.team/.briefed/${x}`, ''])), 'proj/.team/seats/lead.resumed': '' }, env: { MOCK_PANE_TEXT: 'Claude Code\n❯ ' } },
     'up: the resume of one seat fails': { steps: [['up']], conf: SMALL, files: talks, env: { MOCK_FAIL_RESUME: 'dev-a' } },
     'up --fresh dev-a: only that seat starts a new conversation': { steps: [['up', '--fresh', 'dev-a']], conf: SMALL, files: talks },
     'up: an agent without a name in the pane of a seat, the key left out as herdr 0.9.5 does': { steps: [['up']], conf: SMALL, ...FULL, env: agents([{ agent: 'claude', pane_id: 'w1:p1' }, ...smallSeats.slice(1).map((name, i) => ({ name, pane_id: `w1:p${i + 2}` }))]) },
@@ -108,6 +110,8 @@ test("a team's life: squad-ts does what bash does", () => {
     'up: an agent of that name in another workspace': { steps: [['up']], conf: SMALL, agents: { lead: 'w9' } },
     'up: a start fails': { steps: [['up']], conf: SMALL, env: { MOCK_FAIL: 'dev-a', MOCK_PANE_TEXT: 'Do you trust the files in this folder?' } },
     'up: from outside herdr': { steps: [['up']], conf: SMALL, outside: true },
+    'brief: the mark of a clear that a stopped watch left holds nothing back': { steps: [['brief']], conf: SMALL, ws: true, panes: smallSeats, agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])),
+      files: { 'proj/.team/observer/.lead-clear': `going 250600 ${Math.floor(Date.now() / 1000) + 3600} sess-1 b\n` } },
     'brief': { steps: [['brief']], conf: SMALL, ws: true, panes: smallSeats, agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])) },
     'brief: a non-ASCII socket path is kept as its bytes': { steps: [['brief']], conf: SMALL, ws: true, panes: smallSeats, agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])), env: { HERDR_SOCKET_PATH: '/tmp/café.sock' } },
     'down: the workspace closes': { steps: [['down']], conf: SMALL, ws: true },
@@ -123,7 +127,7 @@ test("a team's life: squad-ts does what bash does", () => {
     'up, then clean, in a repository under a non-ASCII path': { steps: [['up'], ['clean']], conf: SMALL, name: 'projé' },
     'timed: bad seconds, no command': { steps: [['timed', 'x', '--', 'true'], ['timed', '5', '--'], ['timed']] },
   };
-  let started = 0;
+  let started = 0, notes = 0;
   for (const [name, c] of Object.entries(cases).filter(([n]) => n.includes(process.env.ONLY ?? ''))) { // ONLY: a part of the case names, to run fewer
     const b = run('bash', c);
     const t = run('ts', c);
@@ -133,6 +137,8 @@ test("a team's life: squad-ts does what bash does", () => {
     assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);
     assert.deepEqual(t.events, b.events, `${name}: events`);
     assert.deepEqual(t.files, b.files, `${name}: files`);
+    if (b.herdr.includes('agent prompt lead squad restarted')) { notes += 1; assert.match(b.herdr, /agent prompt lead squad restarted .* first follow "After a restart" in \S*lead\.md\./, name); }
+    if (name.startsWith('brief: the mark')) { assert.match(b.herdr, /agent prompt lead /); assert.doesNotMatch(b.files.join('\n'), /\.lead-clear/); }
     if (name === 'up: the watch pane is gone') assert.match(b.herdr, /pane run \S+ PROG watch\n/);
     if (name.startsWith("up: a dev's setup")) { assert.deepEqual(b.code, [1, 0, 0]); assert.equal((b.out.match(/running setup in dev-a\n/g) ?? []).length, 2); assert.equal((b.out.match(/running setup in integration\n/g) ?? []).length, 1); }
     if (name.startsWith('up: the setup fails inside a pipe')) { assert.deepEqual(b.code, [1, 1]); continue; }
@@ -140,4 +146,5 @@ test("a team's life: squad-ts does what bash does", () => {
     started += (b.herdr.match(/agent start /g) ?? []).length;
   }
   if (!process.env.ONLY) assert.ok(started >= 10, `bash started ${started} agents`); // the test is not empty
+  if (!process.env.ONLY) assert.ok(notes >= 2, `${notes} resumed leads got their note`);
 });

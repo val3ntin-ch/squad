@@ -1,7 +1,7 @@
 // squad tokens: the model calls in the seats' own session files (numbers only, never a message's text), read again only
 // after a file grew (a cache beside the seat files: .team/seats/tokens), then the rows of core/tokens.ts.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { Conf } from '../core/conf.ts';
 import { tokenRows, tokenTable, type Call } from '../core/tokens.ts';
@@ -13,9 +13,16 @@ const cat = (f: string): string | undefined => { try { return readFileSync(B(f))
 const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); } catch { return false; } };
 const names = (d: string): string[] => { try { return readdirSync(B(d), { encoding: 'buffer' }).map((x) => x.toString('latin1')).filter((x) => !x.startsWith('.')).sort(); } catch { return []; } };
 const home = (): string => envL('HOME') ?? '';
+function readTail(f: string, max: number): Buffer {
+  const fd = openSync(B(f), 'r');
+  try {
+    const size = fstatSync(fd).size, b = Buffer.alloc(Math.min(size, max));
+    return b.subarray(0, readSync(fd, b, 0, b.length, size - b.length));
+  } finally { closeSync(fd); }
+}
 // a file's lines as text, one line at a time: no one string of the whole file (V8's longest is about 512 MiB)
-function utf8Lines(f: string): string[] {
-  let b: Buffer; try { b = readFileSync(B(f)); } catch { return []; }
+function utf8Lines(f: string, tail: number): string[] {
+  let b: Buffer; try { b = tail === Infinity ? readFileSync(B(f)) : readTail(f, tail); } catch { return []; }
   const d = new TextDecoder(), out: string[] = [];
   for (let i = 0; i <= b.length;) { let j = b.indexOf(10, i); if (j < 0) j = b.length; out.push(d.decode(b.subarray(i, j))); i = j + 1; }
   return out;
@@ -54,9 +61,12 @@ const n0 = (v: unknown): unknown => (v === undefined || v === null || v === fals
 const tsv = (v: unknown): string => (typeof v === 'string' ? v.replace(/\\/g, '\\\\').replace(/\t/g, '\\t').replace(/\n/g, '\\n').replace(/\r/g, '\\r') : JSON.stringify(v));
 
 // token_extract: a line per model call (tabs): key, local time, input, cache read, cache write, output
-function tokenExtract(kind: string, file: string): string {
+function tokenExtract(kind: string, file: string, tail = Infinity): string {
   const out: string[] = [];
-  for (const raw of utf8Lines(file)) {
+  let lines = utf8Lines(file, tail);
+  // the context now: a call before the last compaction says nothing about it
+  if (tail !== Infinity) lines = lines.slice(lines.findLastIndex((l) => l.includes('"subtype":"compact_boundary"')) + 1);
+  for (const raw of lines) {
     let j: unknown; try { j = JSON.parse(raw); } catch { continue; }
     if (!obj(j)) continue;
     if (kind === 'claude') {
@@ -76,6 +86,29 @@ function tokenExtract(kind: string, file: string): string {
   }
   return bytes(out.map((l) => `${l}\n`).join(''));
 }
+
+// lead_context: what a conversation's last model call held in all, and that call's id; undefined when it is not measured
+export function seatContext(kind: string, session: string): { tokens: number; call: string } | undefined {
+  const f = tokenFiles(kind, session).find((x) => !x.includes('/subagents/'));
+  const last = f === undefined ? undefined : tokenExtract(kind, f, CONTEXT_TAIL).split('\n').filter((l) => l !== '').pop()?.split('\t');
+  if (last === undefined) return undefined;
+  return { tokens: last.slice(2, 6).reduce((n, x) => n + (Number(x) || 0), 0), call: last[0]!.replace(/^.*:/, '') };
+}
+// lead_told: when the newest message reached the lead (seconds), also one that was queued into its turn; 0: none
+export function toldAt(kind: string, session: string): number {
+  const f = tokenFiles(kind, session).find((x) => !x.includes('/subagents/'));
+  let at = 0;
+  for (const raw of f === undefined ? [] : utf8Lines(f, CONTEXT_TAIL)) {
+    let j: unknown; try { j = JSON.parse(raw); } catch { continue; }
+    if (!obj(j) || typeof j.timestamp !== 'string') continue;
+    const c = obj(j.message) ? j.message.content : undefined;
+    const said = j.type === 'user' && j.isMeta !== true && (typeof c === 'string' || (Array.isArray(c) && c.every((b) => !obj(b) || b.type !== 'tool_result')));
+    if (!said && !(j.type === 'attachment' && obj(j.attachment) && j.attachment.type === 'queued_command')) continue;
+    const s = Date.parse(j.timestamp); if (!Number.isNaN(s)) at = Math.floor(s / 1000);
+  }
+  return at;
+}
+const CONTEXT_TAIL = 2_000_000; // bytes from the end: the watch reads it at each look
 
 // token_calls: the model calls of a seat's recorded sessions; undefined when the seat has no session file
 function tokenCalls(teamDir: string, name: string, kind: string): string | undefined {

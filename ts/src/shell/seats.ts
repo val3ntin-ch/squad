@@ -146,7 +146,7 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
       reviews: new Map(entries(sd).filter((n) => n.endsWith('.review') && isFile(`${sd}/${n}`)).map((n) => [n.slice(0, -'.review'.length), cat(`${sd}/${n}`) ?? ''] as const)),
     };
     note = `[squad] squad started you again at ${hm(nowS())} (${why}). Your open task: ${defaultTaskLine(seat.role, task, round, name, lines, t.teamDir, reports)}`;
-  } else if (seat.role === 'lead') note = restartNote(t.teamDir, `${repo}-team`);
+  } else if (seat.role === 'lead') note = restartNote(t.teamDir, `${repo}-team`, true);
   if (note === '') return true;
   if (name === t.conf.lead) leadLine(t, note);
   else if (seatSend(t, 'message', name, note) === 0) rm(`${t.teamDir}/seats/${name}.note`);
@@ -154,9 +154,12 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
   return true;
 }
 
+export const roleFile = (teamDir: string, role: string): string =>
+  ['lead', 'dev', 'reviewer', 'tester', 'observer', 'planner', 'critic'].includes(role) ? `${teamDir}/roles/${role}.md` : '';
+
 // restart_note: what a lead that came back in its conversation checks first
-export const restartNote = (teamDir: string, wtRoot: string): string =>
-  `squad restarted the team at ${hm(nowS())}; your conversation is resumed. Before you go on, check what the stop left behind: ${sq()} heavy --status (the lock and the queue), uncommitted work in each worktree under ${wtRoot}, and ${teamDir}/events.log since the stop. Then continue from the files.`;
+export const restartNote = (teamDir: string, wtRoot: string, lead = false): string =>
+  `squad restarted the team at ${hm(nowS())}; your conversation is resumed. Before you go on, check what the stop left behind: ${sq()} heavy --status (the lock and the queue), uncommitted work in each worktree under ${wtRoot}, and ${teamDir}/events.log since the stop. Then continue from the files.${lead ? ` When nothing is above this line, squad had just cleared your conversation: first follow "After a restart" in ${roleFile(teamDir, 'lead')}.` : ''}`;
 
 export function seatsTick(t: Team, repo: string, agents: string, self: readonly string[]): void {
   const mk = `${t.teamDir}/observer/.watchdog`;

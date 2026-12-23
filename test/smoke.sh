@@ -333,6 +333,7 @@ shipped="$here/../presets"
 check "the shipped default has a GPT Sol reviewer at medium effort" grep -qE '^seat +rev-gpt +codex +reviewer +dev-a,dev-b,dev-c +-m gpt-6.1-sol -c model_reasoning_effort=medium -a never$' "$shipped/default.conf"
 check "the shipped default has an observer on Sonnet" grep -qE '^seat +observer +claude +observer +- +--model claude-sonnet-5-5' "$shipped/default.conf"
 check "every shipped preset has one lead and a tester" sh -c "for f in '$shipped'/*.conf; do test \"\$(grep -cE '^seat .* lead ' \$f)\" = 1 && grep -qE '^seat .* tester ' \$f || exit 1; done"
+check "041: every Claude seat of a shipped preset has only the tools of its role, and no MCP server" sh -c "for f in '$shipped'/*.conf; do ! grep -E '^seat +[^ ]+ +claude ' \$f | grep -vE -- ' --strict-mcp-config --tools Bash,Read,Edit,Write(,WebSearch)?(,WebFetch)?( |\$)' || exit 1; done"
 check "every shipped preset turns the verify hook off and consults GPT Sol" sh -c "for f in '$shipped'/*.conf; do grep -qx 'verify_hook off' \$f && grep -q '^consult codex --search exec -m gpt-6.1-sol' \$f || exit 1; done"
 cd "$tmp"
 check "new creates a project with the shipped default team" "$squad" new proj4
@@ -351,7 +352,7 @@ mv .team/team.conf.bak .team/team.conf; sed -i.bak 's/^plan .*/plan required/' .
 printf '# Plan: tests\n\nStatus: approved by the owner 2026-11-16 10:00\n' >.team/PLAN.md   # the dispatch tests below start tasks
 mkdir -p "$HOME/.config/squad/approvals"; { shasum -a 256 .team/PLAN.md 2>/dev/null || sha256sum .team/PLAN.md; } | cut -d' ' -f1 >"$HOME/.config/squad/approvals/proj4-PLAN.md.sha256"   # the owner's seal
 check "up starts the shipped team" "$squad" up
-check "the lead runs the strongest model and may read the devs' worktrees" grep -qE "^herdr agent start lead --kind claude .* -- --model claude-opus-5-6 --add-dir $tmp/proj4/.team --add-dir [^ ]+ --add-dir $tmp/proj4-team/dev-a --add-dir $tmp/proj4-team/dev-b .*--add-dir $tmp/proj4-team/tester " "$MOCK_LOG"
+check "the lead runs the strongest model and may read the devs' worktrees" grep -qE "^herdr agent start lead --kind claude .* -- --model claude-opus-5-6 --strict-mcp-config --tools [A-Za-z,]+ --add-dir $tmp/proj4/.team --add-dir [^ ]+ --add-dir $tmp/proj4-team/dev-a --add-dir $tmp/proj4-team/dev-b .*--add-dir $tmp/proj4-team/tester " "$MOCK_LOG"
 check "no seat gets the folder above the worktrees: Claude Code asks to trust it at every start" refuses grep -qE -- "--add-dir $tmp/proj4-team( |\$)" "$MOCK_LOG"
 check "devs run at medium effort" grep -qE '^herdr agent start dev-a --kind claude .* -- --model claude-opus-5-6 --effort medium ' "$MOCK_LOG"
 check "devs get no access to other worktrees" refuses grep -qE "^herdr agent start dev-a .* --add-dir $tmp/proj4-team" "$MOCK_LOG"
@@ -755,6 +756,7 @@ reset_log
 check "no second pass while nothing happened" sh -c "MOCK_DYNAMIC=1 '$squad' watch --once --observe >/dev/null; ! grep -q 'Observer pass 2' '$MOCK_LOG'"
 printf '%s lead T-401 MERGE abc\n' "$(date '+%Y-%m-%d %H:%M:%S')" >>.team/events.log
 check "a merge starts the next pass" sh -c "MOCK_DYNAMIC=1 '$squad' watch --once --observe >/dev/null; grep -q 'Observer pass 2 (new events)' '$MOCK_LOG'"
+check "041: a later pass starts with an empty conversation and names the first new line" sh -c "sed -n '/agent prompt observer \/clear/,\$p' '$MOCK_LOG' | grep -qE 'Observer pass 2 .* new from line [0-9]+\.'"
 printf '# Now — pass 2\nLargest loss: 45 min\n' >.team/observer/NOW.md; echo 0 >.team/observer/.last-pass; reset_log
 check "a loss over 30 min gets a deep pass on the stronger model" sh -c "MOCK_DYNAMIC=1 '$squad' watch --once --observe >/dev/null; grep -q 'agent prompt observer /model claude-opus-5-6' '$MOCK_LOG' && grep -q 'deep pass' '$MOCK_LOG'"
 echo 0 >.team/observer/.last-pass; reset_log
@@ -1069,7 +1071,7 @@ cp .team/team.conf "$tmp/old42"; o42=$("$squad" update-conf);
 check "042: update-conf writes plan optional into an existing team and says so" sh -c "grep -qx 'plan optional' .team/team.conf && printf '%s' \"\$1\" | grep -q 'plan optional'" _ "$o42"
 cp "$tmp/old42" .team/team.conf
 check "update-conf adds what an old team.conf lacks and says so" sh -c "'$squad' update-conf | grep -q 'line(s) added from preset .default.'"
-check "it adds the new settings" sh -c "for k in heavy_timeout heavy_timeout_dev sample_percent verify_hook consult stall_minutes observe_minutes escalate_model; do grep -qE \"^\$k \" .team/team.conf || exit 1; done"
+check "it adds the new settings" sh -c "for k in heavy_timeout heavy_timeout_dev sample_percent verify_hook consult stall_minutes observe_minutes lead_clear_tokens escalate_model; do grep -qE \"^\$k \" .team/team.conf || exit 1; done"
 check "it adds the GPT reviewer for the team's own devs, and the observer" sh -c "grep -qE '^seat rev-gpt codex reviewer dev-a,dev-b -m gpt-6.1-sol' .team/team.conf && grep -qE '^seat +observer +claude +observer' .team/team.conf"
 check "it keeps what was there" sh -c "grep -qx 'rounds 4' .team/team.conf && grep -qx 'setup npm ci' .team/team.conf && test \$(grep -c '^rounds' .team/team.conf) = 1"
 check "the updated file is valid" "$squad" status

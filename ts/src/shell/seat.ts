@@ -99,11 +99,22 @@ export function seatMayTypeIO(t: Team, purpose: string, seat: string, agents?: s
   return seatMayType(purpose, SEAT_NOW);
 }
 
+// lead_held: the watch clears the lead's conversation now: a message would be lost with it (at most 3 minutes, when that
+// watch is gone). whileClearing: the watch's own line goes through.
+let clearing = false;
+export function whileClearing<A>(f: () => A): A { clearing = true; try { return f(); } finally { clearing = false; } }
+function leadHeld(t: Team): boolean {
+  if (clearing) return false;
+  const [phase, , at] = (readOr(`${t.teamDir}/observer/.lead-clear`) ?? '').split(' ');
+  return (phase === 'going' || phase === 'line') && nowS() - Number(at) < 180;
+}
+
 // seat_send: the only prompt that squad types. 3: the caller's line says no; 2: SEAT_TABLE does not allow it now
 // (SEAT_NOW); 1: herdr refused it. before: the caller's line in the log, after the look and before the prompt.
 // a command or a message; a task goes only through seatSendTask, with its permit
 export function seatSend(t: Team, purpose: 'command' | 'message', seat: string, text: string, extra: readonly string[] = []): 0 | 1 | 2 {
   if (!seatMayTypeIO(t, purpose, seat)) return 2;
+  if (purpose === 'message' && seat === t.conf.lead && leadHeld(t)) { SEAT_NOW = 'being cleared'; return 2; }
   return herdr(t.teamDir, ['agent', 'prompt', seat, text, ...extra]).ok ? 0 : 1;
 }
 // The task prompt of a dispatch: typed only with the Permit of its DISPATCH line (architecture point 4); permit() writes

@@ -14,7 +14,7 @@ import { mutex } from './mutex.ts';
 import { exec } from './passthrough.ts';
 import { renderTeamFiles } from './render.ts';
 import { SEAT_NOW, seatSend, type Team } from './seat.ts';
-import { seatOptions, restartNote } from './seats.ts';
+import { roleFile, seatOptions, restartNote } from './seats.ts';
 import { paths, startSeat, type Paths } from './start.ts';
 import { selfPath } from './self.ts';
 import { newTab, Out, observerTab, planTab, split } from './up.ts';
@@ -120,8 +120,6 @@ export async function timed(args: readonly string[]): Promise<number> {
 
 const markBriefed = (teamDir: string, n: string): void => { mkdirSync(B(`${teamDir}/.briefed`), { recursive: true }); writeFileSync(B(`${teamDir}/.briefed/${n}`), ''); };
 const SPEC_OK = (teamDir: string): boolean => (cat(`${teamDir}/SPEC.md`) ?? '').split('\n').some((l) => /^Status: *APPROVED/.test(l));
-const roleFile = (teamDir: string, role: string): string =>
-  ['lead', 'dev', 'reviewer', 'tester', 'observer', 'planner', 'critic'].includes(role) ? `${teamDir}/roles/${role}.md` : '';
 const why = (): string => SEAT_NOW;
 
 // brief [seats]: none: every seat; the lead goes last and is not waited on. 1: a seat was not briefed
@@ -139,13 +137,14 @@ export function brief(o: Out, t: Team, want: readonly string[], resumed: readonl
   if (!wanted(lead)) return failed;
   const ls = t.conf.seats.find((s) => s.name === lead)!;
   let msg = SPEC_OK(td)
-    ? `You are the lead of an agent team that is resuming after a restart; nobody remembers earlier work, it is all in files. Read ${td}/PROTOCOL.md, ${td}/ROSTER.md and ${roleFile(td, 'lead')}, then ${td}/SPEC.md (already approved), ${td}/TASKS.md, the reports in ${td}/reports/ and ${td}/events.log. Tell me in a few lines where things stand and what you will do next, then continue Phase 3 from the current state: never redo merged tasks, and check git for work on task branches that TASKS.md does not show yet.`
+    ? `You are the lead of an agent team that is resuming after a restart; nobody remembers earlier work, it is all in files. Read ${td}/PROTOCOL.md, ${td}/ROSTER.md and ${roleFile(td, 'lead')}, then follow "After a restart" in the role file (${td}/SPEC.md is already approved). Tell me in a few lines where things stand and what you will do next, then continue Phase 3 from the current state: never redo merged tasks, and check git for work on task branches that TASKS.md does not show yet.`
     : `You are the lead of an agent team. Read ${td}/PROTOCOL.md, ${td}/ROSTER.md and ${roleFile(td, 'lead')} now, then begin Phase 1: read ${td}/GOAL.md (ask me for the goal only if it is empty), write the spec and continue without waiting for me.`;
   if (loadsRole(ls.kind)) {
-    msg = SPEC_OK(td) ? 'Resume after a restart: read SPEC.md (approved), TASKS.md, reports/ and events.log, tell me where things stand, then continue Phase 3.'
+    msg = SPEC_OK(td) ? 'Resume after a restart: follow "After a restart" in your role file (SPEC.md is approved), tell me where things stand, then continue from the current state.'
       : 'Start: read GOAL.md (ask me for the goal only if it is empty), write the spec, then run the team until everything is green.';
   }
-  if (resumed.includes(lead)) msg = restartNote(td, wtRoot);
+  if (resumed.includes(lead)) msg = restartNote(td, wtRoot, true);
+  rmSync(B(`${td}/observer/.lead-clear`), { force: true }); // this start replaces a clear that a stopped watch left
   if (seatSend(t, 'message', lead, msg) === 0) { o.say(`  briefed ${lead}`); markBriefed(td, lead); }
   else { o.say(`  could not brief ${lead} (${why()}; open its pane and check it)`); failed = 1; }
   return failed;
@@ -419,7 +418,7 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
       const s = conf.seats.find((x) => x.name === n); if (!s) continue;
       const rs = `${teamDir}/seats/${n}.resumed`;
       if (s.role === 'observer') { if (seatSend(t, 'message', n, `${restartNote(teamDir, p.wtRoot)} Write that as your next pass.`) === 0) rmSync(B(rs), { force: true }); }
-      else if (s.role === 'lead') { if (started.includes(n)) rmSync(B(rs), { force: true }); else if (seatSend(t, 'message', n, restartNote(teamDir, p.wtRoot)) === 0) rmSync(B(rs), { force: true }); }
+      else if (s.role === 'lead') { if (started.includes(n)) rmSync(B(rs), { force: true }); else if (seatSend(t, 'message', n, restartNote(teamDir, p.wtRoot, true)) === 0) rmSync(B(rs), { force: true }); }
       else rmSync(B(rs), { force: true });
     }
   }

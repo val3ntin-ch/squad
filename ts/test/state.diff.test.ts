@@ -106,7 +106,7 @@ test('no log yet, and refusals: usage, task id, config, repository', () => {
     ['seat_mcp', CONF + 'seat_mcp none nobody\n'],
     ['done_check', CONF + 'done_check yarn a && b\n'],
     ['comment and blank', '# x\n\n' + CONF + 'base   main # comment\n'],
-    ...['heavy_silent_minutes 1000', 'idle_minutes x', 'heavy_timeout 0', 'heavy_timeout_dev 1000', 'stall_minutes', 'observe_minutes 01',
+    ...['heavy_silent_minutes 1000', 'lead_clear_tokens x', 'lead_clear_tokens 10000000', 'idle_minutes x', 'heavy_timeout 0', 'heavy_timeout_dev 1000', 'stall_minutes', 'observe_minutes 01',
       'verify_hook yes', 'upgrade 1', 'notify_os', 'seat_restart maybe', 'owner none', 'sample_percent 100', 'owner_name',
       'stall_alert_minutes 0', 'notice_redeliver_minutes x', 'notice_owner_minutes 1000', 'owner_reminder_hours',
       'plan maybe', 'done_check', "done_check yarn 'x'", 'done_check a;b', 'done_check a | b', 'seat_mcp some', 'seat_mcp none Dev',

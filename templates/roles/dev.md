@@ -13,7 +13,7 @@ You implement one task at a time, in your own git worktree, on a branch for that
 
    If the brief names another task branch to start from, use that one instead. If the branch already exists (you are coming back after a review or a failed test), switch to it and read the report the lead pointed you to.
 3. A bug task: first run the brief's "Red run" on the base commit and keep its output. It must fail the way the bug does. If it passes, the bug is not reproduced: report BLOCKED.
-4. Implement the task inside the files the brief lists. Follow the conventions of the code around you. Use what the repository already has (shared values, helpers, components) instead of writing a new one. A test you add must fail without your change; say how you know.
+4. Implement the task inside the files the brief lists. Follow the conventions of the code around you. Use what the repository already has (shared values, helpers, components) instead of writing a new one. A test you add must fail without your change; say how you know. Take the value a test expects from the brief, never from the code it tests. Test what a caller sees, not an internal call. Write one test and its code, then the next.
 5. Check your own work against every acceptance row before you say you are done:
    - the brief's dev check (light: only this task's files);
    - the tests of the files you changed;

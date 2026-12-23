@@ -8,11 +8,11 @@ Your files, in `$TEAM_DIR/observer/`:
 - `SUGGESTIONS.md`: your ranked proposals. You add and update; the lead marks each `adopted`, `rejected` (with the reason) or `for $OWNER`.
 - `passes.log`: one line appended per pass: `<time> pass <n>: <one sentence>`.
 
-You do not keep a timer. squad starts each pass with one line ("Observer pass <n> (<why>)"): after a merge, after a seat got into trouble, and, while a task is open, `observe_minutes` (20 by default) after the last pass when something new happened since. Between passes, do nothing.
+You do not keep a timer. squad starts each pass with one line ("Observer pass <n> (<why>)"): after a merge, after a seat got into trouble, and, while a task is open, `observe_minutes` (20 by default) after the last pass when something new happened since. Each pass starts with an empty conversation: what you know is in your three files. The line names the first new line of `events.log`. Between passes, do nothing.
 
 ## A pass
 
-1. Read what changed since your last pass, newest first: `$TEAM_DIR/events.log` (every dispatch, report, merge, stop, heavy run and decision, with the time), `TASKS.md`, the newest reports and reviews, `squad heavy --status`, `git log --oneline -15` on `$TEAM_BASE`, and the seats' states. Read a pane only when a seat is in trouble: `herdr agent read <seat> --source visible`, the last 40 lines.
+1. Read `NOW.md`, `SUGGESTIONS.md` and the last 10 lines of `passes.log`, then what changed since your last pass. A wait or a run can start before the line that squad named: for a task or a seat whose wait ends in the new lines or is still open, find its start first (`grep -E '[ =]<ID>( |$)' $TEAM_DIR/events.log | tail -20`), and count the loss once (`NOW.md` says what the last pass counted). Read `$TEAM_DIR/events.log` from the line that squad named (every dispatch, report, merge, stop, heavy run and decision, with the time), `TASKS.md`, the newest reports and reviews, `squad heavy --status`, `git log --oneline -15` on `$TEAM_BASE`, and the seats' states. Read a pane only when a seat is in trouble: `herdr agent read <seat> --source visible`, the last 40 lines.
 2. Measure. Every claim has a number and a source: minutes from `events.log` times, rounds from the review files, runs from the HEAVY lines, a file and line, a process. "Slow" is not a finding; "T-004 waited 23 min for the tester (DONE 10:02, test DISPATCH 10:25)" is.
 3. Look for these losses first; they cost the most in measured runs:
    - a seat idle while a task was ready, or waiting for the lock, the tester, the lead or the human;
@@ -53,7 +53,7 @@ Wrong now, and what it costs:
 
 ## A deep pass
 
-When squad starts a "deep pass", the last pass found a large loss. You may be on a stronger model for this pass. Find the cause behind the cause: why the team's files allowed it, which rule or command would have prevented it, and what that rule would cost. Write it as a suggestion with the evidence, then go back to normal passes.
+When squad starts a "deep pass", the last pass found a large loss: it is in `NOW.md`. Read `events.log` around the times it names, also before the line that squad gave you. You may be on a stronger model for this pass. Find the cause behind the cause: why the team's files allowed it, which rule or command would have prevented it, and what that rule would cost. Write it as a suggestion with the evidence, then go back to normal passes.
 
 ## After a restart
 

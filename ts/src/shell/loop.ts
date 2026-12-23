@@ -11,6 +11,7 @@ import { agentList } from './herdr.ts';
 import { repairMerges } from './merge.ts';
 import { claimOf, mutex } from './mutex.ts';
 import type { Team } from './seat.ts';
+import { leadClearTick } from './lead-clear.ts';
 import { seatsTick } from './seats.ts';
 import { intentsTick, leadLinesTick, noticesTick } from './watch.ts';
 import { lostRequestsTick, uiSyncTick, watchdogTick } from './watch-a.ts';
@@ -41,6 +42,7 @@ function look(t: Team, repo: string, observe: boolean, self: readonly string[]):
     let agents: string | undefined; // bash: set -e is off inside watchdog_tick, so its later ticks run when an early part fails
     quiet(() => { agents = watchdogTick(t); });
     quiet(() => seatsTick(t, repo, agents ?? agentList(t.teamDir), self));
+    quiet(() => leadClearTick(t, repo)); // first: a lead that was just cleared gets its line before a notice
     quiet(() => noticesTick(t));
     quiet(() => leadLinesTick(t));
     quiet(() => ownerWaitTick(t));

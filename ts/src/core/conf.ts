@@ -6,6 +6,7 @@ export interface Seat { readonly name: string; readonly kind: string; readonly r
 export interface Conf extends Team {
   readonly seats: readonly Seat[];
   readonly settings: ReadonlyMap<string, string>;
+  readonly skills: readonly (readonly string[])[]; // seat_skill lines: role, case (task or fix), skill
   readonly doneChecks: readonly string[]; // done_check commands, blanks squeezed, in order
 }
 export type ConfResult = { readonly ok: true; readonly team: Conf } | { readonly ok: false; readonly message: string };
@@ -30,7 +31,7 @@ export function parseConf(text: string): ConfResult {
   const seats: Seat[] = [];
   const settings = new Map<string, string>();
   let seatMcp = '';
-  const doneChecks: string[] = [];
+  const doneChecks: string[] = [], skills: string[][] = [];
   const lines = text.replace(/\0/g, '').split('\n'); // bash's read drops NUL bytes
   if (lines[lines.length - 1] === '') lines.pop();
   const fail = (message: string): ConfResult => ({ ok: false, message });
@@ -48,6 +49,9 @@ export function parseConf(text: string): ConfResult {
         break;
       case 'heavy_silent_minutes': case 'idle_minutes':
         if (!/^[0-9]{1,3}$/.test(rest)) return fail(`${at}'${kw}' needs a number of minutes (0 to 999; 0 turns it off).`);
+        break;
+      case 'lead_clear_tokens':
+        if (!/^[0-9]{1,7}$/.test(rest)) return fail(`${at}'${kw}' needs a number of tokens (0 to 9999999; 0 turns it off).`);
         break;
       case 'heavy_timeout': case 'heavy_timeout_dev': case 'stall_minutes': case 'observe_minutes':
         if (!MINUTES.test(rest)) return fail(`${at}'${kw}' needs a number of minutes (1 to 999).`);
@@ -91,6 +95,13 @@ export function parseConf(text: string): ConfResult {
         else if (/^none([ \t\n\r\f\v]+[a-z][a-z0-9_-]*)+$/.test(rest)) seatMcp = rest.slice(4);
         else return fail(`${at}'seat_mcp' is inherit, none, or none <seat> [<seat>...].`);
         break;
+      case 'seat_skill': {
+        if (!/^(dev[ \t\n\r\f\v]+(task|fix)|reviewer[ \t\n\r\f\v]+task)[ \t\n\r\f\v]+\/[A-Za-z0-9_-]+$/.test(rest)) return fail(`${at}'seat_skill' is dev task, dev fix or reviewer task, then /<skill>, e.g. seat_skill dev fix /diagnosing-bugs`);
+        const s = rest.replace('/', '').split(/[ \t\n\r\f\v]+/);
+        if (skills.some((o) => o[0] === s[0] && o[1] === s[1])) return fail(`${at}'seat_skill ${s[0]} ${s[1]}' is there twice: one skill for each case.`);
+        skills.push(s);
+        break;
+      }
       case 'nightly_workflow':
         if (!/^[A-Za-z0-9._-]*$/.test(rest)) return fail(`${at}'nightly_workflow' is the file name of a workflow, e.g. nightly.yml.`);
         break;
@@ -128,5 +139,5 @@ export function parseConf(text: string): ConfResult {
       if (!seats.some((s) => s.name === t && s.role === 'dev')) return fail(`team.conf: reviewer '${r.name}' reviews '${t}', which is not a dev seat.`);
     }
   }
-  return { ok: true, team: { lead: leads[0]!.name, seats, settings, doneChecks } };
+  return { ok: true, team: { lead: leads[0]!.name, seats, settings, skills, doneChecks } };
 }

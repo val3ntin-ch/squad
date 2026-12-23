@@ -36,6 +36,7 @@ The reason is cost. An agent that reads another agent's transcript pays for it a
 | `$TEAM_DIR/observer/NOW.md`, `SUGGESTIONS.md` | observer | lead, the human |
 | `$TEAM_DIR/events.log` | squad (every dispatch, report, merge, decision, stop) | lead after a restart, observer, `squad report` |
 | `$TEAM_DIR/LESSONS.md` | lead, at the end | the human, the next run |
+| `$TEAM_DIR/HANDOFF.md` | lead, when squad asks for it | the lead after its conversation is cleared |
 | `$TEAM_DIR/READY.md` | lead | the human |
 
 A task brief is complete: a worker needs `tasks/<ID>.md` and the SPEC sections it names, and nothing else. If a brief is not enough to do the task well, that is a defect of the brief: report `BLOCKED` and say what is missing.
@@ -110,7 +111,7 @@ The tester comes first in the queue for a heavy run: its run starts when the run
 4. Keep reports short: the status line, the acceptance table, then at most ten lines of notes. No narrative, no restating of the brief.
 5. When you finish, write the report, then run the `squad done …` command your role file gives. Run `squad done` as its own command: joined to another command (`cat … && squad done …`, `;`, a heredoc in the same call) a sandboxed seat cannot reach the lead. A `squad done` that could not reach the lead says so and exits 0: the event is logged, and `squad watch` sends the notice. Reply in the terminal with one line that names the report file, and stop. Do not start the next task on your own.
 6. If you are stuck after two real attempts at the same problem, stop and report `BLOCKED` with what you tried.
-7. Push only the integration branch (the lead, `squad git push`); never push `main` or production, never force anything, never delete branches or worktrees, and never edit files under `$TEAM_DIR` other than the ones the "Shared files" table gives your role (the lead: GOAL answers, SPEC, DECISIONS, TASKS, briefs, candidate check lists, reviews, LESSONS, READY, the status of an entry in FEEDBACK.md and in `observer/SUGGESTIONS.md`; the planner: PLAN.md, `plan/F-<n>.md` and `plan/proofs/`; the critic: the critique file that squad names; the observer: `observer/`; the others: their own reports).
+7. Push only the integration branch (the lead, `squad git push`); never push `main` or production, never force anything, never delete branches or worktrees, and never edit files under `$TEAM_DIR` other than the ones the "Shared files" table gives your role (the lead: GOAL answers, SPEC, DECISIONS, TASKS, briefs, candidate check lists, reviews, LESSONS, HANDOFF, READY, the status of an entry in FEEDBACK.md and in `observer/SUGGESTIONS.md`; the planner: PLAN.md, `plan/F-<n>.md` and `plan/proofs/`; the critic: the critique file that squad names; the observer: `observer/`; the others: their own reports).
 8. Report what happened, including what you did not do or could not verify. "Not checked: the dark scheme" is useful. A report that implies everything passed is not.
 9. Do not weaken, skip or delete a check to make it pass. Find the cause.
 10. Expected values come from the brief, the SPEC or their references, never from the output you are checking.

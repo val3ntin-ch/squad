@@ -109,6 +109,7 @@ test('the herdr view: squad-ts does what bash does', async () => {
     assert.deepEqual(b.code, [0, 0], `${name}: bash ends well`);
     assert.deepEqual(t.code, b.code, `${name}: exit`);
     assert.equal(t.sock, b.sock, `${name}: socket calls`);
+    if (opts?.sock) assert.notEqual(b.sock, '', `${name}: bash called the socket`);
     const noAge = (u: string[]) => u.map((f) => f.replace(/([ |])(?:[0-9]+h[0-9]{2}|[0-9]+m)(?=\||$)/g, '$1AGE')); // checked in herdr's calls above
     assert.deepEqual(noAge(t.ui), noAge(b.ui), `${name}: observer/.ui`);
     assert.deepEqual(t.teams, b.teams, `${name}: ~/.config/squad/teams`);
