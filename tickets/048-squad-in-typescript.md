@@ -406,7 +406,9 @@ part for `main` (ticket 054): 9 minor findings, no lost or doubled task, all fix
 
 ### The last review of the whole branch (23 Dec 2026)
 Four new Claude Opus reviewers and GPT read the branch at 7dd4830. GPT's first pass (2.5 min) said "no findings"; asked again in two parts, file by
-file, it found 7. No task was lost or sent twice in any run, and no reachable security hole was found. Each fix has a test that fails without it.
+file, it found 7. No task was lost or sent twice in any run, and no reachable security hole was found. A fresh verifier took each fix out: the tests fail
+without it, except for the installer's text, the lock's age check in `candidate`, `feedback` and the merge repair (one shared function, tested through
+`merge`), and `new` when `git init` itself fails.
 - squad-ts, fixed: a hook of another program named `... seat-hook` was removed from a worktree's settings; `timed` forgot its deadline while the
   command's children ended, and gave the command squad's stdin; a setup command that failed inside a pipe counted as done, and `$REPO` was empty in it;
   an undated queue line hid the dispatch that ends `wait-owner`; `report --open` hid the opener's exit code; `new` made the folder before it missed
@@ -414,14 +416,26 @@ file, it found 7. No task was lost or sent twice in any run, and no reachable se
   half; the owner's name with a letter that is not ASCII was not matched in the other case; a no-break space after the prompt mark was no space.
 - Installer, fixed: `NODE_ENV=production` left an install with no build tools that no later run repaired; `squad-ts permissions` was not named.
 - Both programs, found by the trial: an idle dev was reported to the lead after the work was done (READY.md, no open row in TASKS.md): a turn of the
-  lead for nothing. A later goal whose rows are not written yet, with the old READY.md still there, gets no such reminder.
+  lead for nothing. A later goal whose rows are not written yet, with the old READY.md still there, gets no such reminder; the idle time
+  counts from its first open row.
+- Known limit: a clock that is set back or forward by more than 2 s while a lock is held can make its owner look younger than the lock, and the lock is freed.
 - Not changed: bash expands `*` in a seat's arguments (by accident: the result depends on the folder `up` runs in); jq writes `1E-7` where squad-ts
   writes `1e-7` in a hook's checksum, which only the same program reads.
 
 ### Trial with real agents, run A (23 Dec 2026, squad-ts at 7dd4830, Opus 5.6)
 7 seats (5 Claude, 2 Codex), two small tasks, from the approved plan. First dispatch to merge: 9 min 57 s; to the final check: 10 min 32 s. Two review
 rounds for T-002 (GPT found a wrong error type), one for T-001. 28 of 28 tests pass on the merged commit. Nothing lost, nothing doubled, no illegal
-transition. Tokens from the first contract to the end: see the table of the runs below.
+transition. The same plan, once per setting, on the same machine:
+
+| Run | Program | Claude seats' tools | First dispatch to merge | Review rounds | Model calls | Tokens (Claude seats) | Mean context per call: dev / tester / lead |
+|---|---|---|---|---|---|---|---|
+| A | squad-ts | all | 9 min 57 s | T-001 1, T-002 2 | 107 | 10.67 M | 88k / 83k / 124k |
+| B | squad-ts | no MCP server (`seat_mcp none`) | 5 min 57 s | 1, 1 | 86 | 7.82 M | 75k / 70k / 117k |
+| C | bash squad | all | 6 min 4 s | 1, 1 | 96 | 9.74 M | 88k / 82k / 127k |
+
+One run each: the second review round of A is chance, so compare the context per call, not the totals. squad-ts and bash cost the same per call;
+`seat_mcp none` takes 13k tokens from each seat's start (15 % less per call for a dev and a tester, 6 % for the lead). The devs' tests passed
+(A 28, B 28, C 29); in all three runs the final check passed and no task was lost or sent twice.
 
 ## Tests
 048a: the differential test (fixture, edge and generated logs; team.conf and usage errors) and the table test. 048b:

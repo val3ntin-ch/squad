@@ -180,16 +180,18 @@ function upLock(o: Out, teamDir: string, repo: string): void {
 }
 
 const setupMark = (teamDir: string, dir: string): string => `${teamDir}/.setup/${basename(dir)}`; // there until the setup has ended well: the next `up` runs it again
-function setupWorktree(o: Out, conf: Conf, teamDir: string, wtRoot: string, dir: string): void {
+function setupWorktree(o: Out, conf: Conf, p: Paths, dir: string): void {
+  const { repo, teamDir, wtRoot } = p;
   const cmd = conf.settings.get('setup') ?? '';
   if (cmd === '') return;
   const m = setupMark(teamDir, dir);
   mkdirSync(B(dirname(m)), { recursive: true }); writeFileSync(B(m), '');
   o.say(`  running setup in ${dir.startsWith(`${wtRoot}/`) ? dir.slice(wtRoot.length + 1) : dir}`);
   process.stdout.write(B(o.text)); o.text = ''; // the setup's own output comes after this line
-  // bash evals it in squad's own shell: pipefail, nounset and squad's folders apply
-  const env = { ...process.env, REPO: toOs(dirname(teamDir)), TEAM_DIR: toOs(teamDir), WT_ROOT: toOs(wtRoot), TEAM_BASE: toOs(conf.settings.get('base') || 'team/integration') };
-  if (spawnSync('bash', ['-c', 'set -uo pipefail; eval "$1"', 'squad', toOs(cmd)], { cwd: toOs(dir), stdio: 'inherit', env }).status !== 0) throw fail(o, `the setup command failed in ${dir}: squad up runs it again`);
+  // bash evals it in squad's own shell: pipefail, nounset and squad's folders apply, and its children do not get them
+  const run = 'set -uo pipefail; REPO=$1 TEAM_DIR=$2 WT_ROOT=$3 GIT_COMMON=$4 TEAM_BASE=$5; eval "$6"';
+  const args = [repo, teamDir, wtRoot, p.gitCommon, conf.settings.get('base') || 'team/integration', cmd];
+  if (spawnSync('bash', allToOs(['-c', run, 'squad', ...args]), { cwd: toOs(dir), stdio: 'inherit' }).status !== 0) throw fail(o, `the setup command failed in ${dir}: squad up runs it again`);
   rmSync(B(m), { force: true });
 }
 
@@ -317,13 +319,13 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
   if (!isDir(`${p.wtRoot}/integration`)) {
     if (git(repo, ['show-ref', '--verify', '--quiet', `refs/heads/${base}`]).ok) wtAdd([`${p.wtRoot}/integration`, base], 'git could not create the integration worktree (see the error above).');
     else wtAdd(['-b', base, `${p.wtRoot}/integration`, 'HEAD'], 'git could not create the integration worktree (see the error above).');
-    setupWorktree(o, conf, teamDir, p.wtRoot, `${p.wtRoot}/integration`);
-  } else if (existsSync(B(setupMark(teamDir, 'integration')))) setupWorktree(o, conf, teamDir, p.wtRoot, `${p.wtRoot}/integration`);
+    setupWorktree(o, conf, p, `${p.wtRoot}/integration`);
+  } else if (existsSync(B(setupMark(teamDir, 'integration')))) setupWorktree(o, conf, p, `${p.wtRoot}/integration`);
   for (const s of conf.seats) {
     if (s.role !== 'dev' && s.role !== 'tester') continue;
-    if (isDir(`${p.wtRoot}/${s.name}`)) { if (existsSync(B(setupMark(teamDir, s.name)))) setupWorktree(o, conf, teamDir, p.wtRoot, `${p.wtRoot}/${s.name}`); continue; }
+    if (isDir(`${p.wtRoot}/${s.name}`)) { if (existsSync(B(setupMark(teamDir, s.name)))) setupWorktree(o, conf, p, `${p.wtRoot}/${s.name}`); continue; }
     wtAdd(['--detach', `${p.wtRoot}/${s.name}`, base], `git could not create the worktree for ${s.name} (see the error above).`);
-    setupWorktree(o, conf, teamDir, p.wtRoot, `${p.wtRoot}/${s.name}`);
+    setupWorktree(o, conf, p, `${p.wtRoot}/${s.name}`);
   }
   // apply_verify_switch: verify_hook off writes the file the owner's global Stop hook honours into every worktree
   const off = (conf.settings.get('verify_hook') ?? 'on') === 'off';

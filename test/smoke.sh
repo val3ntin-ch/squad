@@ -1260,7 +1260,8 @@ reset_log; rm -f .team/observer/.idle/dev-b.told; cp .team/TASKS.md "$tmp/tasks.
 printf '| T-001 | a | dev-b | merged | |\n' >.team/TASKS.md; : >.team/READY.md
 MOCK_AGENTS="$agents_d" "$squad" watch --once >/dev/null
 check "048: the work is done (READY.md, no open row): the lead is not told of an idle dev" sh -c "! grep -q 'has had no task' '$MOCK_LOG'"
-printf '| T-002 | b | - | todo | |\n' >>.team/TASKS.md; MOCK_AGENTS="$agents_d" "$squad" watch --once >/dev/null
+check "048: the idle time of a finished work does not count for the next one" test ! -e .team/observer/.idle/dev-b
+printf '| T-002 | b | - | todo | |\n' >>.team/TASKS.md; echo $(( $(date +%s) - 600 )) >.team/observer/.idle/dev-b; MOCK_AGENTS="$agents_d" "$squad" watch --once >/dev/null
 check "048: with an open row the lead is told" grep -q 'agent prompt lead \[squad\] dev-b has had no task' "$MOCK_LOG"
 rm -f .team/READY.md; cp "$tmp/tasks.idle" .team/TASKS.md
 

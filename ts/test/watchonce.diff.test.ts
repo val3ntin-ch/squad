@@ -91,6 +91,7 @@ test('the watch look at the seats: squad-ts does what bash does', () => {
     'the whole team is down: no trouble': () => ({ log: open, env: { MOCK_AGENTS: agents({}) } }),
     'herdr cannot be reached': () => ({ log: open, env: { MOCK_DOWN: '1' } }),
     'a dev with no task, the work is done: nobody is told': () => ({ tasks: '| T-1 | a | dev-a | merged | |\n', files: { 'READY.md': 'ready\n', 'observer/.idle/dev-a': `${ago(6)}\n` } }),
+    'a dev with no task, READY.md, no TASKS.md: nobody is told': () => ({ files: { 'READY.md': 'ready\n', 'observer/.idle/dev-a': `${ago(6)}\n` } }),
     'a dev with no task, READY.md and an open row: the lead is told': () => ({ tasks: '| T-1 | a | dev-a | merged | |\n| T-2 | b | - | todo | |\n', files: { 'READY.md': 'ready\n', 'observer/.idle/dev-a': `${ago(6)}\n` } }),
     'a dev with no task for 6 min: the lead is told': () => ({ files: { 'observer/.idle/dev-a': `${ago(6)}\n` } }),
     'no task for 31 min, open rows wait for the owner: the owner is told': () => ({ tasks: TASKS, files: { 'observer/.idle/dev-a': `${ago(31)}\n`, 'observer/.idle/dev-a.told': '' } }),
