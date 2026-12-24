@@ -3868,6 +3868,11 @@ late60() { # <task prefix> <seconds>: dev-b holds the lock, dev-c has waited tha
   "$squad" heavy dev-a "$1-wait" -- true >/dev/null 2>&1 || true; wait
 }
 late60 T-6001 901 || true; late60 T-6002 865 || true
+"$squad" heavy dev-b T-6003-hold -- sleep 6 >/dev/null 2>&1 & ev47 ' dev-b T-6003-hold HEAVY_START' || true
+"$squad" heavy dev-a T-6003-wait -- true >/dev/null 2>&1 & ev47 ' dev-a T-6003-wait HEAVY_WAIT' || true
+"$squad" heavy dev-c T-6003-wait -- true >/dev/null 2>&1 & ev47 ' dev-c T-6003-wait HEAVY_WAIT' || true
+perl -e '$t = time - 901; utime $t, $t, @ARGV' "$SQUAD_HEAVY_DIR"/queue/*; wait
+check "060: a tester that has waited 15 minutes too keeps its place before a dev that came later" test "$(order47 T-6003)" = "dev-b dev-a dev-c "
 check "060: a dev that has waited 15 minutes runs before the tester" test "$(order47 T-6001)" = "dev-b dev-c dev-a "
 check "060: one that has waited less does not" test "$(order47 T-6002)" = "dev-b dev-a dev-c "
 # the dispatch queue of the tester: a candidate goes before task tests; the lead can move one to the front

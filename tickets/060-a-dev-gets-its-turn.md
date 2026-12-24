@@ -10,10 +10,10 @@ Since ticket 047a the tester's run always goes first. A task test with many long
 takes the lane again each time it is free, and every dev waits until the whole test ends, also for a run of a minute.
 
 ## Scope
-- In: a dev's run that has waited 15 minutes goes next, the longest wait first; then the tester; then arrival order. Both programs,
-  `PROTOCOL.md`, the README.
+- In: a run that has waited 15 minutes goes next, in arrival order and whoever asked; then the tester; then arrival
+  order. Both programs, `PROTOCOL.md`, the README.
 - Out: a second test lane; more than one run at a time; a setting for the 15 minutes.
-- A candidate can wait for such a dev run too: at most one for each dev that is due, then the tester is next again.
+- A candidate can wait for such a run too, but not without end: after 15 minutes only the runs that arrived before it go first.
 
 ## Done when
 - [x] `test/smoke.sh`: the dev that has waited 15 minutes runs before the tester; the check fails on `main`. The checks

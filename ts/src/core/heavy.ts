@@ -3,11 +3,12 @@
 
 export const HEAVY_USAGE = 'usage: squad heavy <seat> [<task>] [--sample] [--limit <minutes>] [--batch <file>] -- <command...>';
 
-// heavy_next: the queue entry whose run starts next: a dev's (12 digits) that has waited 15 minutes, else the first
-// tester's (13: its 0, then the arrival), else the first
+// heavy_next: the queue entry whose run starts next: of those that have waited 15 minutes the first to arrive, else the
+// first tester's (13 digits: its 0, then the arrival), else the first
 export function heavyNext(sortedNames: readonly string[], ageSeconds: (name: string) => number): string {
-  const digits = (n: string): number => n.split('-')[0]!.length;
-  return sortedNames.find((n) => digits(n) === 12 && ageSeconds(n) >= 900) ?? sortedNames.find((n) => digits(n) === 13) ?? sortedNames[0] ?? '';
+  const digits = (n: string): string => n.split('-')[0]!;
+  const late = sortedNames.filter((n) => ageSeconds(n) >= 900).sort((a, b) => Number(digits(a)) - Number(digits(b)));
+  return late[0] ?? sortedNames.find((n) => digits(n).length === 13) ?? sortedNames[0] ?? '';
 }
 
 // heavy_status: the lock's owner and command, and the seats in the queue
