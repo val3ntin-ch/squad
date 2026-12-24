@@ -23,9 +23,9 @@ The reason is cost. An agent that reads another agent's transcript pays for it a
 
 | File | Written by | Read by |
 |---|---|---|
-| `$TEAM_DIR/GOAL.md` | the human | lead |
+| `$TEAM_DIR/GOAL.md` | the human | lead, reviewer |
 | `$TEAM_DIR/SPEC.md` | lead | everyone, only the sections a task names |
-| `$TEAM_DIR/DECISIONS.md` | lead | the human, at the end |
+| `$TEAM_DIR/DECISIONS.md` | lead | reviewer; the human, at the end |
 | `$TEAM_DIR/TASKS.md` | lead only | everyone: the status table |
 | `$TEAM_DIR/tasks/<ID>.md` | lead | the dev and the tester of that task: the whole brief |
 | `$TEAM_DIR/reports/<ID>-dev.md` | the assigned dev | lead, tester |

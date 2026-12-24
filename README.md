@@ -1,6 +1,6 @@
 # squad
 
-Give one strong agent a large task. It writes the spec, splits the work into small tasks, hands them to a team of developer agents, has every task tested and reviewed by another vendor's model, decides on every finding, and merges. An observer watches the team and writes down what goes wrong and what to change. You see the work once, at the end, when everything is green, and one report page shows every decision and why it was taken.
+Give one strong agent a large task. It writes the spec, splits the work into tasks, hands them to a team of developer agents, has every task tested and reviewed by another vendor's model, decides on every finding, and merges. An observer watches the team and writes down what goes wrong and what to change. You see the work once, at the end, when everything is green, and one report page shows every decision and why it was taken.
 
 squad runs inside [herdr](https://herdr.dev). It is one bash program (`squad metrics` also needs `python3`). A second program with the same commands, `squad-ts` (TypeScript), is built next to it and is not released yet: see "squad-ts". It does not run agents itself: herdr hosts the real Claude Code and Codex sessions, and squad sets up the worktrees, panes, roles and rules that make them work as a team.
 
