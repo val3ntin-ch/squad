@@ -17,6 +17,7 @@ a GPT review and a fix round.
 The first text of the rules allowed only a limit that the platform or the owner forces. The review of this change found that a lead would then
 leave out a size limit for an upload; the rules now also accept the repository, security and resources. With the first text the spec said "any number of decimals", the review recorded that spec and goal agree, and the program accepted the file. A
 limit without a reason remained: a running sum outside the safe integers is refused, also when the total fits. One run.
+With the text after the review, the spec gave a reason beside each limit and the program accepted the file too. One run.
 
 ## Scope
 - In: the rule for limits in `templates/roles/lead.md` and `reviewer.md`; what the lead does with a finding against the spec; the goal in the

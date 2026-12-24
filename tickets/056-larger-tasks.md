@@ -14,14 +14,15 @@ The goal: a Node library of six parts, 1,000 to 1,400 added lines with tests. Pr
 | `main` | 4 | 0 | 11.0 M | $7.44 | 32 min |
 | `main`, the goal asks for one task | 1 | 0 | 3.2 M | $3.20 | 21 min |
 | the same again | 1 | 1 | 6.0 M | $4.39 | 21 min |
-| this ticket's rule, the goal as it was | 1 | 0 | 4.5 M | $4.03 | 32 min |
-| with ticket 057's rules too | 1 | 1 | 7.0 M | $5.27 | 29 min |
+| this ticket's rule, first text, the goal as it was | 1 | 0 | 4.5 M | $4.03 | 32 min |
+| with ticket 057's rules too, first text | 1 | 1 | 7.0 M | $5.27 | 29 min |
+| both tickets, text after the first review | 1 | 1 | 6.7 M | $5.82 | 24 min |
 
-All five results pass the same 52 hidden checks of the goal. Of 26 more checks of edge cases, the first and the last run pass 26 and the others
+All six results pass the same 52 hidden checks of the goal. Of 26 more checks of edge cases, the first and the last two runs pass 26 and the others
 25: they refuse a line break in a category, which the goal leaves open.
 
 Two models then searched all results blind for defects, and 13 agreed checks ran on each. Defects left: `main` 2; one large task 4, 4 and 4;
-with ticket 057's rules 2. A larger task alone is cheaper and leaves more small defects, so both tickets ship together. One run for each row: read the numbers as a direction, not as an average.
+with ticket 057's rules 2, and 1 with the later text (that result was not searched for defects of its own). A larger task alone is cheaper and leaves more small defects, so both tickets ship together. One run for each row: read the numbers as a direction, not as an average.
 
 ## Scope
 - In: the size rule in `templates/roles/lead.md` and, shorter, in `planner.md`; the example in `templates/TASKS.md`; one check in `test/smoke.sh`.
@@ -30,12 +31,13 @@ with ticket 057's rules 2. A larger task alone is cheaper and leaves more small 
 
 ## Done when
 - [x] The role file says when to split, with a bound for the size; a check fails on `main`.
-- [x] A trial of the new text with the goal as it was, no hint about tasks: fewer tasks and a lower cost than on `main`; the result passes the
+- [x] A trial of the size rule that ships, with the goal as it was, no hint about tasks (the last row): fewer tasks and a lower cost than on `main`; the result passes the
   same hidden checks.
 - [ ] shellcheck is clean and CI is green.
 - [ ] A fresh verifier says READY on the final commit.
 
 ## Assumptions & open questions
 - The bound of about 1,000 changed lines is a careful choice below the largest task of the trial (1,423 added lines). A larger one was not tried.
+- After the last trial only three texts changed: the old contract file is deleted first, the wording for the reviewer, the planner's exceptions.
 - The trial team had no planner: the planner's rule was not tried.
 - One developer. With several devs, a split that lets two of them work at the same time buys time for money.
