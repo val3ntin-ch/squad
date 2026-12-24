@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { driver, teamRepo } from './bashlib.ts';
 
@@ -104,6 +104,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     'a lock over its time': { args: () => ['lead', '--', 'true'], live: () => [sleeper(60)], setup: (r) => { lock(r.heavy, `dev-b@x:${r.live[0]}:${nowS() - 2000}:60`); writeFileSync(join(r.heavy, 'lock.pgid'), '999999 x\n'); } },
     'a waiter, then the lock is free': { args: () => ['lead', 'T-1', '--', 'echo', 'ran'], live: () => [sleeper(6)], setup: (r) => lock(r.heavy, `dev-b@x:${r.live[0]}:${nowS()}:1200`) },
     'the tester goes before an earlier waiter': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(6)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); writeFileSync(join(r.heavy, `queue/000000000000-${r.live[0]}-lead@x`), ''); } },
+    'the tester waits for a dev that has waited 15 minutes (060)': { args: () => ['tester', '--', 'echo', 'second'], live: () => [sleeper(6)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, ''); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
     'a waiter whose process is gone is cleared': { args: () => ['lead', '--', 'true'], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); writeFileSync(join(r.heavy, 'queue/000000000001-999999-dev-b@x'), ''); } },
     '--sample': { args: () => ['lead', 'T-7', '--sample', '--', 'echo', 'shard={shard}', '$SQUAD_SHARD'] },
     '--sample without {shard}': { args: () => ['lead', 'T-7', '--sample', '--', 'echo', 'all'] },

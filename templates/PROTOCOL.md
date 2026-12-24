@@ -95,7 +95,7 @@ Not every task needs the whole check list. The kind of change decides the run.
 - **A failure:** the tester runs the failing test file once on `$TEAM_BASE` too and writes `new` or `was already failing`.
 - **The end of a step:** the whole list on the integration branch.
 
-The tester comes first in the queue for a heavy run: its run starts when the running one ends, before every dev that waits. In the tester's own dispatch queue a candidate goes before task tests and contracts, and a contract whose dev has reported DONE is dropped (`DISPATCH_DROPPED`). A dev never repeats a whole run that the tester will do.
+The tester comes first in the queue for a heavy run: its run starts when the running one ends, before a dev that has waited less than 15 minutes. In the tester's own dispatch queue a candidate goes before task tests and contracts, and a contract whose dev has reported DONE is dropped (`DISPATCH_DROPPED`). A dev never repeats a whole run that the tester will do.
 
 ## Rules for every seat
 

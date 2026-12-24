@@ -3860,6 +3860,12 @@ rm -f "$SQUAD_HEAVY_DIR/seq"
 "$squad" heavy dev-c T-4703-wait -- true >/dev/null 2>&1 & ev47 ' dev-c T-4703-wait HEAVY_WAIT' || true
 echo 20 >"$SQUAD_HEAVY_DIR/seq"; "$squad" heavy dev-a T-4703-wait -- true >/dev/null 2>&1 || true; wait
 check "047a (Copilot): the tester goes first also when the dev's number is much lower" test "$(order47 T-4703)" = "dev-b dev-a dev-c "
+# 060: a tester that asks again and again no longer keeps a dev waiting without end: after 15 minutes the dev is next
+"$squad" heavy dev-b T-6001-hold -- sleep 5 >/dev/null 2>&1 & ev47 ' dev-b T-6001-hold HEAVY_START' || true
+"$squad" heavy dev-c T-6001-wait -- true >/dev/null 2>&1 & ev47 ' dev-c T-6001-wait HEAVY_WAIT' || true
+touch -t 202601010000 "$SQUAD_HEAVY_DIR"/queue/*-dev-c@*
+"$squad" heavy dev-a T-6001-wait -- true >/dev/null 2>&1 || true; wait
+check "060: a dev that has waited 15 minutes runs before the tester" test "$(order47 T-6001)" = "dev-b dev-c dev-a "
 # the dispatch queue of the tester: a candidate goes before task tests; the lead can move one to the front
 q47() { echo working >"$tmp/state"; d47 dev-a "$@"; }
 q47 T-4711; q47 T-4712; q47 T-4713 --contract; q47 CANDIDATE-47

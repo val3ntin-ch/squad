@@ -3,7 +3,7 @@
 
 # ---- squad heavy: one heavy run at a time on this machine --------------------
 # squad heavy <seat> [<task>] [--sample] [--limit <minutes>] [--batch <file>] -- <command...>
-# The tester first, then arrival order (a queue file per waiter); the lock
+# The tester first, but after a dev that has waited 15 minutes (060), then arrival order (a queue file per waiter); the lock
 # names its owner; a run over heavy_timeout minutes is stopped; a lock or queue
 # entry whose process is gone is cleared by the next caller.
 HEAVY_POLL=${SQUAD_HEAVY_POLL:-5}
@@ -93,7 +93,9 @@ heavy_ticket() { # -> the next arrival number (a counter under a mutex: callers 
   printf '%012d' "$n"
 }
 
-heavy_next() { # -> the queue file whose run starts next: the first tester's (13 digits: its 0, then the arrival), else the first one
+heavy_next() { # -> the queue file whose run starts next: a dev's (12 digits) that has waited 15 minutes, else the first tester's (13: its 0, then the arrival), else the first one
+  local late; late=$(find "$HEAVY_DIR/queue" -type f -name '????????????-*' -mmin +14 2>/dev/null | sed 's|.*/||' | sort | sed -n 1p || true)
+  [ -z "$late" ] || { printf '%s\n' "$late"; return 0; }
   ls "$HEAVY_DIR/queue" | awk -F- 'NR == 1 { a = $0 } length($1) == 13 && t == "" { t = $0 } END { print (t != "" ? t : a) }'
 }
 
