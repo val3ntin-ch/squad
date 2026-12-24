@@ -1,5 +1,5 @@
 # 055 · Defects that the final review of the whole program found
-Status: Approved (val3ntin-ch, 23 Dec 2026: "make the fixes, all approved"); built (PR 62). The last two boxes are answered for the final commit in the pull request to `main`
+Status: Approved (val3ntin-ch, 23 Dec 2026: "make the fixes, all approved"); done (PR 62), on `main` since 23 Dec 2026 (PR 63)
 Size: M
 
 ## Goal
@@ -38,9 +38,9 @@ Before `typescript` goes to `main`, five Claude and two GPT reviews read the who
 - [x] Each defect has a test that fails without the fix; it runs both programs, but for the report's cost and the pane commands of bash, which only bash had (`ts/test/audit-dec23.test.ts`, `merge.e2e`, `candidate.diff`, `lead-clear.diff`, `seatstick.diff`, `up.diff`).
 - [x] Six checks of `test/smoke.sh` that passed also when the command crashed now need its output.
 - [x] The report of a team with 60 decisions: 35.8 s before, 0.35 s after, on the same busy Mac, and that page is the same byte for byte. Pages differ from before only for a decision with no title or with a tab in its title.
-- [ ] CI is green (Ubuntu; macOS with bash 5 and bash 3.2).
+- [x] CI is green (Ubuntu; macOS with bash 5 and bash 3.2). PR 63, and `main` at 6668087.
 - [x] One GPT and four Claude reviewers read the full diff, one GPT and two Claude reviewers the fixes; each finding is fixed with a test or answered (above, "Out").
-- [ ] A fresh verifier says READY on the final commit.
+- [x] A fresh verifier says READY on the final commit (PR 63).
 
 ## The review before `main` (23 Dec 2026)
 Four Claude and one GPT reviewer read the whole change against `main`, then GitHub's Codex. Fixed, each with a test that fails without the fix, but for the status line:

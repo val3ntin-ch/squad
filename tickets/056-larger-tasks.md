@@ -1,5 +1,5 @@
 # 056 · Larger tasks: the lead splits only for a reason
-Status: In progress
+Status: Done; merged 24 Dec 2026 (PR 64)
 Size: S
 
 ## Goal
@@ -33,8 +33,8 @@ with ticket 057's rules 2, and 1 with the later text (that result was not search
 - [x] The role file says when to split, with a bound for the size; a check fails on `main`.
 - [x] A trial of the size rule that ships, with the goal as it was, no hint about tasks (the last row): fewer tasks and a lower cost than on `main`; the result passes the
   same hidden checks.
-- [ ] shellcheck is clean and CI is green.
-- [ ] A fresh verifier says READY on the final commit.
+- [x] shellcheck is clean and CI is green. PR 64, commit 5c27991: Ubuntu, macOS with bash 5 and bash 3.2, and both `ts` jobs.
+- [x] A fresh verifier says READY on the final commit (5c27991).
 
 ## Assumptions & open questions
 - The bound of about 1,000 changed lines is a careful choice below the largest task of the trial (1,423 added lines). A larger one was not tried.

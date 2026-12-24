@@ -1,5 +1,5 @@
 # 057 · The reviewer checks the spec against the goal
-Status: In progress
+Status: Done; merged 24 Dec 2026 (PR 64)
 Size: S
 
 ## Goal
@@ -28,5 +28,5 @@ With the text after the review, the spec gave a reason beside most limits, among
 ## Done when
 - [x] The role files hold both rules; a check fails on `main`.
 - [x] A trial: the spec sets no limit on the decimals of a weight, and the file with that weight is accepted.
-- [ ] shellcheck is clean and CI is green.
-- [ ] A fresh verifier says READY on the final commit.
+- [x] shellcheck is clean and CI is green. PR 64, commit 5c27991: Ubuntu, macOS with bash 5 and bash 3.2, and both `ts` jobs.
+- [x] A fresh verifier says READY on the final commit (5c27991).
