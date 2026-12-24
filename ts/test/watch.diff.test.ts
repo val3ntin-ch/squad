@@ -24,7 +24,8 @@ interface Case { log: () => string; files?: () => Record<string, string>; env?: 
 interface Out { code: number | null; out: string; herdr: string; events: string[]; kept: string[] }
 
 let t0 = 0; // the start of the run: an older epoch is written as minutes before it, the same in both runs
-const norm = (s: string): string => s.replace(/sqts-[A-Za-z0-9]{6}/g, 'REPO').replace(/\b1[0-9]{9}\b/g, (x) => (Math.abs(Number(x) - nowS()) < 120 ? 'NOW' : Math.abs(Number(x) - t0) < 30 * 86400 ? `T-${Math.round((t0 - Number(x)) / 60)}m` : x))
+// day() lies on a whole minute and ago() on a half: + 0.25 keeps both 15 seconds from the edge when the clock moves on
+const norm = (s: string): string => s.replace(/sqts-[A-Za-z0-9]{6}/g, 'REPO').replace(/\b1[0-9]{9}\b/g, (x) => (Math.abs(Number(x) - nowS()) < 120 ? 'NOW' : Math.abs(Number(x) - t0) < 30 * 86400 ? `T-${Math.floor((t0 - Number(x)) / 60 + 0.25)}m` : x))
   .replace(/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}/g, 'DATE').replace(/\b[0-9]{2}:[0-9]{2}\b/g, 'HH:MM');
 function walk(root: string, d = ''): string[] {
   const p = join(root, d);
