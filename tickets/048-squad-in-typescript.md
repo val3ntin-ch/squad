@@ -1,5 +1,5 @@
 # 048 · squad in TypeScript with Effect, side by side with bash, on its own branch (step C)
-Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) merged (PR 53); 048e (the other commands) merged (PR 54); the review of the merged branch merged (PR 55); the audit merged (PR 57); two more reviews merged (PR 58; bash's half: ticket 054, PR 59). The defects of the final review: ticket 055 (PR 62). The pull request of `typescript-main` brings all of it to `main`. Open: the second half of 048f, the agents of a bash team next to a `squad-ts` team.
+Status: Approved (val3ntin-ch, 1 Dec 2026, "allapproved, typescipt with effect ... create a separata branch"); 048a merged (PR 46); 048b merged (PR 47); 048c merged (PR 49); 048d split: 048d1 (decision 3, the total task table) merged (PR 52), 048d2 (the watch, the hooks) merged (PR 53); 048e (the other commands) merged (PR 54); the review of the merged branch merged (PR 55); the audit merged (PR 57); two more reviews merged (PR 58; bash's half: ticket 054, PR 59). The defects of the final review: ticket 055 (PR 62). All of it is on `main` since 23 Dec 2026 (PR 63). Open: the second half of 048f, the agents of a bash team next to a `squad-ts` team.
 val3ntin-ch approved the wording of the Done-when list below on 2 Dec 2026 ("yes").
 Size: L — split: 048a core and `state` (M); 048b dispatch, queue and seat (M); 048c merge with its intent (M); 048d watch and hooks (M); 048e up, down, resume, install (M); 048f whole-team trial and the comparison of the two squads (S)
 
@@ -50,7 +50,7 @@ new program installs next to bash as `squad-ts`, so val3ntin-ch can run one team
       (23 Dec 2026, run F of ticket 041: the whole task, the restart and both checks pass. The bash team next to it had its watch and 25 heavy runs,
       with the one machine lock: never two runs at once, the squad-ts runs waited 5 to 10 s. Its agents did not start: a new folder asks the owner
       "Trust this repository?", and squad answers no such question. Open: the same with the agents of both teams.)
-- [ ] CI is green for `ts/` (unit, differential, race and kill tests) and for `test/smoke.sh` on bash.
+- [x] CI is green for `ts/` (unit, differential, race and kill tests) and for `test/smoke.sh` on bash.
 
 ## Plan
 - Architecture: `reports/048-architecture-2026-12-01.md` (local, not in the repository; ADR 0001 stays). `move(request)` for each
