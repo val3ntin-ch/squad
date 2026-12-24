@@ -863,6 +863,8 @@ layout_up 160
 check "after a restart a Claude seat resumes its own conversation" grep -qE '^herdr agent start dev-b --kind claude .* -- --resume 11111111-2222-3333-4444-555555555555 --model claude-opus-5-6' "$MOCK_LOG"
 check "a seat whose conversation is gone starts fresh and says so" sh -c "grep -qE '^herdr agent start dev-c --kind claude .* -- --model' '$MOCK_LOG' && grep -q ' dev-c - FRESH_START' .team/events.log"
 check "the Codex reviewer resumes its own recorded session, not a newer one" grep -qE '^herdr agent start rev-gpt --kind codex .* -- resume cdx-0001 -m gpt-6.1-sol' "$MOCK_LOG"
+check "058: a resumed Codex seat gets its folders as config" grep -qE '^herdr agent start rev-gpt .* resume cdx-0001 .* -c sandbox_workspace_write\.writable_roots=\["[^"]*/proj4/\.team","[^"]*/proj4/\.git"\]' "$MOCK_LOG"
+check "058: and no --add-dir, which codex 0.178 and later refuse on resume" refuses grep -qE '^herdr agent start rev-gpt .* resume cdx-0001 .*--add-dir' "$MOCK_LOG"
 check "a restart is logged with the resumed seats" grep -qE ' squad - RESTART resumed: .*dev-b' .team/events.log
 reset_log; rm -f .team/.briefed/*
 SQUAD_FRESH=1 MOCK_WIDTH=160 "$squad" up >/dev/null 2>&1

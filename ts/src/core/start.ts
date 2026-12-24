@@ -85,3 +85,14 @@ export function agentArgs(o: { s: Seat; teamDir: string; gitCommon: string; work
   if (s.kind === 'claude') a.push('--settings', o.settings);
   return a;
 }
+
+// codex 0.178 and later refuse a resume with --add-dir; without the folders the seat loses them at its next /clear
+export function codexResume(id: string, args: readonly string[]): string[] {
+  const rest: string[] = [];
+  const roots: string[] = [];
+  for (let k = 0; k < args.length; k++) {
+    if (args[k] === '--add-dir') roots.push(args[++k] ?? '');
+    else rest.push(args[k] as string);
+  }
+  return ['resume', id, ...rest, '-c', `sandbox_workspace_write.writable_roots=${jqCompact(roots)}`];
+}

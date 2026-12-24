@@ -2290,7 +2290,13 @@ start_seat() { # <index> <pane>
     mkdir -p "$TEAM_DIR/seats"; : >"$TEAM_DIR/seats/$name.resumed"
     case "$kind" in
       claude) agent_args=(--resume "$resume_id" "${agent_args[@]}") ;;
-      codex) agent_args=(resume "$resume_id" "${agent_args[@]}") ;;
+      codex)   # codex 0.178 and later refuse a resume with --add-dir; without the folders the seat loses them at its next /clear
+        local -a rest=() roots=(); local k=0
+        while [ "$k" -lt "${#agent_args[@]}" ]; do
+          if [ "${agent_args[$k]}" = --add-dir ]; then roots+=("${agent_args[$((k + 1))]}"); k=$((k + 2))
+          else rest+=("${agent_args[$k]}"); k=$((k + 1)); fi
+        done
+        agent_args=(resume "$resume_id" "${rest[@]}" -c "sandbox_workspace_write.writable_roots=$(jq -cn '$ARGS.positional' --args "${roots[@]}")") ;;
     esac
   else
     rm -f "$TEAM_DIR/seats/$name.resumed"   # a fresh start gets the fresh-start brief, never the restart note
