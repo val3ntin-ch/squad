@@ -3347,7 +3347,8 @@ heavy_ticket() { # -> the next arrival number (a counter under a mutex: callers 
 }
 
 heavy_next() { # -> the queue file whose run starts next: a dev's (12 digits) that has waited 15 minutes, else the first tester's (13: its 0, then the arrival), else the first one
-  local late; late=$(find "$HEAVY_DIR/queue" -type f -name '????????????-*' -mmin +14 2>/dev/null | sed 's|.*/||' | sort | sed -n 1p || true)
+  local late; late=$(cd "$HEAVY_DIR/queue" && { stat -c '%Y %n' ????????????-* 2>/dev/null || stat -f '%m %N' ????????????-* 2>/dev/null; } |
+    awk -v due="$(($(date +%s) - 900))" '$1 ~ /^[0-9]+$/ && $1 <= due && f == "" { sub(/^[0-9]+ /, ""); f = $0 } END { print f }' || true)
   [ -z "$late" ] || { printf '%s\n' "$late"; return 0; }
   ls "$HEAVY_DIR/queue" | awk -F- 'NR == 1 { a = $0 } length($1) == 13 && t == "" { t = $0 } END { print (t != "" ? t : a) }'
 }

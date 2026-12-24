@@ -258,7 +258,7 @@ export class Heavy {
     for (;;) {
       await this.clearStale();
       if (!existsSync(B(this.me))) { this.me = ''; die('your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again.'); }
-      const age = (n: string): number => { try { return nowS() - statSync(B(`${q}/${n}`)).mtimeMs / 1000; } catch { return 0; } }; // gone: its run started
+      const age = (n: string): number => { try { return nowS() - Math.floor(statSync(B(`${q}/${n}`)).mtimeMs / 1000); } catch { return 0; } }; // gone: its run started
       if (heavyNext(entries(q), age) === basename(this.me)) {
         try { symlinkSync(B(this.val), B(`${dir}/lock`)); this.lockMine = true; break; } catch { /* held */ }
       }
