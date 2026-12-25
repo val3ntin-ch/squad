@@ -64,8 +64,8 @@ function treeCpu(pg: number, root: number): string {
   return cpuSeconds(spawnSync('ps', ['-o', 'time=', '-p', [...pids].join(',')], { encoding: 'latin1' }).stdout ?? '').toFixed(2);
 }
 
-const POLL = (): number => Number(process.env.SQUAD_HEAVY_POLL || 5);
-const QUIET = (): number => Number(process.env.SQUAD_HEAVY_QUIET || Math.max(120, 3 * Math.trunc(POLL()))); // a waiter that has not polled for this long gets no turn
+const POLL = (): number => Math.min(10, Number(process.env.SQUAD_HEAVY_POLL || 5)); // at most 10 s: every program judges a waiter by the same QUIET
+const QUIET = (): number => Number(process.env.SQUAD_HEAVY_QUIET || 120); // a waiter that has not polled for this long gets no turn
 
 export class Heavy {
   private readonly dir = heavyDir();
@@ -270,9 +270,10 @@ export class Heavy {
       await this.clearStale();
       if (!existsSync(B(this.me))) { this.me = ''; die('your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again.'); }
       try { utimesSync(B(this.me), new Date(), new Date()); } catch { /* cleared: the next look says so */ }
-      // after a sleep of the machine every waiter looks quiet: one poll for the others to be seen again
-      const woke = nowS() - polled; polled = nowS();
-      if (woke <= QUIET() && heavyOrder(this.waiters(), nowS(), QUIET())[0] === basename(this.me)) {
+      // after a sleep of the machine every waiter looks quiet: one poll for the others to be seen again. The time is read after the order
+      const first = heavyOrder(this.waiters(), nowS(), QUIET())[0], woke = nowS() - polled;
+      polled += woke;
+      if (woke <= QUIET() && first === basename(this.me)) {
         try { symlinkSync(B(this.val), B(`${dir}/lock`)); this.lockMine = true; break; } catch { /* held */ }
       }
       if (!waited) { const st = this.status().map((l) => `${l} `).join(''); out(`squad heavy: waiting (${st})\n`); waited = true; this.event(seat, task, 'HEAVY_WAIT', st); }

@@ -3847,11 +3847,12 @@ sent47() { awk '$3 == "dev-a" && $5 == "DISPATCH" { printf "%s ", $4 }' .team/ev
 free47() { local k=0; while [ -L .team/seats/dev-a.dispatching ] && [ "$k" -lt 40 ]; do k=$((k + 1)); sleep 0.5; done; }
 d47() { MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch "$@" >/dev/null 2>&1 || true; }
 # the heavy lock: the tester's run starts before a waiting dev's, whichever came first; the running command is not stopped
-heavy47() { # <task prefix> <first waiter> <second waiter>: dev-b holds the lock, the two others wait
-  "$squad" heavy dev-b "$1-hold" -- sleep 5 >/dev/null 2>&1 & ev47 " dev-b $1-hold HEAVY_START" || return 1
+heavy47() { # <task prefix> <first waiter> <second waiter>: dev-b holds the lock until both others wait
+  rm -f "$tmp/rel47"
+  "$squad" heavy dev-b "$1-hold" -- sh -c 'while [ ! -e "$1" ]; do sleep 0.2; done' sh "$tmp/rel47" >/dev/null 2>&1 & ev47 " dev-b $1-hold HEAVY_START" || return 1
   "$squad" heavy "$2" "$1-wait" -- true >/dev/null 2>&1 & ev47 " $2 $1-wait HEAVY_WAIT" || return 1
   "$squad" heavy "$3" "$1-wait" -- true >/dev/null 2>&1 & ev47 " $3 $1-wait HEAVY_WAIT" || return 1
-  wait
+  : >"$tmp/rel47"; wait
 }
 heavy47 T-4701 dev-c dev-a || true; heavy47 T-4702 dev-a dev-c || true
 order47() { awk -v p="$1" 'index($4, p) == 1 && $5 == "HEAVY_START" { printf "%s ", $3 }' .team/events.log; }
