@@ -158,7 +158,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     if (name.includes('no receipt')) { assert.match(t.err, /no receipt for CANDIDATE-1/, t.err); assert.notEqual(t.code, 0); }
     runs += b.events.filter((x) => x.includes('HEAVY_END')).length;
   }
-  if (process.env.ONLY === undefined) assert.ok(runs >= 10, `bash ran ${runs} steps in these cases`); // the full run is not empty
+  if (!process.env.ONLY) assert.ok(runs >= 10, `bash ran ${runs} steps in these cases`); // the full run is not empty
 });
 
 // The stale cleanup stops the run's group when its leader is the recorded one: the start time from ps has spaces
@@ -197,13 +197,13 @@ test('squad-ts marks its own queue file with 060, so that a dev of it can be lat
     mkdirSync(heavy); symlinkSync('squad-ts', join(repo, '.team/.runtime'));
     symlinkSync(`dev-b@x:${sleeper(20)}:${nowS()}:1200`, join(heavy, 'lock')); writeFileSync(join(heavy, 'lock.cmd'), '@abc1234 (20 min): npm test\n');
     child = spawn('node', [TS, 'heavy', 'lead', '--', 'true'], { cwd: repo, stdio: 'ignore', env: { ...process.env, LC_ALL: 'C', SQUAD_HEAVY_DIR: heavy, SQUAD_HEAVY_POLL: '1' } });
-    let file = '';
-    for (let i = 0; i < 100 && file === ''; i++) {
+    let text = ''; // the file is created, then written: wait for its text, not only for its name
+    for (let i = 0; i < 100 && text === ''; i++) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-      file = existsSync(join(heavy, 'queue')) ? (readdirSync(join(heavy, 'queue'))[0] ?? '') : '';
+      const f = existsSync(join(heavy, 'queue')) ? (readdirSync(join(heavy, 'queue'))[0] ?? '') : '';
+      text = f === '' ? '' : readFileSync(join(heavy, 'queue', f), 'utf8');
     }
-    assert.notEqual(file, '', 'squad-ts joined the queue');
-    assert.equal(readFileSync(join(heavy, 'queue', file), 'utf8'), '060\n');
+    assert.equal(text, '060\n', 'squad-ts joined the queue with its marker');
   } finally {
     child?.kill('SIGKILL');
     for (const d of [repo, heavy, `${repo}-team`]) rmSync(d, { recursive: true, force: true });
