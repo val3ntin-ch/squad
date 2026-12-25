@@ -3297,8 +3297,8 @@ heavy_clear_stale() {
     pid=$(basename "$f" | cut -d- -f2)
     if ! kill -0 "$pid" 2>/dev/null; then rm -f "$f"; continue; fi
     # a file of 060 names the start of its process: another start is a pid that was used again (an older file has none)
-    read -r _ st <"$f" 2>/dev/null || true; cur=$(proc_start "$pid")
-    [ -z "${st:-}" ] || [ -z "$cur" ] || [ "$cur" = "$st" ] || rm -f "$f"
+    st=""; { read -r _ st <"$f"; } 2>/dev/null || true; cur=$(proc_start "$pid")
+    [ -z "$st" ] || [ -z "$cur" ] || [ "$cur" = "$st" ] || rm -f "$f"
   done
   val=$(heavy_owner)
   [ -n "$val" ] || return 0
