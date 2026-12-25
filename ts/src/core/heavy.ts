@@ -83,3 +83,20 @@ export const shardOf = (crc: number, percent: number): string => {
 // ps -o time= -> seconds ("[[dd-]hh:]mm:ss[.cc]")
 export const cpuSeconds = (times: string): number =>
   times.split('\n').filter((l) => l.trim() !== '').reduce((sum, l) => sum + l.trim().split(/[:-]/).reduce((s, t) => s * 60 + Number(t), 0), 0);
+
+// hides_exit: the command reads the exit code of a test ($?, PIPESTATUS) and its last command can only succeed: the run then
+// ends with 0 whatever the test did. An exit with that code decides it; a last "true" says: only a report
+const SUCCEEDS = /^\s*((else|then|do|[{(]|[0-9]*>&?\S+)\s*)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime|rm|kill)([^A-Za-z0-9_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=([^=\s]\S*)?\s*$)/;
+export function hidesExit(cmd: string, pipefail = false): boolean {
+  if (!/\$\{?\?|PIPESTATUS/.test(cmd)) return false;
+  if (/(\$\{?\?|PIPESTATUS).*([;&|{\n]|then|else)\s*exit\s+["$1-9]|(^|[;&|{(\n]|then|else)\s*exit\s+"?\$\{?\?/s.test(cmd)) return false;
+  let c = cmd;
+  // a ; or | inside a $( ) or an echoed text separates nothing
+  for (let m; (m = /^(.*)\$\([^()]*\)(.*)$/s.exec(c)) !== null;) c = `${m[1]!}_ _${m[2]!}`;
+  for (let m; (m = /^(.*(echo|printf)([^;&|"'\n]*[\s=:\\])?)("[^"]*"|'[^']*')(.*)$/s.exec(c)) !== null;) c = `${m[1]!}_${m[5]!}`;
+  for (let m; (m = /^(.*)[;\n]\s*((\}|fi|done)(\s*[0-9]*[<>]+&?\s*[^\s|]+)*)?\s*$/s.exec(c)) !== null;) c = m[1]!;
+  c = c.split(/[;\n]/).at(-1)!.split('||').at(-1)!;
+  // each part of the last && list; with pipefail each part of a pipeline decides too, else only its last one
+  const parts = pipefail || cmd.includes('pipefail') ? c.split(/&&|\|/) : c.split('&&').map((p) => p.split('|').at(-1)!);
+  return parts.every((p) => SUCCEEDS.test(p));
+}

@@ -4,7 +4,7 @@ import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { checkRan, doneGate, namedCommit } from '../core/done.ts';
+import { checkRan, doneGate, lastRunStopped, namedCommit } from '../core/done.ts';
 import { candidateCheck } from '../core/merge.ts';
 import { candidateNext, failedLogs } from './candidate.ts';
 import { sentBackFrom, taskGuards, usageTag, type GuardInput } from '../core/guards.ts';
@@ -124,7 +124,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
       });
       if (why !== '') return yield* refuse(`PASS refused: ${why}`);
     }
-    const gate = doneGate(task, status, role, brief, isFile(brief) ? readOr(brief) ?? '' : undefined, report, isFile(report) ? readOr(report) ?? '' : undefined);
+    const gate = doneGate(task, status, role, brief, isFile(brief) ? readOr(brief) ?? '' : undefined, report, isFile(report) ? readOr(report) ?? '' : undefined, lastRunStopped(readLines(teamDir), seat, task));
     if ('why' in gate) return yield* refuse(gate.why);
     if (gate.devCheck !== '' && gate.devCheck !== '-') { // the brief's Dev check, in the seat's worktree
       const log = `${teamDir}/reports/${task}-devcheck.log`;
@@ -166,7 +166,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
   }
   if (report !== '' && !isFile(report)) say(`squad: note ${DASH} ${report} does not exist yet; write the report first.`);
   const tag = usageTag(usageClaude(), usageCodex()); // slow: not under the lock
-  const detail = `${report === '' ? '' : `report=${report.slice(report.lastIndexOf('/') + 1)}`} ${tag}${untested ? ` untested=${untested}` : ''}${head ? ` head=${head}` : ''}${build ? ` build=${build}` : ''}`;
+  const detail = `${report === '' ? '' : `report=${report.slice(report.lastIndexOf('/') + 1)}`} ${tag}${untested ? ` untested_rows=${untested}` : ''}${head ? ` head=${head}` : ''}${build ? ` build=${build}` : ''}`;
   transactSync(teamDir, conf, () => ({ ok: true, events: [{ seat, task, event: status, detail }, ...(culprit ? [{ seat, task, event: 'CANDIDATE_FAIL', detail: `task=${culprit}` }] : [])] }));
   if (seat === lead) return out;
   if (role === 'dev' && status === 'DONE' && conf.seats.some((s) => s.role === 'reviewer')) { // ticket 033: a sent-back task's fix goes to the reviewer first

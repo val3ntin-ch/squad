@@ -1046,6 +1046,11 @@ check "the run starts in the same subfolder of the snapshot" sh -c "cd '$dc/sub'
 # process groups
 rc=0; SQUAD_HEAVY_LIMIT_SECONDS=1 "$squad" heavy tester T-805 -- sh -c 'sleep 42.25 & sleep 42.5' >/dev/null 2>&1 || rc=$?
 check "a timed-out run ends every process of its group" sh -c "test $rc = 124 && ! pgrep -f 'sleep 42[.]25' >/dev/null && ! pgrep -f 'sleep 42[.]5' >/dev/null"
+hid061() { ! "$squad" heavy tester T-805 -- bash -c "$1" >"$tmp/hid061" 2>&1 && grep -q 'would count as passed' "$tmp/hid061"; }
+check "061: a command that hides the exit code of its test is refused" hid061 'false; echo "exit $?"'
+check "061: also when its text has a command with a pipe" hid061 'false; echo "rc=$? $(tail -1 x.log | tr -d x)"'
+rc=0; "$squad" heavy tester T-805 -- bash -c 'false; rc=$?; echo "rc=$rc"; exit $rc' >"$tmp/hid061" 2>&1 || rc=$?
+check "061: a command that ends with the code of its test runs" sh -c "test $rc = 1 && ! grep -q 'would count as passed' '$tmp/hid061'"
 check "a stopped run never passes, even when it exits 0 on the signal" sh -c "SQUAD_HEAVY_LIMIT_SECONDS=1 '$squad' heavy tester T-806 -- sh -c 'trap \"exit 0\" TERM; sleep 43.1 & wait' >/dev/null 2>&1; test \$? = 124"
 perl -e 'setpgrp(0, 0); exec "sh", "-c", "sleep 44.4 & sleep 44.5"' & orphan=$!
 sleep 0.5; ln -s "dev-a:999999:$(date +%s)" "$HV"/lock; printf '%s %s\n' "$orphan" "$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$orphan" | tr -s ' ' | sed 's/^ //; s/ $//')" >"$HV"/lock.pgid
@@ -1250,6 +1255,7 @@ rc=0; SQUAD_SILENT_SECONDS=3 SQUAD_WATCH_TICK=1 "$squad" heavy tester T-852 -- s
 cp .team/team.conf "$tmp/conf.keep2"; sed -i.bak 's/^idle_minutes .*/idle_minutes 010/' .team/team.conf && rm -f .team/team.conf.bak
 check "a minute value with a leading zero is read as decimal" sh -c "'$squad' watch --once >/dev/null 2>&1"
 cp "$tmp/conf.keep2" .team/team.conf
+check "061: a hung run does not say that the time limit stopped it" sh -c "grep ' tester T-852 HEAVY_END rc=124' .team/events.log | grep -qv 'stopped=limit'"
 check "a run with no output and no CPU is stopped as hung" sh -c "test $rc = 124 && grep -q ' tester T-852 HUNG ' .team/events.log && ! pgrep -f 'sleep 47[.]3' >/dev/null && test ! -L '$HV/lock'"
 rc=0; out=$(SQUAD_SILENT_SECONDS=3 SQUAD_WATCH_TICK=1 "$squad" heavy tester T-853 -- sh -c 'for i in 1 2 3 4 5 6; do echo tick $i; sleep 1; done' 2>&1) || rc=$?
 check "a run that keeps printing is not hung, and its output reaches the caller" sh -c "test $rc = 0 && printf '%s' \"\$1\" | grep -q 'tick 6' && ! printf '%s' \"\$1\" | grep -q 'Killed'" _ "$out"
@@ -1451,7 +1457,7 @@ check "020: the HTML Cost tab shows ? too" sh -c "'$squad' report >/dev/null 2>&
 printf '# T-893\n## Acceptance\n| # | Check |\n|---|---|\n| 1 | a |\n| 2 | b |\n| 3 | c |\n' >.team/tasks/T-893.md
 printf 'RESULT: PASS\nAcceptance:\n| # | Result | Evidence |\n|---|---|---|\n| 1 | pass | x |\n| 2 | pending | y |\n| 3 | unavailable | z |\n' >.team/reports/T-893-test.md
 "$squad" "done" tester T-893 PASS >/dev/null 2>&1 || true
-check "020: a PASS with untested rows says which rows in events.log" grep -qE ' tester T-893 PASS .*untested=2,3' .team/events.log
+check "020: a PASS with untested rows says which rows in events.log" grep -qE ' tester T-893 PASS .* untested_rows=2,3( |$)' .team/events.log
 sed 's/T-893/T-894/' .team/tasks/T-893.md >.team/tasks/T-894.md
 printf 'RESULT: PASS\nAcceptance:\n| # | Result | Evidence |\n|---|---|---|\n| 1 | pass | x |\n| 2 | pass | y |\n| 3 | pass | z |\n' >.team/reports/T-894-test.md
 "$squad" "done" tester T-894 PASS >/dev/null 2>&1 || true

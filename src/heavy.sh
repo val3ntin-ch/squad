@@ -27,6 +27,31 @@ stop_tree() { # <pid>: the run's process group (and any child that left it): TER
   wait "$1" 2>/dev/null || true
 }
 
+# A command hides its result when it reads the exit code of a test ($?, PIPESTATUS) and its last command can only succeed:
+# the run then ends with 0 whatever the test did. An exit with that code decides it; a last "true" says: only a report.
+hides_exit() { # <command> [pipefail: it runs with it]
+  local c=$1 re p sep=$'\001'
+  case "$c" in *'$?'*|*'${?'*|*PIPESTATUS*) ;; *) return 1 ;; esac
+  re=$'(\\$\\{?\\?|PIPESTATUS).*([;&|{\n]|then|else)[[:space:]]*exit[[:space:]]+["$1-9]|(^|[;&|{(\n]|then|else)[[:space:]]*exit[[:space:]]+"?\\$\\{?\\?'
+  ! [[ "$c" =~ $re ]] || return 1
+  # a ; or | inside a $( ) or an echoed text separates nothing
+  re=$'^(.*)\\$\\([^()]*\\)(.*)$'
+  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}_ _${BASH_REMATCH[2]}"; done
+  re=$'^(.*(echo|printf)([^;&|"\'\n]*[[:space:]=:\\\\])?)("[^"]*"|\'[^\']*\')(.*)$'
+  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}_${BASH_REMATCH[5]}"; done
+  re=$'^(.*)[;\n][[:space:]]*((\\}|fi|done)([[:space:]]*[0-9]*[<>]+&?[[:space:]]*[^[:space:]|]+)*)?[[:space:]]*$'
+  while [[ "$c" =~ $re ]]; do c=${BASH_REMATCH[1]}; done
+  c=${c##*[;$'\n']}; c=${c##*'||'}
+  c=${c//'&&'/$sep}
+  case "${2:-}$1" in *pipefail*) c=${c//|/$sep} ;; esac   # then each part of a pipeline decides, else only its last one
+  re=$'^[[:space:]]*((else|then|do|[{(]|[0-9]*>&?[^[:space:]]+)[[:space:]]*)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime|rm|kill)([^[:alnum:]_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=([^=[:space:]][^[:space:]]*)?[[:space:]]*$)'
+  while :; do   # each part of the last && list
+    p=${c%%"$sep"*}; [[ "${p##*|}" =~ $re ]] || return 1
+    [ "$p" != "$c" ] || return 0
+    c=${c#*"$sep"}
+  done
+}
+
 # run_in_group <dir> <command...> &: the command in its own process group (pgid = its pid),
 # so a stop reaches every process it started (Bazel: the runner owns the group).
 # macOS has no setsid; perl ships with it. Without perl: no group, the tree stop still works.
@@ -147,6 +172,10 @@ cmd_heavy() {
     [ "${1:-}" = -- ] || die "$usage"
     shift; [ $# -gt 0 ] || die "squad heavy: no command after --"
   fi
+  local hid
+  for hid in ${batchv[@]+"${batchv[@]}"} "$*"; do
+    ! hides_exit "$hid" "${batch:+pipefail}" || { [ -z "$bsnap" ] || rm -f "$bsnap"; die "the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. Only a report, never a check, ends with \"; true\". The command: $hid"; }
+  done
   local si wt sha dirty minutes run_dir="" shard="" a
   local -a cmdv=()
   si=$(seat_index "$seat") || die "no seat named '$seat' in this team."
@@ -251,7 +280,7 @@ cmd_heavy() {
     [ -d "$run_dir" ] || run_dir=$snap
     snap_name=${snap#"$WT_ROOT"/}
   fi
-  local step=0 worst=0 rcs="" changed=0 retried=0 flakes="" ldir="" failed=""
+  local stopped="" step=0 worst=0 rcs="" changed=0 retried=0 flakes="" ldir="" failed=""
   if [ -n "$crec" ]; then   # a candidate keeps each step's output beside its receipt (ticket 026); a new run starts clean
     ldir="$TEAM_DIR/receipts/$task"; [ -d "$ldir" ] || rm -f "$ldir"
     mkdir -p "$ldir"; rm -f "$ldir"/step-*.log "$ldir/receipt"
@@ -281,9 +310,10 @@ cmd_heavy() {
     heavy_stream "$HV_LOG" || true
     if [ -n "$ldir" ]; then mv "$HV_LOG" "$ldir/step-$((step + 1)).log"; HV_LOG=""; else rm -f "$HV_LOG"; fi
     # a run that was stopped never counts as passed, whatever its exit code
-    if [ -f "$HEAVY_DIR/stopped.$$" ] || [ $(( $(date +%s) - start )) -ge "$limit" ]; then rc=124; fi
+    stopped=""; [ $(( $(date +%s) - start )) -lt "$limit" ] || stopped=" stopped=limit"
+    if [ -f "$HEAVY_DIR/stopped.$$" ] || [ -n "$stopped" ]; then rc=124; fi
     rm -f "$HEAVY_DIR/stopped.$$"
-    log_event "$seat" "$task" HEAVY_END "rc=$rc $(( ($(date +%s) - start + 30) / 60 ))m${batch:+ step=$((step + 1))/$nsteps}"
+    log_event "$seat" "$task" HEAVY_END "rc=$rc $(( ($(date +%s) - start + 30) / 60 ))m${batch:+ step=$((step + 1))/$nsteps}$stopped"
     # a candidate step leaves its commit as it found it: a check that edits a tracked file proves nothing
     if [ -n "$crec" ] && { [ "$(git -C "$wt" rev-parse HEAD)" != "$full" ] || [ -n "$(wt_changes "$wt")" ]; }; then changed=1; fi
     # the flake rule (ticket 026): a failed batch step runs once more alone; a pass then is a flake, on record.

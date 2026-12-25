@@ -2620,7 +2620,7 @@ acceptance_rows() { # <brief> -> the row numbers of its acceptance table
 }
 
 report_rows() { # <report> -> "<number> <result>" from its acceptance table; result is one word
-  awk '/^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance\**:? *$/ { on = 1; next }
+  awk '/^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/ { on = 1; next }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; r = tolower(a[3]); gsub(/ /, "", n); gsub(/[*`_]/, "", r); gsub(/^ +| +$/, "", r)
          if (r ~ /^(not met|not-met|fail|failed)( |$)/) r = "fail"
          else if (r ~ /^(met|pass|passed)( |$)/) r = "pass"
@@ -2664,8 +2664,12 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
       *) open="$open $n($r)" ;;
     esac
   done
-  [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence."
+  [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence, in a table under the heading \"## Acceptance\"."
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
+  # a run that was stopped (rc=124) proves nothing: a later run has to pass, or a row of the report says so
+  if [ -z "$open" ] && [ "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { r = "" } E == "HEAVY_END" { x = arg("rc"); if (x == "124" || x == "0") r = x } END { print r }' "$TEAM_DIR/events.log" 2>/dev/null)" = 124 ]; then
+    die "$status refused: a run for $task was stopped before it ended, no run passed after it, and every row says pass. Run it again in parts that each fit the time limit, or give the row that it should prove the result inconclusive."
+  fi
   if [ "${S_ROLE[$i]}" = dev ]; then
     cmd=$(dev_check_cmd "$brief")
     if [ -n "$cmd" ] && [ "$cmd" != "-" ]; then
@@ -3234,7 +3238,7 @@ cmd_done() {
   [ -z "$report" ] || [ -f "$report" ] || say "squad: note — $report does not exist yet; write the report first."
   local tag; tag=$(usage_tag)   # slow: not under the lock, where a send waits for it
   local move=""; [ "$role:$status" != lead:WITHDRAWN ] || move=transact   # against the lines of a dispatch (dispatch_accept, dispatch_line)
-  $move log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$tag${DONE_UNTESTED:+ untested=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}"
+  $move log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$tag${DONE_UNTESTED:+ untested_rows=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}"
   [ -z "$culprit" ] || log_event "$seat" "$task" CANDIDATE_FAIL "task=$culprit"
   [ "$seat" = "$LEAD" ] && return 0
   # ticket 033: a sent-back task's fix goes to the reviewer before the next candidate (squad candidate refuses it until then)
@@ -3285,6 +3289,31 @@ stop_tree() { # <pid>: the run's process group (and any child that left it): TER
   while { kill -0 "$1" 2>/dev/null || group_alive "$1"; } && [ "$k" -lt "${SQUAD_STOP_GRACE:-10}" ]; do sleep 1; k=$((k + 1)); done
   if kill -0 "$1" 2>/dev/null || group_alive "$1"; then kill -KILL -- "-$1" 2>/dev/null || true; kill_tree "$1" KILL; fi
   wait "$1" 2>/dev/null || true
+}
+
+# A command hides its result when it reads the exit code of a test ($?, PIPESTATUS) and its last command can only succeed:
+# the run then ends with 0 whatever the test did. An exit with that code decides it; a last "true" says: only a report.
+hides_exit() { # <command> [pipefail: it runs with it]
+  local c=$1 re p sep=$'\001'
+  case "$c" in *'$?'*|*'${?'*|*PIPESTATUS*) ;; *) return 1 ;; esac
+  re=$'(\\$\\{?\\?|PIPESTATUS).*([;&|{\n]|then|else)[[:space:]]*exit[[:space:]]+["$1-9]|(^|[;&|{(\n]|then|else)[[:space:]]*exit[[:space:]]+"?\\$\\{?\\?'
+  ! [[ "$c" =~ $re ]] || return 1
+  # a ; or | inside a $( ) or an echoed text separates nothing
+  re=$'^(.*)\\$\\([^()]*\\)(.*)$'
+  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}_ _${BASH_REMATCH[2]}"; done
+  re=$'^(.*(echo|printf)([^;&|"\'\n]*[[:space:]=:\\\\])?)("[^"]*"|\'[^\']*\')(.*)$'
+  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}_${BASH_REMATCH[5]}"; done
+  re=$'^(.*)[;\n][[:space:]]*((\\}|fi|done)([[:space:]]*[0-9]*[<>]+&?[[:space:]]*[^[:space:]|]+)*)?[[:space:]]*$'
+  while [[ "$c" =~ $re ]]; do c=${BASH_REMATCH[1]}; done
+  c=${c##*[;$'\n']}; c=${c##*'||'}
+  c=${c//'&&'/$sep}
+  case "${2:-}$1" in *pipefail*) c=${c//|/$sep} ;; esac   # then each part of a pipeline decides, else only its last one
+  re=$'^[[:space:]]*((else|then|do|[{(]|[0-9]*>&?[^[:space:]]+)[[:space:]]*)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime|rm|kill)([^[:alnum:]_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=([^=[:space:]][^[:space:]]*)?[[:space:]]*$)'
+  while :; do   # each part of the last && list
+    p=${c%%"$sep"*}; [[ "${p##*|}" =~ $re ]] || return 1
+    [ "$p" != "$c" ] || return 0
+    c=${c#*"$sep"}
+  done
 }
 
 # run_in_group <dir> <command...> &: the command in its own process group (pgid = its pid),
@@ -3407,6 +3436,10 @@ cmd_heavy() {
     [ "${1:-}" = -- ] || die "$usage"
     shift; [ $# -gt 0 ] || die "squad heavy: no command after --"
   fi
+  local hid
+  for hid in ${batchv[@]+"${batchv[@]}"} "$*"; do
+    ! hides_exit "$hid" "${batch:+pipefail}" || { [ -z "$bsnap" ] || rm -f "$bsnap"; die "the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. Only a report, never a check, ends with \"; true\". The command: $hid"; }
+  done
   local si wt sha dirty minutes run_dir="" shard="" a
   local -a cmdv=()
   si=$(seat_index "$seat") || die "no seat named '$seat' in this team."
@@ -3511,7 +3544,7 @@ cmd_heavy() {
     [ -d "$run_dir" ] || run_dir=$snap
     snap_name=${snap#"$WT_ROOT"/}
   fi
-  local step=0 worst=0 rcs="" changed=0 retried=0 flakes="" ldir="" failed=""
+  local stopped="" step=0 worst=0 rcs="" changed=0 retried=0 flakes="" ldir="" failed=""
   if [ -n "$crec" ]; then   # a candidate keeps each step's output beside its receipt (ticket 026); a new run starts clean
     ldir="$TEAM_DIR/receipts/$task"; [ -d "$ldir" ] || rm -f "$ldir"
     mkdir -p "$ldir"; rm -f "$ldir"/step-*.log "$ldir/receipt"
@@ -3541,9 +3574,10 @@ cmd_heavy() {
     heavy_stream "$HV_LOG" || true
     if [ -n "$ldir" ]; then mv "$HV_LOG" "$ldir/step-$((step + 1)).log"; HV_LOG=""; else rm -f "$HV_LOG"; fi
     # a run that was stopped never counts as passed, whatever its exit code
-    if [ -f "$HEAVY_DIR/stopped.$$" ] || [ $(( $(date +%s) - start )) -ge "$limit" ]; then rc=124; fi
+    stopped=""; [ $(( $(date +%s) - start )) -lt "$limit" ] || stopped=" stopped=limit"
+    if [ -f "$HEAVY_DIR/stopped.$$" ] || [ -n "$stopped" ]; then rc=124; fi
     rm -f "$HEAVY_DIR/stopped.$$"
-    log_event "$seat" "$task" HEAVY_END "rc=$rc $(( ($(date +%s) - start + 30) / 60 ))m${batch:+ step=$((step + 1))/$nsteps}"
+    log_event "$seat" "$task" HEAVY_END "rc=$rc $(( ($(date +%s) - start + 30) / 60 ))m${batch:+ step=$((step + 1))/$nsteps}$stopped"
     # a candidate step leaves its commit as it found it: a check that edits a tracked file proves nothing
     if [ -n "$crec" ] && { [ "$(git -C "$wt" rev-parse HEAD)" != "$full" ] || [ -n "$(wt_changes "$wt")" ]; }; then changed=1; fi
     # the flake rule (ticket 026): a failed batch step runs once more alone; a pass then is a flake, on record.
@@ -3811,6 +3845,8 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
   fi
   [ -n "$(acceptance_rows "$brief" 2>/dev/null)" ] || die "write the candidate's brief first, with its acceptance rows: $brief"
   grep -qvE '^[[:space:]]*(#|$)' "$checks" 2>/dev/null || die "write the candidate's check list first: $checks (one command a line)."
+  local check   # refused here, before the candidate exists: 'squad heavy --batch' runs the list only as it is now
+  while IFS= read -r check; do ! hides_exit "$check" pipefail || die "a check of $checks reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out, or end with exit and the code${CAND_COPY_C:+ (the list comes from $from.checks: write a list for $cand: $checks)}. The check: $check"; done < <(check_lines "$checks")
   base=$(git -C "$I" rev-parse "$TEAM_BASE") || die "no branch $TEAM_BASE."
   local -a heads=()
   for t in "$@"; do
