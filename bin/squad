@@ -3460,7 +3460,9 @@ cmd_heavy() {
   local rank=""; [ "${S_ROLE[$si]}" != tester ] || rank=0   # no rank for the others: they keep arrival order with the runs of an older squad
   HV_ME="$q/$rank$(heavy_ticket)-$$-$(heavy_me "$seat")"
   # only a file that names its start (more than "060 ") can be late: an older squad leaves it empty and lets the tester go first, and one with no start cannot be told from a dead waiter
-  printf '060 %s\n' "$(heavy_born $$)" >"$HV_ME"
+  local born; born=$(heavy_born $$)
+  [ -n "$born" ] || say "squad heavy: cannot read when this process started (no ps here), so the 15 minutes do not count for this run: the tester can go before it."
+  printf '060 %s\n' "$born" >"$HV_ME"
   trap 'heavy_release' EXIT
   trap 'heavy_release; exit 130' INT TERM HUP
   HV_VAL="$(heavy_me "$seat"):$$:$(date +%s):$budget"
