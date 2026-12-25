@@ -6,7 +6,7 @@ import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { Die } from './die.ts';
 import { createHash } from 'node:crypto';
-import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, utimesSync } from 'node:fs';
 import { constants as osConstants } from 'node:os';
 import { basename, dirname } from 'node:path';
 import { cksum } from '../core/hook.ts';
@@ -38,7 +38,9 @@ const procStart = (pid: string, env: Record<string, string> = { LC_ALL: 'C', TZ:
 // heavy_born: what tells a process from a later one with the same number: on Linux not the clock time of ps, which moves when the clock is set
 const born = (pid: string): string => {
   const stat = cat(`/proc/${pid}/stat`);
-  return stat === undefined ? procStart(pid) : `${stat.replace(/^[\s\S]*\) /, '').split(' ')[19] ?? ''}-${cat('/proc/sys/kernel/random/boot_id') ?? ''}`;
+  if (stat === undefined) return procStart(pid);
+  const boot = cat('/proc/sys/kernel/random/boot_id'); // half an identity would differ from the whole one of a live waiter
+  return boot === undefined ? '' : `${stat.replace(/^[\s\S]*\) /, '').split(' ')[19] ?? ''}-${boot}`;
 };
 const groupAlive = (pg: number | string): boolean => spawnSync('pgrep', ['-g', String(pg)], { stdio: 'ignore' }).status === 0;
 const pidAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
@@ -92,7 +94,9 @@ export class Heavy {
       if (!alive(pid)) { rm(path); continue; }
       // another start than the file names: a pid that was used again (an older file names none)
       const st = (cat(path) ?? '').split('\n')[0]!.replace(/^[ \t]*\S*[ \t]*/, '').trim(), cur = born(pid);
-      if (st !== '' && cur !== '' && cur !== st) rm(path);
+      if (st !== '' && cur !== '' && cur !== st) { rm(path); continue; }
+      // a suspended waiter never takes its turn: its time does not count, so it is never late
+      if (/^T/.test(spawnSync('ps', ['-o', 'stat=', '-p', pid], { encoding: 'latin1' }).stdout ?? '')) { try { utimesSync(B(path), nowS(), nowS()); } catch { /* its run started */ } }
     }
     const v = owner();
     if (v === '') return;

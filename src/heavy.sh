@@ -38,7 +38,10 @@ heavy_me() { local r; r=$(basename "$REPO"); printf '%s@%s\n' "$1" "${r//:/_}"; 
 heavy_owner() { readlink "$HEAVY_DIR/lock" 2>/dev/null || true; }
 
 heavy_born() { # <pid> -> what tells its process from a later one with the same number: on Linux not the clock time of ps, which moves when the clock is set
-  if [ -r "/proc/$1/stat" ]; then printf '%s-%s\n' "$(sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20)" "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
+  local boot
+  if [ -r "/proc/$1/stat" ]; then
+    boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) || return 0   # half an identity would differ from the whole one of a live waiter
+    printf '%s-%s\n' "$(sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20)" "$boot"
   else proc_start "$1"; fi
 }
 
@@ -50,7 +53,9 @@ heavy_clear_stale() {
     if ! kill -0 "$pid" 2>/dev/null; then rm -f "$f"; continue; fi
     # another start than the file names: a pid that was used again (an older file names none)
     st=""; { read -r _ st <"$f"; } 2>/dev/null || true; cur=$(heavy_born "$pid")
-    [ -z "$st" ] || [ -z "$cur" ] || [ "$cur" = "$st" ] || rm -f "$f"
+    [ -z "$st" ] || [ -z "$cur" ] || [ "$cur" = "$st" ] || { rm -f "$f"; continue; }
+    # a suspended waiter never takes its turn: its time does not count, so it is never late
+    case "$(ps -o stat= -p "$pid" 2>/dev/null || true)" in T*) touch -c "$f" 2>/dev/null || true ;; esac
   done
   val=$(heavy_owner)
   [ -n "$val" ] || return 0

@@ -89,6 +89,9 @@ const born = (pid: string): string => (existsSync(`/proc/${pid}/stat`)
   ? `${readFileSync(`/proc/${pid}/stat`, 'latin1').replace(/^[\s\S]*\) /, '').split(' ')[19]}-${readFileSync('/proc/sys/kernel/random/boot_id', 'latin1').trim()}`
   : spawnSync('ps', ['-o', 'lstart=', '-p', pid], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', TZ: 'UTC0' } }).stdout.replace(/ +/g, ' ').trim());
 
+// a live process that is suspended, as after Ctrl-Z; it would never end by itself
+const stopped = (): string => { const pid = sleeper(60); process.kill(Number(pid), 'SIGSTOP'); process.on('exit', () => { try { process.kill(Number(pid), 'SIGKILL'); } catch { /* gone */ } }); return pid; };
+
 test('squad heavy: squad-ts does what bash does', () => {
   const lock = (h: string, val: string, cmd = '@abc1234 (20 min): npm test\n'): void => { symlinkSync(val, join(h, 'lock')); writeFileSync(join(h, 'lock.cmd'), cmd); };
   const cases: Record<string, Case> = {
@@ -119,6 +122,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     'the tester does not wait for a file with no start, which can be a dead waiter\'s (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(60)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, '060 \n'); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
     'the tester does not wait for a waiter of an older squad (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(60)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, ''); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
     'a queue file whose pid is used by another process (another start time) is cleared (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(60)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, '060 Thu Jan  1 00:00:00 1970\n'); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
+    'the tester does not wait for a suspended dev, however long it has waited (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [stopped()], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, `060 ${born(r.live[0]!)}\n`); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
     'no way to read the start of a process: the run says that the 15 minutes do not count for it (060)': { args: () => ['lead', 'T-1', '--', 'echo', 'ran'], env: { PATH: `${NO_PS}:${process.env.PATH}` } },
     'a waiter whose process is gone is cleared': { args: () => ['lead', '--', 'true'], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); writeFileSync(join(r.heavy, 'queue/000000000001-999999-dev-b@x'), ''); } },
     '--sample': { args: () => ['lead', 'T-7', '--sample', '--', 'echo', 'shard={shard}', '$SQUAD_SHARD'] },
