@@ -84,10 +84,11 @@ heavy_status() {
   else
     echo "lock: free"
   fi
-  local order quiet=""; order=$(heavy_order)
+  local order quiet="" files; files=$(cd "$HEAVY_DIR/queue" 2>/dev/null && ls) || true   # first: a run that joins after this is not judged
+  order=$(heavy_order)
   while IFS= read -r f; do [ -z "$f" ] || names="$names $(cut -d- -f3- <<<"$f")"; done <<<"$order"
   [ -z "$names" ] || echo "queue:$names"
-  for f in "$HEAVY_DIR"/queue/*; do [ -f "$f" ] || continue; grep -qxF -- "${f##*/}" <<<"$order" || quiet="$quiet $(basename "$f" | cut -d- -f3-)"; done
+  while IFS= read -r f; do [ -n "$f" ] && [ -f "$HEAVY_DIR/queue/$f" ] || continue; grep -qxF -- "$f" <<<"$order" || quiet="$quiet $(cut -d- -f3- <<<"$f")"; done <<<"$files"
   [ -z "$quiet" ] || echo "no turn, it no longer polls:$quiet"
 }
 

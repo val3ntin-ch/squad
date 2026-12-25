@@ -21,8 +21,10 @@ takes the lane again each time it is free, and every dev waits until the whole t
   for 2 minutes gets no turn: its run was killed or is suspended. When that run goes on, it has its place again. After a sleep of
   the machine each run waits 15 seconds, so that the others are seen again. `squad heavy --status` lists the runs in the order
   they start, and names those that get no turn.
-- Known limit while two versions share the lane: a run of an older squad still waits for a killed or suspended tester, as it did
-  before, and a new run that came after it waits too, for at most 15 minutes. It ends when every waiting run is of this version.
+- Known limit while two versions share the lane: a run of an older squad waits, as before, for a killed or suspended run that is
+  first in the old order, and every run waits for a suspended run of an older squad; a new run for at most 15 minutes.
+- Known limit after a sleep of the machine: a run that is started in the first seconds after it can go before a run that is due.
+  To hold every new run back while a suspended one stands in the queue would cost more.
 - The cost on a lane that is always full (a review's simulation, not a measurement): the tester's mean wait grows from 9
   to 29 minutes, the devs' falls from 30 to 22.
 

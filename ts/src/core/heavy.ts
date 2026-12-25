@@ -2,6 +2,18 @@
 
 export const HEAVY_USAGE = 'usage: squad heavy <seat> [<task>] [--sample] [--limit <minutes>] [--batch <file>] -- <command...>';
 
+// HEAVY_POLL: at most 10 s, so that every program can judge a waiter by the same limit; what is no number of seconds is 5
+export function pollSeconds(v: string | undefined): number {
+  const p = v || '5';
+  return /^[1-9][0-9]+(\.[0-9]*)?$/.test(p) ? 10 : /^([0-9]|[0-9]\.[0-9]*|\.[0-9]+)$/.test(p) ? Number(p) : 5;
+}
+
+// HEAVY_QUIET: a waiter that has not polled for this long gets no turn; 3 with a poll of 1: the tests
+export function quietSeconds(v: string | undefined, poll: number): number {
+  const q = v || '120';
+  return /^[1-9][0-9]*$/.test(q) && (Number(q) > 20 || (q === '3' && Math.trunc(poll) === 1)) ? Number(q) : 120;
+}
+
 export interface Waiter { readonly name: string; readonly text: string; readonly beatAge: number } // a queue file: its first line, the seconds since its last poll
 
 // heavy_order: the queue entries in the order their runs start: those that have waited 15 minutes, then the tester's (13 digits:

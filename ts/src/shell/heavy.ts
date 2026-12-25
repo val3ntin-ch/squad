@@ -10,7 +10,7 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSyn
 import { constants as osConstants } from 'node:os';
 import { basename, dirname } from 'node:path';
 import { cksum } from '../core/hook.ts';
-import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyOrder, heavyStatus, shardOf, type Waiter } from '../core/heavy.ts';
+import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyOrder, heavyStatus, pollSeconds, quietSeconds, shardOf, type Waiter } from '../core/heavy.ts';
 import { entries, heavyDir, heavyMe } from './busy.ts';
 import { transactSync, stamp } from './ledger.ts';
 import { mutex } from './mutex.ts';
@@ -64,10 +64,8 @@ function treeCpu(pg: number, root: number): string {
   return cpuSeconds(spawnSync('ps', ['-o', 'time=', '-p', [...pids].join(',')], { encoding: 'latin1' }).stdout ?? '').toFixed(2);
 }
 
-// at most 10 s, so that every program can judge a waiter by the same limit; what is no number of seconds is 5
-const POLL = (): number => { const p = process.env.SQUAD_HEAVY_POLL || '5'; return /^[1-9][0-9]+(\.[0-9]*)?$/.test(p) ? 10 : /^([0-9]|[0-9]\.[0-9]*|\.[0-9]+)$/.test(p) ? Number(p) : 5; };
-// a waiter that has not polled for this long gets no turn; 3 with a poll of 1: the tests
-const QUIET = (): number => { const q = process.env.SQUAD_HEAVY_QUIET || '120'; return /^[1-9][0-9]*$/.test(q) && (Number(q) > 20 || (q === '3' && Math.trunc(POLL()) === 1)) ? Number(q) : 120; };
+const POLL = (): number => pollSeconds(process.env.SQUAD_HEAVY_POLL);
+const QUIET = (): number => quietSeconds(process.env.SQUAD_HEAVY_QUIET, POLL());
 
 export class Heavy {
   private readonly dir = heavyDir();

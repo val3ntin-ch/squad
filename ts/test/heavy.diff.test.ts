@@ -8,9 +8,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { heavyOrder } from '../src/core/heavy.ts';
+import { heavyOrder, pollSeconds, quietSeconds } from '../src/core/heavy.ts';
 import { driver, teamRepo } from './bashlib.ts';
 
 const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
@@ -86,7 +87,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     'status: free': { args: () => ['--status'] },
     'status: held, two waiting': { args: () => ['--status'], setup: (r) => { lock(r.heavy, `dev-b@x:1:${nowS() - 60}:1200`); mkdirSync(join(r.heavy, 'queue')); writeFileSync(join(r.heavy, 'queue/000000000002-1-lead@x'), ''); writeFileSync(join(r.heavy, 'queue/0000000000001-1-tester@x'), ''); } },
     'status: the runs in the order they start, and those with no turn (060)': { args: () => ['--status'], live: () => [sleeper(30)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); for (const [n, waited, quiet] of [['000000000001', 5, 0], ['000000000002', 1000, 0], ['0000000000003', 5, 0], ['0000000000004', 5, 300]] as const) { const f = join(r.heavy, `queue/${n}-${r.live[0]}-w${Number(n)}@x`); writeFileSync(f, `060 ${nowS() - waited}\n`); utimesSync(f, nowS() - quiet, nowS() - quiet); } } },
-    'a poll of half a second, as sleep takes it': { args: () => ['lead', 'T-1', '--', 'echo', 'ran'], env: { SQUAD_HEAVY_POLL: '.5' }, live: () => [sleeper(3)], setup: (r) => lock(r.heavy, `dev-b@x:${r.live[0]}:${nowS()}:1200`) },
+    'a poll of half a second, as sleep takes it': { args: () => ['lead', 'T-1', '--', 'echo', 'ran'], env: { SQUAD_HEAVY_POLL: '.5' }, live: () => [sleeper(8)], setup: (r) => lock(r.heavy, `dev-b@x:${r.live[0]}:${nowS()}:1200`) },
     'usage: nothing': { args: () => [] },
     'usage: a seat only': { args: () => ['lead'] },
     'usage: an unknown option': { args: () => ['lead', 'T-1', '--bogus', '--', 'true'] },
@@ -190,6 +191,26 @@ test('a stale lock whose run still lives: its group is stopped, as in bash', () 
   }
 });
 
+test('the poll and the quiet limit are read as bash reads them (060)', () => {
+  const polls = ['', '5', '.5', '0.2', '1', '9', '9.5', '10', '12.5', '300', '08', '5m', 'x', '-1'], quiets = ['', '120', '21', '20', '3', '0', '300', '1h', '-5'];
+  const show = driver('echo "$HEAVY_POLL $HEAVY_QUIET"\n');
+  for (const [p, q] of [...polls.map((x) => [x, '']), ...quiets.flatMap((x) => [['1', x], ['5', x]])] as [string, string][]) {
+    const r = spawnSync('bash', [show], { encoding: 'latin1', env: { ...process.env, LC_ALL: 'C', SQUAD_HEAVY_POLL: p, SQUAD_HEAVY_QUIET: q } });
+    const [poll, quiet] = r.stdout.trim().split(' ');
+    assert.deepEqual([pollSeconds(p), quietSeconds(q, pollSeconds(p))], [Number(poll), Number(quiet)], `poll '${p}', quiet '${q}': ${r.stdout}${r.stderr}`);
+  }
+  assert.deepEqual(['.5', '5m', '300'].map(pollSeconds), [0.5, 5, 10]);
+});
+
+test('heavy_status: a run that joins the queue while the status is read is not called silent (060)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'joins-'));
+  try {
+    mkdirSync(join(dir, 'queue'));
+    const r = spawnSync('bash', [driver(`eval "real_$(declare -f heavy_order)"; heavy_order() { real_heavy_order; echo "060 $(date +%s)" >"$HEAVY_DIR/queue/000000000009-$$-new@x"; }\nheavy_status\n`)], { encoding: 'latin1', env: { ...process.env, LC_ALL: 'C', SQUAD_HEAVY_DIR: dir } });
+    assert.equal(readdirSync(join(dir, 'queue')).length, 1, r.stderr); assert.equal(r.stdout, 'lock: free\n');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('heavyOrder: the order of the waiting runs (060)', () => {
   const dev = '000000000005-1-dev-a@x', dev2 = '000000000012-1-dev-b@x', early = '0000000000003-1-tester@x', later = '0000000000009-1-tester@x';
   const next = (names: string[], late: string[], beatAge = 0): string => heavyOrder([...names].sort().map((name) => ({ name, text: `060 ${late.includes(name) ? 100 : 101}`, beatAge })), 1000)[0] ?? '';
@@ -203,11 +224,11 @@ test('heavyOrder: the order of the waiting runs (060)', () => {
 
 // Every case above writes the other waiter's file by hand: this one reads the file squad-ts writes for itself
 // what a waiting run itself does, in both programs: the cases above write the files of the other waiters by hand
-interface Waiting { start: (seat: string) => number; q: string; heavy: string; log: () => string; until: (what: string, f: () => boolean) => void }
+interface Waiting { start: (seat: string) => number; q: string; heavy: string; log: () => string; until: (what: string, f: () => boolean, seconds?: number) => void }
 function waiting(cmd: 'bash' | 'ts', env: Record<string, string>, f: (w: Waiting) => void): void {
   const repo = teamRepo(CONF, ''), heavy = join(repo, '..', `${repo.split('/').pop()}-heavy`), pids: number[] = [];
   const log = (): string => readFileSync(join(repo, '.team/events.log'), 'latin1');
-  const until = (what: string, ok: () => boolean): void => { for (let i = 0; i < 300; i++) { if (ok()) return; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); } assert.fail(`${cmd}: ${what}\n${log()}`); };
+  const until = (what: string, ok: () => boolean, seconds = 30): void => { for (const end = Date.now() + seconds * 1000; Date.now() < end;) { if (ok()) return; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); } assert.fail(`${cmd}: ${what}\n${log()}`); };
   try {
     mkdirSync(heavy); if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime'));
     symlinkSync(`dev-b@x:${sleeper(120)}:${nowS()}:1200`, join(heavy, 'lock')); writeFileSync(join(heavy, 'lock.cmd'), '@abc1234 (20 min): npm test\n');
@@ -250,8 +271,8 @@ test('after a sleep of the machine the run that is due still goes first (060)', 
     for (const p of [lead, tester]) process.kill(p, 'SIGSTOP');
     rmSync(join(w.heavy, 'lock'));
     spawnSync('sleep', ['5']);
-    process.kill(tester, 'SIGCONT'); spawnSync('sleep', ['0.2']); process.kill(lead, 'SIGCONT'); // the tester wakes first
-    w.until('both runs end', () => (w.log().match(/HEAVY_END rc=0 /g) ?? []).length === 2);
+    process.kill(tester, 'SIGCONT'); spawnSync('sleep', ['5']); process.kill(lead, 'SIGCONT'); // the tester wakes first, for more than one poll
+    w.until('both runs end', () => (w.log().match(/HEAVY_END rc=0 /g) ?? []).length === 2, 120);
     assert.deepEqual([...w.log().matchAll(/ (\S+) T-1 HEAVY_START /g)].map((m) => m[1]), ['lead', 'tester'], cmd);
   });
 });

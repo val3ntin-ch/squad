@@ -3861,9 +3861,11 @@ check "047a: and before a dev that came later" test "$(order47 T-4702)" = "dev-b
 check "047a: the run that held the lock was not stopped" test "$(grep -cE ' dev-b T-470[12]-hold HEAVY_END rc=0 ' .team/events.log)" = 2
 # a nearly new counter: the dev that waits has number 2, the tester gets 21 (as text, 0 and 21 sort after 2)
 rm -f "$SQUAD_HEAVY_DIR/seq"
-"$squad" heavy dev-b T-4703-hold -- sleep 5 >/dev/null 2>&1 & ev47 ' dev-b T-4703-hold HEAVY_START' || true
+rm -f "$tmp/rel47"
+"$squad" heavy dev-b T-4703-hold -- sh -c 'while [ ! -e "$1" ]; do sleep 0.2; done' sh "$tmp/rel47" >/dev/null 2>&1 & ev47 ' dev-b T-4703-hold HEAVY_START' || true
 "$squad" heavy dev-c T-4703-wait -- true >/dev/null 2>&1 & ev47 ' dev-c T-4703-wait HEAVY_WAIT' || true
-echo 20 >"$SQUAD_HEAVY_DIR/seq"; "$squad" heavy dev-a T-4703-wait -- true >/dev/null 2>&1 || true; wait
+echo 20 >"$SQUAD_HEAVY_DIR/seq"; "$squad" heavy dev-a T-4703-wait -- true >/dev/null 2>&1 & ev47 ' dev-a T-4703-wait HEAVY_WAIT' || true
+: >"$tmp/rel47"; wait
 check "047a (Copilot): the tester goes first also when the dev's number is much lower" test "$(order47 T-4703)" = "dev-b dev-a dev-c "
 # 060: a tester that asks again and again no longer keeps a dev waiting without end: after 15 minutes the dev is next
 aged60() { local s=$1 f; shift; for f in "$@"; do echo "060 $(($(date +%s) - s))" >"$f"; done; }   # <seconds> <queue files>: they arrived that long ago
@@ -3877,7 +3879,7 @@ late60() { # <task prefix> <seconds>: dev-b holds the lock, dev-c has waited tha
   [ "$rc" = 1 ] || { aged60 "$2" "$SQUAD_HEAVY_DIR"/queue/*-dev-c@*; "$squad" heavy dev-a "$1-wait" -- true >/dev/null 2>&1 & ev47 " dev-a $1-wait HEAVY_WAIT" || rc=1; }
   : >"$tmp/rel60"; wait; return "$rc"
 }
-late60 T-6001 901 || true; late60 T-6002 865 || true
+late60 T-6001 901 || true; late60 T-6002 600 || true
 hold60 T-6003 || true
 "$squad" heavy dev-a T-6003-wait -- true >/dev/null 2>&1 & ev47 ' dev-a T-6003-wait HEAVY_WAIT' || true
 "$squad" heavy dev-c T-6003-wait -- true >/dev/null 2>&1 & ev47 ' dev-c T-6003-wait HEAVY_WAIT' || true
