@@ -402,7 +402,7 @@ Every preset has a `planner` seat and a `critic` seat (GPT) in the `plan` tab. A
 - The cheap seats collect the evidence and watch; the expensive seat only decides.
 - Failing work never reaches the review.
 - Tasks own named files, so devs never collide; the brief names the consumers, so a change does not break a neighbour unseen.
-- One heavy run at a time, through `squad heavy`: the tester's run first, then first come, first served, with an owner and a time limit. Parallel full runs on one machine make every run slower and turn slow tests into false failures.
+- One heavy run at a time, through `squad heavy`: first a run that has waited 15 minutes, then the tester's, then first come, first served, with an owner and a time limit. Parallel full runs on one machine make every run slower and turn slow tests into false failures.
 - Findings are written per class, and a fix round from round 4 can run on a stronger model (`escalate_model`).
 - The lead reacts to events instead of polling. squad tells it when a seat finishes or gets into trouble.
 
@@ -425,7 +425,7 @@ Claude asks once whether to trust a new repository. `squad up` starts one seat, 
 | "squad: <seat> does not stay up" | With `seat_restart on`: squad restarted the seat 3 times in one hour and stopped. Read its pane, fix the cause, then run `squad up`. |
 | "squad: check <seat>'s options" | With `seat_restart on`: squad restarted the seat and still cannot see its squad options in its process. Read its pane; `squad up` after you close its agent starts it with its options. |
 | "an agent named … is already running" | Another team runs in this herdr session. Each repository needs its own: run `squad up` from outside herdr. |
-| `squad heavy` waits a long time | `squad heavy --status` names the owner and the queue. A lock whose process is gone is cleared by the next caller. Each wait is in `events.log`: `HEAVY_WAIT` when it starts, and `waited=<seconds>s` in the run's `HEAVY_START`. The tester's run goes before waiting dev runs. |
+| `squad heavy` waits a long time | `squad heavy --status` names the owner and the queue. A lock whose process is gone is cleared by the next caller. Each wait is in `events.log`: `HEAVY_WAIT` when it starts, and `waited=<seconds>s` in the run's `HEAVY_START`. The tester's run goes first, but after a run that has waited 15 minutes. |
 | A seat is idle and its dispatches wait | `squad queue <seat>` lists them. `squad queue <seat> first <ID>` moves one to the front (the lead). A dispatch that gives up after its time logs `DISPATCH_LOST still busy …` with what kept the seat busy: its heavy run, its place in the heavy queue, or background work of its open task. |
 | `squad candidate` says the number is used | One number is one commit. Build the candidate again with the next free number, which the message names. |
 | An agent lost track | Tell it to read `.team/PROTOCOL.md` and its role file again. |

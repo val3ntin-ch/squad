@@ -74,7 +74,7 @@ Usage:
                                     (the tester, for a failed candidate: FAIL --task <ID> names the task that failed)
   squad git <args>                  git writes for agents (switch/add/commit/merge...; push only the integration branch; no force/delete)
   squad heavy <seat> [task] [--limit min] [--batch file] -- cmd   run a heavy command: one at a time,
-                                    the tester first, then first come first served (agents); --batch: a candidate's commands under one lock
+                                    first a run that has waited 15 minutes, then the tester's, then first come first served (agents); --batch: a candidate's commands under one lock
   squad dispatch <seat> <task>      clear a seat, give it the task, confirm it started (the lead)
   squad queue <seat> [first <task>] the dispatches that wait for a seat; move one to the front (the lead)
   squad candidate CANDIDATE-<n> <task...>  build a candidate from the lead's approved task commits (the lead)
@@ -3263,10 +3263,15 @@ cmd_done() {
 
 # ---- squad heavy: one heavy run at a time on this machine --------------------
 # squad heavy <seat> [<task>] [--sample] [--limit <minutes>] [--batch <file>] -- <command...>
-# The tester first, then arrival order (a queue file per waiter); the lock
+# A run that has waited 15 minutes (060), then the tester, then arrival order (a queue file per waiter); the lock
 # names its owner; a run over heavy_timeout minutes is stopped; a lock or queue
 # entry whose process is gone is cleared by the next caller.
 HEAVY_POLL=${SQUAD_HEAVY_POLL:-5}
+# at most 10 s, so that every program can judge a waiter by the same limit; what is no number of seconds is 5
+if [[ "$HEAVY_POLL" =~ ^[1-9][0-9]+(\.[0-9]*)?$ ]]; then HEAVY_POLL=10; elif ! [[ "$HEAVY_POLL" =~ ^([0-9]|[0-9]\.[0-9]*|\.[0-9]+)$ ]]; then HEAVY_POLL=5; fi
+HEAVY_QUIET=${SQUAD_HEAVY_QUIET:-120}   # seconds: a waiter that has not polled for this long gets no turn
+[[ "$HEAVY_QUIET" =~ ^[1-9][0-9]*$ ]] && [ "$HEAVY_QUIET" -gt 20 ] || [ "$HEAVY_QUIET:${HEAVY_POLL%%.*}" = 3:1 ] || HEAVY_QUIET=120   # 3 with a poll of 1: the tests
+HEAVY_WOKE=$((HEAVY_QUIET > 20 ? HEAVY_QUIET - 15 : HEAVY_QUIET))   # a gap this long between two polls is a sleep of the machine: more than the longest poll before another waiter looks quiet
 # One lock for the whole machine: every team on this computer shares it (two teams' full
 # suites at once make both slow and turn slow tests into false failures).
 HEAVY_DIR=${SQUAD_HEAVY_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/squad/heavy}
@@ -3340,8 +3345,12 @@ heavy_status() {
   else
     echo "lock: free"
   fi
-  for f in "$HEAVY_DIR"/queue/*; do [ -f "$f" ] && names="$names $(basename "$f" | cut -d- -f3-)"; done
+  local order quiet="" files; files=$(cd "$HEAVY_DIR/queue" 2>/dev/null && ls) || true   # first: a run that joins after this is not judged
+  order=$(heavy_order)
+  while IFS= read -r f; do [ -z "$f" ] || names="$names $(cut -d- -f3- <<<"$f")"; done <<<"$order"
   [ -z "$names" ] || echo "queue:$names"
+  while IFS= read -r f; do [ -n "$f" ] && [ -f "$HEAVY_DIR/queue/$f" ] || continue; grep -qxF -- "$f" <<<"$order" || quiet="$quiet $(cut -d- -f3- <<<"$f")"; done <<<"$files"
+  [ -z "$quiet" ] || echo "no turn, it no longer polls:$quiet"
 }
 
 heavy_ticket() { # -> the next arrival number (a counter under a mutex: callers in the same second keep their order)
@@ -3353,9 +3362,21 @@ heavy_ticket() { # -> the next arrival number (a counter under a mutex: callers 
   printf '%012d' "$n"
 }
 
-heavy_next() { # -> the queue file whose run starts next: the first tester's (13 digits: its 0, then the arrival), else the first one
-  ls "$HEAVY_DIR/queue" | awk -F- 'NR == 1 { a = $0 } length($1) == 13 && t == "" { t = $0 } END { print (t != "" ? t : a) }'
+heavy_order() { # -> the queue files in the order their runs start: those that have waited 15 minutes, then the tester's (13 digits: its 0, then the arrival), then the others; each by arrival
+  local now beat n mark at rank; now=$(date +%s)
+  { cd "$HEAVY_DIR/queue" 2>/dev/null && { stat -c '%Y %n' [0-9]* 2>/dev/null || stat -f '%m %N' [0-9]* 2>/dev/null; } || true; } | while read -r beat n; do
+    case "$beat" in ''|*[!0-9]*) continue ;; esac
+    rank=2; [ "$(printf '%s' "${n%%-*}" | wc -c)" -ne 13 ] || rank=1
+    mark=""; at=""; { read -r mark at <"$HEAVY_DIR/queue/$n"; } 2>/dev/null || true
+    if [ "$mark" = 060 ]; then   # an older squad leaves its file empty: it keeps the old order and is never late
+      [ $((now - beat)) -le "$HEAVY_QUIET" ] || continue   # it no longer polls (killed, suspended): it would never take its turn
+      case "$at" in ''|*[!0-9]*|?????????????*) ;; *) [ $((now - 10#$at)) -lt 900 ] || rank=0 ;; esac   # a damaged file is not late
+    fi
+    printf '%s %s %s\n' "$rank" "${n%%-*}" "$n"
+  done | sort -k1,1n -k2,2n | cut -d' ' -f3-
 }
+
+heavy_next() { heavy_order | awk 'NR == 1'; }   # -> the queue file whose run starts next
 
 cmd_heavy() {
   find_repo; load_conf
@@ -3445,10 +3466,11 @@ cmd_heavy() {
   wait0=$(date +%s)
   mkdir -p "$q" "$TEAM_DIR/heavy"
   HV_LOCK="$HEAVY_DIR/lock"
-  # the tester first (PROTOCOL.md, ticket 047a), then arrival order; the pid in the name lets the next caller clear a dead waiter
+  # a run that has waited 15 minutes, then the tester's, then arrival order (PROTOCOL.md, heavy_next); the pid in the name lets the next caller clear a dead waiter
   local rank=""; [ "${S_ROLE[$si]}" != tester ] || rank=0   # no rank for the others: they keep arrival order with the runs of an older squad
   HV_ME="$q/$rank$(heavy_ticket)-$$-$(heavy_me "$seat")"
-  : >"$HV_ME"
+  local first woke grace=0 polled; polled=$(date +%s)
+  printf '060 %s\n' "$polled" >"$HV_ME"   # its arrival; each poll touches the file (heavy_order)
   trap 'heavy_release' EXIT
   trap 'heavy_release; exit 130' INT TERM HUP
   HV_VAL="$(heavy_me "$seat"):$$:$(date +%s):$budget"
@@ -3456,7 +3478,11 @@ cmd_heavy() {
     heavy_clear_stale
     # a waiter whose queue entry is gone would wait forever (a live team's observer, pass 64): stop and say so
     [ -e "$HV_ME" ] || { HV_ME=""; die "your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again."; }
-    if [ "$(heavy_next)" = "$(basename "$HV_ME")" ] && ln -s "$HV_VAL" "$HV_LOCK" 2>/dev/null; then break; fi
+    touch -c "$HV_ME" 2>/dev/null || true
+    # after a sleep of the machine every waiter looks quiet: 15 s, more than the longest poll, for the others to be seen again. The time is read after the order
+    first=$(heavy_next); woke=$(($(date +%s) - polled)); polled=$((polled + woke))
+    [ "$woke" -le "$HEAVY_WOKE" ] && [ "$grace" -le $((polled + 15)) ] || grace=$((polled + 15))   # never more than 15 s away, also when the clock goes back
+    if [ "$polled" -ge "$grace" ] && [ "$first" = "$(basename "$HV_ME")" ] && ln -s "$HV_VAL" "$HV_LOCK" 2>/dev/null; then break; fi
     [ "$waited" = 1 ] || { say "squad heavy: waiting ($(heavy_status | tr '\n' ' '))"; waited=1; log_event "$seat" "$task" HEAVY_WAIT "$(heavy_status | tr '\n' ' ')"; }
     sleep "$HEAVY_POLL"
     HV_VAL="$(heavy_me "$seat"):$$:$(date +%s):$budget"

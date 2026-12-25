@@ -1,11 +1,12 @@
 // The watch's look at the seats (bash's watch_once): each seat's trouble is logged and told once, a dev with no task is
 // reported, herdr's conversation ids are kept for resume, the states are marked; then the screen is printed.
-import { existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync, appendFileSync, lstatSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, appendFileSync, lstatSync } from 'node:fs';
 import { openTasks } from '../core/project.ts';
 import { agentsRead, seatState } from '../core/seat.ts';
 import { bar, DASH, openRows, seatMarkChar, signInError, tasksLines, troubleHint, type Trouble } from '../core/look.ts';
 import { vNotify } from './alert.ts';
-import { entries, heavyDir, linkHeld, seatBusy } from './busy.ts';
+import { heavyDir, linkHeld, seatBusy } from './busy.ts';
+import { Heavy } from './heavy.ts';
 import { herdr, paneText } from './herdr.ts';
 import { readLines, transactSync } from './ledger.ts';
 import { tellLead } from './queue.ts';
@@ -19,7 +20,6 @@ const cat = (f: string): string | undefined => { try { return readFileSync(B(f))
 const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); } catch { return false; } };
 const touch = (f: string): void => writeFileSync(B(f), '');
 const rm = (...fs: string[]): void => { for (const f of fs) rmSync(B(f), { force: true }); };
-const link = (f: string): string | undefined => { try { return readlinkSync(B(f), 'latin1'); } catch { return undefined; } };
 
 const logEvent = (t: Team, seat: string, task: string, event: string, detail = ''): void => {
   transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat, task, event, detail }] }));
@@ -144,17 +144,6 @@ export function usageLine(now: number): string {
   return line.endsWith('   ') ? line.slice(0, -3) : line;
 }
 
-function heavyStatus(): string {
-  const h = heavyDir();
-  const out: string[] = [];
-  const val = link(`${h}/lock`) ?? '';
-  if (val !== '') { const [seat = '', , since = ''] = val.split(':'); out.push(`lock: ${seat} since ${hm(Number(since))}: ${cat(`${h}/lock.cmd`) ?? ''}`); }
-  else out.push('lock: free');
-  const names = entries(`${h}/queue`).filter((n) => isFile(`${h}/queue/${n}`)).map((n) => n.split('-').slice(2).join('-'));
-  if (names.length) out.push(`queue: ${names.join(' ')}`);
-  return out.map((l) => `${l} `).join('');
-}
-
 // watch_once: one look; returns the screen
 export function watchOnce(t: Team, repo: string): string {
   const color = process.stdout.isTTY === true && (process.env.NO_COLOR ?? '') === '';
@@ -195,6 +184,6 @@ export function watchOnce(t: Team, repo: string): string {
   const tasks = cat(`${t.teamDir}/TASKS.md`);
   if (tasks !== undefined) out += tasksLines(tasks, color);
   out += ` ${states}${ev ? `  last: ${ev}` : ''}\n`;
-  try { if (lstatSync(B(`${heavyDir()}/lock`)).isSymbolicLink()) out += ` ${heavyStatus()}\n`; } catch { /* no lock */ }
+  try { if (lstatSync(B(`${heavyDir()}/lock`)).isSymbolicLink()) out += ` ${new Heavy(t, repo).status().map((l) => `${l} `).join('')}\n`; } catch { /* no lock */ }
   return out;
 }
