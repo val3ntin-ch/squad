@@ -145,7 +145,9 @@ test('squad heavy: squad-ts does what bash does', () => {
     },
   };
   let runs = 0;
-  for (const [name, c] of Object.entries(cases).filter(([n]) => n.includes(process.env.ONLY ?? ''))) { // ONLY: a part of the case names, to run fewer
+  const chosen = Object.entries(cases).filter(([n]) => n.includes(process.env.ONLY ?? '')); // ONLY: a part of the case names, to run fewer
+  assert.ok(chosen.length > 0, `no case name holds ONLY=${process.env.ONLY}`);
+  for (const [name, c] of chosen) {
     const b = run('bash', c);
     const t = run('ts', c);
     assert.equal(t.code, b.code, `${name}: exit\n${t.err}\n---\n${b.err}`);
@@ -156,7 +158,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     if (name.includes('no receipt')) { assert.match(t.err, /no receipt for CANDIDATE-1/, t.err); assert.notEqual(t.code, 0); }
     runs += b.events.filter((x) => x.includes('HEAVY_END')).length;
   }
-  assert.ok(runs >= 10, `bash ran ${runs} steps in these cases`); // the test is not empty
+  if (process.env.ONLY === undefined) assert.ok(runs >= 10, `bash ran ${runs} steps in these cases`); // the full run is not empty
 });
 
 // The stale cleanup stops the run's group when its leader is the recorded one: the start time from ps has spaces
