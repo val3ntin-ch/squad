@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# ci-jobs.sh <event>: the jobs of a CI run as lines for GITHUB_OUTPUT. The full run (schedule, by hand) has macOS; the others are Linux only.
+# ci-jobs.sh --check: each event gets its jobs. Ticket 063.
+set -euo pipefail
+jobs_of() {
+  local linux='{"name":"test (ubuntu-latest)","os":"ubuntu-latest","bash":"/usr/bin/bash","version":5}'
+  # the whole suite once for each bash, at the same time: one after the other took over 45 min. macOS ships bash 3.2: squad must work with it
+  local mac5='{"name":"macos (bash 5)","os":"macos-latest","bash":"/opt/homebrew/bin/bash","version":5}'
+  local mac3='{"name":"macos (bash 3.2)","os":"macos-latest","bash":"/bin/bash","version":3}'
+  case "$1" in
+    schedule|workflow_dispatch) printf '%s\n' "test=[$linux,$mac5,$mac3]" 'ts=["ubuntu-latest","macos-latest"]' ;;
+    pull_request|push) printf '%s\n' "test=[$linux]" 'ts=["ubuntu-latest"]' ;;
+    *) echo "ci-jobs.sh: no jobs for the event '$1'" >&2; return 1 ;;
+  esac
+}
+if [ "${1:-}" = --check ]; then
+  names() { jobs_of "$1" | sed -n 's/^test=//p' | jq -r '[.[].name] | join(", ")'; jobs_of "$1" | sed -n 's/^ts=//p' | jq -r 'join(", ")'; }
+  for e in schedule workflow_dispatch; do [ "$(names "$e")" = $'test (ubuntu-latest), macos (bash 5), macos (bash 3.2)\nubuntu-latest, macos-latest' ]; done
+  for e in pull_request push; do [ "$(names "$e")" = $'test (ubuntu-latest)\nubuntu-latest' ]; done
+  ! jobs_of other 2>/dev/null || exit 1
+  echo "each event has its jobs"
+else
+  jobs_of "${1:?usage: ci-jobs.sh <event> | --check}"
+fi

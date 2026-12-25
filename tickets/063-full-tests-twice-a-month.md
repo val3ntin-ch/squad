@@ -16,10 +16,12 @@ A pull request gets its answer in about 25 minutes, and macOS is still tested.
   the 15th and by hand on any branch. `AGENTS.md` and `docs/RELEASE.md` say when to start it by hand.
 - Out: the names of the required checks in the branch protection. `test (macos-latest)` stays required and stays the job that
   collects the others, so a red squad-ts job still blocks a merge. On a pull request it no longer stands for macOS.
-- Accepted: a fault that only macOS or bash 3.2 shows can stay unseen on `main` for up to two weeks.
+- Accepted: a fault that only macOS or bash 3.2 shows can stay unseen on `main` for up to 17 days (from the 15th to the 1st),
+  longer when a scheduled run is late or fails. The branch `typescript` has no scheduled run: it needs one by hand.
 
 ## Done when
+- [x] `.github/ci-jobs.sh --check`: each event gets its jobs; it runs in each CI run.
 - [ ] The CI of the pull request runs the two Linux jobs and the collecting job, no macOS job, and is green.
-- [ ] After the merge: a run started by hand has the five jobs and the collecting job. GitHub offers that button only for a
+- [ ] After the merge: a run started by hand has the five jobs, and its collecting job is called `full run`. GitHub offers that button only for a
       workflow that is on `main`.
 - [ ] The run of 1 January 2027 started by itself.
