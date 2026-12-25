@@ -3271,6 +3271,7 @@ HEAVY_POLL=${SQUAD_HEAVY_POLL:-5}
 if [[ "$HEAVY_POLL" =~ ^[1-9][0-9]+(\.[0-9]*)?$ ]]; then HEAVY_POLL=10; elif ! [[ "$HEAVY_POLL" =~ ^([0-9]|[0-9]\.[0-9]*|\.[0-9]+)$ ]]; then HEAVY_POLL=5; fi
 HEAVY_QUIET=${SQUAD_HEAVY_QUIET:-120}   # seconds: a waiter that has not polled for this long gets no turn
 [[ "$HEAVY_QUIET" =~ ^[1-9][0-9]*$ ]] && [ "$HEAVY_QUIET" -gt 20 ] || [ "$HEAVY_QUIET:${HEAVY_POLL%%.*}" = 3:1 ] || HEAVY_QUIET=120   # 3 with a poll of 1: the tests
+HEAVY_WOKE=$((HEAVY_QUIET > 20 ? HEAVY_QUIET - 15 : HEAVY_QUIET))   # a gap this long between two polls is a sleep of the machine: more than the longest poll before another waiter looks quiet
 # One lock for the whole machine: every team on this computer shares it (two teams' full
 # suites at once make both slow and turn slow tests into false failures).
 HEAVY_DIR=${SQUAD_HEAVY_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/squad/heavy}
@@ -3480,7 +3481,7 @@ cmd_heavy() {
     touch -c "$HV_ME" 2>/dev/null || true
     # after a sleep of the machine every waiter looks quiet: 15 s, more than the longest poll, for the others to be seen again. The time is read after the order
     first=$(heavy_next); woke=$(($(date +%s) - polled)); polled=$((polled + woke))
-    [ "$woke" -le "$HEAVY_QUIET" ] && [ "$grace" -le $((polled + 15)) ] || grace=$((polled + 15))   # never more than 15 s away, also when the clock goes back
+    [ "$woke" -le "$HEAVY_WOKE" ] && [ "$grace" -le $((polled + 15)) ] || grace=$((polled + 15))   # never more than 15 s away, also when the clock goes back
     if [ "$polled" -ge "$grace" ] && [ "$first" = "$(basename "$HV_ME")" ] && ln -s "$HV_VAL" "$HV_LOCK" 2>/dev/null; then break; fi
     [ "$waited" = 1 ] || { say "squad heavy: waiting ($(heavy_status | tr '\n' ' '))"; waited=1; log_event "$seat" "$task" HEAVY_WAIT "$(heavy_status | tr '\n' ' ')"; }
     sleep "$HEAVY_POLL"

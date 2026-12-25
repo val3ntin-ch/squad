@@ -14,6 +14,9 @@ export function quietSeconds(v: string | undefined, poll: number): number {
   return /^[1-9][0-9]*$/.test(q) && (Number(q) > 20 || (q === '3' && Math.trunc(poll) === 1)) ? Number(q) : 120;
 }
 
+// HEAVY_WOKE: a gap this long between two polls is a sleep of the machine: more than the longest poll before another waiter looks quiet
+export const wokeSeconds = (quiet: number): number => (quiet > 20 ? quiet - 15 : quiet);
+
 export interface Waiter { readonly name: string; readonly text: string; readonly beatAge: number } // a queue file: its first line, the seconds since its last poll
 
 // heavy_order: the queue entries in the order their runs start: those that have waited 15 minutes, then the tester's (13 digits:

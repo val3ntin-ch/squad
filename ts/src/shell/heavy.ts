@@ -10,7 +10,7 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSyn
 import { constants as osConstants } from 'node:os';
 import { basename, dirname } from 'node:path';
 import { cksum } from '../core/hook.ts';
-import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyOrder, heavyStatus, pollSeconds, quietSeconds, shardOf, type Waiter } from '../core/heavy.ts';
+import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyOrder, heavyStatus, pollSeconds, quietSeconds, shardOf, wokeSeconds, type Waiter } from '../core/heavy.ts';
 import { entries, heavyDir, heavyMe } from './busy.ts';
 import { transactSync, stamp } from './ledger.ts';
 import { mutex } from './mutex.ts';
@@ -273,7 +273,7 @@ export class Heavy {
       // after a sleep of the machine every waiter looks quiet: 15 s, more than the longest poll, for the others to be seen again. The time is read after the order
       const first = heavyOrder(this.waiters(), nowS(), QUIET())[0], woke = nowS() - polled;
       polled += woke;
-      if (woke > QUIET() || grace > polled + 15) grace = polled + 15; // never more than 15 s away, also when the clock goes back
+      if (woke > wokeSeconds(QUIET()) || grace > polled + 15) grace = polled + 15; // never more than 15 s away, also when the clock goes back
       if (polled >= grace && first === basename(this.me)) {
         try { symlinkSync(B(this.val), B(`${dir}/lock`)); this.lockMine = true; break; } catch { /* held */ }
       }

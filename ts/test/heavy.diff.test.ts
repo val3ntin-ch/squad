@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { heavyOrder, pollSeconds, quietSeconds } from '../src/core/heavy.ts';
+import { heavyOrder, pollSeconds, quietSeconds, wokeSeconds } from '../src/core/heavy.ts';
 import { driver, teamRepo } from './bashlib.ts';
 
 const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
@@ -230,13 +230,14 @@ test('the order of any queue is the same in both programs, at the exact limits a
 
 test('the poll and the quiet limit are read as bash reads them (060)', () => {
   const polls = ['', '5', '.5', '0.2', '1', '9', '9.5', '10', '12.5', '300', '08', '5m', 'x', '-1'], quiets = ['', '120', '21', '20', '3', '0', '300', '1h', '-5'];
-  const show = driver('echo "$HEAVY_POLL $HEAVY_QUIET"\n');
+  const show = driver('echo "$HEAVY_POLL $HEAVY_QUIET $HEAVY_WOKE"\n');
   for (const [p, q] of [...polls.map((x) => [x, '']), ...quiets.flatMap((x) => [['1', x], ['5', x]])] as [string, string][]) {
     const r = spawnSync('bash', [show], { encoding: 'latin1', env: { ...process.env, LC_ALL: 'C', SQUAD_HEAVY_POLL: p, SQUAD_HEAVY_QUIET: q } });
-    const [poll, quiet] = r.stdout.trim().split(' ');
-    assert.deepEqual([pollSeconds(p), quietSeconds(q, pollSeconds(p))], [Number(poll), Number(quiet)], `poll '${p}', quiet '${q}': ${r.stdout}${r.stderr}`);
+    const [poll, quiet, woke] = r.stdout.trim().split(' ');
+    assert.deepEqual([pollSeconds(p), quietSeconds(q, pollSeconds(p)), wokeSeconds(quietSeconds(q, pollSeconds(p)))], [Number(poll), Number(quiet), Number(woke)], `poll '${p}', quiet '${q}': ${r.stdout}${r.stderr}`);
   }
   assert.deepEqual(['.5', '5m', '300'].map(pollSeconds), [0.5, 5, 10]);
+  assert.ok(wokeSeconds(120) + pollSeconds('300') < 120, 'a run sees the sleep before a waiter that polled up to one poll earlier looks quiet to it');
 });
 
 test('heavy_status: a run that joins the queue while the status is read is not called silent (060)', () => {
