@@ -527,6 +527,31 @@ owner_wait_tick() {
   put "$f.reminded" "$now"
   v_notify "squad: $(basename "$REPO") still waits for you" "$what (since $(fmt_hm "$at"))"
 }
+
+READY_MINUTES=10   # approved work with no candidate in test: the lead is told after this long, then every 30 minutes, 3 times in all
+ready_tick() { # ticket 061: a merge that nobody starts
+  local f="$TEAM_DIR/observer/.ready" r at n=0 last=0 key="" now; now=$(date +%s)
+  has_role tester && [ ! -f "$TEAM_DIR/owner-wait" ] || return 0
+  # a candidate takes the approved tasks or leaves them out on purpose: only what was approved after the last build counts
+  r=$(awk -v l="$LEAD" "$LEDGER_AWK"'
+    D !~ / / { next }
+    S == l && E == "CANDIDATE" { cur = K; split("", ok); n = 0; next }
+    K == cur && cur != "" && E ~ /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/ { cur = ""; end = D; next }
+    S == l && E == "APPROVE" { if (!(K in ok)) { ok[K] = D; ord[++n] = K } next }
+    E ~ /^(MERGE|DONE|FAIL)$/ || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) { delete ok[K] }
+    END { if (cur != "") exit
+      for (i = 1; i <= n; i++) { k = ord[i]; if (!(k in ok)) continue; if (since == "" || ok[k] < since) since = ok[k]; t = t " " k; delete ok[k] }
+      if (t != "") print (end > since ? end : since) t }' "$TEAM_DIR/events.log" 2>/dev/null) || return 0
+  [ -n "$r" ] || { rm -f "$f"; return 0; }
+  at=$(day_epoch "${r:0:19}") || return 0
+  [ $((now - at)) -ge $((READY_MINUTES * 60)) ] || return 0
+  [ ! -f "$f" ] || { read -r n last && IFS= read -r key; } <"$f" || true
+  [ "$key" = "$r" ] || { n=0; last=0; }
+  [ "$n" -lt 3 ] && [ $((now - last)) -ge 1800 ] || return 0
+  mkdir -p "$TEAM_DIR/observer"; put "$f" "$((n + 1)) $now" "$r"
+  lead_line "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}" || true
+}
+
 # ---- squad nightly: the night's full run on GitHub (ticket 029) ----------------
 # Each candidate runs the fast checks; the full suite runs once a night in GitHub Actions (the team's own workflow,
 # team.conf "nightly_workflow <file name>"). squad reads the newest scheduled run of that workflow through gh.
@@ -671,6 +696,7 @@ watchdog_tick() {
   notices_tick || true
   lead_lines_tick || true
   owner_wait_tick || true
+  ready_tick || true
   nightly_tick || true
   return 0
 }

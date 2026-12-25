@@ -5,13 +5,13 @@ import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameS
 import { basename, dirname } from 'node:path';
 import { clearCmd, seatModelArg } from '../core/guards.ts';
 import { seatState } from '../core/seat.ts';
-import { failedJobs, largestLoss, nightlyNames, nightlyOld, nightlyRun, numIn, observeDue, observeMarks, observeWork, readOwnerWait, reminderDue, teamHasWork, waitDispatched } from '../core/watch-b.ts';
+import { failedJobs, largestLoss, nightlyNames, nightlyOld, nightlyRun, numIn, observeDue, observeMarks, observeWork, readOwnerWait, readyTasks, reminderDue, teamHasWork, waitDispatched } from '../core/watch-b.ts';
 import { allToOs, toOs } from './bytes.ts';
 import { vNotify } from './alert.ts';
 import { heavyDir } from './busy.ts';
 import { agentList } from './herdr.ts';
 import { logEvent, readLines, transactSync } from './ledger.ts';
-import { leadKeep, tellLead } from './queue.ts';
+import { leadKeep, leadLine, tellLead } from './queue.ts';
 import { nowS, seatMayTypeIO, seatSend, sleep, waitReady, type Team } from './seat.ts';
 
 const bytes = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -54,6 +54,22 @@ export function ownerWaitTick(t: Team): void {
   // the reminder's time has its own file: writing the wait again would bring back a wait that --done just ended
   put(`${f}.reminded`, String(now));
   vNotify(t, `squad: ${repoName(t)} still waits for you`, `${w.what} (since ${fmtHm(w.at)})`);
+}
+
+// ready_tick (ticket 061): approved work with no candidate in test: the lead is told after 10 minutes, then every 30, 3 times in all
+export function readyTick(t: Team): void {
+  const f = `${t.teamDir}/observer/.ready`, now = nowS();
+  if (!t.conf.seats.some((s) => s.role === 'tester') || read(`${t.teamDir}/owner-wait`) !== undefined) return;
+  const r = readyTasks(readLines(t.teamDir), t.conf.lead);
+  if (r === '') { rmSync(bytes(f), { force: true }); return; }
+  const at = Math.floor(new Date(r.slice(0, 19).replace(' ', 'T')).getTime() / 1000);
+  if (Number.isNaN(at) || now - at < 600) return;
+  const [head = '', key = ''] = (read(f) ?? '').split('\n');
+  const [n, last] = key === r ? head.split(' ').map(Number) as [number, number] : [0, 0];
+  if (n >= 3 || now - last < 1800) return;
+  mkdirSync(bytes(`${t.teamDir}/observer`), { recursive: true });
+  put(f, `${n + 1} ${now}`, r);
+  leadLine(t, `[squad] approved and in no candidate: ${r.slice(20)} (since ${fmtHm(String(at))}), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r.slice(20)}`);
 }
 
 const onPath = (cmd: string): boolean => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', toOs(cmd)], { stdio: 'ignore' }).status === 0;

@@ -331,7 +331,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
         END { exit !ok }' 
     }
     withdrawn() { request_withdrawn "$task" "${asked:-$since}" "$seat" "$contract"; }
-    st=""; held_by=""; t0=$(date +%s)
+    st=""; held_by=""; free_at=""; told=""; t0=$(date +%s)
     # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
     while t1=$(date +%s); [ "$st" != limit ] || end=$((end + t1 - t0)); t0=$t1; [ "$t0" -lt "$end" ]; do
       [ -d "$TEAM_DIR" ] || exit 0   # the team is gone (deleted, or a test's folder): nothing to send to
@@ -345,6 +345,16 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       ag=$(herdr_team agent list 2>/dev/null) || ag=unreadable
       st=$(seat_state "$ag" "$seat" 2>/dev/null) || st=off
       held_by=""; ! seat_busy "$seat" || { st=working; held_by=$BUSY_WHY; }   # its own heavy run, the heavy queue, or background work (ticket 024)
+      # 061: it has reported its task and still counts as busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
+      case "$st:$held_by" in
+        working:|working:background*) if ! queue_pending "$seat" "$mine" && [ -z "$(open_tasks | awk -v s="$seat" '$1 == s')" ]; then
+            [ -n "$free_at" ] || free_at=$(date +%s)
+            if [ -z "$told" ] && [ $(($(date +%s) - free_at)) -ge "${SQUAD_QUEUE_TELL:-120}" ]; then
+              told=1; lead_line "[squad] $task waits for $seat, which has no open task but counts as busy. Read its pane: a background command that it left can hold it. Ask it to stop that command." || true
+            fi
+          else free_at=""; fi ;;
+        *) free_at="" ;;
+      esac
       case "$st" in idle|done) seat_may_type command "$seat" "$ag" || st=$SEAT_NOW ;; esac   # a question (in a narrow pane herdr shows the seat idle for the whole dialog), its usage limit
       case "$st" in
         idle|done)   # free, my turn (no earlier waiter), the delivery lock taken in one step

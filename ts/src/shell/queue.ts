@@ -6,7 +6,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { contractKind } from '../core/codec.ts';
 import { queuedSent, accept, type Ask } from '../core/dispatch.ts';
-import { taskState } from '../core/project.ts';
+import { openTasks, taskState } from '../core/project.ts';
 import { seatState } from '../core/seat.ts';
 import { allToOs, toOs } from './bytes.ts';
 import { die, Die } from './die.ts';
@@ -156,7 +156,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   const wait = (secs: number): Promise<void> => new Promise((r) => setTimeout(r, secs * 1000));
   const sent = (): boolean => (contract === 1 && isFile(`${t.teamDir}/reports/${task}-contract.md`)) || queuedSent(readLines(t.teamDir), seat, task, since, contract);
   const withdrawn = (): string => withdrawnWhy(t, task, asked !== '' ? Number(asked) : since, seat, contract);
-  let deadline = nowS() + QUEUE_WAIT(), st = '', heldBy = '', t0 = nowS();
+  let deadline = nowS() + QUEUE_WAIT(), st = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false;
   for (;;) {
     const t1 = nowS();
     if (st === 'limit') deadline += t1 - t0; // the time at a usage limit does not count: it ends by itself
@@ -175,6 +175,14 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     st = seatState(ag, seat) ?? 'off';
     heldBy = seatBusy(t, repo, seat);
     if (heldBy !== '') st = 'working'; // its own heavy run, the heavy queue, or background work (ticket 024)
+    // 061: it has reported its task and still counts as busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
+    if (st === 'working' && (heldBy === '' || heldBy.startsWith('background')) && !queuePending(t, seat, mine) && !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) {
+      freeAt ||= nowS();
+      if (!told && nowS() - freeAt >= Number(env('SQUAD_QUEUE_TELL', '120'))) {
+        told = true;
+        leadLine(t, `[squad] ${task} waits for ${seat}, which has no open task but counts as busy. Read its pane: a background command that it left can hold it. Ask it to stop that command.`);
+      }
+    } else freeAt = 0;
     if ((st === 'idle' || st === 'done') && !seatMayTypeIO(t, 'command', seat, ag)) st = SEAT_NOW; // a question, its limit
     if ((st === 'idle' || st === 'done') && !queuePending(t, seat, mine) && !queueLockHeld(t, seat) && link(me, lockd)) {
       if (!place() || queuePending(t, seat, mine)) { rmSync(B(lockd), { force: true }); continue; } // moved before the lock was mine

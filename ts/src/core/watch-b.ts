@@ -166,3 +166,20 @@ export function observeDue(f: ObserveFiles, marks: number, work: number, now: nu
   if (now - Number(f.last) >= minutes * 60 && String(work) !== f.lastWork) return `${minutes} min`;
   return '';
 }
+
+// ready_tick's awk: the tasks that the lead approved after the last candidate was built, when no candidate is in test: "<since> <task...>", or ''
+export function readyTasks(log: readonly Line[], lead: string): string {
+  let cur = '', end = '';
+  const ok = new Map<string, string>();
+  for (const l of log) {
+    if (!l.date.includes(' ')) continue;
+    const { seat: S, task: K, event: E, date: D } = l;
+    if (S === lead && E === 'CANDIDATE') { cur = K; ok.clear(); }
+    else if (cur !== '' && K === cur && /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/.test(E)) { cur = ''; end = D; }
+    else if (S === lead && E === 'APPROVE') { if (!ok.has(K)) ok.set(K, D); }
+    else if (/^(MERGE|DONE|FAIL)$/.test(E) || (S === lead && /^(CHANGES|WITHDRAWN)$/.test(E))) ok.delete(K);
+  }
+  if (cur !== '' || ok.size === 0) return '';
+  const since = [...ok.values()].reduce((a, b) => (b < a ? b : a));
+  return `${end > since ? end : since} ${[...ok.keys()].join(' ')}`;
+}

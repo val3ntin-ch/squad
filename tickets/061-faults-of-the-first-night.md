@@ -11,7 +11,7 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
 
 | # | Fault | Cost |
 |---|---|---|
-| 1 | A seat that has reported its task counts as busy because of a background shell it left | a merge group waits for an idle tester |
+| 1 | A seat that has reported its task still counts as busy (it had left a background shell); squad says nothing | a merge group waits for an idle tester |
 | 2 | A push of a commit that a merge group already passed waits in the test lane | a push of a few seconds waits as long as a full test |
 | 3 | `; echo EXIT=$?` and similar endings hide the exit code of a failed test | a failed run counted as passed |
 | 4 | A result row "pass" whose run was stopped by the time limit is accepted | a false pass |
@@ -26,7 +26,9 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
 
 ## Scope
 - In: one fix each, in `src/` and `ts/` where the behaviour exists in both, with the test first.
-  1. A reported task's seat is not busy because of a leftover background shell; when squad cannot tell, it tells the lead at once.
+  1. When the next task waits for a seat that has no open task and still counts as busy, the lead is told after 2 minutes, once.
+     The log shows that the rule of squad for background work did not hold the seat: its task was reported. What did (herdr's
+     own state of the seat?) needs a trial with real agents, so squad does not guess.
   2. A push of a commit that a passed merge group holds does not wait in the lane.
   3. squad refuses a command that ends in `; echo ...$?` or records the real exit code.
   4. A row "pass" whose run was stopped by the limit is refused; `HEAVY_END` gets `stopped=limit` (047b).
@@ -37,7 +39,8 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
   9. The tester's text: a long matrix runs as separate `squad heavy` runs that each fit the limit.
   10. The status line and `HEAVY_WAIT` list the queue in run order.
   11. The clock of the `usage` test is fixed in one reading shared by both programs.
-  12. squad tells the lead when approved work waits and no candidate is built or in test.
+  12. When the lead has approved work and no candidate is in test for 10 minutes, squad tells the lead, then every 30 minutes, 3
+     times in all. Only approvals after the last candidate was built count: older ones were left out on purpose.
 - Out: a second test lane; refusing wrong moves of the state machine (039c); a change to the 15 minutes of ticket 060.
 
 ## Open decision for val3ntin-ch
@@ -46,6 +49,6 @@ proved the task, and a mark is read less often than a refusal.
 
 ## Done when
 - [ ] For each item, a test in `test/smoke.sh` (and `ts/test/` for item 11 and every item that exists in `squad-ts`) that fails without the fix.
-  Done: 8 and 10.
+  Done: 1, 8, 10 and 12.
 - [ ] The reviews of the dual-review rule on the final diff: every finding fixed with a test or answered.
 - [ ] On a live team after the update, for one day: no item of the table seen again in its event log.
