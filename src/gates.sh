@@ -103,8 +103,12 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
   done
   [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence, in a table under the heading \"## Acceptance\"."
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
-  # a run that was stopped (rc=124) proves nothing: a later run has to pass, or a row of the report says so
-  if [ -z "$open" ] && [ "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { r = "" } E == "HEAVY_END" { x = arg("rc"); if (x == "124" || x == "0") r = x } END { print r }' "$TEAM_DIR/events.log" 2>/dev/null)" = 124 ]; then
+  # a run that was stopped (rc=124) proves nothing: a later run has to pass whole (each step of a batch, no sample), or a row of the report says so
+  if [ -z "$open" ] && [ "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { r = "" }
+      E == "HEAVY_START" { sm = arg("sample"); if (arg("step") ~ /^1\//) n = 0 }
+      E == "HEAVY_END" { x = arg("rc"); st = arg("step"); split(st, b, "/"); if (x == "0" && st != "" && b[1] == n + 1) n++
+        if (x == "124" || (x == "0" && sm == "" && (st == "" || n == b[2]))) r = x }
+      END { print r }' "$TEAM_DIR/events.log" 2>/dev/null)" = 124 ]; then
     die "$status refused: a run for $task was stopped before it ended, no run passed after it, and every row says pass. Run it again in parts that each fit the time limit, or give the row that it should prove the result inconclusive."
   fi
   if [ "${S_ROLE[$i]}" = dev ]; then

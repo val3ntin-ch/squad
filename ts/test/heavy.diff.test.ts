@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { heavyOrder, pollSeconds, quietSeconds, wokeSeconds } from '../src/core/heavy.ts';
+import { heavyOrder, hidesExit, pollSeconds, quietSeconds, wokeSeconds } from '../src/core/heavy.ts';
 import { driver, teamRepo } from './bashlib.ts';
 
 const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
@@ -98,6 +98,9 @@ test('squad heavy: squad-ts does what bash does', () => {
     'an exit code in a text with a $( ) that ends in another command: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "rc=$? $(tail -1 x.log | tr -d x)"'] },
     'an exit code after the word exit in a text: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "exit $?"'] },
     'an exit code in a text of a batch step with a ;: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), "false; rc=$?; printf '%s; end\\n' $rc\n") },
+    'an exit code in a text with exit before it: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "tests done (exit $?)"'] },
+    'an exit code in a text with an exit after a ;: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "rc=$?; exit 1 means failed"'] },
+    'an exit code and an exit in a second text: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', "false; echo rc=$?; echo 'then exit 1; exit 2'"] },
     'an exit code after a ||: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false || echo rc=$?'] },
     'an exit code on a new line: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false\necho $?'] },
     'an exit code in the else of an if: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'if false; then echo ok; else echo rc=$?; fi'] },
@@ -114,6 +117,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     'an exit code is read, a pipe with pipefail decides: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-o', 'pipefail', '-c', 'false; echo rc=$?; false | tail -5'] },
     'a batch step that a grep decides: runs (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), 'false; echo $? | grep -qx 1\n') },
     'an exit code that is echoed and kept: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 3); rc=$?; echo rc=$rc; exit $rc'] },
+    'an exit code in a text, an exit with a computed code: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'true; echo "rc=$?"; exit $(echo 4)'] },
     'an echo of $? before an exit: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'true; echo rc=$?; exit 4'] },
     'an echo of $? in a run that is only a report: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "exit=$? (report only)"; true'] },
     'the time limit is named (061)': { args: () => ['lead', 'T-1', '--', 'sleep', '30'], env: { SQUAD_HEAVY_LIMIT_SECONDS: '2' } },
@@ -195,7 +199,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     if (/(grep|around it) decides: runs \(061\)$/.test(name)) assert.equal(b.code, 0, `${name}: ${b.err}`);
     if (/(last \[|in an if|last \(\(|with pipefail) decides: runs \(061\)$/.test(name)) { assert.equal(b.code, 1, name); assert.ok(b.events.some((e) => / HEAVY_END rc=1 /.test(e)), `${name}: it ran (${b.err})`); }
     if (name === 'an exit code that is echoed and kept: runs (061)') assert.equal(b.code, 3, name);
-    if (name === 'an echo of $? before an exit: runs (061)') assert.equal(b.code, 4, name);
+    if (name === 'an echo of $? before an exit: runs (061)' || name.includes('an exit with a computed code: runs')) assert.equal(b.code, 4, name);
     if (name === 'the time limit is named (061)') assert.ok(b.events.some((e) => / HEAVY_END rc=124 .* stopped=limit$/.test(e)), `${name}: ${b.events.join(' | ')}`);
     if (name.includes('only a report')) assert.equal(b.code, 0, name);
     if (name.endsWith('(060)')) { // beyond parity: what the lane really did; the tester must wait only for a due, live, new-squad dev
@@ -383,4 +387,16 @@ test('a squad-ts run that has waited 15 minutes starts before a tester that wait
     child?.kill('SIGKILL');
     for (const d of [repo, heavy, `${repo}-team`]) rmSync(d, { recursive: true, force: true });
   }
+});
+
+test('the hidden exit code rule: long commands end soon, and only ASCII spaces are spaces (061)', () => {
+  const chains = [`false; echo $?; ${'>1'.repeat(40)}x`, `false; echo $?; ${'>a '.repeat(40)}x`, `{ false; echo $?; }${'>12'.repeat(40)}|`, `{ false; echo $?; }${' >>'.repeat(40)}|`, `{ false; echo $?; }${' >a'.repeat(40)}|`];
+  const cases = [...chains, 'false; echo $?; \u00a0echo x', 'false; { echo $?; }>log 2>&1', 'false; { echo $?; } >log 2>&1', 'false; >log 2>&1 echo $?'];
+  const t = Date.now();
+  const n = cases.map((c) => (hidesExit(c) ? 1 : 0));
+  assert.ok(Date.now() - t < 2000, `squad-ts took ${Date.now() - t} ms`);
+  const fn = /^hides_exit\(\) \{[^]*?^\}/m.exec(readFileSync(join(import.meta.dirname, '../../src/heavy.sh'), 'latin1'))![0];
+  const b = spawnSync('bash', ['-c', `${fn}\nfor c in "$@"; do if hides_exit "$c"; then echo 1; else echo 0; fi; done`, 'x', ...cases], { encoding: 'latin1', timeout: 20_000, env: { ...process.env, LC_ALL: 'C' } });
+  assert.deepEqual(b.stdout.trim().split('\n').map(Number), n);
+  assert.deepEqual(n.slice(-3), [1, 1, 1]);
 });

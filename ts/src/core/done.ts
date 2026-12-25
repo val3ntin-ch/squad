@@ -1,7 +1,7 @@
 // What `squad done` decides (ticket 048e), pure, as bash's done_gate and done_checks: the report's acceptance rows
 // against the brief's, and a dev's done_check runs in the log (a candidate's receipt: merge.ts's candidateCheck).
 // A refusal is bash's die message; '' lets the report through. Texts are bytes as latin1 strings.
-import { type Line } from './codec.ts';
+import { arg, type Line } from './codec.ts';
 import { acceptanceRows } from './guards.ts';
 
 const records = (text: string): string[] => { const r = text.split('\n'); if (r[r.length - 1] === '') r.pop(); return r; };
@@ -60,7 +60,7 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   }
   if (missing) return { why: `${status} refused: the report has no row for acceptance row(s)${missing}. Add each row with its result and evidence, in a table under the heading "## Acceptance".` };
   if (failed) return { why: `${status} refused: acceptance row(s)${failed} failed. Fix them, or report BLOCKED (dev) / FAIL (tester).` };
-  // a run that was stopped (rc=124) proves nothing: a later run has to pass, or a row of the report says so
+  // a run that was stopped (rc=124) proves nothing: a later run has to pass whole, or a row of the report says so
   if (stopped && !open) return { why: `${status} refused: a run for ${task} was stopped before it ended, no run passed after it, and every row says pass. Run it again in parts that each fit the time limit, or give the row that it should prove the result inconclusive.` };
   const devCheck = role === 'dev' ? devCheckCmd(brief) : '';
   if (task.startsWith('CANDIDATE-') && status === 'PASS') {
@@ -72,15 +72,17 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   return open ? { note: `not verified: rows${open}`, untested: open.replace(/\([a-z]*\)/g, '').replace(/^ /, '').replace(/ /g, ','), devCheck } : { note: '', untested: '', devCheck };
 }
 
-// a heavy run of the seat for the task, since its last dispatch, was stopped, and none passed after it
+// a heavy run of the seat for the task, since its last dispatch, was stopped, and none passed whole after it (each step of a batch, no sample)
 export function lastRunStopped(log: readonly Line[], seat: string, task: string): boolean {
-  let rc = '';
+  let rc = '', sample = '', passed = 0;
   for (const l of log) {
     if (l.intent || !l.date.includes(' ') || l.seat !== seat || l.task !== task) continue;
     if (l.event === 'DISPATCH') rc = '';
+    else if (l.event === 'HEAVY_START') { sample = arg(l, 'sample'); if (arg(l, 'step').startsWith('1/')) passed = 0; }
     else if (l.event === 'HEAVY_END') {
-      const x = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('rc='))?.slice(3);
-      if (x === '124' || x === '0') rc = x;
+      const x = arg(l, 'rc'), step = arg(l, 'step'), [k, of] = step.split('/').map(Number);
+      if (x === '0' && step !== '' && k === passed + 1) passed++;
+      if (x === '124' || (x === '0' && sample === '' && (step === '' || passed === of))) rc = x;
     }
   }
   return rc === '124';

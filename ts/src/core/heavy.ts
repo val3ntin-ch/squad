@@ -86,15 +86,18 @@ export const cpuSeconds = (times: string): number =>
 
 // hides_exit: the command reads the exit code of a test ($?, PIPESTATUS) and its last command can only succeed: the run then
 // ends with 0 whatever the test did. An exit with that code decides it; a last "true" says: only a report
-const SUCCEEDS = /^\s*((else|then|do|[{(]|[0-9]*>&?\S+)\s*)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime|rm|kill)([^A-Za-z0-9_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=([^=\s]\S*)?\s*$)/;
+// [ \t-\r]: bash's [[:space:]]; \s has the byte 0xA0 of a UTF-8 letter too
+const SUCCEEDS = /^[ \t-\r]*((else|then|do|[{(])[ \t-\r]*|[0-9]*>&?[^ \t-\r]+[ \t-\r]+)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime|rm|kill)([^A-Za-z0-9_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=([^= \t-\r][^ \t-\r]*)?[ \t-\r]*$)/;
+const READS = /\$\{?\?|PIPESTATUS/;
 export function hidesExit(cmd: string, pipefail = false): boolean {
-  if (!/\$\{?\?|PIPESTATUS/.test(cmd)) return false;
-  if (/(\$\{?\?|PIPESTATUS).*([;&|{\n]|then|else)\s*exit\s+["$1-9]|(^|[;&|{(\n]|then|else)\s*exit\s+"?\$\{?\?/s.test(cmd)) return false;
+  if (!READS.test(cmd)) return false;
   let c = cmd;
-  // a ; or | inside a $( ) or an echoed text separates nothing
-  for (let m; (m = /^(.*)\$\([^()]*\)(.*)$/s.exec(c)) !== null;) c = `${m[1]!}_ _${m[2]!}`;
-  for (let m; (m = /^(.*(echo|printf)([^;&|"'\n]*[\s=:\\])?)("[^"]*"|'[^']*')(.*)$/s.exec(c)) !== null;) c = `${m[1]!}_${m[5]!}`;
-  for (let m; (m = /^(.*)[;\n]\s*((\}|fi|done)(\s*[0-9]*[<>]+&?\s*[^\s|]+)*)?\s*$/s.exec(c)) !== null;) c = m[1]!;
+  // a ; or | or exit inside a $( ) or an echoed text is no command; that it reads the code is kept
+  const code = (s: string): string => (READS.test(s) ? '$?' : '');
+  for (let m; (m = /^(.*)\$\(([^()]*)\)(.*)$/s.exec(c)) !== null;) c = `${m[1]!}_ _${code(m[2]!)}${m[3]!}`;
+  for (let m; (m = /^(.*(echo|printf)([^;&|"'\n]*[ \t-\r=:\\])?)("[^"]*"|'[^']*')(.*)$/s.exec(c)) !== null;) c = `${m[1]!}_${code(m[4]!)}${m[5]!}`;
+  if (/(\$\{?\?|PIPESTATUS).*([;&|{\n]|then|else)[ \t-\r]*exit[ \t-\r]+["$_1-9]|(^|[;&|{(\n]|then|else)[ \t-\r]*exit[ \t-\r]+"?\$\{?\?/s.test(c)) return false;
+  for (let m; (m = /^(.*)[;\n][ \t-\r]*((\}|fi|done)([ \t-\r]*[0-9]*[<>]+&?[ \t-\r]*[^ \t-\r|<>]+([ \t-\r]+[0-9]*[<>]+&?[ \t-\r]*[^ \t-\r|<>]+)*)?)?[ \t-\r]*$/s.exec(c)) !== null;) c = m[1]!;
   c = c.split(/[;\n]/).at(-1)!.split('||').at(-1)!;
   // each part of the last && list; with pipefail each part of a pipeline decides too, else only its last one
   const parts = pipefail || cmd.includes('pipefail') ? c.split(/&&|\|/) : c.split('&&').map((p) => p.split('|').at(-1)!);

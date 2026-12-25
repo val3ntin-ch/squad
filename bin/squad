@@ -2666,8 +2666,12 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
   done
   [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence, in a table under the heading \"## Acceptance\"."
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
-  # a run that was stopped (rc=124) proves nothing: a later run has to pass, or a row of the report says so
-  if [ -z "$open" ] && [ "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { r = "" } E == "HEAVY_END" { x = arg("rc"); if (x == "124" || x == "0") r = x } END { print r }' "$TEAM_DIR/events.log" 2>/dev/null)" = 124 ]; then
+  # a run that was stopped (rc=124) proves nothing: a later run has to pass whole (each step of a batch, no sample), or a row of the report says so
+  if [ -z "$open" ] && [ "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { r = "" }
+      E == "HEAVY_START" { sm = arg("sample"); if (arg("step") ~ /^1\//) n = 0 }
+      E == "HEAVY_END" { x = arg("rc"); st = arg("step"); split(st, b, "/"); if (x == "0" && st != "" && b[1] == n + 1) n++
+        if (x == "124" || (x == "0" && sm == "" && (st == "" || n == b[2]))) r = x }
+      END { print r }' "$TEAM_DIR/events.log" 2>/dev/null)" = 124 ]; then
     die "$status refused: a run for $task was stopped before it ended, no run passed after it, and every row says pass. Run it again in parts that each fit the time limit, or give the row that it should prove the result inconclusive."
   fi
   if [ "${S_ROLE[$i]}" = dev ]; then
@@ -3293,22 +3297,23 @@ stop_tree() { # <pid>: the run's process group (and any child that left it): TER
 
 # A command hides its result when it reads the exit code of a test ($?, PIPESTATUS) and its last command can only succeed:
 # the run then ends with 0 whatever the test did. An exit with that code decides it; a last "true" says: only a report.
+reads_exit() { case "$1" in *'$?'*|*'${?'*|*PIPESTATUS*) printf '$?' ;; esac; }   # <text> -> $? when it reads an exit code
 hides_exit() { # <command> [pipefail: it runs with it]
   local c=$1 re p sep=$'\001'
   case "$c" in *'$?'*|*'${?'*|*PIPESTATUS*) ;; *) return 1 ;; esac
-  re=$'(\\$\\{?\\?|PIPESTATUS).*([;&|{\n]|then|else)[[:space:]]*exit[[:space:]]+["$1-9]|(^|[;&|{(\n]|then|else)[[:space:]]*exit[[:space:]]+"?\\$\\{?\\?'
-  ! [[ "$c" =~ $re ]] || return 1
-  # a ; or | inside a $( ) or an echoed text separates nothing
-  re=$'^(.*)\\$\\([^()]*\\)(.*)$'
-  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}_ _${BASH_REMATCH[2]}"; done
+  # a ; or | or exit inside a $( ) or an echoed text is no command; that it reads the code is kept
+  re=$'^(.*)\\$\\(([^()]*)\\)(.*)$'
+  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}_ _$(reads_exit "${BASH_REMATCH[2]}")${BASH_REMATCH[3]}"; done
   re=$'^(.*(echo|printf)([^;&|"\'\n]*[[:space:]=:\\\\])?)("[^"]*"|\'[^\']*\')(.*)$'
-  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}_${BASH_REMATCH[5]}"; done
-  re=$'^(.*)[;\n][[:space:]]*((\\}|fi|done)([[:space:]]*[0-9]*[<>]+&?[[:space:]]*[^[:space:]|]+)*)?[[:space:]]*$'
+  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}_$(reads_exit "${BASH_REMATCH[4]}")${BASH_REMATCH[5]}"; done
+  re=$'(\\$\\{?\\?|PIPESTATUS).*([;&|{\n]|then|else)[[:space:]]*exit[[:space:]]+["$_1-9]|(^|[;&|{(\n]|then|else)[[:space:]]*exit[[:space:]]+"?\\$\\{?\\?'
+  ! [[ "$c" =~ $re ]] || return 1
+  re=$'^(.*)[;\n][[:space:]]*((\\}|fi|done)([[:space:]]*[0-9]*[<>]+&?[[:space:]]*[^[:space:]|<>]+([[:space:]]+[0-9]*[<>]+&?[[:space:]]*[^[:space:]|<>]+)*)?)?[[:space:]]*$'
   while [[ "$c" =~ $re ]]; do c=${BASH_REMATCH[1]}; done
   c=${c##*[;$'\n']}; c=${c##*'||'}
   c=${c//'&&'/$sep}
   case "${2:-}$1" in *pipefail*) c=${c//|/$sep} ;; esac   # then each part of a pipeline decides, else only its last one
-  re=$'^[[:space:]]*((else|then|do|[{(]|[0-9]*>&?[^[:space:]]+)[[:space:]]*)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime|rm|kill)([^[:alnum:]_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=([^=[:space:]][^[:space:]]*)?[[:space:]]*$)'
+  re=$'^[[:space:]]*((else|then|do|[{(])[[:space:]]*|[0-9]*>&?[^[:space:]]+[[:space:]]+)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime|rm|kill)([^[:alnum:]_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=([^=[:space:]][^[:space:]]*)?[[:space:]]*$)'
   while :; do   # each part of the last && list
     p=${c%%"$sep"*}; [[ "${p##*|}" =~ $re ]] || return 1
     [ "$p" != "$c" ] || return 0

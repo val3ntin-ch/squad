@@ -1050,6 +1050,7 @@ hid061() { ! "$squad" heavy tester T-805 -- bash -c "$1" >"$tmp/hid061" 2>&1 && 
 check "061: a command that hides the exit code of its test is refused" hid061 'false; echo "exit $?"'
 check "061: also when its text has a command with a pipe" hid061 'false; echo "rc=$? $(tail -1 x.log | tr -d x)"'
 rc=0; "$squad" heavy tester T-805 -- bash -c 'false; rc=$?; echo "rc=$rc"; exit $rc' >"$tmp/hid061" 2>&1 || rc=$?
+check "061: also when its text says exit and a number" hid061 'false; echo "rc=$?; exit 1 means failed"'
 check "061: a command that ends with the code of its test runs" sh -c "test $rc = 1 && ! grep -q 'would count as passed' '$tmp/hid061'"
 check "a stopped run never passes, even when it exits 0 on the signal" sh -c "SQUAD_HEAVY_LIMIT_SECONDS=1 '$squad' heavy tester T-806 -- sh -c 'trap \"exit 0\" TERM; sleep 43.1 & wait' >/dev/null 2>&1; test \$? = 124"
 perl -e 'setpgrp(0, 0); exec "sh", "-c", "sleep 44.4 & sleep 44.5"' & orphan=$!
