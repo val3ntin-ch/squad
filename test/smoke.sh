@@ -3885,9 +3885,17 @@ check "060: a dev that came before the tester keeps its place when both have wai
 # a waiter of an older squad has an empty queue file and still lets the tester go first: the tester must not wait for it
 sleep 10 & old60=$!
 : >"$SQUAD_HEAVY_DIR/queue/000000000000-$old60-dev-c@x"; perl -e '$t = time - 901; utime $t, $t, @ARGV' "$SQUAD_HEAVY_DIR/queue/000000000000-$old60-dev-c@x"
-"$squad" heavy dev-a T-6005 -- true >/dev/null 2>&1 || true
-check "060: a waiter of an older squad does not hold the tester back" kill -0 "$old60"
+rc60=0; "$squad" heavy dev-a T-6005 -- true >/dev/null 2>&1 || rc60=$?
+alive60=0; kill -0 "$old60" 2>/dev/null && alive60=1   # the run ended while that waiter still lived: it did not wait for it
+check "060: a waiter of an older squad does not hold the tester back: the run starts and ends with rc=0 while it lives" sh -c 'test "$1" = 0 && test "$2" = 1 && grep -qE " dev-a T-6005 HEAVY_START " .team/events.log && grep -qE " dev-a T-6005 HEAVY_END rc=0 " .team/events.log' _ "$rc60" "$alive60"
 wait "$old60" || true; rm -f "$SQUAD_HEAVY_DIR/queue/000000000000-$old60-dev-c@x"
+# a waiter that was killed leaves its file; its pid may be used by another process later: another start time, so the file is stale and a late one must not stop the lane
+sleep 20 & reuse60=$!
+printf '060 Thu Jan  1 00:00:00 1970\n' >"$SQUAD_HEAVY_DIR/queue/000000000000-$reuse60-dev-c@x"; perl -e '$t = time - 901; utime $t, $t, @ARGV' "$SQUAD_HEAVY_DIR/queue/000000000000-$reuse60-dev-c@x"
+rc60=0; "$squad" heavy dev-a T-6006 -- true >/dev/null 2>&1 || rc60=$?
+alive60=0; kill -0 "$reuse60" 2>/dev/null && alive60=1
+check "060: a queue file whose pid is used by another process is cleared; the run is not held back by it" sh -c 'test "$1" = 0 && test "$2" = 1 && grep -qE " dev-a T-6006 HEAVY_END rc=0 " .team/events.log && ! test -e "$3"' _ "$rc60" "$alive60" "$SQUAD_HEAVY_DIR/queue/000000000000-$reuse60-dev-c@x"
+kill "$reuse60" 2>/dev/null || true; wait "$reuse60" 2>/dev/null || true; rm -f "$SQUAD_HEAVY_DIR/queue/000000000000-$reuse60-dev-c@x"
 check "060: a tester that has waited 15 minutes too keeps its place before a dev that came later" test "$(order47 T-6003)" = "dev-b dev-a dev-c "
 check "060: a dev that has waited 15 minutes runs before the tester" test "$(order47 T-6001)" = "dev-b dev-c dev-a "
 check "060: one that has waited less does not" test "$(order47 T-6002)" = "dev-b dev-a dev-c "

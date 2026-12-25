@@ -80,7 +80,15 @@ export class Heavy {
 
   // heavy_clear_stale: a waiter whose process is gone, and a lock whose owner is gone or over its time
   private async clearStale(): Promise<void> {
-    for (const f of entries(`${this.dir}/queue`)) if (isFile(`${this.dir}/queue/${f}`) && !alive(f.split('-')[1] ?? '')) rm(`${this.dir}/queue/${f}`);
+    for (const f of entries(`${this.dir}/queue`)) {
+      const path = `${this.dir}/queue/${f}`;
+      if (!isFile(path)) continue;
+      const pid = f.split('-')[1] ?? '';
+      if (!alive(pid)) { rm(path); continue; }
+      // a file of 060 names the start of its process: another start is a pid that was used again (an older file has none)
+      const st = (cat(path) ?? '').split('\n')[0]!.replace(/^[ \t]*\S*[ \t]*/, '').trim(), cur = procStart(pid);
+      if (st !== '' && cur !== '' && cur !== st) rm(path);
+    }
     const v = owner();
     if (v === '') return;
     const [seat = '', pid = '', since = '', lim0 = ''] = v.split(':');
@@ -251,7 +259,7 @@ export class Heavy {
     const rank = s.role === 'tester' ? '0' : '';
     const me = heavyMe(seat, this.repo);
     this.me = `${q}/${rank}${this.ticket()}-${process.pid}-${me}`;
-    writeFileSync(B(this.me), '060\n'); // an older squad leaves it empty and always lets the tester go first: never late, or both would wait
+    writeFileSync(B(this.me), `060 ${procStart(String(process.pid))}\n`); // an older squad leaves it empty and always lets the tester go first: never late, or both would wait
     this.val = `${me}:${process.pid}:${nowS()}:${budget}`;
     let waited = false;
     const poll = Number(process.env.SQUAD_HEAVY_POLL || 5);

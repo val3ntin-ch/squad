@@ -108,6 +108,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     'the tester waits for a dev that has waited 15 minutes (060)': { args: () => ['tester', '--', 'echo', 'second'], live: () => [sleeper(12)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, '060\n'); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
     'the tester does not wait for a dev that has waited less (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(6)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, '060\n'); utimesSync(f, nowS() - 865, nowS() - 865); } },
     'the tester does not wait for a waiter of an older squad (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(6)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, ''); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
+    'a queue file whose pid is used by another process (another start time) is cleared (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(12)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, '060 Thu Jan  1 00:00:00 1970\n'); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
     'a waiter whose process is gone is cleared': { args: () => ['lead', '--', 'true'], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); writeFileSync(join(r.heavy, 'queue/000000000001-999999-dev-b@x'), ''); } },
     '--sample': { args: () => ['lead', 'T-7', '--sample', '--', 'echo', 'shard={shard}', '$SQUAD_SHARD'] },
     '--sample without {shard}': { args: () => ['lead', 'T-7', '--sample', '--', 'echo', 'all'] },
@@ -156,6 +157,12 @@ test('squad heavy: squad-ts does what bash does', () => {
     assert.deepEqual(t.events, b.events, `${name}: events`);
     assert.deepEqual(t.files, b.files, `${name}: files`);
     if (name.includes('no receipt')) { assert.match(t.err, /no receipt for CANDIDATE-1/, t.err); assert.notEqual(t.code, 0); }
+    if (name.endsWith('(060)')) { // beyond parity: what the lane really did; the tester must wait only for a due, live, new-squad dev
+      const waited = b.events.some((e) => e.includes('HEAVY_WAIT')), started = b.events.some((e) => e.includes('HEAVY_START')), ended = b.events.some((e) => e.includes('HEAVY_END rc=0'));
+      assert.equal(b.code, 0, name);
+      assert.ok(started && ended, `${name}: the run started and ended with rc=0 (${b.events.join(' | ')})`);
+      assert.equal(waited, name.includes('waits for a dev that has waited 15 minutes'), `${name}: HEAVY_WAIT only where the tester must wait for a due dev`);
+    }
     runs += b.events.filter((x) => x.includes('HEAVY_END')).length;
   }
   if (!process.env.ONLY) assert.ok(runs >= 10, `bash ran ${runs} steps in these cases`); // the full run is not empty
@@ -203,7 +210,8 @@ test('squad-ts marks its own queue file with 060, so that a dev of it can be lat
       const f = existsSync(join(heavy, 'queue')) ? (readdirSync(join(heavy, 'queue'))[0] ?? '') : '';
       text = f === '' ? '' : readFileSync(join(heavy, 'queue', f), 'utf8');
     }
-    assert.equal(text, '060\n', 'squad-ts joined the queue with its marker');
+    assert.match(text, /^060 [A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} \d\d:\d\d:\d\d \d{4}\n$/, 'squad-ts joined the queue with its marker and the start of its process'); // ps lstart, spaces squeezed, as in bash
+    assert.equal(text, `060 ${spawnSync('ps', ['-o', 'lstart=', '-p', String(child.pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', TZ: 'UTC0' } }).stdout.replace(/ +/g, ' ').trim()}\n`);
   } finally {
     child?.kill('SIGKILL');
     for (const d of [repo, heavy, `${repo}-team`]) rmSync(d, { recursive: true, force: true });

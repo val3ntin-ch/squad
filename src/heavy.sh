@@ -38,11 +38,14 @@ heavy_me() { local r; r=$(basename "$REPO"); printf '%s@%s\n' "$1" "${r//:/_}"; 
 heavy_owner() { readlink "$HEAVY_DIR/lock" 2>/dev/null || true; }
 
 heavy_clear_stale() {
-  local q="$HEAVY_DIR/queue" f pid val seat since
+  local q="$HEAVY_DIR/queue" f pid val seat since st cur
   for f in "$q"/*; do
     [ -f "$f" ] || continue
     pid=$(basename "$f" | cut -d- -f2)
-    kill -0 "$pid" 2>/dev/null || rm -f "$f"
+    if ! kill -0 "$pid" 2>/dev/null; then rm -f "$f"; continue; fi
+    # a file of 060 names the start of its process: another start is a pid that was used again (an older file has none)
+    read -r _ st <"$f" 2>/dev/null || true; cur=$(proc_start "$pid")
+    [ -z "${st:-}" ] || [ -z "$cur" ] || [ "$cur" = "$st" ] || rm -f "$f"
   done
   val=$(heavy_owner)
   [ -n "$val" ] || return 0
@@ -191,7 +194,7 @@ cmd_heavy() {
   # a run that has waited 15 minutes, then the tester's, then arrival order (PROTOCOL.md, heavy_next); the pid in the name lets the next caller clear a dead waiter
   local rank=""; [ "${S_ROLE[$si]}" != tester ] || rank=0   # no rank for the others: they keep arrival order with the runs of an older squad
   HV_ME="$q/$rank$(heavy_ticket)-$$-$(heavy_me "$seat")"
-  echo 060 >"$HV_ME"   # an older squad leaves it empty and always lets the tester go first: such a run is never "late", or both would wait
+  printf '060 %s\n' "$(proc_start $$)" >"$HV_ME"   # an older squad leaves it empty and always lets the tester go first: such a run is never "late", or both would wait
   trap 'heavy_release' EXIT
   trap 'heavy_release; exit 130' INT TERM HUP
   HV_VAL="$(heavy_me "$seat"):$$:$(date +%s):$budget"
