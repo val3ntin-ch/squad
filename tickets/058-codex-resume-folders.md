@@ -18,6 +18,9 @@ It is an open defect of Codex (openai/codex#69148), and both programs passed the
 
 squad clears a seat before each task, so leaving the flag out is not enough.
 
+Of two `-c sandbox_workspace_write.writable_roots=…` Codex uses only the last (0.180.0, `codex sandbox`, both orders, 25 Dec
+2026): squad's list stands after the arguments of `team.conf`.
+
 ## Scope
 - In: `bin/squad` and `squad-ts`: on the resume of a Codex seat, each `--add-dir`, also one from `team.conf` and also
   `--add-dir=<folder>`, becomes an entry of `writable_roots`. A new conversation keeps `--add-dir`.
