@@ -3872,6 +3872,17 @@ late60 T-6001 901 || true; late60 T-6002 865 || true
 "$squad" heavy dev-a T-6003-wait -- true >/dev/null 2>&1 & ev47 ' dev-a T-6003-wait HEAVY_WAIT' || true
 "$squad" heavy dev-c T-6003-wait -- true >/dev/null 2>&1 & ev47 ' dev-c T-6003-wait HEAVY_WAIT' || true
 perl -e '$t = time - 901; utime $t, $t, @ARGV' "$SQUAD_HEAVY_DIR"/queue/*; wait
+"$squad" heavy dev-b T-6004-hold -- sleep 6 >/dev/null 2>&1 & ev47 ' dev-b T-6004-hold HEAVY_START' || true
+"$squad" heavy dev-c T-6004-wait -- true >/dev/null 2>&1 & ev47 ' dev-c T-6004-wait HEAVY_WAIT' || true
+"$squad" heavy dev-a T-6004-wait -- true >/dev/null 2>&1 & ev47 ' dev-a T-6004-wait HEAVY_WAIT' || true
+perl -e '$t = time - 901; utime $t, $t, @ARGV' "$SQUAD_HEAVY_DIR"/queue/*; wait
+check "060: a dev that came before the tester keeps its place when both have waited 15 minutes" test "$(order47 T-6004)" = "dev-b dev-c dev-a "
+# a waiter of an older squad has an empty queue file and still lets the tester go first: the tester must not wait for it
+sleep 10 & old60=$!
+: >"$SQUAD_HEAVY_DIR/queue/000000000000-$old60-dev-c@x"; perl -e '$t = time - 901; utime $t, $t, @ARGV' "$SQUAD_HEAVY_DIR/queue/000000000000-$old60-dev-c@x"
+"$squad" heavy dev-a T-6005 -- true >/dev/null 2>&1 || true
+check "060: a waiter of an older squad does not hold the tester back" kill -0 "$old60"
+wait "$old60" || true; rm -f "$SQUAD_HEAVY_DIR/queue/000000000000-$old60-dev-c@x"
 check "060: a tester that has waited 15 minutes too keeps its place before a dev that came later" test "$(order47 T-6003)" = "dev-b dev-a dev-c "
 check "060: a dev that has waited 15 minutes runs before the tester" test "$(order47 T-6001)" = "dev-b dev-c dev-a "
 check "060: one that has waited less does not" test "$(order47 T-6002)" = "dev-b dev-a dev-c "

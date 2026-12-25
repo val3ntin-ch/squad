@@ -1,5 +1,4 @@
-// squad heavy (bash's src/heavy.sh), pure parts: one heavy run at a time on this machine, first come first served,
-// the tester first. The queue's names, the order, the status lines and the arguments.
+// squad heavy (bash's src/heavy.sh), pure parts: one heavy run at a time on this machine. The queue's names, the order, the status lines and the arguments.
 
 export const HEAVY_USAGE = 'usage: squad heavy <seat> [<task>] [--sample] [--limit <minutes>] [--batch <file>] -- <command...>';
 

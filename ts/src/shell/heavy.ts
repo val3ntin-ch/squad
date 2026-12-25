@@ -1,5 +1,5 @@
-// squad heavy (bash's src/heavy.sh): one heavy run at a time on this machine. A queue file per waiter (the tester
-// first, then arrival); the lock is a link that names its owner; a run over its limit, or with no output and no CPU for
+// squad heavy (bash's src/heavy.sh): one heavy run at a time on this machine. A queue file per waiter (the order:
+// heavyNext); the lock is a link that names its owner; a run over its limit, or with no output and no CPU for
 // heavy_silent_minutes, is stopped with its whole process group; a lock or a waiter whose process is gone is cleared
 // by the next caller. A dev's run happens in a snapshot of its commit; a candidate's run writes the receipt.
 import { Effect } from 'effect';
@@ -251,14 +251,14 @@ export class Heavy {
     const rank = s.role === 'tester' ? '0' : '';
     const me = heavyMe(seat, this.repo);
     this.me = `${q}/${rank}${this.ticket()}-${process.pid}-${me}`;
-    writeFileSync(B(this.me), '');
+    writeFileSync(B(this.me), '060\n'); // an older squad leaves it empty and always lets the tester go first: never late, or both would wait
     this.val = `${me}:${process.pid}:${nowS()}:${budget}`;
     let waited = false;
     const poll = Number(process.env.SQUAD_HEAVY_POLL || 5);
     for (;;) {
       await this.clearStale();
       if (!existsSync(B(this.me))) { this.me = ''; die('your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again.'); }
-      const age = (n: string): number => { try { return nowS() - Math.floor(statSync(B(`${q}/${n}`)).mtimeMs / 1000); } catch { return 0; } }; // gone: its run started
+      const age = (n: string): number => { try { const f = statSync(B(`${q}/${n}`)); return f.size > 0 ? nowS() - Math.floor(f.mtimeMs / 1000) : 0; } catch { return 0; } }; // gone: its run started
       if (heavyNext(entries(q), age) === basename(this.me)) {
         try { symlinkSync(B(this.val), B(`${dir}/lock`)); this.lockMine = true; break; } catch { /* held */ }
       }

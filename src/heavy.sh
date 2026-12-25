@@ -94,8 +94,8 @@ heavy_ticket() { # -> the next arrival number (a counter under a mutex: callers 
 }
 
 heavy_next() { # -> the queue file whose run starts next: of those that have waited 15 minutes the first to arrive, else the first tester's (13 digits: its 0, then the arrival), else the first one
-  local late; late=$(cd "$HEAVY_DIR/queue" && { stat -c '%Y %n' [0-9]* 2>/dev/null || stat -f '%m %N' [0-9]* 2>/dev/null; } |
-    awk -v due="$(($(date +%s) - 900))" '$1 ~ /^[0-9]+$/ && $1 <= due { sub(/^[0-9]+ /, ""); if (f == "" || $0 + 0 < f + 0) f = $0 } END { print f }' || true)
+  local late; late=$(cd "$HEAVY_DIR/queue" && { stat -c '%Y %s %n' [0-9]* 2>/dev/null || stat -f '%m %z %N' [0-9]* 2>/dev/null; } |
+    awk -v due="$(($(date +%s) - 900))" '$1 ~ /^[0-9]+$/ && $1 <= due && $2 > 0 { sub(/^[0-9]+ [0-9]+ /, ""); if (f == "" || $0 + 0 < f + 0) f = $0 } END { print f }' || true)
   [ -z "$late" ] || { printf '%s\n' "$late"; return 0; }
   ls "$HEAVY_DIR/queue" | awk -F- 'NR == 1 { a = $0 } length($1) == 13 && t == "" { t = $0 } END { print (t != "" ? t : a) }'
 }
@@ -188,10 +188,10 @@ cmd_heavy() {
   wait0=$(date +%s)
   mkdir -p "$q" "$TEAM_DIR/heavy"
   HV_LOCK="$HEAVY_DIR/lock"
-  # the tester first (PROTOCOL.md, ticket 047a), then arrival order; the pid in the name lets the next caller clear a dead waiter
+  # a run that has waited 15 minutes, then the tester's, then arrival order (PROTOCOL.md, heavy_next); the pid in the name lets the next caller clear a dead waiter
   local rank=""; [ "${S_ROLE[$si]}" != tester ] || rank=0   # no rank for the others: they keep arrival order with the runs of an older squad
   HV_ME="$q/$rank$(heavy_ticket)-$$-$(heavy_me "$seat")"
-  : >"$HV_ME"
+  echo 060 >"$HV_ME"   # an older squad leaves it empty and always lets the tester go first: such a run is never "late", or both would wait
   trap 'heavy_release' EXIT
   trap 'heavy_release; exit 130' INT TERM HUP
   HV_VAL="$(heavy_me "$seat"):$$:$(date +%s):$budget"

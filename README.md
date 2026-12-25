@@ -401,7 +401,7 @@ Every preset has a `planner` seat and a `critic` seat (GPT) in the `plan` tab. A
 - The cheap seats collect the evidence and watch; the expensive seat only decides.
 - Failing work never reaches the review.
 - Tasks own named files, so devs never collide; the brief names the consumers, so a change does not break a neighbour unseen.
-- One heavy run at a time, through `squad heavy`: the tester's run first, then first come, first served, with an owner and a time limit. Parallel full runs on one machine make every run slower and turn slow tests into false failures.
+- One heavy run at a time, through `squad heavy`: first a run that has waited 15 minutes, then the tester's, then first come, first served, with an owner and a time limit. Parallel full runs on one machine make every run slower and turn slow tests into false failures.
 - Findings are written per class, and a fix round from round 4 can run on a stronger model (`escalate_model`).
 - The lead reacts to events instead of polling. squad tells it when a seat finishes or gets into trouble.
 

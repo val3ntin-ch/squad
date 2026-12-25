@@ -10,6 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { heavyNext } from '../src/core/heavy.ts';
 import { driver, teamRepo } from './bashlib.ts';
 
 const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
@@ -104,9 +105,10 @@ test('squad heavy: squad-ts does what bash does', () => {
     'a lock over its time': { args: () => ['lead', '--', 'true'], live: () => [sleeper(60)], setup: (r) => { lock(r.heavy, `dev-b@x:${r.live[0]}:${nowS() - 2000}:60`); writeFileSync(join(r.heavy, 'lock.pgid'), '999999 x\n'); } },
     'a waiter, then the lock is free': { args: () => ['lead', 'T-1', '--', 'echo', 'ran'], live: () => [sleeper(6)], setup: (r) => lock(r.heavy, `dev-b@x:${r.live[0]}:${nowS()}:1200`) },
     'the tester goes before an earlier waiter': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(6)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); writeFileSync(join(r.heavy, `queue/000000000000-${r.live[0]}-lead@x`), ''); } },
-    'the tester waits for a dev that has waited 15 minutes (060)': { args: () => ['tester', '--', 'echo', 'second'], live: () => [sleeper(12)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, ''); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
-    'both have waited 15 minutes: the first to arrive goes first (060)': { args: () => ['dev-a', '--', 'echo', 'second'], live: () => [sleeper(12)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/0000000000000-${r.live[0]}-tester@x`); writeFileSync(f, ''); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
-    'the tester does not wait for a dev that has waited less (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(6)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, ''); utimesSync(f, nowS() - 865, nowS() - 865); } },
+    'the tester waits for a dev that has waited 15 minutes (060)': { args: () => ['tester', '--', 'echo', 'second'], live: () => [sleeper(12)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, '060\n'); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
+    'both have waited 15 minutes: the first to arrive goes first (060)': { args: () => ['dev-a', '--', 'echo', 'second'], live: () => [sleeper(12)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/0000000000000-${r.live[0]}-tester@x`); writeFileSync(f, '060\n'); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
+    'the tester does not wait for a dev that has waited less (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(6)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, '060\n'); utimesSync(f, nowS() - 865, nowS() - 865); } },
+    'the tester does not wait for a waiter of an older squad (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(6)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, ''); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
     'a waiter whose process is gone is cleared': { args: () => ['lead', '--', 'true'], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); writeFileSync(join(r.heavy, 'queue/000000000001-999999-dev-b@x'), ''); } },
     '--sample': { args: () => ['lead', 'T-7', '--sample', '--', 'echo', 'shard={shard}', '$SQUAD_SHARD'] },
     '--sample without {shard}': { args: () => ['lead', 'T-7', '--sample', '--', 'echo', 'all'] },
@@ -174,4 +176,14 @@ test('a stale lock whose run still lives: its group is stopped, as in bash', () 
       assert.equal(alive(leader), false, `${who}: the run's group was stopped (exit ${o.code}: ${o.out}${o.err}${o.events.join('\n')})`);
     } finally { if (leader !== '') spawnSync('kill', ['-9', leader]); }
   }
+});
+
+test('heavyNext: the order of the waiting runs (060)', () => {
+  const dev = '000000000005-1-dev-a@x', dev2 = '000000000012-1-dev-b@x', early = '0000000000003-1-tester@x', later = '0000000000009-1-tester@x';
+  const next = (names: string[], late: string[]): string => heavyNext([...names].sort(), (n) => (late.includes(n) ? 900 : 899));
+  assert.equal(next([dev, dev2, later], []), later);
+  assert.equal(next([dev, dev2], []), dev);
+  assert.equal(next([dev, dev2, later], [dev2]), dev2);
+  assert.equal(next([dev, dev2, later], [dev, dev2, later]), dev);
+  assert.equal(next([dev, dev2, early], [dev, dev2, early]), early);
 });

@@ -35,7 +35,7 @@ Usage:
                                     (the tester, for a failed candidate: FAIL --task <ID> names the task that failed)
   squad git <args>                  git writes for agents (switch/add/commit/merge...; push only the integration branch; no force/delete)
   squad heavy <seat> [task] [--limit min] [--batch file] -- cmd   run a heavy command: one at a time,
-                                    the tester first, then first come first served (agents); --batch: a candidate's commands under one lock
+                                    first a run that has waited 15 minutes, then the tester's, then first come first served (agents); --batch: a candidate's commands under one lock
   squad dispatch <seat> <task>      clear a seat, give it the task, confirm it started (the lead)
   squad queue <seat> [first <task>] the dispatches that wait for a seat; move one to the front (the lead)
   squad candidate CANDIDATE-<n> <task...>  build a candidate from the lead's approved task commits (the lead)
