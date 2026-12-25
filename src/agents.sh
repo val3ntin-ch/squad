@@ -626,7 +626,7 @@ start_seat() { # <index> <pane>
         local -a rest=() roots=(); local k=0
         while [ "$k" -lt "${#agent_args[@]}" ]; do
           if [ "${agent_args[$k]}" = --add-dir ] && [ -n "${agent_args[$((k + 1))]:-}" ] && [[ "${agent_args[$((k + 1))]}" != -* ]]; then roots+=("${agent_args[$((k + 1))]}"); k=$((k + 2))
-          elif [[ "${agent_args[$k]}" == --add-dir=* ]]; then roots+=("${agent_args[$k]#--add-dir=}"); k=$((k + 1))
+          elif [[ "${agent_args[$k]}" == --add-dir=?* ]]; then roots+=("${agent_args[$k]#--add-dir=}"); k=$((k + 1))
           else rest+=("${agent_args[$k]}"); k=$((k + 1)); fi
         done
         agent_args=(resume "$resume_id" "${rest[@]}" -c "sandbox_workspace_write.writable_roots=$(jq -cn '$ARGS.positional' --args -- "${roots[@]}")") ;;
