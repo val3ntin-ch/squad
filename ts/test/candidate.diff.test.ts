@@ -77,6 +77,7 @@ test('squad candidate: squad-ts does what bash does', () => {
     'a bad task id': c(['CANDIDATE-1', 'T/1']),
     'no brief': c(['CANDIDATE-1', 'T-1'], { ap: ['T-1'], files: () => ({}) }),
     'no check list': c(['CANDIDATE-1', 'T-1'], { ap: ['T-1'], files: () => ({ 'tasks/CANDIDATE-1.md': BRIEF('CANDIDATE-1'), 'tasks/CANDIDATE-1.checks': '# nothing\n\n' }) }),
+    'a check that hides its exit code': c(['CANDIDATE-1', 'T-1'], { ap: ['T-1'], files: files({ 'tasks/CANDIDATE-1.checks': 'npm test\nnpm run e2e; echo rc=$?\n' }) }),
     'a number in use': c(['CANDIDATE-1', 'T-1'], { ap: ['T-1'], files: files({ 'receipts/CANDIDATE-1/receipt': 'x\n', 'candidates/CANDIDATE-3': 'x\n' }) }),
     'a branch named candidate: git cannot make candidate/CANDIDATE-1': (() => { const k = c(['CANDIDATE-1', 'T-1'], { ap: ['T-1'] }); const before = k.setup!; return { ...k, setup: (repo: string) => { before(repo); git(repo, 'branch', 'candidate'); } }; })(),
     'a task that does not merge cleanly': c(['CANDIDATE-1', 'T-1', 'T-2'], { ap: ['T-1', 'T-2'], conflict: true }),
@@ -97,7 +98,7 @@ test('squad candidate: squad-ts does what bash does', () => {
   };
   const { effects, refused } = compare(cases, CONF, assert);
   // what must happen, whatever the two programs agree on
-  const says: Record<string, RegExp> = { 'a task withdrawn after its approval': /T-2 has a WITHDRAWN/, 'a task the tester failed after its approval': /T-1 has a FAIL/, 'a task that is merged already': /T-2 is merged already/, 'an approved task whose commit is in the base, with no MERGE of it': /^CANDIDATE-1 is /,
+  const says: Record<string, RegExp> = { 'a check that hides its exit code': /a failed test would count as passed.*The check: npm run e2e; echo rc=\$\?/, 'a task withdrawn after its approval': /T-2 has a WITHDRAWN/, 'a task the tester failed after its approval': /T-1 has a FAIL/, 'a task that is merged already': /T-2 is merged already/, 'an approved task whose commit is in the base, with no MERGE of it': /^CANDIDATE-1 is /,
     '--from: a kept task that was withdrawn': /T-2 has a WITHDRAWN/, '--from: a kept task that was merged is left out': /T-2 is merged since CANDIDATE-1 was built: left out\.[\s\S]*, with T-3\./, '--from: every kept task was merged': /CANDIDATE-1 has no task left/ };
   for (const [name, re] of Object.entries(says).filter(([n]) => n.includes(process.env.ONLY ?? ''))) { const o = run('bash', cases[name]!, CONF); assert.match(o.out + o.err, re, name); if (name.startsWith('an approved task')) assert.equal(o.code, 0, o.err); }
   if (!process.env.ONLY) assert.ok(effects >= 4 && refused >= 12, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty

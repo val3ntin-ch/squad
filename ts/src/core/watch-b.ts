@@ -168,7 +168,7 @@ export function observeDue(f: ObserveFiles, marks: number, work: number, now: nu
 }
 
 // ready_tick's awk: the tasks that the lead approved after the last candidate was built, when no candidate is in test: "<since> <task...>", or ''
-export function readyTasks(log: readonly Line[], lead: string): string {
+export function readyTasks(log: readonly Line[], lead: string, devs: readonly string[]): string {
   let cur = '', built = '', end = '';
   type Ok = Map<string, { date: string; nr: number }>;
   let ok: Ok = new Map(), held: Ok = new Map();
@@ -177,15 +177,15 @@ export function readyTasks(log: readonly Line[], lead: string): string {
     const { seat: S, task: K, event: E, date: D } = l;
     if (S === lead && E === 'CANDIDATE') {
       const tasks = l.raw.slice(l.raw.lastIndexOf(' tasks=') + 7).split(/[ \t]+/);
-      cur = built = K; held = new Map([...ok].filter(([k]) => tasks.includes(k))); ok = new Map();
+      cur = built = K; held = new Map([...held, ...ok].filter(([k]) => tasks.includes(k))); ok = new Map();
     } else if (built !== '' && K === built && E === 'DISPATCH') cur = K;
     else if (cur !== '' && K === cur && /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/.test(E)) {
       cur = ''; end = D;
-      if (E !== 'FAIL') built = '';
-      if (E !== 'CANDIDATE_MERGED') ok = new Map([...held, ...ok]);
+      if (E === 'CANDIDATE_MERGED') { built = ''; held = new Map(); }
+      ok = new Map([...held, ...ok]);
     } else if (S === lead && E === 'APPROVE') { if (!ok.has(K)) ok.set(K, { date: D, nr: l.nr }); }
     else if (E === 'CANDIDATE_FAIL') { const k = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('task='))?.slice(5) ?? ''; ok.delete(k); held.delete(k); }
-    else if (/^(MERGE|DONE|FAIL|SENT_BACK)$/.test(E) || (E === 'DISPATCH' && !l.raw.includes('contract=1')) || (S === lead && /^(CHANGES|WITHDRAWN)$/.test(E))) { ok.delete(K); held.delete(K); }
+    else if (/^(MERGE|FAIL|SENT_BACK)$/.test(E) || (E === 'DISPATCH' && devs.includes(S)) || (S === lead && /^(CHANGES|WITHDRAWN)$/.test(E))) { ok.delete(K); held.delete(K); }
   }
   if (cur !== '' || ok.size === 0) return '';
   const all = [...ok].sort(([, a], [, b]) => a.nr - b.nr), since = all.map(([, v]) => v.date).reduce((a, b) => (b < a ? b : a));

@@ -780,7 +780,7 @@ cmd_doctor() {
   if command -v codex >/dev/null 2>&1; then
     local codex_rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules"
     local sub missing="" prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
-    for sub in herdr git "done" heavy; do
+    for sub in herdr git "done" heavy timed; do
       grep -qF "\"$prog\", \"$sub\"" "$codex_rules" 2>/dev/null || missing="$missing $sub"
     done
     if [ -z "$missing" ]; then
@@ -1328,7 +1328,7 @@ open_intents() { # -> "<id> <seat> <task>" for each intent with no end
 open_tasks() { # -> "seat task" for each seat whose last dispatch has no answer yet
   awk -v l="$LEAD" "$LEDGER_AWK"'
          E == "DISPATCH" { open[S] = K }
-         E ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && open[S] == K { delete open[S] }
+         E ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && (S in open) && open[S] == K { delete open[S] }
          E == "WITHDRAWN" && S == l { for (s in open) if (open[s] == K) delete open[s] }   # the lead ended it: no seat has it any more
        END { for (s in open) print s, open[s] }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
@@ -3048,15 +3048,19 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
         END { exit !ok }' 
     }
     withdrawn() { request_withdrawn "$task" "${asked:-$since}" "$seat" "$contract"; }
-    st=""; shown=""; held_by=""; free_at=""; told=""; t0=$(date +%s)
+    st=""; shown=""; held_by=""; free_at=""; told=""; last=""; t0=$(date +%s)
     # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
     q0=$t0
     goes_on() { # 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
-      local why=$held_by
+      local why
+      shown=$(seat_state "$(herdr_team agent list 2>/dev/null)" "$seat" 2>/dev/null) || shown=off   # now: the last look is one poll old
+      held_by=""; ! seat_busy "$seat" || held_by=$BUSY_WHY
+      why=$held_by
+      case "$shown:$why" in idle:|done:) [ -z "$last" ] || return 1; last=1; return 0 ;; esac   # free since the last look: one more look sends it
       case "$why" in "its heavy run"|"it waits in the heavy queue") ;;
         *) [ "$shown" = working ] && [ -n "$(open_tasks | awk -v s="$seat" '$1 == s')" ] || return 1; why="it works on its open task" ;;
       esac
-      end=$((t0 + DISPATCH_QUEUE_WAIT))
+      end=$((t0 + DISPATCH_QUEUE_WAIT)); last=""
       lead_line "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min ($why). It stays in the queue." || true
     }
     while t1=$(date +%s); [ "$st" != limit ] || end=$((end + t1 - t0)); t0=$t1; [ "$t0" -lt "$end" ] || goes_on; do
@@ -3317,23 +3321,27 @@ stop_tree() { # <pid>: the run's process group (and any child that left it): TER
 }
 
 # A command hides its result when it reads the exit code of a test ($?, PIPESTATUS) and its last command can only succeed:
-# the run then ends with 0 whatever the test did. A last "true" says on purpose: only a report.
-hides_exit() { # <command>
-  local c=$1 re p found="" open shut
+# the run then ends with 0 whatever the test did. An exit with that code decides it; a last "true" says: only a report.
+hides_exit() { # <command> [pipefail: it runs with it]
+  local c=$1 re p open shut sep=$'\001'
   case "$c" in *'$?'*|*'${?'*|*PIPESTATUS*) ;; *) return 1 ;; esac
-  re=$'^(.*)[;\n][[:space:]]*(\\}|fi|done)?[[:space:]]*$'
+  re=$'(\\$\\{?\\?|PIPESTATUS).*([;&|{\n]|then|else)[[:space:]]*exit[[:space:]]+["$1-9]|exit[[:space:]]+"?\\$\\{?\\?'
+  ! [[ "$c" =~ $re ]] || return 1
+  re=$'^(.*(echo|printf)([^;&|"\'\n]*[[:space:]=:\\\\])?)("([^"$]|[$][^"(])*"|\'[^\']*\')(.*)$'   # a ; or | in an echoed text (with no $( ) in it) separates nothing
+  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}_${BASH_REMATCH[6]}"; done
+  re=$'^(.*)[;\n][[:space:]]*((\\}|fi|done)([[:space:]]*[0-9]*[<>]+&?[[:space:]]*[^[:space:]|]+)*)?[[:space:]]*$'
   while [[ "$c" =~ $re ]]; do c=${BASH_REMATCH[1]}; done
   c=${c##*[;$'\n']}; c=${c##*'||'}
   open=${c//[^(]/}; shut=${c//[^)]/}
   [ "${#shut}" -le "${#open}" ] || case "$1" in *'$('*) return 1 ;; esac   # it ends inside $( ): the command around it decides
-  re=$'^[[:space:]]*((else|then|do|[{(]|[0-9]*>&?[^[:space:]]+)[[:space:]]*)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime)([^[:alnum:]_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]*$)'
-  c=${c//'&&'/|}
-  while [ -n "$c" ]; do   # each part of the last pipeline or && list
-    p=${c%%|*}; [[ "$p" =~ $re ]] || return 1
-    found=1; [ "$p" != "$c" ] || break
-    c=${c#*|}
+  c=${c//'&&'/$sep}
+  case "${2:-}$1" in *pipefail*) c=${c//|/$sep} ;; esac   # then each part of a pipeline decides, else only its last one
+  re=$'^[[:space:]]*((else|then|do|[{(]|[0-9]*>&?[^[:space:]]+)[[:space:]]*)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime|rm|kill)([^[:alnum:]_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=([^=[:space:]][^[:space:]]*)?[[:space:]]*$)'
+  while :; do   # each part of the last && list
+    p=${c%%"$sep"*}; [[ "${p##*|}" =~ $re ]] || return 1
+    [ "$p" != "$c" ] || return 0
+    c=${c#*"$sep"}
   done
-  [ -n "$found" ]
 }
 
 # run_in_group <dir> <command...> &: the command in its own process group (pgid = its pid),
@@ -3458,7 +3466,7 @@ cmd_heavy() {
   fi
   local hid
   for hid in ${batchv[@]+"${batchv[@]}"} "$*"; do
-    ! hides_exit "$hid" || die "the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. Only a report, never a check, ends with \"; true\". The command: $hid"
+    ! hides_exit "$hid" "${batch:+pipefail}" || die "the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. Only a report, never a check, ends with \"; true\". The command: $hid"
   done
   local si wt sha dirty minutes run_dir="" shard="" a
   local -a cmdv=()
@@ -3865,6 +3873,8 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
   fi
   [ -n "$(acceptance_rows "$brief" 2>/dev/null)" ] || die "write the candidate's brief first, with its acceptance rows: $brief"
   grep -qvE '^[[:space:]]*(#|$)' "$checks" 2>/dev/null || die "write the candidate's check list first: $checks (one command a line)."
+  local check   # refused here, before the candidate exists: 'squad heavy --batch' runs the list only as it is now
+  while IFS= read -r check; do ! hides_exit "$check" pipefail || die "a check of $checks reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out, or end with exit and the code. The check: $check"; done < <(check_lines "$checks")
   base=$(git -C "$I" rev-parse "$TEAM_BASE") || die "no branch $TEAM_BASE."
   local -a heads=()
   for t in "$@"; do
@@ -4738,19 +4748,20 @@ ready_tick() { # ticket 061: a merge that nobody starts
   local f="$TEAM_DIR/observer/.ready" r at n=0 last=0 key="" now; now=$(date +%s)
   has_role tester && [ ! -f "$TEAM_DIR/owner-wait" ] || return 0
   # a candidate takes the approved tasks or leaves them out on purpose; when it fails or is withdrawn, those it took wait again
-  r=$(awk -v l="$LEAD" "$LEDGER_AWK"'
+  r=$(awk -v l="$LEAD" -v devs=" $(dev_seats) " "$LEDGER_AWK"'
     D !~ / / { next }
-    S == l && E == "CANDIDATE" { cur = built = K; split("", held); x = $0; sub(/^.* tasks=/, "", x); m = split(x, a, " ")
+    S == l && E == "CANDIDATE" { for (k in held) if (!(k in ok)) ok[k] = held[k]
+      cur = built = K; split("", held); x = $0; sub(/^.* tasks=/, "", x); m = split(x, a, " ")
       for (i = 1; i <= m; i++) if (a[i] in ok) held[a[i]] = ok[a[i]]
       split("", ok); next }
     built != "" && K == built && E == "DISPATCH" { cur = K; next }
     cur != "" && K == cur && E ~ /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/ { cur = ""; end = D
-      if (E != "FAIL") built = ""
-      if (E != "CANDIDATE_MERGED") for (k in held) if (!(k in ok)) ok[k] = held[k]
+      if (E == "CANDIDATE_MERGED") { built = ""; split("", held) }
+      for (k in held) if (!(k in ok)) ok[k] = held[k]
       next }
     S == l && E == "APPROVE" { if (!(K in ok)) { ok[K] = D; ord[++n] = K; pos[K] = n } next }
     E == "CANDIDATE_FAIL" { k = arg("task"); delete ok[k]; delete held[k]; next }
-    E ~ /^(MERGE|DONE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && !index($0, "contract=1")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) { delete ok[K]; delete held[K] }
+    E ~ /^(MERGE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && index(devs, " " S " ")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) { delete ok[K]; delete held[K] }
     END { if (cur != "") exit
       for (i = 1; i <= n; i++) { k = ord[i]; if (!(k in ok) || pos[k] != i) continue; if (since == "" || ok[k] < since) since = ok[k]; t = t " " k }
       if (t != "") print (end > since ? end : since) t }' "$TEAM_DIR/events.log" 2>/dev/null) || return 0

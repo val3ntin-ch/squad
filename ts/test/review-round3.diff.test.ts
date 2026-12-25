@@ -301,6 +301,7 @@ test('a task waits for a seat with no open task that counts as busy: the lead is
     spawnSync('sleep', ['1']);
   };
   idleTeam(t, `    [ "$3" != lead ] || printf '%s\\n' "$4" >>"$R/lead"`); writeFileSync(join(t.root, 'working'), '');
+  appendFileSync(join(t.repo, '.team/events.log'), `${D} dev-a T-6 DISPATCH round=1\n${D} dev-a T-6 DONE\n${D} dev-a T-6 DONE\n`); // reported twice: no open task
   wait('T-7', / dev-a T-7 DISPATCH_LOST still busy/);
   const first = told().filter((l) => l.includes('has no open task'));
   assert.equal(first.length, 1, told().join(' | ')); assert.match(first[0]!, /T-7 waits for dev-a, which has no open task but counts as busy/);
@@ -318,14 +319,36 @@ test('a task waits for a seat with no open task that counts as busy: the lead is
 test('a task whose seat is in a run is not dropped at the end of its wait: the lead gets a reminder (061)', () => both((t, run, log) => {
   idleTeam(t, `    [ "$3" != lead ] || printf '%s\\n' "$4" >>"$R/lead"`);
   mkdirSync(join(t.repo, '.team/seats'), { recursive: true });
-  const beat = join(t.repo, '.team/seats/dev-a.heartbeat'); writeFileSync(beat, `${Math.floor(Date.now() / 1000)}\n`);
-  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '3' }).code, 0);
+  const beat = join(t.repo, '.team/seats/dev-a.heartbeat'); writeFileSync(join(t.root, 'working'), '');
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '3', SQUAD_QUEUE_POLL: '4' }).code, 0);
+  spawnSync('sleep', ['1']); // the run starts between two looks: the wait ends on what is true then
+  writeFileSync(beat, `${Math.floor(Date.now() / 1000)}\n`); rmSync(join(t.root, 'working'));
   const lead = (): string => (existsSync(join(t.root, 'lead')) ? readFileSync(join(t.root, 'lead'), 'latin1') : '');
   for (const end = Date.now() + 20_000; !/T-7 still waits for dev-a/.test(lead()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
   assert.match(lead(), /T-7 still waits for dev-a after \d+ min \(its heavy run\)\. It stays in the queue/);
   assert.doesNotMatch(log(), /T-7 DISPATCH_LOST/);
   rmSync(beat, { force: true }); // the run has ended: the task goes out
-  for (const end = Date.now() + 30_000; !/ dev-a T-7 DISPATCH(_NOT_STARTED|_FAILED|_LOST)? /.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
-  for (const end = Date.now() + 30_000; !/do T-7/.test(typed(t)) && Date.now() < end;) spawnSync('sleep', ['0.2']);
-  assert.match(typed(t), /do T-7/, 'the task was sent after the run');
+  sentAfter(t, log);
+}));
+
+// the stand-in shows no running turn: the delivery ends as not started, and its waiter with it
+function sentAfter(t: Team, log: () => string): void {
+  for (const end = Date.now() + 40_000; !/ dev-a T-7 DISPATCH_(NOT_STARTED|FAILED|LOST) /.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
+  spawnSync('sleep', ['1']);
+  assert.match(typed(t), /do T-7/, 'the task was sent after the wait');
+}
+
+test('a task whose seat waits for the lane stays, and the lead gets one reminder for each wait (061)', () => both((t, run, log) => {
+  idleTeam(t, `    [ "$3" != lead ] || printf '%s\\n' "$4" >>"$R/lead"`);
+  const heavy = join(t.root, 'heavy'), place = join(heavy, `queue/000000000001-${process.pid}-dev-a@repo`);
+  mkdirSync(join(heavy, 'queue'), { recursive: true }); writeFileSync(place, `060 ${Math.floor(Date.now() / 1000)}\n`);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_HEAVY_DIR: heavy, SQUAD_DISPATCH_QUEUE_WAIT: '8' }).code, 0);
+  const told = (): string[] => (existsSync(join(t.root, 'lead')) ? readFileSync(join(t.root, 'lead'), 'latin1') : '').split('\n').filter((l) => l.includes('T-7 still waits for dev-a'));
+  for (const end = Date.now() + 30_000; told().length === 0 && Date.now() < end;) spawnSync('sleep', ['0.2']);
+  spawnSync('sleep', ['3']); // some looks later
+  const lines = told();
+  assert.equal(lines.length, 1, lines.join(' | ')); assert.match(lines[0]!, /\(it waits in the heavy queue\)\. It stays in the queue/);
+  assert.doesNotMatch(log(), /T-7 DISPATCH_LOST/);
+  rmSync(place, { force: true });
+  sentAfter(t, log);
 }));

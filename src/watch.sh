@@ -533,19 +533,20 @@ ready_tick() { # ticket 061: a merge that nobody starts
   local f="$TEAM_DIR/observer/.ready" r at n=0 last=0 key="" now; now=$(date +%s)
   has_role tester && [ ! -f "$TEAM_DIR/owner-wait" ] || return 0
   # a candidate takes the approved tasks or leaves them out on purpose; when it fails or is withdrawn, those it took wait again
-  r=$(awk -v l="$LEAD" "$LEDGER_AWK"'
+  r=$(awk -v l="$LEAD" -v devs=" $(dev_seats) " "$LEDGER_AWK"'
     D !~ / / { next }
-    S == l && E == "CANDIDATE" { cur = built = K; split("", held); x = $0; sub(/^.* tasks=/, "", x); m = split(x, a, " ")
+    S == l && E == "CANDIDATE" { for (k in held) if (!(k in ok)) ok[k] = held[k]
+      cur = built = K; split("", held); x = $0; sub(/^.* tasks=/, "", x); m = split(x, a, " ")
       for (i = 1; i <= m; i++) if (a[i] in ok) held[a[i]] = ok[a[i]]
       split("", ok); next }
     built != "" && K == built && E == "DISPATCH" { cur = K; next }
     cur != "" && K == cur && E ~ /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/ { cur = ""; end = D
-      if (E != "FAIL") built = ""
-      if (E != "CANDIDATE_MERGED") for (k in held) if (!(k in ok)) ok[k] = held[k]
+      if (E == "CANDIDATE_MERGED") { built = ""; split("", held) }
+      for (k in held) if (!(k in ok)) ok[k] = held[k]
       next }
     S == l && E == "APPROVE" { if (!(K in ok)) { ok[K] = D; ord[++n] = K; pos[K] = n } next }
     E == "CANDIDATE_FAIL" { k = arg("task"); delete ok[k]; delete held[k]; next }
-    E ~ /^(MERGE|DONE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && !index($0, "contract=1")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) { delete ok[K]; delete held[K] }
+    E ~ /^(MERGE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && index(devs, " " S " ")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) { delete ok[K]; delete held[K] }
     END { if (cur != "") exit
       for (i = 1; i <= n; i++) { k = ord[i]; if (!(k in ok) || pos[k] != i) continue; if (since == "" || ok[k] < since) since = ok[k]; t = t " " k }
       if (t != "") print (end > since ? end : since) t }' "$TEAM_DIR/events.log" 2>/dev/null) || return 0

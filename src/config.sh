@@ -589,7 +589,7 @@ cmd_doctor() {
   if command -v codex >/dev/null 2>&1; then
     local codex_rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules"
     local sub missing="" prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
-    for sub in herdr git "done" heavy; do
+    for sub in herdr git "done" heavy timed; do
       grep -qF "\"$prog\", \"$sub\"" "$codex_rules" 2>/dev/null || missing="$missing $sub"
     done
     if [ -z "$missing" ]; then

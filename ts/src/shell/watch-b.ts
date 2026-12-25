@@ -61,7 +61,7 @@ export function ownerWaitTick(t: Team): void {
 export function readyTick(t: Team): void {
   const f = `${t.teamDir}/observer/.ready`, now = nowS();
   if (!t.conf.seats.some((s) => s.role === 'tester') || read(`${t.teamDir}/owner-wait`) !== undefined) return;
-  const r = readyTasks(readLines(t.teamDir), t.conf.lead);
+  const r = readyTasks(readLines(t.teamDir), t.conf.lead, t.conf.seats.filter((s) => s.role === 'dev').map((s) => s.name));
   if (r === '') { rmSync(bytes(f), { force: true }); return; }
   const at = Math.floor(new Date(r.slice(0, 19).replace(' ', 'T')).getTime() / 1000);
   if (Number.isNaN(at) || now - at < 600) return;

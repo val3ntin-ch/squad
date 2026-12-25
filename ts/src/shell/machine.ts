@@ -38,7 +38,7 @@ export function doctor(o: Out, conf: Conf | undefined | '', self: readonly strin
   }
   if (has('codex')) {
     const rules = cat(`${codexHome()}/rules/default.rules`) ?? '';
-    const missing = ['herdr', 'git', 'done', 'heavy'].filter((s) => !rules.includes(`${ruleArgs(self)}, "${s}"`));
+    const missing = ['herdr', 'git', 'done', 'heavy', 'timed'].filter((s) => !rules.includes(`${ruleArgs(self)}, "${s}"`));
     o.say(missing.length === 0 ? 'ok       codex may run the squad commands of its seats without asking' : "note     Codex seats will ask before 'squad herdr' / 'squad git' calls; run: squad-ts permissions");
     const c = `${codexHome()}/config.toml`;
     if ((cat(c) ?? '').split('\n').some((l) => /^check_for_update_on_startup *= *false/.test(l))) o.say('ok       codex update check off (no update dialog blocking seats)');

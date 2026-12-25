@@ -156,7 +156,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   const wait = (secs: number): Promise<void> => new Promise((r) => setTimeout(r, secs * 1000));
   const sent = (): boolean => (contract === 1 && isFile(`${t.teamDir}/reports/${task}-contract.md`)) || queuedSent(readLines(t.teamDir), seat, task, since, contract);
   const withdrawn = (): string => withdrawnWhy(t, task, asked !== '' ? Number(asked) : since, seat, contract);
-  let deadline = nowS() + QUEUE_WAIT(), st = '', shown = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false;
+  let deadline = nowS() + QUEUE_WAIT(), st = '', shown = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false, last = false;
   const q0 = t0;
   for (;;) {
     const t1 = nowS();
@@ -164,13 +164,20 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     t0 = t1;
     if (t0 >= deadline) {
       // 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
+      shown = seatState(agentList(t.teamDir), seat) ?? 'off'; // now: the last look is one poll old
+      heldBy = seatBusy(t, repo, seat);
       let why = heldBy;
-      if (why !== 'its heavy run' && why !== 'it waits in the heavy queue') {
-        if (shown !== 'working' || !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) break;
-        why = 'it works on its open task';
+      if (why === '' && (shown === 'idle' || shown === 'done')) { // free since the last look: one more look sends it
+        if (last) break;
+        last = true;
+      } else {
+        if (why !== 'its heavy run' && why !== 'it waits in the heavy queue') {
+          if (shown !== 'working' || !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) break;
+          why = 'it works on its open task';
+        }
+        deadline = t0 + QUEUE_WAIT(); last = false;
+        leadLine(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${why}). It stays in the queue.`);
       }
-      deadline = t0 + QUEUE_WAIT();
-      leadLine(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${why}). It stays in the queue.`);
     }
     try { statSync(B(t.teamDir)); } catch { end(0); } // the team is gone: nothing to send to
     if (!place()) { // without its place it would wait for itself, and every later waiter behind it
