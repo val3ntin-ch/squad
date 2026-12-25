@@ -859,13 +859,13 @@ mkdir -p "$CODEX_HOME/sessions/2026/11/13"
 printf '{"type":"session_meta","payload":{"id":"cdx-0001"}}\n' >"$CODEX_HOME/sessions/2026/11/13/rollout-2026-11-13T10-00-00-cdx-0001.jsonl"
 printf '{"type":"session_meta","payload":{"id":"cdx-other"}}\n' >"$CODEX_HOME/sessions/2026/11/13/rollout-2026-11-13T11-00-00-cdx-other.jsonl"
 echo cdx-0001 >.team/seats/rev-gpt.session   # the fresh starts above forgot it (054)
-cp .team/team.conf "$tmp/conf058" && sed -i.bak 's#^\(seat *rev-gpt .*\)$#\1 --add-dir /opt/two --add-dir=/opt/one#' .team/team.conf
+cp .team/team.conf "$tmp/conf058" && sed -i.bak 's#^\(seat *rev-gpt .*\)$#\1 --add-dir /opt/two --add-dir=/opt/one --add-dir=-work#' .team/team.conf
 layout_up 160
 cp "$tmp/conf058" .team/team.conf
 check "after a restart a Claude seat resumes its own conversation" grep -qE '^herdr agent start dev-b --kind claude .* -- --resume 11111111-2222-3333-4444-555555555555 --model claude-opus-5-6' "$MOCK_LOG"
 check "a seat whose conversation is gone starts fresh and says so" sh -c "grep -qE '^herdr agent start dev-c --kind claude .* -- --model' '$MOCK_LOG' && grep -q ' dev-c - FRESH_START' .team/events.log"
 check "the Codex reviewer resumes its own recorded session, not a newer one" grep -qE '^herdr agent start rev-gpt --kind codex .* -- resume cdx-0001 -m gpt-6.1-sol' "$MOCK_LOG"
-check "058: a resumed Codex seat gets its folders as config, also both forms of --add-dir in team.conf" grep -qE '^herdr agent start rev-gpt .* resume cdx-0001 .* -c sandbox_workspace_write\.writable_roots=\["/opt/two","/opt/one","[^"]*/proj4/\.team","[^"]*/proj4/\.git"\]' "$MOCK_LOG"
+check "058: a resumed Codex seat gets its folders as config, also both forms of --add-dir in team.conf" grep -qE '^herdr agent start rev-gpt .* resume cdx-0001 .* -c sandbox_workspace_write\.writable_roots=\["/opt/two","/opt/one","-work","[^"]*/proj4/\.team","[^"]*/proj4/\.git"\]' "$MOCK_LOG"
 check "058: and no --add-dir, which codex 0.178 and later refuse on resume" refuses grep -qE '^herdr agent start rev-gpt .* resume cdx-0001 .*--add-dir' "$MOCK_LOG"
 check "a restart is logged with the resumed seats" grep -qE ' squad - RESTART resumed: .*dev-b' .team/events.log
 reset_log; rm -f .team/.briefed/*

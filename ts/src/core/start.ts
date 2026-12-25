@@ -91,7 +91,7 @@ export function codexResume(id: string, args: readonly string[]): string[] {
   const rest: string[] = [];
   const roots: string[] = [];
   for (let k = 0; k < args.length; k++) {
-    if (args[k] === '--add-dir') roots.push(args[++k] ?? '');
+    if (args[k] === '--add-dir' && (args[k + 1] ?? '') !== '' && !args[k + 1]!.startsWith('-')) roots.push(args[++k]!);
     else if (args[k]!.startsWith('--add-dir=')) roots.push(args[k]!.slice('--add-dir='.length));
     else rest.push(args[k] as string);
   }

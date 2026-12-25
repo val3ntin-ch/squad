@@ -89,6 +89,8 @@ test("a team's life: squad-ts does what bash does", () => {
   const cases: Record<string, Case> = {
     'up: seats resume their conversations (Claude, one after an empty one, one behind its floor, Codex)': { steps: [['up']], conf: SMALL, files: talks },
     'up: a Codex seat with its own folders resumes': { steps: [['up']], conf: SMALL.replace(/^seat plan-gpt .*$/m, '$& --add-dir /opt/two --add-dir=/opt/one'), files: talks },
+    'up: a Codex seat with a folder that starts with a dash resumes (058)': { steps: [['up']], conf: SMALL.replace(/^seat plan-gpt .*$/m, '$& --add-dir=-work'), files: talks },
+    'up: a Codex seat whose line ends in a bare --add-dir: only that seat is refused (058)': { steps: [['up']], conf: SMALL.replace(/^seat plan-gpt .*$/m, '$& --add-dir'), files: talks },
     'up: the lead runs, but its restart note was not sent': { steps: [['up']], conf: SMALL, ...FULL, agents: Object.fromEntries(smallSeats.map((x) => [x, 'w1'])),
       files: { ...Object.fromEntries(smallSeats.map((x) => [`proj/.team/.briefed/${x}`, ''])), 'proj/.team/seats/lead.resumed': '' }, env: { MOCK_PANE_TEXT: 'Claude Code\n❯ ' } },
     'up: the resume of one seat fails': { steps: [['up']], conf: SMALL, files: talks, env: { MOCK_FAIL_RESUME: 'dev-a' } },

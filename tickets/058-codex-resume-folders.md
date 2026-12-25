@@ -21,6 +21,8 @@ squad clears a seat before each task, so leaving the flag out is not enough.
 ## Scope
 - In: `bin/squad` and `squad-ts`: on the resume of a Codex seat, each `--add-dir`, also one from `team.conf` and also
   `--add-dir=<folder>`, becomes an entry of `writable_roots`. A new conversation keeps `--add-dir`.
+- A `--add-dir` with no folder, or followed by an option, stays in the arguments: Codex refuses that one seat and the
+  others start. A folder that starts with `-` is given as `--add-dir=<folder>`.
 - Out: `writable_roots` of the owner's own Codex configuration, or given with `-c` in `team.conf`: squad's list takes its
   place for a resumed seat. In `team.conf`, give a seat its folders with `--add-dir`.
 
