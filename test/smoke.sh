@@ -1049,6 +1049,11 @@ check "the run starts in the same subfolder of the snapshot" sh -c "cd '$dc/sub'
 # process groups
 rc=0; SQUAD_HEAVY_LIMIT_SECONDS=1 "$squad" heavy tester T-805 -- sh -c 'sleep 42.25 & sleep 42.5' >/dev/null 2>&1 || rc=$?
 check "a timed-out run ends every process of its group" sh -c "test $rc = 124 && ! pgrep -f 'sleep 42[.]25' >/dev/null && ! pgrep -f 'sleep 42[.]5' >/dev/null"
+hid061() { ! "$squad" heavy tester T-805 -- bash -c "$1" >"$tmp/hid061" 2>&1 && grep -q 'would count as passed' "$tmp/hid061"; }
+check "061: a command that hides the exit code of its test is refused" hid061 'false; echo "exit $?"'
+check "061: also when its text has a command with a pipe" hid061 'false; echo "rc=$? $(tail -1 x.log | tr -d x)"'
+rc=0; "$squad" heavy tester T-805 -- bash -c 'false; rc=$?; echo "rc=$rc"; exit $rc' >"$tmp/hid061" 2>&1 || rc=$?
+check "061: a command that ends with the code of its test runs" sh -c "test $rc = 1 && ! grep -q 'would count as passed' '$tmp/hid061'"
 check "a stopped run never passes, even when it exits 0 on the signal" sh -c "SQUAD_HEAVY_LIMIT_SECONDS=1 '$squad' heavy tester T-806 -- sh -c 'trap \"exit 0\" TERM; sleep 43.1 & wait' >/dev/null 2>&1; test \$? = 124"
 perl -e 'setpgrp(0, 0); exec "sh", "-c", "sleep 44.4 & sleep 44.5"' & orphan=$!
 sleep 0.5; ln -s "dev-a:999999:$(date +%s)" "$HV"/lock; printf '%s %s\n' "$orphan" "$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$orphan" | tr -s ' ' | sed 's/^ //; s/ $//')" >"$HV"/lock.pgid
@@ -2063,7 +2068,7 @@ reset_log; tick "$agents_lf" "$rdy"
 check "2a: the lead hears of it when the dialog is gone" sh -c "grep -q 'agent prompt lead .*T-931 waited for dev-a' '$MOCK_LOG' && grep -q ' dev-a T-931 DISPATCH_LOST' .team/events.log"
 # a queued dispatch that fails while the lead shows a dialog: its request is kept, and the watch tells the lead later
 agents_q='{"result":{"agents":[{"name":"dev-a","agent_status":"working"},{"name":"lead","agent_status":"blocked"}]}}'
-printf 'x\n' >.team/reports/T-932-contract.md
+printf 'x\n' >.team/reports/T-932-contract.md; printf '%s dev-a T-922 DONE\n' "$(now)" >>.team/events.log   # busy with no open task: the wait ends (061)
 reset_log; MOCK_AGENTS=$agents_q SQUAD_DISPATCH_QUEUE_WAIT=2 SQUAD_QUEUE_POLL=1 "$squad" dispatch dev-a T-932 >/dev/null 2>&1 || true
 k=0; until grep -q ' dev-a T-932 DISPATCH_LOST' .team/events.log || [ "$k" -ge 20 ]; do k=$((k + 1)); sleep 1; done; sleep 2
 check "2a: a queued dispatch that fails while the lead shows a dialog types nothing into the lead and keeps its request" sh -c "grep -q ' dev-a T-932 DISPATCH_LOST' .team/events.log && ! grep -q 'agent prompt lead' '$MOCK_LOG' && ls .team/seats/dev-a.pending/*-T-932 >/dev/null 2>&1"
@@ -4466,7 +4471,8 @@ quiet54() { local k; for ((k = 0; k < 150; k++)); do [ -n "$(ls "$r54/.team/seat
 two54() { # a second dispatch comes while the first one clears the seat
   : >"$tmp/r54/typed"; echo "case \"\$4\" in /clear) [ -e \"\$R/once\" ] || { : >\"\$R/once\"; '$squad' dispatch dev-a T-8 'do T-8' >\"\$R/second\" 2>&1; } ;; esac" >"$tmp/r54/on"
   s54 dispatch dev-a T-7 'do T-7' && grep -q 'dev-a is busy: T-8 waits' "$tmp/r54/second" && [ "$(tr '\n' ' ' <"$tmp/r54/typed")" = '/clear do T-7 ' ] && [ ! -L "$r54/.team/seats/dev-a.dispatching" ]; local rc=$?
-  quiet54 || rc=1; rm -f "$tmp/r54/on" "$tmp/r54/working"; return $rc
+  sleep 4; [ -n "$(ls "$r54/.team/seats/dev-a.pending" 2>/dev/null)" ] && ! grep -q ' T-8 DISPATCH_LOST' "$L54" || rc=1   # 061: past its 2 s it stays while the seat works on T-7
+  echo "$D54 dev-a T-7 DONE" >>"$L54"; quiet54 || rc=1; rm -f "$tmp/r54/on" "$tmp/r54/working"; return $rc
 }
 check "054: two dispatches to one seat at once: the second waits in the queue" two54
 lock54() { # one caller at a time clears the lock of a seat whose owner is gone; its claim names a process that runs

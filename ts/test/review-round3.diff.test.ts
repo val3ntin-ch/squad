@@ -294,14 +294,16 @@ test("a seat's lock whose owner is gone is cleared by one caller at a time", () 
 // 061: a seat that reported its task and left a shell behind kept a candidate waiting, and nobody was told
 test('a task waits for a seat with no open task that counts as busy: the lead is told once; a seat at work on its task is left alone', () => both((t, run, log) => {
   const told = (): string[] => (existsSync(join(t.root, 'lead')) ? readFileSync(join(t.root, 'lead'), 'latin1').split('\n').filter((l) => l !== '') : []);
-  const wait = (id: string, till: RegExp): void => {
-    assert.equal(run(['dispatch', 'dev-a', id, `do ${id}`], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '6', SQUAD_QUEUE_TELL: '2' }).code, 0);
+  const wait = (id: string, till: RegExp, tell = '2'): void => {
+    assert.equal(run(['dispatch', 'dev-a', id, `do ${id}`], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '6', SQUAD_QUEUE_TELL: tell }).code, 0);
     for (const end = Date.now() + 40_000; !till.test(log() + told().join('\n')) && Date.now() < end;) spawnSync('sleep', ['0.2']);
     assert.match(log() + told().join('\n'), till);
     spawnSync('sleep', ['1']);
   };
   idleTeam(t, `    [ "$3" != lead ] || printf '%s\\n' "$4" >>"$R/lead"`); writeFileSync(join(t.root, 'working'), '');
   appendFileSync(join(t.repo, '.team/events.log'), `${D} dev-a T-6 DISPATCH round=1\n${D} dev-a T-6 DONE\n${D} dev-a T-6 DONE\n`); // reported twice: no open task
+  wait('T-9', / dev-a T-9 DISPATCH_LOST still busy/, '30');
+  assert.deepEqual(told().filter((l) => l.includes('has no open task')), [], 'not before its time');
   wait('T-7', / dev-a T-7 DISPATCH_LOST still busy/);
   const first = told().filter((l) => l.includes('has no open task'));
   assert.equal(first.length, 1, told().join(' | ')); assert.match(first[0]!, /T-7 waits for dev-a, which has no open task but counts as busy/);
@@ -329,6 +331,14 @@ test('a task whose seat is in a run is not dropped at the end of its wait: the l
   assert.doesNotMatch(log(), /T-7 DISPATCH_LOST/);
   rmSync(beat, { force: true }); // the run has ended: the task goes out
   sentAfter(t, log);
+}));
+
+test('two tasks wait for one seat that is free when both waits end: the second is not dropped while the first is sent (061)', () => both((t, run, log) => {
+  idleTeam(t, ''); writeFileSync(join(t.root, 'working'), '');
+  for (const id of ['T-7', 'T-8']) assert.equal(run(['dispatch', 'dev-a', id, `do ${id}`], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '4', SQUAD_QUEUE_POLL: '1' }).code, 0);
+  spawnSync('sleep', ['2.5']); rmSync(join(t.root, 'working'));
+  for (const end = Date.now() + 60_000; !/ dev-a T-8 DISPATCH_(NOT_STARTED|FAILED|LOST) /.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
+  assert.match(typed(t), /do T-7[^]*do T-8/, log());
 }));
 
 // the stand-in shows no running turn: the delivery ends as not started, and its waiter with it

@@ -167,14 +167,16 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
       shown = seatState(agentList(t.teamDir), seat) ?? 'off'; // now: the last look is one poll old
       heldBy = seatBusy(t, repo, seat);
       let why = heldBy;
+      // its limit ends by itself, and so does the task ahead of this one, waiting or being sent
+      const ahead = st === 'limit' || queuePending(t, seat, mine) || queueLockHeld(t, seat);
       if (why === '' && (shown === 'idle' || shown === 'done')) { // free since the last look: one more look sends it
-        if (last) break;
-        last = true;
+        if (!ahead && last) break;
+        last ||= !ahead;
       } else {
-        if (why !== 'its heavy run' && why !== 'it waits in the heavy queue') {
-          if (shown !== 'working' || !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) break;
-          why = 'it works on its open task';
-        }
+        if (why !== 'its heavy run' && why !== 'it waits in the heavy queue') why = shown === 'working' && openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : '';
+        if (why === '' && !ahead) break;
+      }
+      if (why !== '') {
         deadline = t0 + QUEUE_WAIT(); last = false;
         leadLine(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${why}). It stays in the queue.`);
       }

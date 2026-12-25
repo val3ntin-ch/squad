@@ -30,17 +30,18 @@ stop_tree() { # <pid>: the run's process group (and any child that left it): TER
 # A command hides its result when it reads the exit code of a test ($?, PIPESTATUS) and its last command can only succeed:
 # the run then ends with 0 whatever the test did. An exit with that code decides it; a last "true" says: only a report.
 hides_exit() { # <command> [pipefail: it runs with it]
-  local c=$1 re p open shut sep=$'\001'
+  local c=$1 re p sep=$'\001'
   case "$c" in *'$?'*|*'${?'*|*PIPESTATUS*) ;; *) return 1 ;; esac
-  re=$'(\\$\\{?\\?|PIPESTATUS).*([;&|{\n]|then|else)[[:space:]]*exit[[:space:]]+["$1-9]|exit[[:space:]]+"?\\$\\{?\\?'
+  re=$'(\\$\\{?\\?|PIPESTATUS).*([;&|{\n]|then|else)[[:space:]]*exit[[:space:]]+["$1-9]|(^|[;&|{(\n]|then|else)[[:space:]]*exit[[:space:]]+"?\\$\\{?\\?'
   ! [[ "$c" =~ $re ]] || return 1
-  re=$'^(.*(echo|printf)([^;&|"\'\n]*[[:space:]=:\\\\])?)("([^"$]|[$][^"(])*"|\'[^\']*\')(.*)$'   # a ; or | in an echoed text (with no $( ) in it) separates nothing
-  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}_${BASH_REMATCH[6]}"; done
+  # a ; or | inside a $( ) or an echoed text separates nothing
+  re=$'^(.*)\\$\\([^()]*\\)(.*)$'
+  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}_ _${BASH_REMATCH[2]}"; done
+  re=$'^(.*(echo|printf)([^;&|"\'\n]*[[:space:]=:\\\\])?)("[^"]*"|\'[^\']*\')(.*)$'
+  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}_${BASH_REMATCH[5]}"; done
   re=$'^(.*)[;\n][[:space:]]*((\\}|fi|done)([[:space:]]*[0-9]*[<>]+&?[[:space:]]*[^[:space:]|]+)*)?[[:space:]]*$'
   while [[ "$c" =~ $re ]]; do c=${BASH_REMATCH[1]}; done
   c=${c##*[;$'\n']}; c=${c##*'||'}
-  open=${c//[^(]/}; shut=${c//[^)]/}
-  [ "${#shut}" -le "${#open}" ] || case "$1" in *'$('*) return 1 ;; esac   # it ends inside $( ): the command around it decides
   c=${c//'&&'/$sep}
   case "${2:-}$1" in *pipefail*) c=${c//|/$sep} ;; esac   # then each part of a pipeline decides, else only its last one
   re=$'^[[:space:]]*((else|then|do|[{(]|[0-9]*>&?[^[:space:]]+)[[:space:]]*)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime|rm|kill)([^[:alnum:]_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=([^=[:space:]][^[:space:]]*)?[[:space:]]*$)'

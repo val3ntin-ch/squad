@@ -545,7 +545,7 @@ ready_tick() { # ticket 061: a merge that nobody starts
       for (k in held) if (!(k in ok)) ok[k] = held[k]
       next }
     S == l && E == "APPROVE" { if (!(K in ok)) { ok[K] = D; ord[++n] = K; pos[K] = n } next }
-    E == "CANDIDATE_FAIL" { k = arg("task"); delete ok[k]; delete held[k]; next }
+    E == "CANDIDATE_FAIL" { if (K == built) { k = arg("task"); delete ok[k]; delete held[k] } next }
     E ~ /^(MERGE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && index(devs, " " S " ")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) { delete ok[K]; delete held[K] }
     END { if (cur != "") exit
       for (i = 1; i <= n; i++) { k = ord[i]; if (!(k in ok) || pos[k] != i) continue; if (since == "" || ok[k] < since) since = ok[k]; t = t " " k }

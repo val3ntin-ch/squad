@@ -51,6 +51,7 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'the team waits for the owner: silent': { log: ok(30), told: '', ownerWait: true },
     'a team without a tester builds no candidates: silent': { log: ok(30), told: '', conf: 'seat lead claude lead\nseat dev-a claude dev\nnotify_os off\n' },
     'its candidate failed: the tasks it took wait again': { log: ok(90) + ok(80, 'T-2') + built(60, 1, 'T-1 T-2') + `${ago(11)} tester CANDIDATE-1 FAIL\n`, told: 'T-1 T-2' },
+    'an older candidate fails late on a task of the newest one: it still waits': { log: ok(90) + built(60, 1, 'T-1') + built(50, 2, 'T-1') + `${ago(40)} tester CANDIDATE-1 CANDIDATE_FAIL task=T-1\n${ago(12)} tester CANDIDATE-2 FAIL\n`, told: 'T-1' },
     'its candidate failed on one task: only the others wait': { log: ok(90) + ok(80, 'T-2') + built(60, 1, 'T-1 T-2') + `${ago(12)} tester CANDIDATE-1 FAIL\n${ago(12)} tester CANDIDATE-1 CANDIDATE_FAIL task=T-1\n${ago(11)} dev-a T-1 DISPATCH round=2\n`, told: 'T-2' },
     'its candidate was withdrawn: they wait again': { log: ok(90) + built(60, 1, 'T-1') + `${ago(11)} lead CANDIDATE-1 WITHDRAWN\n`, told: 'T-1' },
     'a task left out of a candidate that failed: still left out': { log: ok(90) + ok(80, 'T-2') + built(60, 1, 'T-2') + `${ago(11)} tester CANDIDATE-1 FAIL\n`, told: 'T-2' },

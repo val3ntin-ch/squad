@@ -95,6 +95,8 @@ test('squad heavy: squad-ts does what bash does', () => {
     'an exit code with the word exit in the text: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "rc=$? (exit status)"'] },
     'an exit code in a text with a ; or a |: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "rc=$?; see | the log"'] },
     'an exit code in a text with a $( ) that has quotes: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'for c in false; do $c; e=$?; echo "$c -> $e $(grep -E "x" /dev/null | tail -1)"; done'] },
+    'an exit code in a text with a $( ) that ends in another command: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "rc=$? $(tail -1 x.log | tr -d x)"'] },
+    'an exit code after the word exit in a text: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "exit $?"'] },
     'an exit code in a text of a batch step with a ;: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), "false; rc=$?; printf '%s; end\\n' $rc\n") },
     'an exit code after a ||: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false || echo rc=$?'] },
     'an exit code on a new line: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false\necho $?'] },
@@ -191,7 +193,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     if (name.startsWith('status: the runs in the order')) { assert.match(b.out, /^queue: w2@x w3@x w1@x\nno turn, it no longer polls: w4@x$/m, name); continue; }
     if (name.endsWith(': refused (061)')) { assert.equal(b.code, 1, name); assert.match(b.err, /would count as passed/, name); assert.deepEqual(b.events, [], name); }
     if (/(grep|around it) decides: runs \(061\)$/.test(name)) assert.equal(b.code, 0, `${name}: ${b.err}`);
-    if (/(last \[|in an if|last \(\(|with pipefail) decides: runs \(061\)$/.test(name)) assert.equal(b.code, 1, name);
+    if (/(last \[|in an if|last \(\(|with pipefail) decides: runs \(061\)$/.test(name)) { assert.equal(b.code, 1, name); assert.ok(b.events.some((e) => / HEAVY_END rc=1 /.test(e)), `${name}: it ran (${b.err})`); }
     if (name === 'an exit code that is echoed and kept: runs (061)') assert.equal(b.code, 3, name);
     if (name === 'an echo of $? before an exit: runs (061)') assert.equal(b.code, 4, name);
     if (name === 'the time limit is named (061)') assert.ok(b.events.some((e) => / HEAVY_END rc=124 .* stopped=limit$/.test(e)), `${name}: ${b.events.join(' | ')}`);

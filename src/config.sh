@@ -595,7 +595,7 @@ cmd_doctor() {
     if [ -z "$missing" ]; then
       say "ok       codex may run the squad commands of its seats without asking"
     else
-      say "note     Codex seats will ask before 'squad herdr' / 'squad git' calls; run: squad permissions"
+      say "note     Codex seats will ask before these squad commands:$missing; run: squad permissions"
     fi
   fi
   # Codex shows an "Update available" dialog on start that blocks a seat

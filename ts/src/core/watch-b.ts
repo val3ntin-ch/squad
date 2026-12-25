@@ -184,7 +184,7 @@ export function readyTasks(log: readonly Line[], lead: string, devs: readonly st
       if (E === 'CANDIDATE_MERGED') { built = ''; held = new Map(); }
       ok = new Map([...held, ...ok]);
     } else if (S === lead && E === 'APPROVE') { if (!ok.has(K)) ok.set(K, { date: D, nr: l.nr }); }
-    else if (E === 'CANDIDATE_FAIL') { const k = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('task='))?.slice(5) ?? ''; ok.delete(k); held.delete(k); }
+    else if (E === 'CANDIDATE_FAIL') { if (K !== built) continue; const k = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('task='))?.slice(5) ?? ''; ok.delete(k); held.delete(k); }
     else if (/^(MERGE|FAIL|SENT_BACK)$/.test(E) || (E === 'DISPATCH' && devs.includes(S)) || (S === lead && /^(CHANGES|WITHDRAWN)$/.test(E))) { ok.delete(K); held.delete(K); }
   }
   if (cur !== '' || ok.size === 0) return '';

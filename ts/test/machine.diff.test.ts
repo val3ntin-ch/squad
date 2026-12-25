@@ -66,6 +66,7 @@ test('the machine setup: squad-ts does what bash does', () => {
     'ui-setup over an older block and the user settings': { steps: [['ui-setup']], repo: 'team', home: { '.config/herdr/config.toml': 'theme = "x"\n# squad sidebar (ticket 016): old\n[ui.sidebar.agents]\nrows = []\n[keys]\nquit = "q"\n' } },
     'ui-setup: the user has an own [ui]': { steps: [['ui-setup']], repo: 'team', home: { '.config/herdr/config.toml': '[ui]\nx = 1\n' } },
     // review of the typescript branch: the commands' order of checks, as bash's
+    'doctor with the Codex rules of an older squad (061)': { steps: [['doctor']], repo: 'team', tools: ['codex'], home: { '.codex/rules/default.rules': ['herdr', 'git', 'done', 'heavy'].map((s) => `"${SQ}", "${s}"\n"${process.execPath}", "${TS}", "${s}"\n`).join('') } },
     'doctor with a team.conf that does not load': { steps: [['doctor']], repo: 'bad' },
     'down in a repository with no team': { steps: [['down']], repo: 'empty', env: { HERDR_ENV: '1' } },
     'down with a team.conf that does not load': { steps: [['down']], repo: 'bad', env: { HERDR_ENV: '1' } },
@@ -82,5 +83,6 @@ test('the machine setup: squad-ts does what bash does', () => {
     assert.equal(t.out, b.out, `${name}: stdout`);
     assert.equal(t.err, b.err, `${name}: stderr`);
     assert.deepEqual(t.files, b.files, `${name}: files`);
+    if (name.endsWith('(061)')) assert.match(b.out, /will ask before these squad commands: timed; PERMISSIONS/, name);
   }
 });

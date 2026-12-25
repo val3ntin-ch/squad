@@ -89,14 +89,13 @@ export const cpuSeconds = (times: string): number =>
 const SUCCEEDS = /^\s*((else|then|do|[{(]|[0-9]*>&?\S+)\s*)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime|rm|kill)([^A-Za-z0-9_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=([^=\s]\S*)?\s*$)/;
 export function hidesExit(cmd: string, pipefail = false): boolean {
   if (!/\$\{?\?|PIPESTATUS/.test(cmd)) return false;
-  if (/(\$\{?\?|PIPESTATUS).*([;&|{\n]|then|else)\s*exit\s+["$1-9]|exit\s+"?\$\{?\?/s.test(cmd)) return false;
+  if (/(\$\{?\?|PIPESTATUS).*([;&|{\n]|then|else)\s*exit\s+["$1-9]|(^|[;&|{(\n]|then|else)\s*exit\s+"?\$\{?\?/s.test(cmd)) return false;
   let c = cmd;
-  // a ; or | in an echoed text (with no $( ) in it) separates nothing
-  for (let m; (m = /^(.*(echo|printf)([^;&|"'\n]*[\s=:\\])?)("([^"$]|[$][^"(])*"|'[^']*')(.*)$/s.exec(c)) !== null;) c = `${m[1]!}_${m[6]!}`;
+  // a ; or | inside a $( ) or an echoed text separates nothing
+  for (let m; (m = /^(.*)\$\([^()]*\)(.*)$/s.exec(c)) !== null;) c = `${m[1]!}_ _${m[2]!}`;
+  for (let m; (m = /^(.*(echo|printf)([^;&|"'\n]*[\s=:\\])?)("[^"]*"|'[^']*')(.*)$/s.exec(c)) !== null;) c = `${m[1]!}_${m[5]!}`;
   for (let m; (m = /^(.*)[;\n]\s*((\}|fi|done)(\s*[0-9]*[<>]+&?\s*[^\s|]+)*)?\s*$/s.exec(c)) !== null;) c = m[1]!;
   c = c.split(/[;\n]/).at(-1)!.split('||').at(-1)!;
-  const count = (ch: string): number => c.split(ch).length - 1;
-  if (count(')') > count('(') && cmd.includes('$(')) return false; // it ends inside $( ): the command around it decides
   // each part of the last && list; with pipefail each part of a pipeline decides too, else only its last one
   const parts = pipefail || cmd.includes('pipefail') ? c.split(/&&|\|/) : c.split('&&').map((p) => p.split('|').at(-1)!);
   return parts.every((p) => SUCCEEDS.test(p));

@@ -36,13 +36,14 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
      reads `$?` or `PIPESTATUS` and whose last command can only succeed (`echo`, `tail`, an assignment...); a last `; true` says on purpose that the run is only a report. A last command that
      decides the result (`[`, `grep`, `diff`) is accepted, and so is an `exit` with a code after `$?` was read. Limits: the rule reads
      text, not shell syntax, so an unusual form can pass (a last command that is not in the list, a `bash -c` in a batch step, a
-     group with a pipe behind it under `pipefail`); `set -e; ...; echo $?` is refused although it is honest (leave the echo out).
+     group with a pipe behind it under `pipefail`); `set -e; ...; echo $?`, `... || exit 1; echo $?` and
+     `[ $rc = 0 ] && { echo a; echo b; }` at the end are refused although they are honest (leave the echo out, or end with `exit $rc`).
   4. A DONE or PASS is refused when a run of the seat for the task was stopped (rc=124), none passed after it and every row says
      pass. Limit: squad cannot tell which part a later run repeats, so any run that passes ends it; a run that was killed before it could write its end
      (`HEAVY_START` with no `HEAVY_END`) is not seen. `HEAVY_END`
      names the time limit: `stopped=limit` (047b).
   5. A queued task is not dropped while its seat does real work (a run, a place in the lane, or herdr
-     shows it at work on its open task); the lead gets a reminder; a seat that is free when the wait ends gets the task; a copy that went to another seat is removed at once.
+     shows it at work on its open task); the lead gets a reminder; a seat that is free when the wait ends gets the task, and a task behind it waits on; a copy that went to another seat is removed at once.
   6. `squad notify` reaches seats with queued or running tests and names the seats it left out.
   7. The report heading accepts `Acceptance (...)`, and the refusal names the expected heading.
   8. `untested=2` becomes `untested_rows=2`.
