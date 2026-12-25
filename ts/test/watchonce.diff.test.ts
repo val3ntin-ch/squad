@@ -75,6 +75,7 @@ test('the watch look at the seats: squad-ts does what bash does', () => {
   const cases: Record<string, () => Case> = {
     'all idle, no task, no TASKS.md': () => ({}),
     'a fresh look: TASKS.md shown, the last event, the heavy lock and queue': () => ({ log: open, tasks: TASKS, env: { MOCK_AGENTS: agents(ALL('working')) }, heavy: { lock: `dev-b@x:1:${ago(3)}`, 'lock.cmd': 'npm test', 'queue/0000000000001-1-tester@x': '' } }),
+    'the heavy queue in the order its runs start (060)': () => ({ log: open, heavy: { lock: `dev-b@x:1:${ago(3)}`, 'lock.cmd': 'npm test', 'queue/0000000000002-1-tester@x': `060 ${nowS()}`, 'queue/000000000001-1-dev-a@x': `060 ${nowS() - 1000}` } }),
     'the usage line from the statusline cache': () => ({ usage: `{"p5":85.4,"r5":${nowS() + 3600},"p7":41,"r7":${nowS() - 60}}`, env: { MOCK_AGENTS: agents(ALL('working')) } }),
     'a dev with an open task, idle: its stall clock starts': () => ({ log: open }),
     'a dev with an open task, idle 16 min: stalled, told once': () => ({ log: open, files: { 'observer/.seen/dev-a': `${ago(16)}\n` } }),
@@ -107,6 +108,7 @@ test('the watch look at the seats: squad-ts does what bash does', () => {
     const t = run('ts', c);
     assert.equal(t.code, b.code, `${name}: exit`);
     assert.equal(t.out, b.out, `${name}: the screen`);
+    if (name.endsWith('(060)')) assert.match(b.out, /queue: dev-a@x tester@x/, `${name}: ${b.out}`);
     assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);
     assert.deepEqual(t.events, b.events, `${name}: events`);
     if (name.includes('open rows wait')) assert.match(t.events.join('\n'), /, 2 wait for .* \(T-4 T-8\)/, 'a stopped task waits for the owner');

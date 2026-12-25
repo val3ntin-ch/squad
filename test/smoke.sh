@@ -3848,11 +3848,12 @@ sent47() { awk '$3 == "dev-a" && $5 == "DISPATCH" { printf "%s ", $4 }' .team/ev
 free47() { local k=0; while [ -L .team/seats/dev-a.dispatching ] && [ "$k" -lt 40 ]; do k=$((k + 1)); sleep 0.5; done; }
 d47() { MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch "$@" >/dev/null 2>&1 || true; }
 # the heavy lock: the tester's run starts before a waiting dev's, whichever came first; the running command is not stopped
-heavy47() { # <task prefix> <first waiter> <second waiter>: dev-b holds the lock, the two others wait
-  "$squad" heavy dev-b "$1-hold" -- sleep 5 >/dev/null 2>&1 & ev47 " dev-b $1-hold HEAVY_START" || return 1
-  "$squad" heavy "$2" "$1-wait" -- true >/dev/null 2>&1 & ev47 " $2 $1-wait HEAVY_WAIT" || return 1
-  "$squad" heavy "$3" "$1-wait" -- true >/dev/null 2>&1 & ev47 " $3 $1-wait HEAVY_WAIT" || return 1
-  wait
+heavy47() { # <task prefix> <first waiter> <second waiter>: dev-b holds the lock until both others wait, or one does not come
+  local rc=0; rm -f "$tmp/rel47"
+  "$squad" heavy dev-b "$1-hold" -- sh -c 'while [ ! -e "$1" ]; do sleep 0.2; done' sh "$tmp/rel47" >/dev/null 2>&1 & ev47 " dev-b $1-hold HEAVY_START" || rc=1
+  [ "$rc" = 1 ] || { "$squad" heavy "$2" "$1-wait" -- true >/dev/null 2>&1 & ev47 " $2 $1-wait HEAVY_WAIT" || rc=1; }
+  [ "$rc" = 1 ] || { "$squad" heavy "$3" "$1-wait" -- true >/dev/null 2>&1 & ev47 " $3 $1-wait HEAVY_WAIT" || rc=1; }
+  : >"$tmp/rel47"; wait; return "$rc"
 }
 heavy47 T-4701 dev-c dev-a || true; heavy47 T-4702 dev-a dev-c || true
 order47() { awk -v p="$1" 'index($4, p) == 1 && $5 == "HEAVY_START" { printf "%s ", $3 }' .team/events.log; }
@@ -3861,31 +3862,33 @@ check "047a: and before a dev that came later" test "$(order47 T-4702)" = "dev-b
 check "047a: the run that held the lock was not stopped" test "$(grep -cE ' dev-b T-470[12]-hold HEAVY_END rc=0 ' .team/events.log)" = 2
 # a nearly new counter: the dev that waits has number 2, the tester gets 21 (as text, 0 and 21 sort after 2)
 rm -f "$SQUAD_HEAVY_DIR/seq"
-"$squad" heavy dev-b T-4703-hold -- sleep 5 >/dev/null 2>&1 & ev47 ' dev-b T-4703-hold HEAVY_START' || true
+rm -f "$tmp/rel47"
+"$squad" heavy dev-b T-4703-hold -- sh -c 'while [ ! -e "$1" ]; do sleep 0.2; done' sh "$tmp/rel47" >/dev/null 2>&1 & ev47 ' dev-b T-4703-hold HEAVY_START' || true
 "$squad" heavy dev-c T-4703-wait -- true >/dev/null 2>&1 & ev47 ' dev-c T-4703-wait HEAVY_WAIT' || true
-echo 20 >"$SQUAD_HEAVY_DIR/seq"; "$squad" heavy dev-a T-4703-wait -- true >/dev/null 2>&1 || true; wait
+echo 20 >"$SQUAD_HEAVY_DIR/seq"; "$squad" heavy dev-a T-4703-wait -- true >/dev/null 2>&1 & ev47 ' dev-a T-4703-wait HEAVY_WAIT' || true
+: >"$tmp/rel47"; wait
 check "047a (Copilot): the tester goes first also when the dev's number is much lower" test "$(order47 T-4703)" = "dev-b dev-a dev-c "
 # 060: a tester that asks again and again no longer keeps a dev waiting without end: after 15 minutes the dev is next
+aged60() { local s=$1 f; shift; for f in "$@"; do echo "060 $(($(date +%s) - s))" >"$f"; done; }   # <seconds> <queue files>: they arrived that long ago
 hold60() { # <task prefix>: dev-b holds the lock until $tmp/rel60 exists, so the order does not depend on a sleep
   rm -f "$tmp/rel60"
   "$squad" heavy dev-b "$1-hold" -- sh -c 'while [ ! -e "$1" ]; do sleep 0.2; done' sh "$tmp/rel60" >/dev/null 2>&1 & ev47 " dev-b $1-hold HEAVY_START" || return 1
 }
 late60() { # <task prefix> <seconds>: dev-b holds the lock, dev-c has waited that long, then the tester asks
-  hold60 "$1" || return 1
-  "$squad" heavy dev-c "$1-wait" -- true >/dev/null 2>&1 & ev47 " dev-c $1-wait HEAVY_WAIT" || return 1
-  perl -e '$t = time - shift; utime $t, $t, @ARGV' "$2" "$SQUAD_HEAVY_DIR"/queue/*-dev-c@*
-  "$squad" heavy dev-a "$1-wait" -- true >/dev/null 2>&1 & ev47 " dev-a $1-wait HEAVY_WAIT" || return 1
-  : >"$tmp/rel60"; wait
+  local rc=0; hold60 "$1" || rc=1
+  [ "$rc" = 1 ] || { "$squad" heavy dev-c "$1-wait" -- true >/dev/null 2>&1 & ev47 " dev-c $1-wait HEAVY_WAIT" || rc=1; }
+  [ "$rc" = 1 ] || { aged60 "$2" "$SQUAD_HEAVY_DIR"/queue/*-dev-c@*; "$squad" heavy dev-a "$1-wait" -- true >/dev/null 2>&1 & ev47 " dev-a $1-wait HEAVY_WAIT" || rc=1; }
+  : >"$tmp/rel60"; wait; return "$rc"
 }
-late60 T-6001 901 || true; late60 T-6002 865 || true
+late60 T-6001 901 || true; late60 T-6002 600 || true
 hold60 T-6003 || true
 "$squad" heavy dev-a T-6003-wait -- true >/dev/null 2>&1 & ev47 ' dev-a T-6003-wait HEAVY_WAIT' || true
 "$squad" heavy dev-c T-6003-wait -- true >/dev/null 2>&1 & ev47 ' dev-c T-6003-wait HEAVY_WAIT' || true
-perl -e '$t = time - 901; utime $t, $t, @ARGV' "$SQUAD_HEAVY_DIR"/queue/*; : >"$tmp/rel60"; wait
+aged60 901 "$SQUAD_HEAVY_DIR"/queue/*; : >"$tmp/rel60"; wait
 hold60 T-6004 || true
 "$squad" heavy dev-c T-6004-wait -- true >/dev/null 2>&1 & ev47 ' dev-c T-6004-wait HEAVY_WAIT' || true
 "$squad" heavy dev-a T-6004-wait -- true >/dev/null 2>&1 & ev47 ' dev-a T-6004-wait HEAVY_WAIT' || true
-perl -e '$t = time - 901; utime $t, $t, @ARGV' "$SQUAD_HEAVY_DIR"/queue/*; : >"$tmp/rel60"; wait
+aged60 901 "$SQUAD_HEAVY_DIR"/queue/*; : >"$tmp/rel60"; wait
 check "060: a dev that came before the tester keeps its place when both have waited 15 minutes" test "$(order47 T-6004)" = "dev-b dev-c dev-a "
 run60() { # <task>: the tester's run, stopped after 90 s: a run that is held back fails its check and does not hang the test
   local p k=0; rc60=0; "$squad" heavy dev-a "$1" -- true >/dev/null 2>&1 & p=$!
@@ -3899,25 +3902,16 @@ run60 T-6005
 alive60=0; kill -0 "$old60" 2>/dev/null && alive60=1   # the run ended while that waiter still lived: it did not wait for it
 check "060: a waiter of an older squad does not hold the tester back: the run starts and ends with rc=0 while it lives" sh -c 'test "$1" = 0 && test "$2" = 1 && grep -qE " dev-a T-6005 HEAVY_START " .team/events.log && grep -qE " dev-a T-6005 HEAVY_END rc=0 " .team/events.log && ! grep -qE " dev-a T-6005 HEAVY_WAIT " .team/events.log' _ "$rc60" "$alive60"
 kill "$old60" 2>/dev/null || true; wait "$old60" 2>/dev/null || true; rm -f "$SQUAD_HEAVY_DIR/queue/000000000000-$old60-dev-c@x"
-# a waiter that was killed leaves its file; its pid may be used by another process later: another start time, so the file is stale and a late one must not stop the lane
-sleep 600 & reuse60=$!
-printf '060 Thu Jan  1 00:00:00 1970\n' >"$SQUAD_HEAVY_DIR/queue/000000000000-$reuse60-dev-c@x"; perl -e '$t = time - 901; utime $t, $t, @ARGV' "$SQUAD_HEAVY_DIR/queue/000000000000-$reuse60-dev-c@x"
+# a killed waiter leaves its file, and its pid can be used again; a suspended one lives and never takes its turn: neither polls
+sleep 600 & reuse60=$!; f60="$SQUAD_HEAVY_DIR/queue/000000000000-$reuse60-dev-c@x"
+aged60 1000 "$f60"; perl -e '$t = time - 300; utime $t, $t, @ARGV' "$f60"
 run60 T-6006
 alive60=0; kill -0 "$reuse60" 2>/dev/null && alive60=1
-check "060: a queue file whose pid is used by another process is cleared; the run is not held back by it" sh -c 'test "$1" = 0 && test "$2" = 1 && grep -qE " dev-a T-6006 HEAVY_END rc=0 " .team/events.log && ! grep -qE " dev-a T-6006 HEAVY_WAIT " .team/events.log && ! test -e "$3"' _ "$rc60" "$alive60" "$SQUAD_HEAVY_DIR/queue/000000000000-$reuse60-dev-c@x"
-kill "$reuse60" 2>/dev/null || true; wait "$reuse60" 2>/dev/null || true; rm -f "$SQUAD_HEAVY_DIR/queue/000000000000-$reuse60-dev-c@x"
+check "060: a waiter that no longer polls does not hold the lane, although a process with its pid lives" sh -c 'test "$1" = 0 && test "$2" = 1 && grep -qE " dev-a T-6006 HEAVY_END rc=0 " .team/events.log && ! grep -qE " dev-a T-6006 HEAVY_WAIT " .team/events.log' _ "$rc60" "$alive60"
+kill "$reuse60" 2>/dev/null || true; wait "$reuse60" 2>/dev/null || true; rm -f "$f60"
 check "060: a tester that has waited 15 minutes too keeps its place before a dev that came later" test "$(order47 T-6003)" = "dev-b dev-a dev-c "
 check "060: a dev that has waited 15 minutes runs before the tester" test "$(order47 T-6001)" = "dev-b dev-c dev-a "
 check "060: one that has waited less does not" test "$(order47 T-6002)" = "dev-b dev-a dev-c "
-# 061: the status names the waiting runs in the order they will start, not in the order of their file names
-sleep 30 & st61=$!
-# the start of that process as squad writes it: /proc on Linux, else ps
-if [ -r "/proc/$st61/stat" ]; then born61="$(sed 's/^.*) //' "/proc/$st61/stat" | cut -d' ' -f20)-$(cat /proc/sys/kernel/random/boot_id)"; else born61=$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$st61" | tr -s ' '); fi
-for f in "000000000001-$st61-dev-b@x" "000000000002-$st61-dev-c@x" "0000000000003-$st61-dev-a@x"; do printf '060 %s\n' "$born61" >"$SQUAD_HEAVY_DIR/queue/$f"; done
-perl -e '$t = time - 901; utime $t, $t, @ARGV' "$SQUAD_HEAVY_DIR/queue/000000000002-$st61-dev-c@x"
-"$squad" heavy --status >"$tmp/o61" 2>&1 || true
-check "061: heavy --status lists the runs in the order they start: the late one, the tester, the others" grep -qx 'queue: dev-c@x dev-a@x dev-b@x' "$tmp/o61"
-kill "$st61" 2>/dev/null || true; wait "$st61" 2>/dev/null || true; rm -f "$SQUAD_HEAVY_DIR"/queue/*-"$st61"-*
 # the dispatch queue of the tester: a candidate goes before task tests; the lead can move one to the front
 q47() { echo working >"$tmp/state"; d47 dev-a "$@"; }
 q47 T-4711; q47 T-4712; q47 T-4713 --contract; q47 CANDIDATE-47

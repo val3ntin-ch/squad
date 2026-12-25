@@ -1,16 +1,16 @@
 // squad heavy (bash's src/heavy.sh): one heavy run at a time on this machine. A queue file per waiter (the order:
-// heavyNext); the lock is a link that names its owner; a run over its limit, or with no output and no CPU for
+// heavyOrder); the lock is a link that names its owner; a run over its limit, or with no output and no CPU for
 // heavy_silent_minutes, is stopped with its whole process group; a lock or a waiter whose process is gone is cleared
 // by the next caller. A dev's run happens in a snapshot of its commit; a candidate's run writes the receipt.
 import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { Die } from './die.ts';
 import { createHash } from 'node:crypto';
-import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, utimesSync } from 'node:fs';
 import { constants as osConstants } from 'node:os';
 import { basename, dirname } from 'node:path';
 import { cksum } from '../core/hook.ts';
-import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyNext, heavyOrder, heavyStatus, hidesExit, shardOf } from '../core/heavy.ts';
+import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyOrder, heavyStatus, hidesExit, pollSeconds, quietSeconds, shardOf, wokeSeconds, type Waiter } from '../core/heavy.ts';
 import { entries, heavyDir, heavyMe } from './busy.ts';
 import { transactSync, stamp } from './ledger.ts';
 import { mutex } from './mutex.ts';
@@ -35,11 +35,6 @@ const die = (m: string): never => { throw new HeavyDie(m); };
 
 const owner = (): string => { try { return readlinkSync(B(`${heavyDir()}/lock`), 'latin1'); } catch { return ''; } };
 const procStart = (pid: string, env: Record<string, string> = { LC_ALL: 'C', TZ: 'UTC0' }): string => pid === '' ? '' : (spawnSync('ps', ['-o', 'lstart=', '-p', pid], { encoding: 'latin1', env: { ...process.env, ...env } }).stdout ?? '').replace(/ +/g, ' ').split('\n').map((l) => l.replace(/^ /, '').replace(/ $/, '')).join('\n').replace(/\n$/, ''); // bash: tr -s ' ' | sed 's/^ //; s/ $//'
-// heavy_born: what tells a process from a later one with the same number: on Linux not the clock time of ps, which moves when the clock is set
-const born = (pid: string): string => {
-  const stat = cat(`/proc/${pid}/stat`);
-  return stat === undefined ? procStart(pid) : `${stat.replace(/^[\s\S]*\) /, '').split(' ')[19] ?? ''}-${cat('/proc/sys/kernel/random/boot_id') ?? ''}`;
-};
 const groupAlive = (pg: number | string): boolean => spawnSync('pgrep', ['-g', String(pg)], { stdio: 'ignore' }).status === 0;
 const pidAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
 const signal = (pid: number, sig: NodeJS.Signals): void => { try { process.kill(pid, sig); } catch { /* gone */ } };
@@ -69,6 +64,9 @@ function treeCpu(pg: number, root: number): string {
   return cpuSeconds(spawnSync('ps', ['-o', 'time=', '-p', [...pids].join(',')], { encoding: 'latin1' }).stdout ?? '').toFixed(2);
 }
 
+const POLL = (): number => pollSeconds(process.env.SQUAD_HEAVY_POLL);
+const QUIET = (): number => quietSeconds(process.env.SQUAD_HEAVY_QUIET, POLL());
+
 export class Heavy {
   private readonly dir = heavyDir();
   private me = ''; private val = ''; private lockMine = false; private cpid = 0; private cancelled = false; private timer: NodeJS.Timeout | undefined; private log = ''; private pos = 0;
@@ -78,25 +76,21 @@ export class Heavy {
   private event(seat: string, task: string, ev: string, detail: string): void {
     transactSync(this.t.teamDir, this.t.conf, () => ({ ok: true, events: [{ seat, task, event: ev, detail }] }));
   }
-  // the seconds a waiter has waited; 0 for one whose file names no start (an older squad's) and for one that is gone (its run started)
-  private age = (n: string): number => { try { const f = statSync(B(`${this.dir}/queue/${n}`)); return f.size > 5 ? nowS() - Math.floor(f.mtimeMs / 1000) : 0; } catch { return 0; } };
-
   status(): string[] {
-    const q = entries(`${this.dir}/queue`).filter((n) => isFile(`${this.dir}/queue/${n}`));
-    return heavyStatus(owner(), cat(`${this.dir}/lock.cmd`) ?? '', heavyOrder(q, this.age), hm);
+    const w = this.waiters(), order = heavyOrder(w, nowS(), QUIET());
+    return heavyStatus(owner(), cat(`${this.dir}/lock.cmd`) ?? '', order, w.map((x) => x.name).filter((n) => !order.includes(n)), hm);
+  }
+
+  private waiters(): Waiter[] {
+    const q = `${this.dir}/queue`;
+    return entries(q).flatMap((name) => {
+      try { return [{ name, text: (cat(`${q}/${name}`) ?? '').split('\n')[0]!, beatAge: nowS() - Math.floor(statSync(B(`${q}/${name}`)).mtimeMs / 1000) }]; } catch { return []; } // gone: its run started
+    });
   }
 
   // heavy_clear_stale: a waiter whose process is gone, and a lock whose owner is gone or over its time
   private async clearStale(): Promise<void> {
-    for (const f of entries(`${this.dir}/queue`)) {
-      const path = `${this.dir}/queue/${f}`;
-      if (!isFile(path)) continue;
-      const pid = f.split('-')[1] ?? '';
-      if (!alive(pid)) { rm(path); continue; }
-      // another start than the file names: a pid that was used again (an older file names none)
-      const st = (cat(path) ?? '').split('\n')[0]!.replace(/^[ \t]*\S*[ \t]*/, '').trim(), cur = born(pid);
-      if (st !== '' && cur !== '' && cur !== st) rm(path);
-    }
+    for (const f of entries(`${this.dir}/queue`)) if (isFile(`${this.dir}/queue/${f}`) && !alive(f.split('-')[1] ?? '')) rm(`${this.dir}/queue/${f}`);
     const v = owner();
     if (v === '') return;
     const [seat = '', pid = '', since = '', lim0 = ''] = v.split(':');
@@ -268,17 +262,20 @@ export class Heavy {
     const rank = s.role === 'tester' ? '0' : '';
     const me = heavyMe(seat, this.repo);
     this.me = `${q}/${rank}${this.ticket()}-${process.pid}-${me}`;
-    // only a file that names its start (more than "060 ") can be late: an older squad leaves it empty and lets the tester go first, and one with no start cannot be told from a dead waiter
-    const start = born(String(process.pid));
-    if (start === '') out('squad heavy: cannot read when this process started (no ps here), so the 15 minutes do not count for this run: the tester can go before it.\n');
-    writeFileSync(B(this.me), `060 ${start}\n`);
+    writeFileSync(B(this.me), `060 ${nowS()}\n`); // its arrival; each poll touches the file (heavyOrder)
     this.val = `${me}:${process.pid}:${nowS()}:${budget}`;
     let waited = false;
-    const poll = Number(process.env.SQUAD_HEAVY_POLL || 5);
+    const poll = POLL();
+    let polled = nowS(), grace = 0;
     for (;;) {
       await this.clearStale();
       if (!existsSync(B(this.me))) { this.me = ''; die('your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again.'); }
-      if (heavyNext(entries(q), this.age) === basename(this.me)) {
+      try { utimesSync(B(this.me), new Date(), new Date()); } catch { /* cleared: the next look says so */ }
+      // after a sleep of the machine every waiter looks quiet: 15 s, more than the longest poll, for the others to be seen again. The time is read after the order
+      const first = heavyOrder(this.waiters(), nowS(), QUIET())[0], woke = nowS() - polled;
+      polled += woke;
+      if (woke > wokeSeconds(QUIET()) || grace > polled + 15) grace = polled + 15; // never more than 15 s away, also when the clock goes back
+      if (polled >= grace && first === basename(this.me)) {
         try { symlinkSync(B(this.val), B(`${dir}/lock`)); this.lockMine = true; break; } catch { /* held */ }
       }
       if (!waited) { const st = this.status().map((l) => `${l} `).join(''); out(`squad heavy: waiting (${st})\n`); waited = true; this.event(seat, task, 'HEAVY_WAIT', st); }

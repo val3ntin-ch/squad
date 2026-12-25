@@ -2,25 +2,45 @@
 
 export const HEAVY_USAGE = 'usage: squad heavy <seat> [<task>] [--sample] [--limit <minutes>] [--batch <file>] -- <command...>';
 
-// heavy_order: the queue entries in the order their runs start: those that have waited 15 minutes, then the tester's
-// (13 digits: its 0, then the arrival), then the others; each by arrival
-export function heavyOrder(names: readonly string[], ageSeconds: (name: string) => number): string[] {
-  const digits = (n: string): string => n.split('-')[0]!;
-  const rank = new Map(names.map((n) => [n, ageSeconds(n) >= 900 ? 0 : digits(n).length === 13 ? 1 : 2]));
-  return [...names].sort((a, b) => rank.get(a)! - rank.get(b)! || Number(digits(a)) - Number(digits(b)));
+// HEAVY_POLL: at most 10 s, so that every program can judge a waiter by the same limit; what is no number of seconds is 5
+export function pollSeconds(v: string | undefined): number {
+  const p = v || '5';
+  return /^[1-9][0-9]+(\.[0-9]*)?$/.test(p) ? 10 : /^([0-9]|[0-9]\.[0-9]*|\.[0-9]+)$/.test(p) ? Number(p) : 5;
 }
 
-// heavy_next: the queue entry whose run starts next
-export const heavyNext = (names: readonly string[], ageSeconds: (name: string) => number): string => heavyOrder(names, ageSeconds)[0] ?? '';
+// HEAVY_QUIET: a waiter that has not polled for this long gets no turn; 3 with a poll of 1: the tests
+export function quietSeconds(v: string | undefined, poll: number): number {
+  const q = v || '120';
+  return /^[1-9][0-9]*$/.test(q) && (Number(q) > 20 || (q === '3' && Math.trunc(poll) === 1)) ? Number(q) : 120;
+}
+
+// HEAVY_WOKE: a gap this long between two polls is a sleep of the machine: more than the longest poll before another waiter looks quiet
+export const wokeSeconds = (quiet: number): number => (quiet > 20 ? quiet - 15 : quiet);
+
+export interface Waiter { readonly name: string; readonly text: string; readonly beatAge: number } // a queue file: its first line, the seconds since its last poll
+
+// heavy_order: the queue entries in the order their runs start: those that have waited 15 minutes, then the tester's (13 digits:
+// its 0, then the arrival), then the others; each by arrival. An older squad leaves its file empty: it keeps the old order
+export function heavyOrder(waiters: readonly Waiter[], now: number, quiet = 120): string[] {
+  const digits = (n: string): string => n.split('-')[0]!;
+  return waiters.flatMap(({ name, text, beatAge }) => {
+    const m = /^\s*060(?:\s+(.*?))?\s*$/.exec(text);
+    if (m && beatAge > quiet) return []; // it no longer polls (killed, suspended): it would never take its turn
+    const late = m !== null && /^[0-9]{1,12}$/.test(m[1] ?? '') && now - Number(m[1]) >= 900;
+    return [{ name, rank: late ? 0 : digits(name).length === 13 ? 1 : 2 }];
+  }).sort((a, b) => a.rank - b.rank || Number(digits(a.name)) - Number(digits(b.name))).map((w) => w.name);
+}
 
 // heavy_status: the lock's owner and command, and the seats in the queue
-export function heavyStatus(owner: string, cmd: string, queue: readonly string[], hm: (epoch: number) => string): string[] {
+export function heavyStatus(owner: string, cmd: string, queue: readonly string[], silent: readonly string[], hm: (epoch: number) => string): string[] {
   const out: string[] = [];
   if (owner !== '') {
     const [seat = '', , since = ''] = owner.split(':');
     out.push(`lock: ${seat} since ${hm(Number(since))}: ${cmd}`);
   } else out.push('lock: free');
-  if (queue.length) out.push(`queue:${queue.map((n) => ` ${n.split('-').slice(2).join('-')}`).join('')}`);
+  const seats = (names: readonly string[]): string => names.map((n) => ` ${n.split('-').slice(2).join('-')}`).join('');
+  if (queue.length) out.push(`queue:${seats(queue)}`);
+  if (silent.length) out.push(`no turn, it no longer polls:${seats(silent)}`);
   return out;
 }
 
