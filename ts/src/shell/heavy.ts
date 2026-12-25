@@ -269,7 +269,9 @@ export class Heavy {
     const me = heavyMe(seat, this.repo);
     this.me = `${q}/${rank}${this.ticket()}-${process.pid}-${me}`;
     // only a file that names its start (more than "060 ") can be late: an older squad leaves it empty and lets the tester go first, and one with no start cannot be told from a dead waiter
-    writeFileSync(B(this.me), `060 ${born(String(process.pid))}\n`);
+    const start = born(String(process.pid));
+    if (start === '') out('squad heavy: cannot read when this process started (no ps here), so the 15 minutes do not count for this run: the tester can go before it.\n');
+    writeFileSync(B(this.me), `060 ${start}\n`);
     this.val = `${me}:${process.pid}:${nowS()}:${budget}`;
     let waited = false;
     const poll = Number(process.env.SQUAD_HEAVY_POLL || 5);
