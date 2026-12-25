@@ -334,7 +334,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
     st=""; held_by=""; free_at=""; told=""; t0=$(date +%s)
     # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
     q0=$t0
-    goes_on() { # 061: the end of the wait while the seat is in a run or waits for the lane: real work, so the task stays and the lead gets a reminder
+    goes_on() { # 061: the seat is in a run or waits for the lane: the task stays, the lead gets a reminder
       case "$held_by" in "its heavy run"|"it waits in the heavy queue") ;; *) return 1 ;; esac
       end=$((t0 + DISPATCH_QUEUE_WAIT))
       lead_line "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min ($held_by). It stays in the queue." || true
@@ -351,7 +351,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       ag=$(herdr_team agent list 2>/dev/null) || ag=unreadable
       st=$(seat_state "$ag" "$seat" 2>/dev/null) || st=off
       held_by=""; ! seat_busy "$seat" || { st=working; held_by=$BUSY_WHY; }   # its own heavy run, the heavy queue, or background work (ticket 024)
-      # 061: it has reported its task and still counts as busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
+      # 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
       case "$st:$held_by" in
         working:|working:background*) if ! queue_pending "$seat" "$mine" && [ -z "$(open_tasks | awk -v s="$seat" '$1 == s')" ]; then
             [ -n "$free_at" ] || free_at=$(date +%s)

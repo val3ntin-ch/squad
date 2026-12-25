@@ -29,7 +29,9 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
   1. When the next task waits for a seat that has no open task and still counts as busy, the lead is told after 2 minutes, once.
      The log shows that the rule of squad for background work did not hold the seat: its task was reported. What did (herdr's
      own state of the seat?) needs a trial with real agents, so squad does not guess.
-  2. A push of a commit that a passed merge group holds does not wait in the lane.
+  2. The lead pushes outside the lane, for at most 90 seconds (`squad timed`); a push that needs longer goes through the lane.
+     Most pushes end in seconds, because their checks are in the cache. One ran real tests for half an hour, so no push skips
+     the lane without a limit.
   3. `squad heavy` refuses a command (also a step of a batch) that echoes `$?` or `PIPESTATUS` after its test and then ends without
      an `exit`; a last `; true` says on purpose that the run is only a report.
   4. A DONE or PASS is refused when the seat's last run for the task was stopped (rc=124) and every row says pass. `HEAVY_END`
@@ -51,6 +53,6 @@ proved the task, and a mark is read less often than a refusal.
 
 ## Done when
 - [ ] For each item, a test in `test/smoke.sh` (and `ts/test/` for item 11 and every item that exists in `squad-ts`) that fails without the fix.
-  Done: 1, 3 to 12. A copy of a task that moved to another seat (item 5) was already removed on `main` (`REASSIGNED`, read at each look).
+  Done: all 12. A copy of a task that moved to another seat (item 5) was already removed on `main` (`REASSIGNED`, read at each look).
 - [ ] The reviews of the dual-review rule on the final diff: every finding fixed with a test or answered.
 - [ ] On a live team after the update, for one day: no item of the table seen again in its event log.

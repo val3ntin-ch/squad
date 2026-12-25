@@ -163,7 +163,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     if (st === 'limit') deadline += t1 - t0; // the time at a usage limit does not count: it ends by itself
     t0 = t1;
     if (t0 >= deadline) {
-      // 061: the seat is in a run or waits for the lane: real work, so the task stays and the lead gets a reminder
+      // 061: the seat is in a run or waits for the lane: the task stays, the lead gets a reminder
       if (heldBy !== 'its heavy run' && heldBy !== 'it waits in the heavy queue') break;
       deadline = t0 + QUEUE_WAIT();
       leadLine(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${heldBy}). It stays in the queue.`);
@@ -181,7 +181,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     st = seatState(ag, seat) ?? 'off';
     heldBy = seatBusy(t, repo, seat);
     if (heldBy !== '') st = 'working'; // its own heavy run, the heavy queue, or background work (ticket 024)
-    // 061: it has reported its task and still counts as busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
+    // 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
     if (st === 'working' && (heldBy === '' || heldBy.startsWith('background')) && !queuePending(t, seat, mine) && !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) {
       freeAt ||= nowS();
       if (!told && nowS() - freeAt >= Number(env('SQUAD_QUEUE_TELL', '120'))) {
