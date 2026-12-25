@@ -3297,25 +3297,12 @@ run_in_group() {
 heavy_me() { local r; r=$(basename "$REPO"); printf '%s@%s\n' "$1" "${r//:/_}"; }   # <seat> -> its name in the lock and the queue; ":" separates the fields of the lock
 heavy_owner() { readlink "$HEAVY_DIR/lock" 2>/dev/null || true; }
 
-heavy_born() { # <pid> -> what tells its process from a later one with the same number: on Linux not the clock time of ps, which moves when the clock is set
-  local boot
-  if [ -r "/proc/$1/stat" ]; then
-    boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) || return 0   # half an identity would differ from the whole one of a live waiter
-    printf '%s-%s\n' "$(sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20)" "$boot"
-  else proc_start "$1"; fi
-}
-
 heavy_clear_stale() {
-  local q="$HEAVY_DIR/queue" f pid val seat since st cur
+  local q="$HEAVY_DIR/queue" f pid val seat since
   for f in "$q"/*; do
     [ -f "$f" ] || continue
     pid=$(basename "$f" | cut -d- -f2)
-    if ! kill -0 "$pid" 2>/dev/null; then rm -f "$f"; continue; fi
-    # another start than the file names: a pid that was used again (an older file names none)
-    st=""; { read -r _ st <"$f"; } 2>/dev/null || true; cur=$(heavy_born "$pid")
-    [ -z "$st" ] || [ -z "$cur" ] || [ "$cur" = "$st" ] || { rm -f "$f"; continue; }
-    # a suspended waiter never takes its turn: its time does not count, so it is never late
-    case "$(ps -o stat= -p "$pid" 2>/dev/null || true)" in T*) touch -c "$f" 2>/dev/null || true ;; esac
+    kill -0 "$pid" 2>/dev/null || rm -f "$f"
   done
   val=$(heavy_owner)
   [ -n "$val" ] || return 0
@@ -3366,12 +3353,21 @@ heavy_ticket() { # -> the next arrival number (a counter under a mutex: callers 
   printf '%012d' "$n"
 }
 
-heavy_next() { # -> the queue file whose run starts next: of those that have waited 15 minutes the first to arrive, else the first tester's (13 digits: its 0, then the arrival), else the first one
-  local late; late=$(cd "$HEAVY_DIR/queue" && { stat -c '%Y %s %n' [0-9]* 2>/dev/null || stat -f '%m %z %N' [0-9]* 2>/dev/null; } |
-    awk -v due="$(($(date +%s) - 900))" '$1 ~ /^[0-9]+$/ && $1 <= due && $2 > 5 { sub(/^[0-9]+ [0-9]+ /, ""); if (f == "" || $0 + 0 < f + 0) f = $0 } END { print f }' || true)
-  [ -z "$late" ] || { printf '%s\n' "$late"; return 0; }
-  ls "$HEAVY_DIR/queue" | awk -F- 'NR == 1 { a = $0 } length($1) == 13 && t == "" { t = $0 } END { print (t != "" ? t : a) }'
+heavy_order() { # -> the queue files in the order their runs start: those that have waited 15 minutes, then the tester's (13 digits: its 0, then the arrival), then the others; each by arrival
+  local now beat n mark at rank; now=$(date +%s)
+  { cd "$HEAVY_DIR/queue" 2>/dev/null && { stat -c '%Y %n' [0-9]* 2>/dev/null || stat -f '%m %N' [0-9]* 2>/dev/null; } || true; } | while read -r beat n; do
+    case "$beat" in ''|*[!0-9]*) continue ;; esac
+    rank=2; [ "$(printf '%s' "${n%%-*}" | wc -c)" -ne 13 ] || rank=1
+    mark=""; at=""; { read -r mark at <"$HEAVY_DIR/queue/$n"; } 2>/dev/null || true
+    if [ "$mark" = 060 ]; then   # an older squad leaves its file empty: it keeps the old order and is never late
+      [ $((now - beat)) -le 120 ] || continue   # it no longer polls (killed, suspended): it would never take its turn
+      case "$at" in ''|*[!0-9]*) ;; *) [ $((now - at)) -lt 900 ] || rank=0 ;; esac
+    fi
+    printf '%s %s %s\n' "$rank" "${n%%-*}" "$n"
+  done | sort -k1,1n -k2,2n | cut -d' ' -f3-
 }
+
+heavy_next() { heavy_order | awk 'NR == 1'; }   # -> the queue file whose run starts next
 
 cmd_heavy() {
   find_repo; load_conf
@@ -3464,10 +3460,7 @@ cmd_heavy() {
   # a run that has waited 15 minutes, then the tester's, then arrival order (PROTOCOL.md, heavy_next); the pid in the name lets the next caller clear a dead waiter
   local rank=""; [ "${S_ROLE[$si]}" != tester ] || rank=0   # no rank for the others: they keep arrival order with the runs of an older squad
   HV_ME="$q/$rank$(heavy_ticket)-$$-$(heavy_me "$seat")"
-  # only a file that names its start (more than "060 ") can be late: an older squad leaves it empty and lets the tester go first, and one with no start cannot be told from a dead waiter
-  local born; born=$(heavy_born $$)
-  [ -n "$born" ] || say "squad heavy: cannot read when this process started (no ps here), so the 15 minutes do not count for this run: the tester can go before it."
-  printf '060 %s\n' "$born" >"$HV_ME"
+  printf '060 %s\n' "$(date +%s)" >"$HV_ME"   # its arrival; each poll touches the file (heavy_order)
   trap 'heavy_release' EXIT
   trap 'heavy_release; exit 130' INT TERM HUP
   HV_VAL="$(heavy_me "$seat"):$$:$(date +%s):$budget"
@@ -3475,6 +3468,7 @@ cmd_heavy() {
     heavy_clear_stale
     # a waiter whose queue entry is gone would wait forever (a live team's observer, pass 64): stop and say so
     [ -e "$HV_ME" ] || { HV_ME=""; die "your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again."; }
+    touch -c "$HV_ME" 2>/dev/null || true
     if [ "$(heavy_next)" = "$(basename "$HV_ME")" ] && ln -s "$HV_VAL" "$HV_LOCK" 2>/dev/null; then break; fi
     [ "$waited" = 1 ] || { say "squad heavy: waiting ($(heavy_status | tr '\n' ' '))"; waited=1; log_event "$seat" "$task" HEAVY_WAIT "$(heavy_status | tr '\n' ' ')"; }
     sleep "$HEAVY_POLL"

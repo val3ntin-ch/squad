@@ -17,10 +17,8 @@ takes the lane again each time it is free, and every dev waits until the whole t
 
 - A run that waits with an older squad does not know this rule and lets the tester go first. Its queue file is empty, and
   such a run never counts as late: otherwise it and a new tester would each wait for the other.
-- A queue file of this ticket holds `060` and the start of its process (on Linux from `/proc`, which a change of the clock does
-  not move). Only such a file can count as late, and the time that its process is suspended does not count. A file whose pid now runs with another start
-  is a pid that was used again: it is cleared, as a stale lock already is. Without it a killed waiter could hold the lane
-  for good once it counted as late. A file of an older squad, or without a start, is judged by its pid alone and is never late.
+- A queue file of this ticket holds `060` and its arrival, and each poll of its run touches it. A file that nobody has touched
+  for 2 minutes gets no turn: its run was killed or is suspended. When that run goes on, it has its place again.
 - The cost on a lane that is always full (a review's simulation, not a measurement): the tester's mean wait grows from 9
   to 29 minutes, the devs' falls from 30 to 22.
 
@@ -29,6 +27,6 @@ takes the lane again each time it is free, and every dev waits until the whole t
       of 047a still pass.
 - [x] `squad-ts` gives the same order (`ts/test/heavy.diff.test.ts`).
 - [x] A waiter of an older squad does not hold the tester back (`test/smoke.sh`, `ts/test/heavy.diff.test.ts`).
-- [x] A queue file whose pid is used by another process does not hold the lane (`test/smoke.sh`, `ts/test/heavy.diff.test.ts`).
+- [x] A run that no longer polls does not hold the lane, although a process with its pid lives (`test/smoke.sh`, `ts/test/heavy.diff.test.ts`).
 - [ ] On the live team, after the update: no dev run waits more than 15 minutes plus the run in progress and the
       runs that are due before it. The tester's waits are measured too.

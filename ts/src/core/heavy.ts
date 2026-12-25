@@ -2,12 +2,18 @@
 
 export const HEAVY_USAGE = 'usage: squad heavy <seat> [<task>] [--sample] [--limit <minutes>] [--batch <file>] -- <command...>';
 
-// heavy_next: the queue entry whose run starts next: of those that have waited 15 minutes the first to arrive, else the
-// first tester's (13 digits: its 0, then the arrival), else the first
-export function heavyNext(sortedNames: readonly string[], ageSeconds: (name: string) => number): string {
+export interface Waiter { readonly name: string; readonly text: string; readonly beatAge: number } // a queue file: its first line, the seconds since its last poll
+
+// heavy_order: the queue entries in the order their runs start: those that have waited 15 minutes, then the tester's (13 digits:
+// its 0, then the arrival), then the others; each by arrival. An older squad leaves its file empty: it keeps the old order
+export function heavyOrder(waiters: readonly Waiter[], now: number): string[] {
   const digits = (n: string): string => n.split('-')[0]!;
-  const late = sortedNames.filter((n) => ageSeconds(n) >= 900).sort((a, b) => Number(digits(a)) - Number(digits(b)));
-  return late[0] ?? sortedNames.find((n) => digits(n).length === 13) ?? sortedNames[0] ?? '';
+  return waiters.flatMap(({ name, text, beatAge }) => {
+    const m = /^\s*060(?:\s+(.*?))?\s*$/.exec(text);
+    if (m && beatAge > 120) return []; // it no longer polls (killed, suspended): it would never take its turn
+    const late = m !== null && /^[0-9]+$/.test(m[1] ?? '') && now - Number(m[1]) >= 900;
+    return [{ name, rank: late ? 0 : digits(name).length === 13 ? 1 : 2 }];
+  }).sort((a, b) => a.rank - b.rank || Number(digits(a.name)) - Number(digits(b.name))).map((w) => w.name);
 }
 
 // heavy_status: the lock's owner and command, and the seats in the queue

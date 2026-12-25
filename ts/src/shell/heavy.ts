@@ -1,5 +1,5 @@
 // squad heavy (bash's src/heavy.sh): one heavy run at a time on this machine. A queue file per waiter (the order:
-// heavyNext); the lock is a link that names its owner; a run over its limit, or with no output and no CPU for
+// heavyOrder); the lock is a link that names its owner; a run over its limit, or with no output and no CPU for
 // heavy_silent_minutes, is stopped with its whole process group; a lock or a waiter whose process is gone is cleared
 // by the next caller. A dev's run happens in a snapshot of its commit; a candidate's run writes the receipt.
 import { Effect } from 'effect';
@@ -10,7 +10,7 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSyn
 import { constants as osConstants } from 'node:os';
 import { basename, dirname } from 'node:path';
 import { cksum } from '../core/hook.ts';
-import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyNext, heavyStatus, shardOf } from '../core/heavy.ts';
+import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyOrder, heavyStatus, shardOf, type Waiter } from '../core/heavy.ts';
 import { entries, heavyDir, heavyMe } from './busy.ts';
 import { transactSync, stamp } from './ledger.ts';
 import { mutex } from './mutex.ts';
@@ -35,13 +35,6 @@ const die = (m: string): never => { throw new HeavyDie(m); };
 
 const owner = (): string => { try { return readlinkSync(B(`${heavyDir()}/lock`), 'latin1'); } catch { return ''; } };
 const procStart = (pid: string, env: Record<string, string> = { LC_ALL: 'C', TZ: 'UTC0' }): string => pid === '' ? '' : (spawnSync('ps', ['-o', 'lstart=', '-p', pid], { encoding: 'latin1', env: { ...process.env, ...env } }).stdout ?? '').replace(/ +/g, ' ').split('\n').map((l) => l.replace(/^ /, '').replace(/ $/, '')).join('\n').replace(/\n$/, ''); // bash: tr -s ' ' | sed 's/^ //; s/ $//'
-// heavy_born: what tells a process from a later one with the same number: on Linux not the clock time of ps, which moves when the clock is set
-const born = (pid: string): string => {
-  const stat = cat(`/proc/${pid}/stat`);
-  if (stat === undefined) return procStart(pid);
-  const boot = cat('/proc/sys/kernel/random/boot_id'); // half an identity would differ from the whole one of a live waiter
-  return boot === undefined ? '' : `${stat.replace(/^[\s\S]*\) /, '').split(' ')[19] ?? ''}-${boot}`;
-};
 const groupAlive = (pg: number | string): boolean => spawnSync('pgrep', ['-g', String(pg)], { stdio: 'ignore' }).status === 0;
 const pidAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
 const signal = (pid: number, sig: NodeJS.Signals): void => { try { process.kill(pid, sig); } catch { /* gone */ } };
@@ -85,19 +78,16 @@ export class Heavy {
     return heavyStatus(owner(), cat(`${this.dir}/lock.cmd`) ?? '', q, hm);
   }
 
+  private waiters(): Waiter[] {
+    const q = `${this.dir}/queue`;
+    return entries(q).flatMap((name) => {
+      try { return [{ name, text: (cat(`${q}/${name}`) ?? '').split('\n')[0]!, beatAge: nowS() - Math.floor(statSync(B(`${q}/${name}`)).mtimeMs / 1000) }]; } catch { return []; } // gone: its run started
+    });
+  }
+
   // heavy_clear_stale: a waiter whose process is gone, and a lock whose owner is gone or over its time
   private async clearStale(): Promise<void> {
-    for (const f of entries(`${this.dir}/queue`)) {
-      const path = `${this.dir}/queue/${f}`;
-      if (!isFile(path)) continue;
-      const pid = f.split('-')[1] ?? '';
-      if (!alive(pid)) { rm(path); continue; }
-      // another start than the file names: a pid that was used again (an older file names none)
-      const st = (cat(path) ?? '').split('\n')[0]!.replace(/^[ \t]*\S*[ \t]*/, '').trim(), cur = born(pid);
-      if (st !== '' && cur !== '' && cur !== st) { rm(path); continue; }
-      // a suspended waiter never takes its turn: its time does not count, so it is never late
-      if (/^T/.test(spawnSync('ps', ['-o', 'stat=', '-p', pid], { encoding: 'latin1' }).stdout ?? '')) { try { utimesSync(B(path), nowS(), nowS()); } catch { /* its run started */ } }
-    }
+    for (const f of entries(`${this.dir}/queue`)) if (isFile(`${this.dir}/queue/${f}`) && !alive(f.split('-')[1] ?? '')) rm(`${this.dir}/queue/${f}`);
     const v = owner();
     if (v === '') return;
     const [seat = '', pid = '', since = '', lim0 = ''] = v.split(':');
@@ -268,18 +258,15 @@ export class Heavy {
     const rank = s.role === 'tester' ? '0' : '';
     const me = heavyMe(seat, this.repo);
     this.me = `${q}/${rank}${this.ticket()}-${process.pid}-${me}`;
-    // only a file that names its start (more than "060 ") can be late: an older squad leaves it empty and lets the tester go first, and one with no start cannot be told from a dead waiter
-    const start = born(String(process.pid));
-    if (start === '') out('squad heavy: cannot read when this process started (no ps here), so the 15 minutes do not count for this run: the tester can go before it.\n');
-    writeFileSync(B(this.me), `060 ${start}\n`);
+    writeFileSync(B(this.me), `060 ${nowS()}\n`); // its arrival; each poll touches the file (heavyOrder)
     this.val = `${me}:${process.pid}:${nowS()}:${budget}`;
     let waited = false;
     const poll = Number(process.env.SQUAD_HEAVY_POLL || 5);
     for (;;) {
       await this.clearStale();
       if (!existsSync(B(this.me))) { this.me = ''; die('your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again.'); }
-      const age = (n: string): number => { try { const f = statSync(B(`${q}/${n}`)); return f.size > 5 ? nowS() - Math.floor(f.mtimeMs / 1000) : 0; } catch { return 0; } }; // gone: its run started
-      if (heavyNext(entries(q), age) === basename(this.me)) {
+      try { utimesSync(B(this.me), new Date(), new Date()); } catch { /* cleared: the next look says so */ }
+      if (heavyOrder(this.waiters(), nowS())[0] === basename(this.me)) {
         try { symlinkSync(B(this.val), B(`${dir}/lock`)); this.lockMine = true; break; } catch { /* held */ }
       }
       if (!waited) { const st = this.status().map((l) => `${l} `).join(''); out(`squad heavy: waiting (${st})\n`); waited = true; this.event(seat, task, 'HEAVY_WAIT', st); }
