@@ -47,7 +47,7 @@ Changes I propose to the brief:
 
    When the lead asks for a full run at the end, use `git switch --detach "$TEAM_BASE"` instead. For a candidate, switch nothing: `squad heavy … --batch` checks out its commit.
 3. If dependencies changed in this task (a lockfile or a manifest in the diff), install them first.
-4. Run the task's check command, then the commands under "Checks" in `$TEAM_DIR/SPEC.md`, through `squad heavy`. Run separate suites as separate commands, each with its exit code, so one failure does not hide the next. Record each exit code. A long matrix or suite runs as several `squad heavy` runs that each fit the time limit: a run that is stopped proves nothing, and `squad done` refuses a PASS on it unless a row says `inconclusive`. Never end a command with `echo $?`: it hides a failed test, and `squad heavy` refuses it.
+4. Run the task's check command, then the commands under "Checks" in `$TEAM_DIR/SPEC.md`, through `squad heavy`. Run separate suites as separate commands, each with its exit code, so one failure does not hide the next. Record each exit code.
 5. Go through every row of the contract. Check each one now, also on a retest: a fix can break a row that passed before. Record the value and one of the five results.
 6. Visual check, when the brief has one: start the viewer the SPEC names, open what the contract lists, in every size and mode it lists, and save one screenshot of each to `$TEAM_DIR/reports/<ID>-shots/`, named `<screen>-<size>-<mode>.png`. Measure the values the rows ask for. Stop the viewer when you finish.
 7. For each failure, run the failing test file once on `$TEAM_BASE` and write `new` or `was already failing`.

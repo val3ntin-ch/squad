@@ -35,7 +35,8 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
   3. `squad heavy` refuses a command (also a step of a batch; `squad candidate` refuses a check list with one) that
      reads `$?` or `PIPESTATUS` and whose last command can only succeed (`echo`, `tail`, an assignment...); a last `; true` says on purpose that the run is only a report. A last command that
      decides the result (`[`, `grep`, `diff`) is accepted, and so is an `exit` with a code after `$?` was read. Limits: the rule reads
-     text, not shell syntax, so an unusual form can pass (a last command that is not in the list, a `bash -c` in a batch step, a
+     text, not shell syntax, so an unusual form can pass (a last command that is not in the list, an `exit` with a code of its own
+     after another command, `; exit 0`, which says the same as `; true`, a `bash -c` in a batch step, a
      group with a pipe behind it under `pipefail`); `set -e; ...; echo $?`, `... || exit 1; echo $?` and
      `[ $rc = 0 ] && { echo a; echo b; }` at the end are refused although they are honest (leave the echo out, or end with `exit $rc`).
   4. A DONE or PASS is refused when a run of the seat for the task was stopped (rc=124), none passed after it and every row says
@@ -55,6 +56,9 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
      failed or was withdrawn wait again. Only the newest candidate counts: a FAIL of an older one after a newer build is not seen,
      and a candidate that was built and never sent to the tester counts as in test.
 - Out: a second test lane; refusing wrong moves of the state machine (039c); a change to the 15 minutes of ticket 060.
+
+## Pull requests
+Three, so that a reviewer can read each one whole: the queue (items 1, 5, 6, 11), the results (3, 4, 7, 8), the reminder and the texts (2, 9, 12).
 
 ## Decided (design choices are delegated)
 Item 4: such a report is refused, not marked. A run that the limit stopped has not

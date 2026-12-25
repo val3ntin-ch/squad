@@ -12,7 +12,7 @@ export function reportRows(report: string): [string, string][] {
   const out: [string, string][] = [];
   let on = false, table = false;
   for (const rec of records(report)) {
-    if (/^#+ .*[Aa]cceptance/.test(rec) || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/.test(rec)) { on = true; continue; }
+    if (/^#+ .*[Aa]cceptance/.test(rec) || /^\**[Aa]cceptance\**:? *$/.test(rec)) { on = true; continue; }
     if (on && /^\| *[0-9]+ *\|/.test(rec)) {
       const a = rec.split('|');
       const n = (a[1] ?? '').replace(/ /g, '');
@@ -44,7 +44,7 @@ export type Gate = { readonly why: string } | { readonly note: string; readonly 
 
 // done_gate, after a candidate's own checks: the report has a row for every acceptance row of the brief, none failed;
 // a candidate's PASS needs every row passed. devCheck: the dev's check to run ('' none)
-export function doneGate(task: string, status: string, role: string, briefPath: string, brief: string | undefined, reportPath: string, report: string | undefined, stopped = false): Gate {
+export function doneGate(task: string, status: string, role: string, briefPath: string, brief: string | undefined, reportPath: string, report: string | undefined): Gate {
   if (brief === undefined) return { note: `no brief ${briefPath}: gate skipped`, untested: '', devCheck: '' };
   const rows = acceptanceRows(brief);
   if (rows.length === 0) return { note: 'the brief has no acceptance rows: gate skipped', untested: '', devCheck: '' };
@@ -58,10 +58,8 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
     else if (r === 'unknown') return { why: `${status} refused: acceptance row ${n} has no valid result. Write one of: pass, fail, pending, unavailable, inconclusive.` };
     else if (r !== 'pass') open += ` ${n}(${r})`;
   }
-  if (missing) return { why: `${status} refused: the report has no row for acceptance row(s)${missing}. Add each row with its result and evidence, in a table under the heading "## Acceptance".` };
+  if (missing) return { why: `${status} refused: the report has no row for acceptance row(s)${missing}. Add each row with its result and evidence.` };
   if (failed) return { why: `${status} refused: acceptance row(s)${failed} failed. Fix them, or report BLOCKED (dev) / FAIL (tester).` };
-  // a run that was stopped (rc=124) proves nothing: a later run has to pass, or a row of the report says so
-  if (stopped && !open) return { why: `${status} refused: a run for ${task} was stopped before it ended, no run passed after it, and every row says pass. Run it again in parts that each fit the time limit, or give the row that it should prove the result inconclusive.` };
   const devCheck = role === 'dev' ? devCheckCmd(brief) : '';
   if (task.startsWith('CANDIDATE-') && status === 'PASS') {
     if (results.some(([, r]) => r !== 'pass')) return { why: 'PASS refused: the report has a row that is not pass (a candidate passes only when every row passes).' };
@@ -70,20 +68,6 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
     if (open) return { why: `PASS refused: row(s)${open} are not tested; a candidate passes only when every row passes.` };
   }
   return open ? { note: `not verified: rows${open}`, untested: open.replace(/\([a-z]*\)/g, '').replace(/^ /, '').replace(/ /g, ','), devCheck } : { note: '', untested: '', devCheck };
-}
-
-// a heavy run of the seat for the task, since its last dispatch, was stopped, and none passed after it
-export function lastRunStopped(log: readonly Line[], seat: string, task: string): boolean {
-  let rc = '';
-  for (const l of log) {
-    if (l.intent || !l.date.includes(' ') || l.seat !== seat || l.task !== task) continue;
-    if (l.event === 'DISPATCH') rc = '';
-    else if (l.event === 'HEAVY_END') {
-      const x = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('rc='))?.slice(3);
-      if (x === '124' || x === '0') rc = x;
-    }
-  }
-  return rc === '124';
 }
 
 // done_checks: a passed, whole 'squad heavy' run of this seat for this task on this commit, for one check

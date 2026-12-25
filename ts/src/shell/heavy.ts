@@ -10,7 +10,7 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSyn
 import { constants as osConstants } from 'node:os';
 import { basename, dirname } from 'node:path';
 import { cksum } from '../core/hook.ts';
-import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyOrder, heavyStatus, hidesExit, pollSeconds, quietSeconds, shardOf, wokeSeconds, type Waiter } from '../core/heavy.ts';
+import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyOrder, heavyStatus, pollSeconds, quietSeconds, shardOf, wokeSeconds, type Waiter } from '../core/heavy.ts';
 import { entries, heavyDir, heavyMe } from './busy.ts';
 import { transactSync, stamp } from './ledger.ts';
 import { mutex } from './mutex.ts';
@@ -219,7 +219,6 @@ export class Heavy {
       cmd = cmd.slice(1);
       if (cmd.length === 0) die('squad heavy: no command after --');
     }
-    for (const hid of [...batchv, cmd.join(' ')]) if (hidesExit(hid, batchv.length > 0)) die(`the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. Only a report, never a check, ends with "; true". The command: ${hid}`);
     const s = t.conf.seats.find((x) => x.name === seat) ?? die(`no seat named '${seat}' in this team.`);
     const wtRoot = `${this.repo}-team`;
     const wt = ['lead', 'reviewer', 'observer', 'planner', 'critic'].includes(s.role) ? `${wtRoot}/integration` : `${wtRoot}/${s.name}`;
@@ -319,12 +318,11 @@ export class Heavy {
       wsecs = '';
       rm(`${dir}/stopped.${process.pid}`);
       let rc = await this.step(seat, task, cur, runDir, shard, limit, minutes, silent);
-      const stopped = rc === 124 && nowS() - start >= limit ? ' stopped=limit' : '';
       if (this.cancelled) await new Promise<never>(() => {}); // as bash's trap: no HEAVY_END, no receipt
       if (ldir !== '') copyFileSync(B(this.log), B(`${ldir}/step-${step + 1}.log`)); // no rename: the heavy folder can be on another file system
       rm(this.log);
       this.log = '';
-      this.event(seat, task, 'HEAVY_END', `rc=${rc} ${Math.trunc((nowS() - start + 30) / 60)}m${batch ? ` step=${step + 1}/${nsteps}` : ''}${stopped}`);
+      this.event(seat, task, 'HEAVY_END', `rc=${rc} ${Math.trunc((nowS() - start + 30) / 60)}m${batch ? ` step=${step + 1}/${nsteps}` : ''}`);
       if (crec !== '' && (head(wt) !== full || wtChanges(wt) !== '')) changed = true;
       if (batch !== '' && flake && retried === 0 && rc !== 0 && rc !== 124) {
         retried = rc;

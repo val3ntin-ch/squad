@@ -25,7 +25,7 @@ exec "$(dirname "$0")/herdr-mock" "$@"
 `;
 const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat dev-b codex dev\nnotify_os off\n';
 const FALLBACK = `${CONF}limit_fallback sonnet\n`;
-const DRIVE = driver('seats_tick() { :; }; notices_tick() { :; }; lead_lines_tick() { :; }; owner_wait_tick() { :; }; ready_tick() { :; }; nightly_tick() { :; }\nwatchdog_tick || true\n'); // as the watch calls it: errexit is off inside
+const DRIVE = driver('seats_tick() { :; }; notices_tick() { :; }; lead_lines_tick() { :; }; owner_wait_tick() { :; }; nightly_tick() { :; }\nwatchdog_tick || true\n'); // as the watch calls it: errexit is off inside
 const pad = (n: number): string => String(n).padStart(2, '0');
 const local = (ms: number): string => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 const ago = (min: number): string => local(Date.now() - min * 60_000);

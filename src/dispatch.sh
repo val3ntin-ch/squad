@@ -335,12 +335,13 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
     # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
     q0=$t0
     goes_on() { # 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
-      local why ahead
-      shown=$(seat_state "$(herdr_team agent list 2>/dev/null)" "$seat" 2>/dev/null) || shown=off   # now: the last look is one poll old
+      local why ahead ag
+      # now: the last look is one poll old; it stands when herdr does not answer
+      ! ag=$(herdr_team agent list 2>/dev/null) || shown=$(seat_state "$ag" "$seat" 2>/dev/null) || shown=off
       held_by=""; ! seat_busy "$seat" || held_by=$BUSY_WHY
       why=$held_by
-      # its limit ends by itself, and so does the task ahead of this one, waiting or being sent
-      ahead=0; [ "$st" != limit ] && ! queue_pending "$seat" "$mine" && ! queue_lock_held "$seat" || ahead=1
+      # a task ahead of this one, waiting or being sent, ends by itself: at most one more wait
+      ahead=0; [ "$t0" -ge $((end + DISPATCH_QUEUE_WAIT)) ] || { ! queue_pending "$seat" "$mine" && ! queue_lock_held "$seat"; } || ahead=1
       case "$shown:$why" in idle:|done:) [ "$ahead" = 0 ] || return 0; [ -z "$last" ] || return 1; last=1; return 0 ;; esac   # free since the last look: one more look sends it
       case "$why" in "its heavy run"|"it waits in the heavy queue") ;;
         *) [ "$shown" = working ] && [ -n "$(open_tasks | awk -v s="$seat" '$1 == s')" ] || { [ "$ahead" = 1 ]; return; }; why="it works on its open task" ;;
@@ -552,7 +553,7 @@ cmd_done() {
   [ -z "$report" ] || [ -f "$report" ] || say "squad: note — $report does not exist yet; write the report first."
   local tag; tag=$(usage_tag)   # slow: not under the lock, where a send waits for it
   local move=""; [ "$role:$status" != lead:WITHDRAWN ] || move=transact   # against the lines of a dispatch (dispatch_accept, dispatch_line)
-  $move log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$tag${DONE_UNTESTED:+ untested_rows=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}"
+  $move log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$tag${DONE_UNTESTED:+ untested=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}"
   [ -z "$culprit" ] || log_event "$seat" "$task" CANDIDATE_FAIL "task=$culprit"
   [ "$seat" = "$LEAD" ] && return 0
   # ticket 033: a sent-back task's fix goes to the reviewer before the next candidate (squad candidate refuses it until then)

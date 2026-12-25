@@ -15,7 +15,7 @@ import { leadClearTick } from './lead-clear.ts';
 import { seatsTick } from './seats.ts';
 import { intentsTick, leadLinesTick, noticesTick } from './watch.ts';
 import { lostRequestsTick, uiSyncTick, watchdogTick } from './watch-a.ts';
-import { nightlyTick, observeTick, ownerWaitTick, readyTick } from './watch-b.ts';
+import { nightlyTick, observeTick, ownerWaitTick } from './watch-b.ts';
 import { allToOs, toOs } from './bytes.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -46,7 +46,6 @@ function look(t: Team, repo: string, observe: boolean, self: readonly string[]):
     quiet(() => noticesTick(t));
     quiet(() => leadLinesTick(t));
     quiet(() => ownerWaitTick(t));
-    quiet(() => readyTick(t));
     quiet(() => nightlyTick(t));
     quiet(() => uiSyncTick(t));
     quiet(() => lostRequestsTick(t));

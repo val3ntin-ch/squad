@@ -210,7 +210,7 @@ for (const who of BOTH) {
       assert.ok(rules.length > 5);
       for (const r of rules) {
         const words = JSON.parse(/pattern=(\[.*\]), decision=/.exec(r)![1]!) as string[]; // a Codex string is written as a JSON one
-        assert.equal(words.at(words.includes('timed') ? -3 : -2), realHome(home) + (who === 'bash' ? '/bin/squad' : '/ts/dist/squad-ts.mjs'));
+        assert.equal(words.at(-2), realHome(home) + (who === 'bash' ? '/bin/squad' : '/ts/dist/squad-ts.mjs'));
       }
     } finally { for (const d of [top, repo]) rmSync(d, { recursive: true, force: true }); }
   });

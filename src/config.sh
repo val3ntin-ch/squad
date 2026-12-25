@@ -349,16 +349,13 @@ TOML
 # 'squad done' never ask.
 cmd_permissions() {
   local rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules"
-  local sub rule prog pat; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
+  local sub rule prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
   # Codex rules only on a machine that has Codex (a team may still seat it)
   command -v codex >/dev/null 2>&1 || rules=""
   [ -z "$rules" ] || mkdir -p "$(dirname "$rules")"
-  for sub in herdr git "done" heavy dispatch queue merge notify consult decisions report wait-owner seen push; do
+  for sub in herdr git "done" heavy dispatch queue merge notify consult decisions report wait-owner seen; do
     [ -n "$rules" ] || break
-    pat="\"$sub\""
-    # the lead's push after a merge (061): this one command, for timed runs any
-    [ "$sub" != push ] || { sub="timed 90 -- squad git push"; pat="\"timed\", \"90\", \"--\", \"$prog\", \"git\", \"push\""; }
-    rule="prefix_rule(pattern=[\"$prog\", $pat], decision=\"allow\")"
+    rule="prefix_rule(pattern=[\"$prog\", \"$sub\"], decision=\"allow\")"
     if grep -qxF "$rule" "$rules" 2>/dev/null; then say "ok       Codex may run 'squad $sub' ($rules)"; continue; fi
     printf '%s\n' "$rule" >>"$rules"
     say "Added to $rules:"
@@ -589,13 +586,13 @@ cmd_doctor() {
   if command -v codex >/dev/null 2>&1; then
     local codex_rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules"
     local sub missing="" prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
-    for sub in herdr git "done" heavy timed; do
+    for sub in herdr git "done" heavy; do
       grep -qF "\"$prog\", \"$sub\"" "$codex_rules" 2>/dev/null || missing="$missing $sub"
     done
     if [ -z "$missing" ]; then
       say "ok       codex may run the squad commands of its seats without asking"
     else
-      say "note     Codex seats will ask before these squad commands:$missing; run: squad permissions"
+      say "note     Codex seats will ask before 'squad herdr' / 'squad git' calls; run: squad permissions"
     fi
   fi
   # Codex shows an "Update available" dialog on start that blocks a seat

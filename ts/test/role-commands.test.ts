@@ -21,8 +21,7 @@ test('every command of an agent has the full path, once', () => {
     const text = subst(readFileSync(join(T, f), 'latin1'), renderPairs(conf.team, '/t/.team', '/bin/PROG'));
     seen += text.split('/bin/PROG ').length - 1;
     assert.doesNotMatch(text, /squad \/bin\/PROG/, `${f}: 'squad' before the path is an unknown command`);
-    // after `--`, `squad timed` and `squad heavy` run another command, which can be squad's
-    assert.doesNotMatch(text, /PROG (?!(timed|heavy) [^`\n]*-- \/bin\/PROG git push)[^`\n]{0,20}\/bin\/PROG/, `${f}: the path twice in one command`);
+    assert.doesNotMatch(text, /PROG [^`\n]{0,20}\/bin\/PROG/, `${f}: the path twice in one command`);
     // `squad done` alone names the command in a sentence; with words after it, or one that needs none, an agent runs it
     for (const m of text.matchAll(/`squad ([a-z-]+) |`squad (nightly|report)`/g)) assert.ok(HUMAN.has(m[1] ?? m[2]!), `${f}: bare \`squad ${m[1] ?? m[2]}\``);
   }

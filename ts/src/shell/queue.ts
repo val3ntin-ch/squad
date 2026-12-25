@@ -164,11 +164,12 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     t0 = t1;
     if (t0 >= deadline) {
       // 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
-      shown = seatState(agentList(t.teamDir), seat) ?? 'off'; // now: the last look is one poll old
+      const ag = agentList(t.teamDir, 'unreadable'); // now: the last look is one poll old; it stands when herdr does not answer
+      if (ag !== 'unreadable') shown = seatState(ag, seat) ?? 'off';
       heldBy = seatBusy(t, repo, seat);
       let why = heldBy;
-      // its limit ends by itself, and so does the task ahead of this one, waiting or being sent
-      const ahead = st === 'limit' || queuePending(t, seat, mine) || queueLockHeld(t, seat);
+      // a task ahead of this one, waiting or being sent, ends by itself: at most one more wait
+      const ahead = t0 < deadline + QUEUE_WAIT() && (queuePending(t, seat, mine) || queueLockHeld(t, seat));
       if (why === '' && (shown === 'idle' || shown === 'done')) { // free since the last look: one more look sends it
         if (!ahead && last) break;
         last ||= !ahead;

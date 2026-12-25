@@ -54,7 +54,7 @@ import { readLines, transactSync } from './shell/ledger.ts';
 import { hookNeedsTeam, seatHook, sessionId, waitAlert } from './shell/hook.ts';
 import { ownerAlert } from './shell/alert.ts';
 import { agentList } from './shell/herdr.ts';
-import { nightly, nightlyTick, observeTick, ownerWaitTick, readyTick } from './shell/watch-b.ts';
+import { nightly, nightlyTick, observeTick, ownerWaitTick } from './shell/watch-b.ts';
 import { lostRequestsTick, uiSyncTick, watchdogTick } from './shell/watch-a.ts';
 import { envL, toOs } from './shell/bytes.ts';
 
@@ -309,7 +309,6 @@ const program = (argv: readonly string[]) => {
   if (cmd === '_tick' && rest[0] === 'seats') return Effect.gen(function* () { const { repo, t } = yield* team; seatsTick(t, repo, agentList(t.teamDir), self); return ''; });
   if (cmd === '_tick' && rest[0] === 'notices') return Effect.gen(function* () { const { t } = yield* team; noticesTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'owner-wait') return Effect.gen(function* () { const { t } = yield* team; ownerWaitTick(t); return ''; });
-  if (cmd === '_tick' && rest[0] === 'ready') return Effect.gen(function* () { const { t } = yield* team; readyTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'nightly') return Effect.gen(function* () { const { t } = yield* team; nightlyTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'observe') return Effect.gen(function* () { const { t } = yield* team; observeTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'lead-clear') return Effect.gen(function* () { const { repo, t } = yield* team; leadClearTick(t, repo); return ''; });

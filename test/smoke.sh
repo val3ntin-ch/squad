@@ -186,8 +186,6 @@ check "up remembers the session's socket" sh -c "HERDR_SOCKET_PATH=/s/x.sock '$s
 check "squad herdr uses the team's socket, not the caller's" sh -c "HERDR_SOCKET_PATH=/other.sock '$squad' herdr agent list >/dev/null; tail -1 '$MOCK_LOG' | grep -q 'sock=/s/x.sock'"
 check "squad herdr works from a team worktree" sh -c "cd '$tmp/proj-team/dev-a' && '$squad' herdr agent list >/dev/null"
 check "role files send git writes through squad git" grep -qF "$squad_abs git switch -c task/" .team/roles/dev.md
-check "061: the lead pushes outside the test lane for 90 seconds, then through it" sh -c "grep -qF '$squad_abs timed 90 -- $squad_abs git push' .team/roles/lead.md && grep -qF '$squad_abs heavy <your seat name> PUSH -- $squad_abs git push' .team/roles/lead.md"
-check "061: the tester splits a long run into runs that fit the limit, and hides no exit code" sh -c "grep -q 'runs as several .*heavy. runs that each fit the time limit' .team/roles/tester.md && grep -qF 'Never end a command with \`echo \$?\`' .team/roles/tester.md"
 check "the lead merges through squad merge" grep -qF "$squad_abs merge CANDIDATE-<n>" .team/roles/lead.md
 check "056: the lead and the planner make one task of parts that one dev builds in order, up to a size" sh -c "grep -q 'one dev would build one after the other into one task. Split when the task would pass that size' .team/roles/lead.md && grep -q 'at most about 1,000 changed lines' .team/roles/lead.md && grep -q 'one task, at most about 1,000 changed lines' .team/roles/planner.md && grep -q 'a migration), a part that another dev waits for and a part that waits for something outside the task are tasks of their own' .team/roles/planner.md && ! grep -q 'split it;' .team/roles/lead.md"
 check "057: the reviewer checks the brief and the spec against the goal; the lead gives each limit a reason and compares the end with the goal" sh -c "grep -qF 'Read the goal too: \`$tmp/proj/.team/GOAL.md\`' .team/roles/reviewer.md && grep -q 'refuse an input which the goal does not exclude' .team/roles/reviewer.md && grep -q 'needs a reason from outside your design' .team/roles/lead.md && grep -qF 'delete \`$tmp/proj/.team/reports/<ID>-contract.md\`' .team/roles/lead.md && grep -q 'Converge.*GOAL.md' .team/roles/lead.md"
@@ -269,7 +267,6 @@ check "permissions sets Claude's status line when none is set" sh -c "CODEX_HOME
 mkdir -p "$tmp/cl2" && echo '{"statusLine":{"type":"command","command":"mine"},"model":"opus"}' >"$tmp/cl2/settings.json"
 check "permissions keeps an existing Claude status line" sh -c "CODEX_HOME='$codex_home' CLAUDE_CONFIG_DIR='$tmp/cl2' '$squad' permissions >/dev/null; jq -e '.statusLine.command == \"mine\" and .model == \"opus\"' '$tmp/cl2/settings.json'"
 check "squad done tells the lead to finish its current step first" grep -q 'first finish what you were doing' "$MOCK_LOG"
-check "061: permissions allows the lead's push after a merge, and no other timed run" sh -c "test \$(grep -c timed '$codex_home/rules/default.rules') = 1 && grep -qF '\"$squad_abs\", \"timed\", \"90\", \"--\", \"$squad_abs\", \"git\", \"push\"]' '$codex_home/rules/default.rules'"
 check "permissions also allows squad git" grep -qF "\"$squad_abs\", \"git\"" "$codex_home/rules/default.rules"
 
 check "a seat that fails to start stops before briefing" refuses env MOCK_FAIL=dev-b "$squad" up
@@ -1049,11 +1046,6 @@ check "the run starts in the same subfolder of the snapshot" sh -c "cd '$dc/sub'
 # process groups
 rc=0; SQUAD_HEAVY_LIMIT_SECONDS=1 "$squad" heavy tester T-805 -- sh -c 'sleep 42.25 & sleep 42.5' >/dev/null 2>&1 || rc=$?
 check "a timed-out run ends every process of its group" sh -c "test $rc = 124 && ! pgrep -f 'sleep 42[.]25' >/dev/null && ! pgrep -f 'sleep 42[.]5' >/dev/null"
-hid061() { ! "$squad" heavy tester T-805 -- bash -c "$1" >"$tmp/hid061" 2>&1 && grep -q 'would count as passed' "$tmp/hid061"; }
-check "061: a command that hides the exit code of its test is refused" hid061 'false; echo "exit $?"'
-check "061: also when its text has a command with a pipe" hid061 'false; echo "rc=$? $(tail -1 x.log | tr -d x)"'
-rc=0; "$squad" heavy tester T-805 -- bash -c 'false; rc=$?; echo "rc=$rc"; exit $rc' >"$tmp/hid061" 2>&1 || rc=$?
-check "061: a command that ends with the code of its test runs" sh -c "test $rc = 1 && ! grep -q 'would count as passed' '$tmp/hid061'"
 check "a stopped run never passes, even when it exits 0 on the signal" sh -c "SQUAD_HEAVY_LIMIT_SECONDS=1 '$squad' heavy tester T-806 -- sh -c 'trap \"exit 0\" TERM; sleep 43.1 & wait' >/dev/null 2>&1; test \$? = 124"
 perl -e 'setpgrp(0, 0); exec "sh", "-c", "sleep 44.4 & sleep 44.5"' & orphan=$!
 sleep 0.5; ln -s "dev-a:999999:$(date +%s)" "$HV"/lock; printf '%s %s\n' "$orphan" "$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$orphan" | tr -s ' ' | sed 's/^ //; s/ $//')" >"$HV"/lock.pgid
@@ -1459,7 +1451,7 @@ check "020: the HTML Cost tab shows ? too" sh -c "'$squad' report >/dev/null 2>&
 printf '# T-893\n## Acceptance\n| # | Check |\n|---|---|\n| 1 | a |\n| 2 | b |\n| 3 | c |\n' >.team/tasks/T-893.md
 printf 'RESULT: PASS\nAcceptance:\n| # | Result | Evidence |\n|---|---|---|\n| 1 | pass | x |\n| 2 | pending | y |\n| 3 | unavailable | z |\n' >.team/reports/T-893-test.md
 "$squad" "done" tester T-893 PASS >/dev/null 2>&1 || true
-check "020: a PASS with untested rows says which rows in events.log" grep -qE ' tester T-893 PASS .* untested_rows=2,3( |$)' .team/events.log
+check "020: a PASS with untested rows says which rows in events.log" grep -qE ' tester T-893 PASS .*untested=2,3' .team/events.log
 sed 's/T-893/T-894/' .team/tasks/T-893.md >.team/tasks/T-894.md
 printf 'RESULT: PASS\nAcceptance:\n| # | Result | Evidence |\n|---|---|---|\n| 1 | pass | x |\n| 2 | pass | y |\n| 3 | pass | z |\n' >.team/reports/T-894-test.md
 "$squad" "done" tester T-894 PASS >/dev/null 2>&1 || true

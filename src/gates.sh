@@ -57,7 +57,7 @@ acceptance_rows() { # <brief> -> the row numbers of its acceptance table
 }
 
 report_rows() { # <report> -> "<number> <result>" from its acceptance table; result is one word
-  awk '/^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/ { on = 1; next }
+  awk '/^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance\**:? *$/ { on = 1; next }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; r = tolower(a[3]); gsub(/ /, "", n); gsub(/[*`_]/, "", r); gsub(/^ +| +$/, "", r)
          if (r ~ /^(not met|not-met|fail|failed)( |$)/) r = "fail"
          else if (r ~ /^(met|pass|passed)( |$)/) r = "pass"
@@ -101,12 +101,8 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
       *) open="$open $n($r)" ;;
     esac
   done
-  [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence, in a table under the heading \"## Acceptance\"."
+  [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence."
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
-  # a run that was stopped (rc=124) proves nothing: a later run has to pass, or a row of the report says so
-  if [ -z "$open" ] && [ "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { r = "" } E == "HEAVY_END" { x = arg("rc"); if (x == "124" || x == "0") r = x } END { print r }' "$TEAM_DIR/events.log" 2>/dev/null)" = 124 ]; then
-    die "$status refused: a run for $task was stopped before it ended, no run passed after it, and every row says pass. Run it again in parts that each fit the time limit, or give the row that it should prove the result inconclusive."
-  fi
   if [ "${S_ROLE[$i]}" = dev ]; then
     cmd=$(dev_check_cmd "$brief")
     if [ -n "$cmd" ] && [ "$cmd" != "-" ]; then

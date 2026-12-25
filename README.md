@@ -36,7 +36,7 @@ Requirements: `git`, `jq`, [herdr](https://herdr.dev), Claude Code (`claude`) an
 git clone https://github.com/val3ntin-ch/squad ~/.squad
 ~/.squad/install.sh --link    # runs this checkout (no release exists yet; later, without --link: the newest release)
 squad doctor                  # checks what is installed
-squad permissions             # once per machine, and again when squad doctor says so: Claude usage status line, Codex rules for squad's commands
+squad permissions             # once per machine: Claude usage status line, Codex rules for squad's commands
 ```
 
 **Releases.** A team runs a release (a tag): the one that created it (`squad new`, `squad init`), or for a team from before releases the one that its first `squad up` ran (its pin). A merge to `main`, another team's upgrade and a new `install.sh` do not change a team that has its pin. `squad version` in the repository prints the release. `squad upgrade` there moves the team to the newest release, and `squad upgrade v<x.y.z>` to a named one, which is also the way back. It checks that the release can read the team's `team.conf`, writes the role files and the seats' instruction files again, logs `UPGRADE from=<a> to=<b>` when the release changes, and the running `squad watch` starts again on it. A Codex seat reads its new instructions after its next clear; a Claude seat has them after `squad down` and `squad up`. If squad ran from a checkout before the first `install.sh`: run `squad permissions` (and `squad ui-setup` if you use it), then `squad down` and `squad up`, because the seats and the Codex rules name the checkout's path until then. `install.sh --link` runs the checkout itself (for work on squad). A repository that moves to another path gets a new pin at its next `squad up`. How a release is made: [docs/RELEASE.md](docs/RELEASE.md).
@@ -94,7 +94,7 @@ Each repository's team runs in its own herdr session, named after the repository
 | `squad ui-setup` | Once per machine, in a repository with a team: herdr's sidebar and tab bar show the team (writes a block in herdr's `config.toml`, with a backup). |
 | `squad presets` | Lists the built-in teams. |
 | `squad doctor` | Checks what is installed. |
-| `squad permissions` | Once per machine, and again when `squad doctor` says so: Claude Code's status line, and the Codex rules for the squad commands its seats run. |
+| `squad permissions` | Once per machine: Claude Code's status line, and the Codex rules for the squad commands its seats run. |
 
 Used by the agents (you do not need them): `squad dispatch`, `squad queue`, `squad done`, `squad heavy`, `squad candidate`, `squad merge`, `squad notify`, `squad seen`, `squad consult`, `squad decisions`, `squad state`, `squad timed`, `squad plan`, `squad git`, `squad herdr`, `squad session-id`, `squad seat-hook`.
 

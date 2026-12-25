@@ -71,7 +71,6 @@ test('one look of the whole watch: squad-ts does what bash does', () => {
       files: () => ({ 'observer/.notices/T-1.dev-a': `${ago(50)} 2 dev-a DONE T-1\n[squad] dev-a DONE T-1\n`, 'observer/.lead-lines/1765000001-1-1': '[squad] kept\n', 'observer/.seen/dev-b': `${ago(20)}\n`, 'observer/.idle/dev-a': `${ago(40)}\n` }),
       env: { MOCK_AGENTS: busy },
     },
-    'approved work that waits (061)': { args: ['--once'], log: () => `${day(11)} lead T-1 APPROVE report=x\n`, env: { MOCK_AGENTS: busy } },
     'a quiet team': { args: ['--once'], log: () => '', env: { MOCK_AGENTS: agents({ lead: 'working', 'dev-a': 'working', 'dev-b': 'working', tester: 'idle', observer: 'idle' }) } },
     'the observer look': { args: ['--once', '--observe'], log: () => `${day(60)} dev-a T-1 DISPATCH round=1\n${day(30)} lead T-1 MERGE abc\n`, env: { MOCK_AGENTS: agents({ lead: 'idle', 'dev-a': 'idle', 'dev-b': 'idle', tester: 'idle', observer: 'idle' }) } },
   };
@@ -84,7 +83,6 @@ test('one look of the whole watch: squad-ts does what bash does', () => {
     assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);
     assert.deepEqual(t.events.sort(), b.events.sort(), `${name}: events`);
     assert.deepEqual(t.kept, b.kept, `${name}: files kept`);
-    if (name === 'approved work that waits (061)') assert.match(b.herdr, /agent prompt lead \[squad\] approved and in no candidate: T-1 /, 'the watch calls the tick');
     effects += b.events.length + (b.herdr.match(/agent prompt |notification show /g) ?? []).length;
   }
   assert.ok(effects >= 6, `bash had ${effects} effects in these cases`); // the test is not empty

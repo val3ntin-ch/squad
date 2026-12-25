@@ -166,7 +166,7 @@ esac
 `, { mode: 0o755 });
   writeFileSync(join(t.repo, '.team/team.conf'), 'seat lead claude lead\nseat dev-a claude dev - --model own\nseat tester codex tester\nescalate_model big\n');
   mkdirSync(join(t.repo, '.team/reports'), { recursive: true });
-  for (const k of ['T-7', 'T-8']) { writeFileSync(join(t.repo, `.team/tasks/${k}.md`), `# ${k}\n`); writeFileSync(join(t.repo, `.team/reports/${k}-contract.md`), `# ${k}\n`); }
+  for (const k of ['T-7', 'T-8', 'T-9']) { writeFileSync(join(t.repo, `.team/tasks/${k}.md`), `# ${k}\n`); writeFileSync(join(t.repo, `.team/reports/${k}-contract.md`), `# ${k}\n`); }
 }
 const FAST = { SQUAD_MODEL_WAIT: '0', SQUAD_DISPATCH_WAIT: '4', SQUAD_QUEUE_POLL: '1', SQUAD_DISPATCH_QUEUE_WAIT: '2' };
 const typed = (t: Team): string => (existsSync(join(t.root, 'typed')) ? readFileSync(join(t.root, 'typed'), 'latin1') : '');
@@ -331,6 +331,19 @@ test('a task whose seat is in a run is not dropped at the end of its wait: the l
   assert.doesNotMatch(log(), /T-7 DISPATCH_LOST/);
   rmSync(beat, { force: true }); // the run has ended: the task goes out
   sentAfter(t, log);
+}));
+
+test('herdr does not answer when the wait of a task ends: the last look at its seat stands (061)', () => both((t, run, log) => {
+  idleTeam(t, ''); writeFileSync(join(t.root, 'working'), '');
+  const h = join(t.root, 'bin/herdr'), down = join(t.root, 'down');
+  writeFileSync(h, readFileSync(h, 'utf8').replace('case "$1 $2" in', '[ "$1 $2" != "agent list" ] || [ ! -e "$R/down" ] || exit 1\ncase "$1 $2" in'));
+  appendFileSync(join(t.repo, '.team/events.log'), `${D} dev-a T-5 DISPATCH round=1\n`);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '3', SQUAD_QUEUE_POLL: '4' }).code, 0);
+  spawnSync('sleep', ['1.5']); writeFileSync(down, ''); spawnSync('sleep', ['4']); rmSync(down); // the look at the end of the wait fails
+  spawnSync('sleep', ['5']);
+  assert.doesNotMatch(log(), /T-7 DISPATCH_LOST/);
+  appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-7 WITHDRAWN\n`); // its waiter ends
+  for (const end = Date.now() + 20_000; !/ T-7 DISPATCH_DROPPED/.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
 }));
 
 test('two tasks wait for one seat that is free when both waits end: the second is not dropped while the first is sent (061)', () => both((t, run, log) => {

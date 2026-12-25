@@ -166,28 +166,3 @@ export function observeDue(f: ObserveFiles, marks: number, work: number, now: nu
   if (now - Number(f.last) >= minutes * 60 && String(work) !== f.lastWork) return `${minutes} min`;
   return '';
 }
-
-// ready_tick's awk: the tasks that the lead approved after the last candidate was built, when no candidate is in test: "<since> <task...>", or ''
-export function readyTasks(log: readonly Line[], lead: string, devs: readonly string[]): string {
-  let cur = '', built = '', end = '';
-  type Ok = Map<string, { date: string; nr: number }>;
-  let ok: Ok = new Map(), held: Ok = new Map();
-  for (const l of log) {
-    if (!l.date.includes(' ')) continue;
-    const { seat: S, task: K, event: E, date: D } = l;
-    if (S === lead && E === 'CANDIDATE') {
-      const tasks = l.raw.slice(l.raw.lastIndexOf(' tasks=') + 7).split(/[ \t]+/);
-      cur = built = K; held = new Map([...held, ...ok].filter(([k]) => tasks.includes(k))); ok = new Map();
-    } else if (built !== '' && K === built && E === 'DISPATCH') cur = K;
-    else if (cur !== '' && K === cur && /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/.test(E)) {
-      cur = ''; end = D;
-      if (E === 'CANDIDATE_MERGED') { built = ''; held = new Map(); }
-      ok = new Map([...held, ...ok]);
-    } else if (S === lead && E === 'APPROVE') { if (!ok.has(K)) ok.set(K, { date: D, nr: l.nr }); }
-    else if (E === 'CANDIDATE_FAIL') { if (K !== built) continue; const k = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('task='))?.slice(5) ?? ''; ok.delete(k); held.delete(k); }
-    else if (/^(MERGE|FAIL|SENT_BACK)$/.test(E) || (E === 'DISPATCH' && devs.includes(S)) || (S === lead && /^(CHANGES|WITHDRAWN)$/.test(E))) { ok.delete(K); held.delete(K); }
-  }
-  if (cur !== '' || ok.size === 0) return '';
-  const all = [...ok].sort(([, a], [, b]) => a.nr - b.nr), since = all.map(([, v]) => v.date).reduce((a, b) => (b < a ? b : a));
-  return `${end > since ? end : since} ${all.map(([k]) => k).join(' ')}`;
-}
