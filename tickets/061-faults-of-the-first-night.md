@@ -1,0 +1,48 @@
+# 061 · The faults of the first night on a live team
+Status: Proposed (waits for the approval of val3ntin-ch)
+Size: M
+
+## Goal
+The faults that cost the most lane time and trust in the first night of the new squad on a live team are removed, each with a
+test that fails without its fix.
+
+## Now
+Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
+
+| # | Fault | Cost |
+|---|---|---|
+| 1 | A seat that has reported its task counts as busy because of a background shell it left | a merge group waits for an idle tester |
+| 2 | A push of a commit that a merge group already passed waits in the test lane | a push of a few seconds waits as long as a full test |
+| 3 | `; echo EXIT=$?` and similar endings hide the exit code of a failed test | a failed run counted as passed |
+| 4 | A result row "pass" whose run was stopped by the time limit is accepted | a false pass |
+| 5 | A queued task is dropped after 600 minutes while its seat works; a copy that went to another seat stays | a lost task |
+| 6 | `squad notify` misses a seat that has queued or running tests, and does not say so | a silent miss |
+| 7 | A report is refused for its heading (`Acceptance (...)` is not accepted) and the refusal does not name the heading | a lost round |
+| 8 | `untested=2` reads as two rows, and it means row 2 | a wrong reading |
+| 9 | The tester's text lets one matrix run longer than the limit | a run stopped by the limit |
+| 10 | `squad heavy --status` and `HEAVY_WAIT` list the queue in file-name order, not in run order | a wrong picture of who goes next (ticket 060) |
+| 11 | `read.diff.test.ts` ("usage") compares two clock readings and fails when they straddle a minute | a red CI run with no defect |
+
+## Scope
+- In: one fix each, in `src/` and `ts/` where the behaviour exists in both, with the test first.
+  1. A reported task's seat is not busy because of a leftover background shell; when squad cannot tell, it tells the lead at once.
+  2. A push of a commit that a passed merge group holds does not wait in the lane.
+  3. squad refuses a command that ends in `; echo ...$?` or records the real exit code.
+  4. A row "pass" whose run was stopped by the limit is refused; `HEAVY_END` gets `stopped=limit` (047b).
+  5. A queued task is not dropped while its seat does real work; the lead gets a reminder; a copy that went to another seat is removed at once.
+  6. `squad notify` reaches seats with queued or running tests and names the seats it left out.
+  7. The report heading accepts `Acceptance (...)`, and the refusal names the expected heading.
+  8. `untested=2` becomes `untested_rows=2`.
+  9. The tester's text: a long matrix runs as separate `squad heavy` runs that each fit the limit.
+  10. The status line and `HEAVY_WAIT` list the queue in run order.
+  11. The clock of the `usage` test is fixed in one reading shared by both programs.
+- Out: a second test lane; refusing wrong moves of the state machine (039c); a change to the 15 minutes of ticket 060.
+
+## Open decision for val3ntin-ch
+Item 4: refuse the row, or accept it and mark it `stopped`. Recommendation: refuse. A run that the limit stopped has not
+proved the task, and a mark is read less often than a refusal.
+
+## Done when
+- [ ] For each item, a test in `test/smoke.sh` (and `ts/test/` for item 11 and every item that exists in `squad-ts`) that fails without the fix.
+- [ ] The reviews of the dual-review rule on the final diff: every finding fixed with a test or answered.
+- [ ] On a live team after the update, for one day: no item of the table seen again in its event log.
