@@ -39,7 +39,7 @@ test('squad done: squad-ts does what bash does', () => {
     'DONE, herdr cannot be reached': { args: ['done', 'dev-a', 'T-1', 'DONE'], role: 'dev-a', log: open, env: env('idle', { MOCK_FAIL_PROMPT: 'lead' }) },
     'DONE, the brief has no rows': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': '# T-1\nno table\n', 'reports/T-1-dev.md': 'x\n' }) },
     'DONE, no report': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF }) },
-    'DONE, the heading of the rows names the task (061)': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('pass', 'pass').replace('## Acceptance', '**Acceptance (T-1):**') }) },
+    'DONE, the heading of the rows names the task (061)': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF.replace(/## Dev check[\s\S]*/, ''), 'reports/T-1-dev.md': report('pass', 'pass').replace('## Acceptance', '**Acceptance (T-1):**') }) },
     'DONE, no heading above the rows (061)': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('pass', 'pass').replace('## Acceptance', 'Results') }) },
     'DONE, a row missing': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': '## Acceptance\n| 1 | pass | x |\n' }) },
     'DONE, a row failed': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('**PASS**', 'not met') }) },
