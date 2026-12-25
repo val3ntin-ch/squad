@@ -156,21 +156,30 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   const wait = (secs: number): Promise<void> => new Promise((r) => setTimeout(r, secs * 1000));
   const sent = (): boolean => (contract === 1 && isFile(`${t.teamDir}/reports/${task}-contract.md`)) || queuedSent(readLines(t.teamDir), seat, task, since, contract);
   const withdrawn = (): string => withdrawnWhy(t, task, asked !== '' ? Number(asked) : since, seat, contract);
-  let deadline = nowS() + QUEUE_WAIT(), st = '', shown = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false, last = false;
+  let deadline = nowS() + QUEUE_WAIT(), st = '', shown = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false, last = false, mute = false;
   const q0 = t0;
   for (;;) {
     const t1 = nowS();
     if (st === 'limit') deadline += t1 - t0; // the time at a usage limit does not count: it ends by itself
     t0 = t1;
+    try { statSync(B(t.teamDir)); } catch { end(0); } // the team is gone: nothing to send to
+    if (!place()) { // without its place it would wait for itself, and every later waiter behind it
+      log('DISPATCH_LOST', 'its place in the queue was removed or renamed: not sent');
+      leadLine(t, `[squad] ${task} waits no longer for ${seat}: its file in the queue was removed or renamed, so it was not sent. When it is still needed, send it again: ${sq()} dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`);
+      end(0);
+    }
+    let why = withdrawn();
+    if (why !== '') { log('DISPATCH_DROPPED', why); end(0); }
+    if (sent()) { log('DISPATCH_DROPPED', 'already sent or done'); end(0); }
     if (t0 >= deadline && st === 'limit') last = false; // its usage limit began at the end of the wait: it ends by itself
     else if (t0 >= deadline) {
       // 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
       const ag = agentList(t.teamDir, 'unreadable'); // now: the last look is one poll old; the last one that herdr answered stands when it does not
-      if (ag !== 'unreadable') shown = seatState(ag, seat) ?? 'off';
+      if (ag !== 'unreadable') shown = seatState(ag, seat) ?? 'off'; else mute = true;
       heldBy = seatBusy(t, repo, seat);
-      let why = heldBy;
-      // a task ahead of this one, waiting or being sent, ends by itself: at most one more wait
-      const ahead = t0 < deadline + QUEUE_WAIT() && (queuePending(t, seat, mine) || queueLockHeld(t, seat));
+      why = heldBy;
+      // a task ahead of this one, waiting or being sent, ends by itself, and a herdr that did not answer comes back: at most one more wait
+      const ahead = t0 < deadline + QUEUE_WAIT() && (mute || queuePending(t, seat, mine) || queueLockHeld(t, seat));
       if (why === '' && (shown === 'idle' || shown === 'done')) { // free since the last look: one more look sends it
         if (!ahead && last) break;
         last ||= !ahead;
@@ -183,18 +192,10 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
         leadLine(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${why}). It stays in the queue.`);
       }
     }
-    try { statSync(B(t.teamDir)); } catch { end(0); } // the team is gone: nothing to send to
-    if (!place()) { // without its place it would wait for itself, and every later waiter behind it
-      log('DISPATCH_LOST', 'its place in the queue was removed or renamed: not sent');
-      leadLine(t, `[squad] ${task} waits no longer for ${seat}: its file in the queue was removed or renamed, so it was not sent. When it is still needed, send it again: ${sq()} dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`);
-      end(0);
-    }
-    let why = withdrawn();
-    if (why !== '') { log('DISPATCH_DROPPED', why); end(0); }
-    if (sent()) { log('DISPATCH_DROPPED', 'already sent or done'); end(0); }
     const ag = agentList(t.teamDir, 'unreadable');
     st = seatState(ag, seat) ?? 'off';
-    if (ag !== 'unreadable') shown = st;
+    mute = ag === 'unreadable';
+    if (!mute) shown = st;
     heldBy = seatBusy(t, repo, seat);
     if (heldBy !== '') st = 'working'; // its own heavy run, the heavy queue, or background work (ticket 024)
     // 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
@@ -204,7 +205,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
         told = true;
         leadLine(t, `[squad] ${task} waits for ${seat}, which has no open task but counts as busy. Read its pane: a background command that it left can hold it. Ask it to stop that command.`);
       }
-    } else freeAt = 0;
+    } else if (!mute || heldBy !== '') freeAt = 0; // no answer of herdr is no other state
     if ((st === 'idle' || st === 'done') && !seatMayTypeIO(t, 'command', seat, ag)) st = SEAT_NOW; // a question, its limit
     if ((st === 'idle' || st === 'done') && !queuePending(t, seat, mine) && !queueLockHeld(t, seat) && link(me, lockd)) {
       if (!place() || queuePending(t, seat, mine)) { rmSync(B(lockd), { force: true }); continue; } // moved before the lock was mine

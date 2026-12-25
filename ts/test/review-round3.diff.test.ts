@@ -155,6 +155,13 @@ function idleTeam(t: Team, on: string): void {
   const agents = (s: string): string => JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: 'idle', pane_id: 'w1:p1' }, { name: 'dev-a', agent_status: s, pane_id: 'w1:p2' }, { name: 'tester', agent_status: 'idle', pane_id: 'w1:p3' }] } });
   writeFileSync(join(t.root, 'bin/herdr'), `#!/bin/sh
 R='${t.root}'; L='${t.repo}/.team/seats/dev-a.dispatching'
+if [ "$1 $2" = "agent list" ]; then
+  # down: no answer. everyother: each second one fails. lastlook: one answer, then none
+  if [ -e "$R/down" ] || [ -e "$R/failnow" ] || [ -e "$R/lastdone" ]; then rm -f "$R/failnow"; echo x >>"$R/failed"; exit 1; fi
+  [ ! -e "$R/everyother" ] || : >"$R/failnow"
+  [ ! -e "$R/lastlook" ] || : >"$R/lastdone"
+  echo x >>"$R/looks"
+fi
 case "$1 $2" in
   "agent list") if [ -e "$R/working" ]; then echo '${agents('working')}'; else echo '${agents('idle')}'; fi ;;
   "agent read") printf 'Claude Code\\n❯ \\n' ;;
@@ -170,6 +177,22 @@ esac
 }
 const FAST = { SQUAD_MODEL_WAIT: '0', SQUAD_DISPATCH_WAIT: '4', SQUAD_QUEUE_POLL: '1', SQUAD_DISPATCH_QUEUE_WAIT: '2' };
 const typed = (t: Team): string => (existsSync(join(t.root, 'typed')) ? readFileSync(join(t.root, 'typed'), 'latin1') : '');
+
+const count = (f: string): number => (existsSync(f) ? readFileSync(f, 'latin1').split('\n').length - 1 : 0);
+const until = (done: () => boolean, secs = 40): void => { for (const end = Date.now() + secs * 1000; !done() && Date.now() < end;) spawnSync('sleep', ['0.1']); };
+const TELL_LEAD = `    [ "$3" != lead ] || printf '%s\\n' "$4" >>"$R/lead"`;
+// what the lead was told: its pane, and the lines kept for it while herdr took none
+const said = (t: Team): string => {
+  const kept = join(t.repo, '.team/observer/.lead-lines');
+  return (existsSync(join(t.root, 'lead')) ? readFileSync(join(t.root, 'lead'), 'latin1') : '')
+    + (existsSync(kept) ? readdirSync(kept).filter((f) => !f.startsWith('.')).map((f) => readFileSync(join(kept, f), 'latin1')).join('') : '');
+};
+const openTask = (t: Team): void => appendFileSync(join(t.repo, '.team/events.log'), `${D} dev-a T-5 DISPATCH round=1\n`);
+const free = (t: Team): void => { appendFileSync(join(t.repo, '.team/events.log'), `${D} dev-a T-5 DONE\n`); rmSync(join(t.root, 'working'), { force: true }); };
+const withdraw = (t: Team, log: () => string): void => { // its waiter ends
+  appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-7 WITHDRAWN\n`);
+  until(() => / T-7 DISPATCH_DROPPED/.test(log())); assert.match(log(), / T-7 DISPATCH_DROPPED/);
+};
 
 test('two dispatches of two tasks to one seat at once: the second waits, the seat gets one clear and one task', () => both((t, run, log, cmd) => {
   // the second dispatch comes while the first one clears the seat
@@ -319,47 +342,68 @@ test('a task waits for a seat with no open task that counts as busy: the lead is
 }));
 
 test('a task whose seat is in a run is not dropped at the end of its wait: the lead gets a reminder (061)', () => both((t, run, log) => {
-  idleTeam(t, `    [ "$3" != lead ] || printf '%s\\n' "$4" >>"$R/lead"`);
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); openTask(t);
   mkdirSync(join(t.repo, '.team/seats'), { recursive: true });
-  const beat = join(t.repo, '.team/seats/dev-a.heartbeat'); writeFileSync(join(t.root, 'working'), '');
-  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '3', SQUAD_QUEUE_POLL: '4' }).code, 0);
-  spawnSync('sleep', ['1']); // the run starts between two looks: the wait ends on what is true then
-  writeFileSync(beat, `${Math.floor(Date.now() / 1000)}\n`); rmSync(join(t.root, 'working'));
-  const lead = (): string => (existsSync(join(t.root, 'lead')) ? readFileSync(join(t.root, 'lead'), 'latin1') : '');
-  for (const end = Date.now() + 20_000; !/T-7 still waits for dev-a/.test(lead()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
-  assert.match(lead(), /T-7 still waits for dev-a after \d+ min \(its heavy run\)\. It stays in the queue/);
+  const beat = join(t.repo, '.team/seats/dev-a.heartbeat');
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '3' }).code, 0);
+  writeFileSync(beat, `${Math.floor(Date.now() / 1000)}\n`); free(t); // the run goes on after its task is reported
+  until(() => /T-7 still waits for dev-a after \d+ min \(its heavy run\)/.test(said(t)) || / T-7 DISPATCH_LOST/.test(log()));
+  assert.match(said(t), /T-7 still waits for dev-a after \d+ min \(its heavy run\)\. It stays in the queue/);
   assert.doesNotMatch(log(), /T-7 DISPATCH_LOST/);
   rmSync(beat, { force: true }); // the run has ended: the task goes out
   sentAfter(t, log);
 }));
 
 test('herdr does not answer from before the wait of a task ends until after it: the last look at its seat stands (061)', () => both((t, run, log) => {
-  idleTeam(t, `    [ "$3" != lead ] || printf '%s\\n' "$4" >>"$R/lead"`); writeFileSync(join(t.root, 'working'), '');
-  const h = join(t.root, 'bin/herdr'), down = join(t.root, 'down'), looked = join(t.root, 'looked'), kept = join(t.repo, '.team/observer/.lead-lines');
-  writeFileSync(h, readFileSync(h, 'utf8').replace('case "$1 $2" in', '[ "$1 $2" != "agent list" ] || { [ ! -e "$R/down" ] || { : >"$R/failed"; exit 1; }; : >"$R/looked"; }\ncase "$1 $2" in'));
-  appendFileSync(join(t.repo, '.team/events.log'), `${D} dev-a T-5 DISPATCH round=1\n`);
-  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '10', SQUAD_QUEUE_POLL: '4' }).code, 0);
-  rmSync(looked, { force: true });
-  for (const end = Date.now() + 20_000; !existsSync(looked) && Date.now() < end;) spawnSync('sleep', ['0.1']);
-  spawnSync('sleep', ['0.5']); writeFileSync(down, ''); // at least one look before the end of the wait fails too
-  const lines = (): string => (existsSync(join(t.root, 'lead')) ? readFileSync(join(t.root, 'lead'), 'latin1') : '')
-    + (existsSync(kept) ? readdirSync(kept).filter((f) => !f.startsWith('.')).map((f) => readFileSync(join(kept, f), 'latin1')).join('') : ''); // a line that herdr does not take is kept
-  for (const end = Date.now() + 30_000; !/T-7 still waits/.test(lines()) && !/ T-7 DISPATCH_LOST/.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
-  assert.ok(existsSync(join(t.root, 'failed')));
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); openTask(t);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '8', SQUAD_QUEUE_POLL: '2' }).code, 0);
+  const looks = join(t.root, 'looks'), n = count(looks);
+  until(() => count(looks) > n); writeFileSync(join(t.root, 'down'), '');
+  until(() => /T-7 still waits/.test(said(t)) || / T-7 DISPATCH_LOST/.test(log()));
+  assert.ok(count(join(t.root, 'failed')) >= 2, 'more than one look failed');
   assert.doesNotMatch(log(), / T-7 DISPATCH_LOST/);
-  assert.match(lines(), /T-7 still waits for dev-a after \d+ min \(it works on its open task\)\. It stays in the queue/);
-  rmSync(down);
-  appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-7 WITHDRAWN\n`); // its waiter ends
-  for (const end = Date.now() + 20_000; !/ T-7 DISPATCH_DROPPED/.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
-  assert.match(log(), / T-7 DISPATCH_DROPPED/);
+  assert.match(said(t), /T-7 still waits for dev-a after \d+ min \(it works on its open task\)\. It stays in the queue/);
+  rmSync(join(t.root, 'down'));
+  withdraw(t, log);
+}));
+
+test('herdr stops answering just when a seat is free at the end of the wait: the task goes out when it answers again (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); openTask(t);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '12', SQUAD_QUEUE_POLL: '3' }).code, 0);
+  until(() => /T-7 still waits/.test(said(t))); spawnSync('sleep', ['1']);
+  const n = count(join(t.root, 'looks')); until(() => count(join(t.root, 'looks')) >= n + 3); // the next look is at the end of the new wait
+  writeFileSync(join(t.root, 'lastlook'), ''); free(t);
+  until(() => count(join(t.root, 'failed')) >= 1 || / T-7 DISPATCH_LOST/.test(log()));
+  until(() => count(join(t.root, 'failed')) >= 2 || / T-7 DISPATCH_LOST/.test(log()));
+  spawnSync('sleep', ['1']); assert.doesNotMatch(log(), / T-7 DISPATCH_LOST/);
+  rmSync(join(t.root, 'lastlook'), { force: true }); rmSync(join(t.root, 'lastdone'), { force: true });
+  sentAfter(t, log);
+}));
+
+test('a herdr that fails now and then does not put off the line about a busy seat with no open task (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), '');
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '60', SQUAD_QUEUE_TELL: '4' }).code, 0);
+  writeFileSync(join(t.root, 'everyother'), '');
+  until(() => /T-7 waits for dev-a, which has no open task/.test(said(t)), 20);
+  assert.ok(count(join(t.root, 'failed')) >= 2); assert.match(said(t), /T-7 waits for dev-a, which has no open task but counts as busy/);
+  rmSync(join(t.root, 'everyother')); rmSync(join(t.root, 'failnow'), { force: true });
+  withdraw(t, log);
+}));
+
+test('a task that the lead withdraws just before its wait ends: no line says that it still waits (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); openTask(t);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '7', SQUAD_QUEUE_POLL: '8' }).code, 0);
+  withdraw(t, log); // seen at the second look, which is past the end of the wait
+  spawnSync('sleep', ['1']); assert.doesNotMatch(said(t), /still waits/);
 }));
 
 test('a seat that reaches its usage limit when the wait of a task ends: the task stays and goes out after the limit (061)', () => both((t, run, log) => {
-  idleTeam(t, ''); writeFileSync(join(t.root, 'working'), '');
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); openTask(t);
   assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '3', SQUAD_QUEUE_POLL: '4' }).code, 0);
-  spawnSync('sleep', ['1']);
-  const limit = join(t.repo, '.team/seats/dev-a.limit'); writeFileSync(limit, `${Math.floor(Date.now() / 1000)} -\n`); rmSync(join(t.root, 'working'));
-  spawnSync('sleep', ['13']); // the end of the wait and two looks after it
+  until(() => /T-7 still waits/.test(said(t))); // the poll is longer than the wait: each look is at the end of one
+  const limit = join(t.repo, '.team/seats/dev-a.limit'), looks = join(t.root, 'looks');
+  writeFileSync(limit, `${Math.floor(Date.now() / 1000)} -\n`); free(t);
+  const n = count(looks); until(() => count(looks) >= n + 4 || / T-7 DISPATCH_LOST/.test(log()));
   assert.doesNotMatch(log(), / T-7 DISPATCH_LOST/); assert.equal(typed(t), '');
   rmSync(limit, { force: true });
   sentAfter(t, log);
@@ -379,19 +423,22 @@ test('a task whose seat is idle while background work of its open task runs stay
   sentAfter(t, log);
 }));
 
-test('two tasks wait for one seat that is free when both waits end: the second is not dropped while the first is sent (061)', () => both((t, run, log) => {
+test('two tasks wait for one seat: the wait of the second ends while the first is sent, and it is not dropped (061)', () => both((t, run, log) => {
   idleTeam(t, ''); writeFileSync(join(t.root, 'working'), '');
-  for (const id of ['T-7', 'T-8']) assert.equal(run(['dispatch', 'dev-a', id, `do ${id}`], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '10' }).code, 0); // longer than one delivery: the second waits at most one more wait
-  spawnSync('sleep', ['8.5']); rmSync(join(t.root, 'working'));
-  for (const end = Date.now() + 60_000; !/ dev-a T-8 DISPATCH_(NOT_STARTED|FAILED|LOST) /.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
+  // sending the first takes 9 s and more, so the second one's 8 s end in it
+  for (const id of ['T-7', 'T-8']) assert.equal(run(['dispatch', 'dev-a', id, `do ${id}`], { ...FAST, SQUAD_DISPATCH_WAIT: '9', SQUAD_DISPATCH_QUEUE_WAIT: '8' }).code, 0);
+  rmSync(join(t.root, 'working'));
+  until(() => / dev-a T-8 DISPATCH_(NOT_STARTED|FAILED|LOST) /.test(log()), 60);
   assert.match(typed(t), /do T-7[^]*do T-8/, log());
+  const at = (re: RegExp): number => Date.parse(log().split('\n').find((l) => re.test(l))!.slice(0, 19).replace(' ', 'T'));
+  assert.ok(at(/ T-7 DISPATCH_NOT_STARTED/) - at(/ T-8 DISPATCH_QUEUED/) >= 8000, log());
 }));
 
 // the stand-in shows no running turn: the delivery ends as not started, and its waiter with it
 function sentAfter(t: Team, log: () => string): void {
   for (const end = Date.now() + 40_000; !/ dev-a T-7 DISPATCH_(NOT_STARTED|FAILED|LOST) /.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
   spawnSync('sleep', ['1']);
-  assert.match(typed(t), /do T-7/, 'the task was sent after the wait');
+  assert.match(typed(t), /do T-7/, `the task was sent after the wait: ${log()}`);
 }
 
 test('a task whose seat waits for the lane stays, and the lead gets one reminder for each wait (061)', () => both((t, run, log) => {

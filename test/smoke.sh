@@ -4427,7 +4427,7 @@ new54() {
 #!/bin/sh
 R='$tmp/r54'; L='$L54'; D='$D54'
 case "\$1 \$2" in
-  "agent list") s=idle; [ ! -e "\$R/working" ] || s=working; echo '{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w1:p1"},{"name":"dev-a","agent_status":"'\$s'","pane_id":"w1:p2"},{"name":"tester","agent_status":"idle","pane_id":"w1:p3"}]}}' ;;
+  "agent list") s=idle; [ ! -e "\$R/working" ] || s=working; [ ! -e "\$R/blocked" ] || s=blocked; echo '{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w1:p1"},{"name":"dev-a","agent_status":"'\$s'","pane_id":"w1:p2"},{"name":"tester","agent_status":"idle","pane_id":"w1:p3"}]}}' ;;
   "agent read") printf 'Claude Code\n\342\235\257 \n' ;;
   "agent prompt") [ "\$3" != dev-a ] || echo "\$4" >>"\$R/typed"; [ ! -e "\$R/on" ] || . "\$R/on"; case "\$4" in 'do T-'*) : >"\$R/working" ;; esac; echo '{}' ;;
   *) echo '{}' ;;
@@ -4501,12 +4501,13 @@ lost54() { # the same, for a request whose waiter is gone
   s54 watch --once || true; [ -z "$(ls "$d")" ] && ! grep -q ' T-7 DISPATCH_LOST' "$L54"
 }
 check "054: nor when its waiter is gone" lost54
-lapse54() { # a request for the task that the seat works on times out in the queue: the work goes on, in the background of an idle seat
-  quiet54 || true; grep -v " dev-a " "$L54" >"$tmp/r54/l"; cat "$tmp/r54/l" >"$L54"; echo "1 $(date +%s)" >"$r54/.team/seats/dev-a.background"; echo "$D54 dev-a T-7 DISPATCH round=1" >>"$L54"; s54 dispatch dev-a T-7 'more'; local k rc=0
-  for ((k = 0; k < 100; k++)); do ! grep -q ' T-7 DISPATCH_[A-Z]* still busy after' "$L54" || break; sleep 0.2; done; quiet54 || rc=1
-  echo "1 $(date +%s)" >"$r54/.team/seats/dev-a.background"; : >"$tmp/r54/typed"
+lapse54() { # a request for the task that the seat works on times out in the queue (the seat shows a question): the work goes on, in the background of an idle seat
+  quiet54 || true; grep -v " dev-a " "$L54" >"$tmp/r54/l"; cat "$tmp/r54/l" >"$L54"; echo "$D54 dev-a T-7 DISPATCH round=1" >>"$L54"; : >"$tmp/r54/blocked"; s54 dispatch dev-a T-7 'more'; local k rc=0
+  for ((k = 0; k < 100; k++)); do ! grep -q ' T-7 DISPATCH_LOST still busy after' "$L54" || break; sleep 0.2; done; grep -q ' T-7 DISPATCH_LOST still busy after' "$L54" && quiet54 || rc=1
+  rm "$tmp/r54/blocked"; echo "1 $(date +%s)" >"$r54/.team/seats/dev-a.background"; : >"$tmp/r54/typed"
   s54 dispatch dev-a T-6 'do T-6' && says54 'dev-a is busy: T-6 waits' || rc=1
-  for ((k = 0; k < 100; k++)); do ! grep -q ' T-6 DISPATCH_[A-Z]* still busy after' "$L54" || break; sleep 0.2; done; quiet54 || rc=1
+  sleep 4; [ -n "$(ls "$r54/.team/seats/dev-a.pending" 2>/dev/null)" ] && ! grep -q ' T-6 DISPATCH_LOST' "$L54" || rc=1   # 061: past its 2 s
+  echo "$D54 lead T-6 WITHDRAWN" >>"$L54"; quiet54 && grep -q ' T-6 DISPATCH_DROPPED' "$L54" || rc=1
   [ ! -s "$tmp/r54/typed" ] || rc=1; rm -f "$r54/.team/seats/dev-a.background" "$tmp/r54/working"; return $rc
 }
 check "054: a request that times out in the queue does not end the work of the seat" lapse54

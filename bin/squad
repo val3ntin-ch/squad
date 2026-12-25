@@ -3041,18 +3041,18 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
         END { exit !ok }' 
     }
     withdrawn() { request_withdrawn "$task" "${asked:-$since}" "$seat" "$contract"; }
-    st=""; shown=""; held_by=""; free_at=""; told=""; last=""; t0=$(date +%s)
+    st=""; shown=""; held_by=""; free_at=""; told=""; last=""; mute=""; t0=$(date +%s)
     # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
     q0=$t0
     goes_on() { # 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
       local why ahead ag
       [ "$st" != limit ] || { last=""; return 0; }   # its usage limit began at the end of the wait: it ends by itself
       # now: the last look is one poll old; the last one that herdr answered stands when it does not
-      ! ag=$(herdr_team agent list 2>/dev/null) || shown=$(seat_state "$ag" "$seat" 2>/dev/null) || shown=off
+      if ag=$(herdr_team agent list 2>/dev/null); then shown=$(seat_state "$ag" "$seat" 2>/dev/null) || shown=off; else mute=1; fi
       held_by=""; ! seat_busy "$seat" || held_by=$BUSY_WHY
       why=$held_by
-      # a task ahead of this one, waiting or being sent, ends by itself: at most one more wait
-      ahead=0; [ "$t0" -ge $((end + DISPATCH_QUEUE_WAIT)) ] || { ! queue_pending "$seat" "$mine" && ! queue_lock_held "$seat"; } || ahead=1
+      # a task ahead of this one, waiting or being sent, ends by itself, and a herdr that did not answer comes back: at most one more wait
+      ahead=0; [ "$t0" -ge $((end + DISPATCH_QUEUE_WAIT)) ] || { [ -z "$mute" ] && ! queue_pending "$seat" "$mine" && ! queue_lock_held "$seat"; } || ahead=1
       case "$shown:$why" in idle:|done:) [ "$ahead" = 0 ] || return 0; [ -z "$last" ] || return 1; last=1; return 0 ;; esac   # free since the last look: one more look sends it
       if [ -z "$why" ]; then
         [ "$shown" = working ] && [ -n "$(open_tasks | awk -v s="$seat" '$1 == s')" ] || { [ "$ahead" = 1 ]; return; }
@@ -3061,7 +3061,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       end=$((t0 + DISPATCH_QUEUE_WAIT)); last=""
       lead_line "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min ($why). It stays in the queue." || true
     }
-    while t1=$(date +%s); [ "$st" != limit ] || end=$((end + t1 - t0)); t0=$t1; [ "$t0" -lt "$end" ] || goes_on; do
+    while t1=$(date +%s); [ "$st" != limit ] || end=$((end + t1 - t0)); t0=$t1; do
       [ -d "$TEAM_DIR" ] || exit 0   # the team is gone (deleted, or a test's folder): nothing to send to
       if ! place; then   # without its place it would wait for itself, and every later waiter behind it
         log_event "$seat" "$task" DISPATCH_LOST "its place in the queue was removed or renamed: not sent$(contract_tag "$contract")"
@@ -3070,9 +3070,10 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       fi
       if withdrawn; then log_event "$seat" "$task" DISPATCH_DROPPED "$WITHDRAWN_WHY$(contract_tag "$contract")"; exit 0; fi
       if sent; then log_event "$seat" "$task" DISPATCH_DROPPED "already sent or done$(contract_tag "$contract")"; exit 0; fi
-      ag=$(herdr_team agent list 2>/dev/null) || ag=unreadable
+      [ "$t0" -lt "$end" ] || goes_on || break
+      mute=""; ag=$(herdr_team agent list 2>/dev/null) || { ag=unreadable; mute=1; }
       st=$(seat_state "$ag" "$seat" 2>/dev/null) || st=off
-      [ "$ag" = unreadable ] || shown=$st
+      [ -n "$mute" ] || shown=$st
       held_by=""; ! seat_busy "$seat" || { st=working; held_by=$BUSY_WHY; }   # its own heavy run, the heavy queue, or background work (ticket 024)
       # 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
       case "$st:$held_by" in
@@ -3082,7 +3083,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
               told=1; lead_line "[squad] $task waits for $seat, which has no open task but counts as busy. Read its pane: a background command that it left can hold it. Ask it to stop that command." || true
             fi
           else free_at=""; fi ;;
-        *) free_at="" ;;
+        *) [ "$mute:$held_by" = 1: ] || free_at="" ;;   # no answer of herdr is no other state
       esac
       case "$st" in idle|done) seat_may_type command "$seat" "$ag" || st=$SEAT_NOW ;; esac   # a question (in a narrow pane herdr shows the seat idle for the whole dialog), its usage limit
       case "$st" in
