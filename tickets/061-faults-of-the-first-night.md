@@ -66,7 +66,7 @@ proved the task, and a mark is read less often than a refusal.
 
 ## Done when
 - [ ] For each item, a test in `test/smoke.sh` or in `ts/test/` (those run `bin/squad` and `squad-ts` side by side) that fails without the fix.
-  Done: all 12. A copy of a task that moved to another seat (item 5) was already removed on `main` (`REASSIGNED`, read at each look), and
+  Done for items 1, 5, 6 and 11 (the first pull request). A copy of a task that moved to another seat (item 5) was already removed on `main` (`REASSIGNED`, read at each look), and
   item 10 came with ticket 060.
 - [ ] The reviews of the dual-review rule on the final diff: every finding fixed with a test or answered.
 - [ ] On a live team after the update, for one day: no item of the table seen again in its event log.

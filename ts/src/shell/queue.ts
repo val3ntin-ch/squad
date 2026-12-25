@@ -162,9 +162,10 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     const t1 = nowS();
     if (st === 'limit') deadline += t1 - t0; // the time at a usage limit does not count: it ends by itself
     t0 = t1;
-    if (t0 >= deadline) {
+    if (t0 >= deadline && st === 'limit') last = false; // its usage limit began at the end of the wait: it ends by itself
+    else if (t0 >= deadline) {
       // 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
-      const ag = agentList(t.teamDir, 'unreadable'); // now: the last look is one poll old; it stands when herdr does not answer
+      const ag = agentList(t.teamDir, 'unreadable'); // now: the last look is one poll old; the last one that herdr answered stands when it does not
       if (ag !== 'unreadable') shown = seatState(ag, seat) ?? 'off';
       heldBy = seatBusy(t, repo, seat);
       let why = heldBy;
@@ -174,7 +175,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
         if (!ahead && last) break;
         last ||= !ahead;
       } else {
-        if (why !== 'its heavy run' && why !== 'it waits in the heavy queue') why = shown === 'working' && openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : '';
+        if (why === '') why = shown === 'working' && openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : '';
         if (why === '' && !ahead) break;
       }
       if (why !== '') {
@@ -193,7 +194,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     if (sent()) { log('DISPATCH_DROPPED', 'already sent or done'); end(0); }
     const ag = agentList(t.teamDir, 'unreadable');
     st = seatState(ag, seat) ?? 'off';
-    shown = st;
+    if (ag !== 'unreadable') shown = st;
     heldBy = seatBusy(t, repo, seat);
     if (heldBy !== '') st = 'working'; // its own heavy run, the heavy queue, or background work (ticket 024)
     // 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
@@ -227,7 +228,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     }
     await wait(POLL()); // working, a dialog, a usage limit, off: wait
   }
-  const mins = Math.trunc((t0 - q0) / 60), held = `${st !== '' ? st : SEAT_NOW}${heldBy !== '' ? `: ${heldBy}` : ''}`;
+  const mins = Math.trunc((t0 - q0) / 60), held = st !== '' ? st : SEAT_NOW;
   log('DISPATCH_LOST', `still busy after ${mins} min in the queue (${held})`);
   if (!tellLead(t, `[squad] ${task} waited ${mins} min for ${seat} (${held}) and was not sent.`)) keep = true;
   return end(0);

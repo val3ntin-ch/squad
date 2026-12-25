@@ -3968,7 +3968,10 @@ e47 lead T-4751 WITHDRAWN
 check "047a (S-70): after the lead's WITHDRAWN the next dispatch goes out" ev47 ' dev-a T-4752 DISPATCH round'
 free47; echo idle >"$tmp/state"; echo "5 $(date +%s)" >.team/seats/dev-a.background
 SQUAD_DISPATCH_QUEUE_WAIT=2 d47 dev-a T-4753
-check "047a (S-70): a dispatch that gives up says what kept the seat busy" ev47 ' dev-a T-4753 DISPATCH_LOST still busy .*background work'
+told47() { local k; for k in $(seq 1 60); do ! grep -qs -- "$1" "$MOCK_LOG" .team/observer/.lead-lines/* || return 0; sleep 0.5; done; return 1; }   # the lead's pane, or a line kept for it
+check "061: a task stays at the end of its wait while background work of the open task holds the seat; the lead is told why" told47 'T-4753 still waits for dev-a .*background work of its open task'
+check "061: and it is not dropped" sh -c "! grep -q ' dev-a T-4753 DISPATCH_LOST' .team/events.log"
+e47 lead T-4753 WITHDRAWN; ev47 ' dev-a T-4753 DISPATCH_DROPPED' || true
 rm -f .team/seats/dev-a.background; e47 dev-a T-4752 PASS
 # Q18: while 'squad up' starts the seats, a seat that does not run yet is not gone
 e47 dev-b T-4761 DISPATCH round=1; e47 dev-c T-4762 DISPATCH round=1
