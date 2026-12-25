@@ -23,7 +23,7 @@ export function heavyOrder(waiters: readonly Waiter[], now: number, quiet = 120)
   return waiters.flatMap(({ name, text, beatAge }) => {
     const m = /^\s*060(?:\s+(.*?))?\s*$/.exec(text);
     if (m && beatAge > quiet) return []; // it no longer polls (killed, suspended): it would never take its turn
-    const late = m !== null && /^[0-9]+$/.test(m[1] ?? '') && now - Number(m[1]) >= 900;
+    const late = m !== null && /^[0-9]{1,12}$/.test(m[1] ?? '') && now - Number(m[1]) >= 900;
     return [{ name, rank: late ? 0 : digits(name).length === 13 ? 1 : 2 }];
   }).sort((a, b) => a.rank - b.rank || Number(digits(a.name)) - Number(digits(b.name))).map((w) => w.name);
 }

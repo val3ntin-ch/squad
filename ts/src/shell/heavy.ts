@@ -273,7 +273,7 @@ export class Heavy {
       // after a sleep of the machine every waiter looks quiet: 15 s, more than the longest poll, for the others to be seen again. The time is read after the order
       const first = heavyOrder(this.waiters(), nowS(), QUIET())[0], woke = nowS() - polled;
       polled += woke;
-      if (woke > QUIET()) grace = polled + 15;
+      if (woke > QUIET() || grace > polled + 15) grace = polled + 15; // never more than 15 s away, also when the clock goes back
       if (polled >= grace && first === basename(this.me)) {
         try { symlinkSync(B(this.val), B(`${dir}/lock`)); this.lockMine = true; break; } catch { /* held */ }
       }

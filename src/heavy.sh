@@ -109,7 +109,7 @@ heavy_order() { # -> the queue files in the order their runs start: those that h
     mark=""; at=""; { read -r mark at <"$HEAVY_DIR/queue/$n"; } 2>/dev/null || true
     if [ "$mark" = 060 ]; then   # an older squad leaves its file empty: it keeps the old order and is never late
       [ $((now - beat)) -le "$HEAVY_QUIET" ] || continue   # it no longer polls (killed, suspended): it would never take its turn
-      case "$at" in ''|*[!0-9]*) ;; *) [ $((now - at)) -lt 900 ] || rank=0 ;; esac
+      case "$at" in ''|*[!0-9]*|?????????????*) ;; *) [ $((now - 10#$at)) -lt 900 ] || rank=0 ;; esac   # a damaged file is not late
     fi
     printf '%s %s %s\n' "$rank" "${n%%-*}" "$n"
   done | sort -k1,1n -k2,2n | cut -d' ' -f3-
@@ -220,7 +220,7 @@ cmd_heavy() {
     touch -c "$HV_ME" 2>/dev/null || true
     # after a sleep of the machine every waiter looks quiet: 15 s, more than the longest poll, for the others to be seen again. The time is read after the order
     first=$(heavy_next); woke=$(($(date +%s) - polled)); polled=$((polled + woke))
-    [ "$woke" -le "$HEAVY_QUIET" ] || grace=$((polled + 15))
+    [ "$woke" -le "$HEAVY_QUIET" ] && [ "$grace" -le $((polled + 15)) ] || grace=$((polled + 15))   # never more than 15 s away, also when the clock goes back
     if [ "$polled" -ge "$grace" ] && [ "$first" = "$(basename "$HV_ME")" ] && ln -s "$HV_VAL" "$HV_LOCK" 2>/dev/null; then break; fi
     [ "$waited" = 1 ] || { say "squad heavy: waiting ($(heavy_status | tr '\n' ' '))"; waited=1; log_event "$seat" "$task" HEAVY_WAIT "$(heavy_status | tr '\n' ' ')"; }
     sleep "$HEAVY_POLL"
