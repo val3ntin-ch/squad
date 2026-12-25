@@ -186,6 +186,8 @@ check "up remembers the session's socket" sh -c "HERDR_SOCKET_PATH=/s/x.sock '$s
 check "squad herdr uses the team's socket, not the caller's" sh -c "HERDR_SOCKET_PATH=/other.sock '$squad' herdr agent list >/dev/null; tail -1 '$MOCK_LOG' | grep -q 'sock=/s/x.sock'"
 check "squad herdr works from a team worktree" sh -c "cd '$tmp/proj-team/dev-a' && '$squad' herdr agent list >/dev/null"
 check "role files send git writes through squad git" grep -qF "$squad_abs git switch -c task/" .team/roles/dev.md
+check "061: the lead pushes outside the test lane for 90 seconds, then through it" sh -c "grep -qF '$squad_abs timed 90 -- $squad_abs git push' .team/roles/lead.md && grep -qF '$squad_abs heavy <your seat name> PUSH -- $squad_abs git push' .team/roles/lead.md"
+check "061: the tester splits a long run into runs that fit the limit, and hides no exit code" sh -c "grep -q 'runs as several .*heavy. runs that each fit the time limit' .team/roles/tester.md && grep -qF 'Never end a command with \`echo \$?\`' .team/roles/tester.md"
 check "the lead merges through squad merge" grep -qF "$squad_abs merge CANDIDATE-<n>" .team/roles/lead.md
 check "056: the lead and the planner make one task of parts that one dev builds in order, up to a size" sh -c "grep -q 'one dev would build one after the other into one task. Split when the task would pass that size' .team/roles/lead.md && grep -q 'at most about 1,000 changed lines' .team/roles/lead.md && grep -q 'one task, at most about 1,000 changed lines' .team/roles/planner.md && grep -q 'a migration), a part that another dev waits for and a part that waits for something outside the task are tasks of their own' .team/roles/planner.md && ! grep -q 'split it;' .team/roles/lead.md"
 check "057: the reviewer checks the brief and the spec against the goal; the lead gives each limit a reason and compares the end with the goal" sh -c "grep -qF 'Read the goal too: \`$tmp/proj/.team/GOAL.md\`' .team/roles/reviewer.md && grep -q 'refuse an input which the goal does not exclude' .team/roles/reviewer.md && grep -q 'needs a reason from outside your design' .team/roles/lead.md && grep -qF 'delete \`$tmp/proj/.team/reports/<ID>-contract.md\`' .team/roles/lead.md && grep -q 'Converge.*GOAL.md' .team/roles/lead.md"
@@ -267,6 +269,7 @@ check "permissions sets Claude's status line when none is set" sh -c "CODEX_HOME
 mkdir -p "$tmp/cl2" && echo '{"statusLine":{"type":"command","command":"mine"},"model":"opus"}' >"$tmp/cl2/settings.json"
 check "permissions keeps an existing Claude status line" sh -c "CODEX_HOME='$codex_home' CLAUDE_CONFIG_DIR='$tmp/cl2' '$squad' permissions >/dev/null; jq -e '.statusLine.command == \"mine\" and .model == \"opus\"' '$tmp/cl2/settings.json'"
 check "squad done tells the lead to finish its current step first" grep -q 'first finish what you were doing' "$MOCK_LOG"
+check "061: permissions allows the lead's push after a merge, and no other timed run" sh -c "test \$(grep -c timed '$codex_home/rules/default.rules') = 1 && grep -qF '\"$squad_abs\", \"timed\", \"90\", \"--\", \"$squad_abs\", \"git\", \"push\"]' '$codex_home/rules/default.rules'"
 check "permissions also allows squad git" grep -qF "\"$squad_abs\", \"git\"" "$codex_home/rules/default.rules"
 
 check "a seat that fails to start stops before briefing" refuses env MOCK_FAIL=dev-b "$squad" up

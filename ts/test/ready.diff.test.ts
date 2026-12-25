@@ -1,0 +1,78 @@
+// Differential test of the watch's ready tick (ticket 061): bash's `ready_tick` and `squad-ts _tick ready` on two copies of
+// the same team, with the smoke test's herdr stand-in. Approved work that waits with no candidate in test is told to the lead.
+// Compared: exit, the herdr calls, the tick's file; and in each case whether the lead was told, and of which tasks.
+import './env.ts';
+import { herdrLog } from './herdrlog.ts';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { driver, teamRepo } from './bashlib.ts';
+
+const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
+const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFileSync(join(import.meta.dirname, '../../test/smoke.sh'), 'utf8'))![1]!;
+const TEAM = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude tester\nnotify_os off\n';
+const DRIVE = driver('ready_tick\n');
+const p2 = (n: number): string => String(n).padStart(2, '0');
+const ago = (min: number): string => { const d = new Date(Date.now() - min * 60_000); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
+
+interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string }
+
+function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; herdr: string; file: string } {
+  const repo = teamRepo(c.conf ?? TEAM, log), root = join(repo, '..', `${repo.split('/').pop()}-bin`), f = join(repo, '.team/observer/.ready');
+  try {
+    mkdirSync(join(root, 'bin'), { recursive: true });
+    writeFileSync(join(root, 'bin/herdr'), `${HERDR}\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
+    if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime'));
+    if (c.ownerWait) writeFileSync(join(repo, '.team/owner-wait'), '1 1 1\nthe logo\n');
+    if (c.ready) { mkdirSync(join(repo, '.team/observer'), { recursive: true }); writeFileSync(f, c.ready(`${log.slice(0, 19)} T-1`)); }
+    const env = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log') };
+    const r = cmd === 'bash' ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env }) : spawnSync('node', [TS, '_tick', 'ready'], { cwd: repo, encoding: 'latin1', env });
+    const herdr = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')).replaceAll(repo.split('/').pop()!, 'REPO').replaceAll(`${process.execPath} ${TS}`, 'squad') : ''; // squad-ts names itself
+    return { code: r.status, herdr, file: existsSync(f) ? readFileSync(f, 'latin1').replace(/ [0-9]{10}$/m, ' AT') : '' };
+  } finally { rmSync(repo, { recursive: true, force: true }); rmSync(root, { recursive: true, force: true }); }
+}
+
+test('approved work that waits with no candidate in test is told to the lead, by both programs', () => {
+  const now = Math.floor(Date.now() / 1000), ok = (m: number, t = 'T-1'): string => `${ago(m)} lead ${t} APPROVE report=x\n`;
+  const built = (m: number, n: number, tasks: string): string => `${ago(m)} lead CANDIDATE-${n} CANDIDATE sha=a base=b tasks=${tasks}\n`;
+  const cases: Record<string, Case> = {
+    'approved 11 min ago: told': { log: ok(11), told: 'T-1' },
+    'approved 9 min ago: not yet': { log: ok(9), told: '' },
+    'two tasks: both are named': { log: ok(30) + ok(1, 'T-2'), told: 'T-1 T-2' },
+    'a candidate is in test: silent': { log: built(40, 1, 'T-9') + ok(30), told: '' },
+    'that candidate merged 11 min ago: told': { log: built(40, 1, 'T-9') + ok(30) + `${ago(11)} lead T-9 MERGE a\n${ago(11)} lead CANDIDATE-1 CANDIDATE_MERGED a\n`, told: 'T-1' },
+    'it merged 5 min ago: not yet': { log: built(40, 1, 'T-9') + ok(30) + `${ago(5)} lead CANDIDATE-1 CANDIDATE_MERGED a\n`, told: '' },
+    'left out of a later candidate: the lead chose so, silent': { log: ok(90) + built(60, 1, 'T-9') + `${ago(50)} lead CANDIDATE-1 CANDIDATE_MERGED a\n`, told: '' },
+    'withdrawn: silent': { log: ok(30) + `${ago(20)} lead T-1 WITHDRAWN\n`, told: '' },
+    'sent back: silent': { log: ok(30) + `${ago(20)} lead T-1 CHANGES report=y\n`, told: '' },
+    'the reviewer approved, the lead not yet: silent': { log: `${ago(30)} rev-gpt T-1 APPROVE report=x\n`, told: '' },
+    'the team waits for the owner: silent': { log: ok(30), told: '', ownerWait: true },
+    'a team without a tester builds no candidates: silent': { log: ok(30), told: '', conf: 'seat lead claude lead\nseat dev-a claude dev\nnotify_os off\n' },
+    'its candidate failed: the tasks it took wait again': { log: ok(90) + ok(80, 'T-2') + built(60, 1, 'T-1 T-2') + `${ago(11)} tester CANDIDATE-1 FAIL\n`, told: 'T-1 T-2' },
+    'an older candidate fails late on a task of the newest one: it still waits': { log: ok(90) + built(60, 1, 'T-1') + built(50, 2, 'T-1') + `${ago(40)} tester CANDIDATE-1 CANDIDATE_FAIL task=T-1\n${ago(12)} tester CANDIDATE-2 FAIL\n`, told: 'T-1' },
+    'its candidate failed on one task: only the others wait': { log: ok(90) + ok(80, 'T-2') + built(60, 1, 'T-1 T-2') + `${ago(12)} tester CANDIDATE-1 FAIL\n${ago(12)} tester CANDIDATE-1 CANDIDATE_FAIL task=T-1\n${ago(11)} dev-a T-1 DISPATCH round=2\n`, told: 'T-2' },
+    'its candidate was withdrawn: they wait again': { log: ok(90) + built(60, 1, 'T-1') + `${ago(11)} lead CANDIDATE-1 WITHDRAWN\n`, told: 'T-1' },
+    'a task left out of a candidate that failed: still left out': { log: ok(90) + ok(80, 'T-2') + built(60, 1, 'T-2') + `${ago(11)} tester CANDIDATE-1 FAIL\n`, told: 'T-2' },
+    'the failed candidate is in test again: silent': { log: built(60, 1, 'T-9') + ok(50) + `${ago(40)} tester CANDIDATE-1 FAIL\n${ago(30)} tester CANDIDATE-1 DISPATCH round=2\n`, told: '' },
+    'a newer candidate takes the same task and fails: it waits again': { log: ok(90) + built(60, 1, 'T-1') + built(40, 2, 'T-1') + `${ago(11)} tester CANDIDATE-2 FAIL\n`, told: 'T-1' },
+    'a newer candidate with one task more fails: both wait': { log: ok(90) + built(60, 1, 'T-1') + ok(50, 'T-2') + built(40, 2, 'T-1 T-2') + `${ago(11)} tester CANDIDATE-2 FAIL\n`, told: 'T-1 T-2' },
+    'withdrawn from the queue and sent again: in test, silent': { log: ok(60) + built(50, 1, 'T-1') + `${ago(40)} lead CANDIDATE-1 WITHDRAWN\n${ago(30)} tester CANDIDATE-1 DISPATCH round=1\n`, told: '' },
+    'the tester gets the approved task: it still waits for a candidate': { log: ok(30) + `${ago(20)} tester T-1 DISPATCH round=1\n${ago(15)} tester T-1 PASS\n`, told: 'T-1' },
+    'back with its dev after the approval: silent': { log: ok(30) + `${ago(20)} dev-a T-1 DISPATCH round=2\n`, told: '' },
+    'approved again: in the order of the approvals that count': { log: ok(40) + ok(35, 'T-2') + `${ago(30)} lead T-1 CHANGES report=y\n` + ok(25), told: 'T-2 T-1' },
+    'one more approval a minute after the line: the 30 minutes hold': { log: ok(60) + ok(1, 'T-2'), told: '', ready: (k) => `1 ${now - 60}\n${k}\n` },
+    'one more approval after three lines: told again': { log: ok(600) + ok(1, 'T-2'), told: 'T-1 T-2', ready: (k) => `3 ${now - 1860}\n${k}\n` },
+    'told 20 min ago: not again yet': { log: ok(60), told: '', ready: (k) => `1 ${now - 1200}\n${k}\n` },
+    'told 31 min ago: again': { log: ok(60), told: 'T-1', ready: (k) => `1 ${now - 1860}\n${k}\n` },
+    'told three times: no more': { log: ok(600), told: '', ready: (k) => `3 ${now - 9000}\n${k}\n` },
+  };
+  for (const [name, c] of Object.entries(cases)) {
+    const b = run('bash', c, c.log), t = run('ts', c, c.log);
+    assert.equal(b.code, 0, name);
+    const m = /agent prompt lead \[squad\] approved and in no candidate: (.*?) \(/.exec(b.herdr);
+    assert.equal(m?.[1] ?? '', c.told, `${name}: what the lead was told (${b.herdr})`);
+    assert.deepEqual(t, b, `${name}: squad-ts as bash`);
+  }
+});

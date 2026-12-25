@@ -38,8 +38,8 @@ export function doctor(o: Out, conf: Conf | undefined | '', self: readonly strin
   }
   if (has('codex')) {
     const rules = cat(`${codexHome()}/rules/default.rules`) ?? '';
-    const missing = ['herdr', 'git', 'done', 'heavy'].filter((s) => !rules.includes(`${ruleArgs(self)}, "${s}"`));
-    o.say(missing.length === 0 ? 'ok       codex may run the squad commands of its seats without asking' : "note     Codex seats will ask before 'squad herdr' / 'squad git' calls; run: squad-ts permissions");
+    const missing = ['herdr', 'git', 'done', 'heavy', 'timed'].filter((s) => !rules.includes(`${ruleArgs(self)}, "${s}"`));
+    o.say(missing.length === 0 ? 'ok       codex may run the squad commands of its seats without asking' : `note     Codex seats will ask before these squad commands: ${missing.join(' ')}; run: squad-ts permissions`);
     const c = `${codexHome()}/config.toml`;
     if ((cat(c) ?? '').split('\n').some((l) => /^check_for_update_on_startup *= *false/.test(l))) o.say('ok       codex update check off (no update dialog blocking seats)');
     else { o.say('note     codex may show an update dialog that blocks a seat on start; to avoid it add'); o.say(`         check_for_update_on_startup = false   to ${c}`); }
@@ -57,8 +57,9 @@ export function permissions(o: Out, self: readonly string[]): void {
   const rules = has('codex') ? `${codexHome()}/rules/default.rules` : '';
   if (rules !== '') {
     mkdirSync(B(dirname(rules)), { recursive: true });
-    for (const sub of ['herdr', 'git', 'done', 'heavy', 'dispatch', 'queue', 'merge', 'notify', 'consult', 'decisions', 'report', 'wait-owner', 'seen']) {
-      const rule = `prefix_rule(pattern=[${ruleArgs(self)}, "${sub}"], decision="allow")`;
+    const push = 'timed 90 -- squad git push'; // the lead's push after a merge (061): this one command, for timed runs any
+    for (const sub of ['herdr', 'git', 'done', 'heavy', 'dispatch', 'queue', 'merge', 'notify', 'consult', 'decisions', 'report', 'wait-owner', 'seen', push]) {
+      const rule = `prefix_rule(pattern=[${ruleArgs(self)}, ${sub === push ? `"timed", "90", "--", ${ruleArgs(self)}, "git", "push"` : `"${sub}"`}], decision="allow")`;
       if ((cat(rules) ?? '').split('\n').includes(rule)) { o.say(`ok       Codex may run 'squad ${sub}' (${rules})`); continue; }
       appendFileSync(B(rules), B(`${rule}\n`));
       o.say(`Added to ${rules}:`); o.say(`  ${rule}`);
