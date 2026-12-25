@@ -528,25 +528,32 @@ owner_wait_tick() {
   v_notify "squad: $(basename "$REPO") still waits for you" "$what (since $(fmt_hm "$at"))"
 }
 
-READY_MINUTES=10   # approved work with no candidate in test: the lead is told after this long, then every 30 minutes, 3 times in all
+READY_MINUTES=10   # approved work with no candidate in test: the lead is told after this long, then every 30 minutes, 3 times for one list
 ready_tick() { # ticket 061: a merge that nobody starts
   local f="$TEAM_DIR/observer/.ready" r at n=0 last=0 key="" now; now=$(date +%s)
   has_role tester && [ ! -f "$TEAM_DIR/owner-wait" ] || return 0
-  # a candidate takes the approved tasks or leaves them out on purpose: only what was approved after the last build counts
+  # a candidate takes the approved tasks or leaves them out on purpose; when it fails or is withdrawn, those it took wait again
   r=$(awk -v l="$LEAD" "$LEDGER_AWK"'
     D !~ / / { next }
-    S == l && E == "CANDIDATE" { cur = K; split("", ok); n = 0; next }
-    K == cur && cur != "" && E ~ /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/ { cur = ""; end = D; next }
-    S == l && E == "APPROVE" { if (!(K in ok)) { ok[K] = D; ord[++n] = K } next }
-    E ~ /^(MERGE|DONE|FAIL)$/ || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) { delete ok[K] }
+    S == l && E == "CANDIDATE" { cur = built = K; split("", held); x = $0; sub(/^.* tasks=/, "", x); m = split(x, a, " ")
+      for (i = 1; i <= m; i++) if (a[i] in ok) held[a[i]] = ok[a[i]]
+      split("", ok); next }
+    built != "" && K == built && E == "DISPATCH" { cur = K; next }
+    cur != "" && K == cur && E ~ /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/ { cur = ""; end = D
+      if (E != "FAIL") built = ""
+      if (E != "CANDIDATE_MERGED") for (k in held) if (!(k in ok)) ok[k] = held[k]
+      next }
+    S == l && E == "APPROVE" { if (!(K in ok)) { ok[K] = D; ord[++n] = K; pos[K] = n } next }
+    E == "CANDIDATE_FAIL" { k = arg("task"); delete ok[k]; delete held[k]; next }
+    E ~ /^(MERGE|DONE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && !index($0, "contract=1")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) { delete ok[K]; delete held[K] }
     END { if (cur != "") exit
-      for (i = 1; i <= n; i++) { k = ord[i]; if (!(k in ok)) continue; if (since == "" || ok[k] < since) since = ok[k]; t = t " " k; delete ok[k] }
+      for (i = 1; i <= n; i++) { k = ord[i]; if (!(k in ok) || pos[k] != i) continue; if (since == "" || ok[k] < since) since = ok[k]; t = t " " k }
       if (t != "") print (end > since ? end : since) t }' "$TEAM_DIR/events.log" 2>/dev/null) || return 0
   [ -n "$r" ] || { rm -f "$f"; return 0; }
   at=$(day_epoch "${r:0:19}") || return 0
   [ $((now - at)) -ge $((READY_MINUTES * 60)) ] || return 0
   [ ! -f "$f" ] || { read -r n last && IFS= read -r key; } <"$f" || true
-  [ "$key" = "$r" ] || { n=0; last=0; }
+  [ "$key" = "$r" ] || n=0   # another list counts from 0, but the 30 minutes hold
   [ "$n" -lt 3 ] && [ $((now - last)) -ge 1800 ] || return 0
   mkdir -p "$TEAM_DIR/observer"; put "$f" "$((n + 1)) $now" "$r"
   lead_line "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}" || true

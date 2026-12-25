@@ -60,8 +60,8 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   }
   if (missing) return { why: `${status} refused: the report has no row for acceptance row(s)${missing}. Add each row with its result and evidence, in a table under the heading "## Acceptance".` };
   if (failed) return { why: `${status} refused: acceptance row(s)${failed} failed. Fix them, or report BLOCKED (dev) / FAIL (tester).` };
-  // a run that was stopped (rc=124) proves nothing: the report has to say so in a row, or a later run passes
-  if (stopped && !open) return { why: `${status} refused: your last run for ${task} was stopped before it ended, and every row says pass. Run it again in parts that each fit the time limit, or give the row that it should prove the result inconclusive.` };
+  // a run that was stopped (rc=124) proves nothing: a later run has to pass, or a row of the report says so
+  if (stopped && !open) return { why: `${status} refused: a run for ${task} was stopped before it ended, no run passed after it, and every row says pass. Run it again in parts that each fit the time limit, or give the row that it should prove the result inconclusive.` };
   const devCheck = role === 'dev' ? devCheckCmd(brief) : '';
   if (task.startsWith('CANDIDATE-') && status === 'PASS') {
     if (results.some(([, r]) => r !== 'pass')) return { why: 'PASS refused: the report has a row that is not pass (a candidate passes only when every row passes).' };
@@ -72,13 +72,16 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   return open ? { note: `not verified: rows${open}`, untested: open.replace(/\([a-z]*\)/g, '').replace(/^ /, '').replace(/ /g, ','), devCheck } : { note: '', untested: '', devCheck };
 }
 
-// the seat's last heavy run for the task, since its last dispatch, was stopped
+// a heavy run of the seat for the task, since its last dispatch, was stopped, and none passed after it
 export function lastRunStopped(log: readonly Line[], seat: string, task: string): boolean {
   let rc = '';
   for (const l of log) {
     if (l.intent || !l.date.includes(' ') || l.seat !== seat || l.task !== task) continue;
     if (l.event === 'DISPATCH') rc = '';
-    else if (l.event === 'HEAVY_END') rc = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('rc='))?.slice(3) ?? '';
+    else if (l.event === 'HEAVY_END') {
+      const x = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('rc='))?.slice(3);
+      if (x === '124' || x === '0') rc = x;
+    }
   }
   return rc === '124';
 }

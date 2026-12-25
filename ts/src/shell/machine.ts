@@ -57,8 +57,9 @@ export function permissions(o: Out, self: readonly string[]): void {
   const rules = has('codex') ? `${codexHome()}/rules/default.rules` : '';
   if (rules !== '') {
     mkdirSync(B(dirname(rules)), { recursive: true });
-    for (const sub of ['herdr', 'git', 'done', 'heavy', 'dispatch', 'queue', 'merge', 'notify', 'consult', 'decisions', 'report', 'wait-owner', 'seen']) {
-      const rule = `prefix_rule(pattern=[${ruleArgs(self)}, "${sub}"], decision="allow")`;
+    const push = 'timed 90 -- squad git push'; // the lead's push after a merge (061): this one command, for timed runs any
+    for (const sub of ['herdr', 'git', 'done', 'heavy', 'dispatch', 'queue', 'merge', 'notify', 'consult', 'decisions', 'report', 'wait-owner', 'seen', push]) {
+      const rule = `prefix_rule(pattern=[${ruleArgs(self)}, ${sub === push ? `"timed", "90", "--", ${ruleArgs(self)}, "git", "push"` : `"${sub}"`}], decision="allow")`;
       if ((cat(rules) ?? '').split('\n').includes(rule)) { o.say(`ok       Codex may run 'squad ${sub}' (${rules})`); continue; }
       appendFileSync(B(rules), B(`${rule}\n`));
       o.say(`Added to ${rules}:`); o.say(`  ${rule}`);

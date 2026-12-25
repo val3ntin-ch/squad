@@ -187,6 +187,7 @@ check "squad herdr uses the team's socket, not the caller's" sh -c "HERDR_SOCKET
 check "squad herdr works from a team worktree" sh -c "cd '$tmp/proj-team/dev-a' && '$squad' herdr agent list >/dev/null"
 check "role files send git writes through squad git" grep -qF "$squad_abs git switch -c task/" .team/roles/dev.md
 check "061: the lead pushes outside the test lane for 90 seconds, then through it" sh -c "grep -qF '$squad_abs timed 90 -- $squad_abs git push' .team/roles/lead.md && grep -qF '$squad_abs heavy <your seat name> PUSH -- $squad_abs git push' .team/roles/lead.md"
+check "061: the tester splits a long run into runs that fit the limit, and hides no exit code" sh -c "grep -q 'runs as several .*heavy. runs that each fit the time limit' .team/roles/tester.md && grep -qF 'Never end a command with \`echo \$?\`' .team/roles/tester.md"
 check "the lead merges through squad merge" grep -qF "$squad_abs merge CANDIDATE-<n>" .team/roles/lead.md
 check "056: the lead and the planner make one task of parts that one dev builds in order, up to a size" sh -c "grep -q 'one dev would build one after the other into one task. Split when the task would pass that size' .team/roles/lead.md && grep -q 'at most about 1,000 changed lines' .team/roles/lead.md && grep -q 'one task, at most about 1,000 changed lines' .team/roles/planner.md && grep -q 'a migration), a part that another dev waits for and a part that waits for something outside the task are tasks of their own' .team/roles/planner.md && ! grep -q 'split it;' .team/roles/lead.md"
 check "057: the reviewer checks the brief and the spec against the goal; the lead gives each limit a reason and compares the end with the goal" sh -c "grep -qF 'Read the goal too: \`$tmp/proj/.team/GOAL.md\`' .team/roles/reviewer.md && grep -q 'refuse an input which the goal does not exclude' .team/roles/reviewer.md && grep -q 'needs a reason from outside your design' .team/roles/lead.md && grep -qF 'delete \`$tmp/proj/.team/reports/<ID>-contract.md\`' .team/roles/lead.md && grep -q 'Converge.*GOAL.md' .team/roles/lead.md"
@@ -268,6 +269,7 @@ check "permissions sets Claude's status line when none is set" sh -c "CODEX_HOME
 mkdir -p "$tmp/cl2" && echo '{"statusLine":{"type":"command","command":"mine"},"model":"opus"}' >"$tmp/cl2/settings.json"
 check "permissions keeps an existing Claude status line" sh -c "CODEX_HOME='$codex_home' CLAUDE_CONFIG_DIR='$tmp/cl2' '$squad' permissions >/dev/null; jq -e '.statusLine.command == \"mine\" and .model == \"opus\"' '$tmp/cl2/settings.json'"
 check "squad done tells the lead to finish its current step first" grep -q 'first finish what you were doing' "$MOCK_LOG"
+check "061: permissions allows the lead's push after a merge, and no other timed run" sh -c "test \$(grep -c timed '$codex_home/rules/default.rules') = 1 && grep -qF '\"$squad_abs\", \"timed\", \"90\", \"--\", \"$squad_abs\", \"git\", \"push\"]' '$codex_home/rules/default.rules'"
 check "permissions also allows squad git" grep -qF "\"$squad_abs\", \"git\"" "$codex_home/rules/default.rules"
 
 check "a seat that fails to start stops before briefing" refuses env MOCK_FAIL=dev-b "$squad" up
@@ -3998,9 +4000,9 @@ sleep 300 & old47=$!; printf 'squad-request 0\0dev-a\0T-4786\0' >".team/seats/de
 check "047a (review): a waiter of an older squad is not moved: it cannot follow, and the message says what to do" sh -c "! '$squad' queue dev-a first T-4786 >'$tmp/o47' 2>&1 && grep -q 'older squad' '$tmp/o47' && test -e .team/seats/dev-a.pending/1795000000000000000-$old47-T-4786"
 kill "$old47"; wait "$old47" 2>/dev/null || true; rm -f ".team/seats/dev-a.pending/1795000000000000000-$old47-T-4786"
 for t in T-4783 T-4784 T-4785; do "$squad" "done" lead $t WITHDRAWN >/dev/null 2>&1 || true; ev47 " dev-a $t DISPATCH_DROPPED" || true; done; free47
-q47 T-4790; MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=8 SQUAD_DISPATCH_QUEUE_WAIT=4 "$squad" dispatch dev-a T-4787 >/dev/null 2>&1 || true; sleep 2; "$squad" queue dev-a first T-4787 >/dev/null 2>&1 || true; "$squad" queue dev-a >"$tmp/o47"
-ev47 ' dev-a T-4787 DISPATCH_LOST' || true; for k in 1 2 3 4 5 6 7 8 9 10; do compgen -G '.team/seats/dev-a.pending/*-T-4787' >/dev/null || break; sleep 1; done; MOCK_DYNAMIC=1 "$squad" watch --once >/dev/null 2>&1 || true
-check "047a (review): a waiter that ends after a move takes its file along: no second message says it was lost" sh -c "head -1 '$tmp/o47' | grep -q T-4787 && test \$(grep -c ' dev-a T-4787 DISPATCH_LOST' .team/events.log) = 1 && ! ls .team/seats/dev-a.pending | grep -q T-4787"
+q47 T-4790; MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=8 "$squad" dispatch dev-a T-4787 >/dev/null 2>&1 || true; sleep 2; "$squad" queue dev-a first T-4787 >/dev/null 2>&1 || true; "$squad" queue dev-a >"$tmp/o47"
+"$squad" "done" lead T-4787 WITHDRAWN >/dev/null 2>&1 || true; ev47 ' dev-a T-4787 DISPATCH_DROPPED' || true; for k in 1 2 3 4 5 6 7 8 9 10; do compgen -G '.team/seats/dev-a.pending/*-T-4787' >/dev/null || break; sleep 1; done; MOCK_DYNAMIC=1 "$squad" watch --once >/dev/null 2>&1 || true
+check "047a (review): a waiter that ends after a move takes its file along: no second message says it was lost" sh -c "head -1 '$tmp/o47' | grep -q T-4787 && test \$(grep -cE ' dev-a T-4787 DISPATCH_(LOST|DROPPED)' .team/events.log) = 1 && ! ls .team/seats/dev-a.pending | grep -q T-4787"
 "$squad" "done" lead T-4790 WITHDRAWN >/dev/null 2>&1 || true; ev47 ' dev-a T-4790 DISPATCH_DROPPED' || true
 sleep 300 & old47=$!; : >"$SQUAD_HEAVY_DIR/queue/000099999999-$old47-dev-z@other"
 "$squad" heavy dev-b T-4788 -- true >/dev/null 2>&1 & hv47=$!
@@ -4490,9 +4492,9 @@ lost54() { # the same, for a request whose waiter is gone
 }
 check "054: nor when its waiter is gone" lost54
 lapse54() { # a request for the task that the seat works on times out in the queue: the work goes on, in the background of an idle seat
-  quiet54 || true; grep -v " dev-a " "$L54" >"$tmp/r54/l"; cat "$tmp/r54/l" >"$L54"; : >"$tmp/r54/working"; echo "$D54 dev-a T-7 DISPATCH round=1" >>"$L54"; s54 dispatch dev-a T-7 'more'; local k rc=0
+  quiet54 || true; grep -v " dev-a " "$L54" >"$tmp/r54/l"; cat "$tmp/r54/l" >"$L54"; echo "1 $(date +%s)" >"$r54/.team/seats/dev-a.background"; echo "$D54 dev-a T-7 DISPATCH round=1" >>"$L54"; s54 dispatch dev-a T-7 'more'; local k rc=0
   for ((k = 0; k < 100; k++)); do ! grep -q ' T-7 DISPATCH_[A-Z]* still busy after' "$L54" || break; sleep 0.2; done; quiet54 || rc=1
-  rm "$tmp/r54/working"; echo "1 $(date +%s)" >"$r54/.team/seats/dev-a.background"; : >"$tmp/r54/typed"
+  echo "1 $(date +%s)" >"$r54/.team/seats/dev-a.background"; : >"$tmp/r54/typed"
   s54 dispatch dev-a T-6 'do T-6' && says54 'dev-a is busy: T-6 waits' || rc=1
   for ((k = 0; k < 100; k++)); do ! grep -q ' T-6 DISPATCH_[A-Z]* still busy after' "$L54" || break; sleep 0.2; done; quiet54 || rc=1
   [ ! -s "$tmp/r54/typed" ] || rc=1; rm -f "$r54/.team/seats/dev-a.background" "$tmp/r54/working"; return $rc

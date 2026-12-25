@@ -15,7 +15,7 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
 | 2 | A push of a commit that a merge group already passed waits in the test lane | a push of a few seconds waits as long as a full test |
 | 3 | `; echo EXIT=$?` and similar endings hide the exit code of a failed test | a failed run counted as passed |
 | 4 | A result row "pass" whose run was stopped by the time limit is accepted | a false pass |
-| 5 | A queued task is dropped after 600 minutes while its seat works; a copy that went to another seat stays | a lost task |
+| 5 | A queued task is dropped at the end of its wait while its seat works; a copy that went to another seat stays | a lost task |
 | 6 | `squad notify` misses a seat that has queued or running tests, and does not say so | a silent miss |
 | 7 | A report is refused for its heading (`Acceptance (...)` is not accepted) and the refusal does not name the heading | a lost round |
 | 8 | `untested=2` reads as two rows, and it means row 2 | a wrong reading |
@@ -30,13 +30,17 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
      The log shows that the rule of squad for background work did not hold the seat: its task was reported. What did (herdr's
      own state of the seat?) needs a trial with real agents, so squad does not guess.
   2. The lead pushes outside the lane, for at most 90 seconds (`squad timed`); a push that needs longer goes through the lane.
-     Most pushes end in seconds, because their checks are in the cache. One ran real tests for half an hour, so no push skips
+     Most pushes end in seconds, because their checks are in the cache. Some run real tests for long, so no push skips
      the lane without a limit.
-  3. `squad heavy` refuses a command (also a step of a batch) that echoes `$?` or `PIPESTATUS` after its test and then ends without
-     an `exit`; a last `; true` says on purpose that the run is only a report.
-  4. A DONE or PASS is refused when the seat's last run for the task was stopped (rc=124) and every row says pass. `HEAVY_END`
+  3. `squad heavy` refuses a command (also a step of a batch) that reads `$?` or `PIPESTATUS` and whose last command can only
+     succeed (`echo`, `tail`, an assignment...); a last `; true` says on purpose that the run is only a report. A last command that
+     decides the result (`exit`, `[`, `grep`, `diff`) is accepted. Limits: the rule reads text, not shell syntax, so an unusual form
+     (a `while ... done <file`) can pass; `set -e; ...; echo $?` is refused although it is honest (leave the echo out).
+  4. A DONE or PASS is refused when a run of the seat for the task was stopped (rc=124), none passed after it and every row says
+     pass. Limit: squad cannot tell which part a later run repeats, so any run that passes ends it. `HEAVY_END`
      names the time limit: `stopped=limit` (047b).
-  5. A queued task is not dropped while its seat does real work; the lead gets a reminder; a copy that went to another seat is removed at once.
+  5. A queued task is not dropped while its seat does real work (a run, a place in the lane, or herdr
+     shows it at work on its open task); the lead gets a reminder; a copy that went to another seat is removed at once.
   6. `squad notify` reaches seats with queued or running tests and names the seats it left out.
   7. The report heading accepts `Acceptance (...)`, and the refusal names the expected heading.
   8. `untested=2` becomes `untested_rows=2`.
@@ -44,7 +48,8 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
   10. The status line and `HEAVY_WAIT` list the queue in run order.
   11. The clock of the `usage` test is fixed in one reading shared by both programs.
   12. When the lead has approved work and no candidate is in test for 10 minutes, squad tells the lead, then every 30 minutes, 3
-     times in all. Only approvals after the last candidate was built count: older ones were left out on purpose.
+     times for one list of tasks. An approved task that the last candidate left out was left out on purpose; the tasks of a candidate that
+     failed or was withdrawn wait again.
 - Out: a second test lane; refusing wrong moves of the state machine (039c); a change to the 15 minutes of ticket 060.
 
 ## Decided (design choices are delegated)

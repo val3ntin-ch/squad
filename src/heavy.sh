@@ -27,15 +27,29 @@ stop_tree() { # <pid>: the run's process group (and any child that left it): TER
   wait "$1" 2>/dev/null || true
 }
 
+# A command hides its result when it reads the exit code of a test ($?, PIPESTATUS) and its last command can only succeed:
+# the run then ends with 0 whatever the test did. A last "true" says on purpose: only a report.
+hides_exit() { # <command>
+  local c=$1 re p found="" open shut
+  case "$c" in *'$?'*|*'${?'*|*PIPESTATUS*) ;; *) return 1 ;; esac
+  re=$'^(.*)[;\n][[:space:]]*(\\}|fi|done)?[[:space:]]*$'
+  while [[ "$c" =~ $re ]]; do c=${BASH_REMATCH[1]}; done
+  c=${c##*[;$'\n']}; c=${c##*'||'}
+  open=${c//[^(]/}; shut=${c//[^)]/}
+  [ "${#shut}" -le "${#open}" ] || case "$1" in *'$('*) return 1 ;; esac   # it ends inside $( ): the command around it decides
+  re=$'^[[:space:]]*((else|then|do|[{(]|[0-9]*>&?[^[:space:]]+)[[:space:]]*)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime)([^[:alnum:]_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]*$)'
+  c=${c//'&&'/|}
+  while [ -n "$c" ]; do   # each part of the last pipeline or && list
+    p=${c%%|*}; [[ "$p" =~ $re ]] || return 1
+    found=1; [ "$p" != "$c" ] || break
+    c=${c#*|}
+  done
+  [ -n "$found" ]
+}
+
 # run_in_group <dir> <command...> &: the command in its own process group (pgid = its pid),
 # so a stop reaches every process it started (Bazel: the runner owns the group).
 # macOS has no setsid; perl ships with it. Without perl: no group, the tree stop still works.
-hides_exit() { # <command>: after a ";" or a new line it echoes $? or PIPESTATUS, and neither an exit nor a last "; true" follows: the run ends with 0 whatever the test did
-  local re=$'(;|\n|\\|\\|)[[:space:]]*(echo|printf)[^;|&\n]*\\$(\\?|\\{\\?|\\{?PIPESTATUS)'
-  [[ "$1" =~ $re ]] || return 1
-  case "${1#*"${BASH_REMATCH[0]}"}" in *exit*|*";"*[[:space:]]true) return 1 ;; esac   # "; true" at the end says it on purpose: only a report
-}
-
 run_in_group() {
   local dir=$1; shift
   cd "$dir" || exit 1
@@ -155,7 +169,7 @@ cmd_heavy() {
   fi
   local hid
   for hid in ${batchv[@]+"${batchv[@]}"} "$*"; do
-    ! hides_exit "$hid" || die "the command ends a test with an echo of its exit code, so a failed test would count as passed. Leave the echo out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c. A run that is only a report ends with \"; true\". The command: $hid"
+    ! hides_exit "$hid" || die "the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. Only a report, never a check, ends with \"; true\". The command: $hid"
   done
   local si wt sha dirty minutes run_dir="" shard="" a
   local -a cmdv=()

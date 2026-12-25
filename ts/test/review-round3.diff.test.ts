@@ -181,7 +181,8 @@ test('two dispatches of two tasks to one seat at once: the second waits, the sea
   assert.match(readFileSync(join(t.root, 'second'), 'latin1'), /dev-a is busy: T-8 waits/);
   assert.match(log(), / dev-a T-8 DISPATCH_QUEUED/);
   assert.throws(() => readlinkSync(join(t.repo, '.team/seats/dev-a.dispatching')), /ENOENT/, 'the lock is free again');
-  for (const end = Date.now() + 20_000; !/ T-8 DISPATCH_LOST still busy/.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']); // the waiter ends before the folder goes
+  appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-8 WITHDRAWN\n`);
+  for (const end = Date.now() + 20_000; !/ T-8 DISPATCH_(LOST|DROPPED)/.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']); // the waiter ends before the folder goes
   spawnSync('sleep', ['1']);
   return [r.code, r.out];
 }));
@@ -290,21 +291,25 @@ test("a seat's lock whose owner is gone is cleared by one caller at a time", () 
   } finally { rmSync(t.root, { recursive: true, force: true }); }
 });
 
-// 061: a seat that reported its task and left a shell behind kept a candidate waiting for 20 minutes, and nobody was told
+// 061: a seat that reported its task and left a shell behind kept a candidate waiting, and nobody was told
 test('a task waits for a seat with no open task that counts as busy: the lead is told once; a seat at work on its task is left alone', () => both((t, run, log) => {
   const told = (): string[] => (existsSync(join(t.root, 'lead')) ? readFileSync(join(t.root, 'lead'), 'latin1').split('\n').filter((l) => l !== '') : []);
-  const wait = (id: string): void => {
+  const wait = (id: string, till: RegExp): void => {
     assert.equal(run(['dispatch', 'dev-a', id, `do ${id}`], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '6', SQUAD_QUEUE_TELL: '2' }).code, 0);
-    for (const end = Date.now() + 40_000; !new RegExp(` dev-a ${id} DISPATCH_LOST still busy`).test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
+    for (const end = Date.now() + 40_000; !till.test(log() + told().join('\n')) && Date.now() < end;) spawnSync('sleep', ['0.2']);
+    assert.match(log() + told().join('\n'), till);
     spawnSync('sleep', ['1']);
   };
   idleTeam(t, `    [ "$3" != lead ] || printf '%s\\n' "$4" >>"$R/lead"`); writeFileSync(join(t.root, 'working'), '');
-  wait('T-7');
+  wait('T-7', / dev-a T-7 DISPATCH_LOST still busy/);
   const first = told().filter((l) => l.includes('has no open task'));
   assert.equal(first.length, 1, told().join(' | ')); assert.match(first[0]!, /T-7 waits for dev-a, which has no open task but counts as busy/);
   rmSync(join(t.root, 'lead'), { force: true });
   appendFileSync(join(t.repo, '.team/events.log'), `${D} dev-a T-5 DISPATCH round=1\n`);
-  wait('T-8');
+  wait('T-8', /T-8 still waits for dev-a after \d+ min \(it works on its open task\)\. It stays in the queue/);
+  assert.doesNotMatch(log(), / T-8 DISPATCH_LOST/);
+  appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-8 WITHDRAWN\n`); // its waiter ends
+  for (const end = Date.now() + 20_000; !/ T-8 DISPATCH_DROPPED/.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
   assert.deepEqual(told().filter((l) => l.includes('has no open task')), []);
   assert.doesNotMatch(log(), / dev-a T-[78] DISPATCH round/);
   return first;
@@ -321,6 +326,6 @@ test('a task whose seat is in a run is not dropped at the end of its wait: the l
   assert.doesNotMatch(log(), /T-7 DISPATCH_LOST/);
   rmSync(beat, { force: true }); // the run has ended: the task goes out
   for (const end = Date.now() + 30_000; !/ dev-a T-7 DISPATCH(_NOT_STARTED|_FAILED|_LOST)? /.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
-  spawnSync('sleep', ['1']);
+  for (const end = Date.now() + 30_000; !/do T-7/.test(typed(t)) && Date.now() < end;) spawnSync('sleep', ['0.2']);
   assert.match(typed(t), /do T-7/, 'the task was sent after the run');
 }));

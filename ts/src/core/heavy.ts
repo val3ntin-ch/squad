@@ -84,10 +84,15 @@ export const shardOf = (crc: number, percent: number): string => {
 export const cpuSeconds = (times: string): number =>
   times.split('\n').filter((l) => l.trim() !== '').reduce((sum, l) => sum + l.trim().split(/[:-]/).reduce((s, t) => s * 60 + Number(t), 0), 0);
 
-// hides_exit: after a ";", a new line or a "||" the command echoes $? or PIPESTATUS, and neither an exit nor a last "; true" follows: the run ends with 0 whatever the test did
+// hides_exit: the command reads the exit code of a test ($?, PIPESTATUS) and its last command can only succeed: the run then
+// ends with 0 whatever the test did. A last "true" says on purpose: only a report
+const SUCCEEDS = /^\s*((else|then|do|[{(]|[0-9]*>&?\S+)\s*)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime)([^A-Za-z0-9_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=\S*\s*$)/;
 export function hidesExit(cmd: string): boolean {
-  const m = /(;|\n|\|\|)\s*(echo|printf)[^;|&\n]*\$(\?|\{\?|\{?PIPESTATUS)/.exec(cmd);
-  if (m === null) return false;
-  const rest = cmd.slice(m.index + m[0].length);
-  return !rest.includes('exit') && !/;.*\strue$/s.test(rest); // "; true" at the end says it on purpose: only a report
+  if (!/\$\{?\?|PIPESTATUS/.test(cmd)) return false;
+  let c = cmd;
+  for (let m; (m = /^(.*)[;\n]\s*(\}|fi|done)?\s*$/s.exec(c)) !== null;) c = m[1]!;
+  c = c.split(/[;\n]/).at(-1)!.split('||').at(-1)!;
+  const count = (ch: string): number => c.split(ch).length - 1;
+  if (count(')') > count('(') && cmd.includes('$(')) return false; // it ends inside $( ): the command around it decides
+  return c !== '' && c.replaceAll('&&', '|').replace(/\|$/, '').split('|').every((p) => SUCCEEDS.test(p)); // each part of the last pipeline or && list
 }

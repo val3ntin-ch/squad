@@ -57,7 +57,7 @@ export function ownerWaitTick(t: Team): void {
   vNotify(t, `squad: ${repoName(t)} still waits for you`, `${w.what} (since ${fmtHm(w.at)})`);
 }
 
-// ready_tick (ticket 061): approved work with no candidate in test: the lead is told after 10 minutes, then every 30, 3 times in all
+// ready_tick (ticket 061): approved work with no candidate in test: the lead is told after 10 minutes, then every 30, 3 times for one list
 export function readyTick(t: Team): void {
   const f = `${t.teamDir}/observer/.ready`, now = nowS();
   if (!t.conf.seats.some((s) => s.role === 'tester') || read(`${t.teamDir}/owner-wait`) !== undefined) return;
@@ -66,7 +66,7 @@ export function readyTick(t: Team): void {
   const at = Math.floor(new Date(r.slice(0, 19).replace(' ', 'T')).getTime() / 1000);
   if (Number.isNaN(at) || now - at < 600) return;
   const [head = '', key = ''] = (read(f) ?? '').split('\n');
-  const [n, last] = key === r ? head.split(' ').map(Number) as [number, number] : [0, 0];
+  const [told = 0, last = 0] = head.split(' ').map(Number), n = key === r ? told : 0; // another list counts from 0, but the 30 minutes hold
   if (n >= 3 || now - last < 1800) return;
   mkdirSync(bytes(`${t.teamDir}/observer`), { recursive: true });
   put(f, `${n + 1} ${now}`, r);

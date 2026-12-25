@@ -331,13 +331,16 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
         END { exit !ok }' 
     }
     withdrawn() { request_withdrawn "$task" "${asked:-$since}" "$seat" "$contract"; }
-    st=""; held_by=""; free_at=""; told=""; t0=$(date +%s)
+    st=""; shown=""; held_by=""; free_at=""; told=""; t0=$(date +%s)
     # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
     q0=$t0
-    goes_on() { # 061: the seat is in a run or waits for the lane: the task stays, the lead gets a reminder
-      case "$held_by" in "its heavy run"|"it waits in the heavy queue") ;; *) return 1 ;; esac
+    goes_on() { # 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
+      local why=$held_by
+      case "$why" in "its heavy run"|"it waits in the heavy queue") ;;
+        *) [ "$shown" = working ] && [ -n "$(open_tasks | awk -v s="$seat" '$1 == s')" ] || return 1; why="it works on its open task" ;;
+      esac
       end=$((t0 + DISPATCH_QUEUE_WAIT))
-      lead_line "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min ($held_by). It stays in the queue." || true
+      lead_line "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min ($why). It stays in the queue." || true
     }
     while t1=$(date +%s); [ "$st" != limit ] || end=$((end + t1 - t0)); t0=$t1; [ "$t0" -lt "$end" ] || goes_on; do
       [ -d "$TEAM_DIR" ] || exit 0   # the team is gone (deleted, or a test's folder): nothing to send to
@@ -350,7 +353,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       if sent; then log_event "$seat" "$task" DISPATCH_DROPPED "already sent or done$(contract_tag "$contract")"; exit 0; fi
       ag=$(herdr_team agent list 2>/dev/null) || ag=unreadable
       st=$(seat_state "$ag" "$seat" 2>/dev/null) || st=off
-      held_by=""; ! seat_busy "$seat" || { st=working; held_by=$BUSY_WHY; }   # its own heavy run, the heavy queue, or background work (ticket 024)
+      shown=$st; held_by=""; ! seat_busy "$seat" || { st=working; held_by=$BUSY_WHY; }   # its own heavy run, the heavy queue, or background work (ticket 024)
       # 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
       case "$st:$held_by" in
         working:|working:background*) if ! queue_pending "$seat" "$mine" && [ -z "$(open_tasks | awk -v s="$seat" '$1 == s')" ]; then
@@ -383,8 +386,8 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       esac   # working, a dialog, a usage limit, off: wait
       sleep "${SQUAD_QUEUE_POLL:-15}"
     done
-    log_event "$seat" "$task" DISPATCH_LOST "still busy after $((DISPATCH_QUEUE_WAIT / 60)) min in the queue (${st:-$SEAT_NOW}${held_by:+: $held_by})$(contract_tag "$contract")"
-    tell_lead "[squad] $task waited $((DISPATCH_QUEUE_WAIT / 60)) min for $seat (${st:-$SEAT_NOW}${held_by:+: $held_by}) and was not sent." || keep=1
+    log_event "$seat" "$task" DISPATCH_LOST "still busy after $(((t0 - q0) / 60)) min in the queue (${st:-$SEAT_NOW}${held_by:+: $held_by})$(contract_tag "$contract")"
+    tell_lead "[squad] $task waited $(((t0 - q0) / 60)) min for $seat (${st:-$SEAT_NOW}${held_by:+: $held_by}) and was not sent." || keep=1
   ) >>"$log" 2>&1 </dev/null &
   disown $! 2>/dev/null || true
   case "$SEAT_NOW" in

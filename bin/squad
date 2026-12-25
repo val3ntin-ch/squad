@@ -540,13 +540,16 @@ TOML
 # 'squad done' never ask.
 cmd_permissions() {
   local rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules"
-  local sub rule prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
+  local sub rule prog pat; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
   # Codex rules only on a machine that has Codex (a team may still seat it)
   command -v codex >/dev/null 2>&1 || rules=""
   [ -z "$rules" ] || mkdir -p "$(dirname "$rules")"
-  for sub in herdr git "done" heavy dispatch queue merge notify consult decisions report wait-owner seen; do
+  for sub in herdr git "done" heavy dispatch queue merge notify consult decisions report wait-owner seen push; do
     [ -n "$rules" ] || break
-    rule="prefix_rule(pattern=[\"$prog\", \"$sub\"], decision=\"allow\")"
+    pat="\"$sub\""
+    # the lead's push after a merge (061): this one command, for timed runs any
+    [ "$sub" != push ] || { sub="timed 90 -- squad git push"; pat="\"timed\", \"90\", \"--\", \"$prog\", \"git\", \"push\""; }
+    rule="prefix_rule(pattern=[\"$prog\", $pat], decision=\"allow\")"
     if grep -qxF "$rule" "$rules" 2>/dev/null; then say "ok       Codex may run 'squad $sub' ($rules)"; continue; fi
     printf '%s\n' "$rule" >>"$rules"
     say "Added to $rules:"
@@ -2666,9 +2669,9 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
   done
   [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence, in a table under the heading \"## Acceptance\"."
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
-  # a run that was stopped (rc=124) proves nothing: the report has to say so in a row, or a later run passes
-  if [ -z "$open" ] && [ "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { r = "" } E == "HEAVY_END" { r = arg("rc") } END { print r }' "$TEAM_DIR/events.log" 2>/dev/null)" = 124 ]; then
-    die "$status refused: your last run for $task was stopped before it ended, and every row says pass. Run it again in parts that each fit the time limit, or give the row that it should prove the result inconclusive."
+  # a run that was stopped (rc=124) proves nothing: a later run has to pass, or a row of the report says so
+  if [ -z "$open" ] && [ "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { r = "" } E == "HEAVY_END" { x = arg("rc"); if (x == "124" || x == "0") r = x } END { print r }' "$TEAM_DIR/events.log" 2>/dev/null)" = 124 ]; then
+    die "$status refused: a run for $task was stopped before it ended, no run passed after it, and every row says pass. Run it again in parts that each fit the time limit, or give the row that it should prove the result inconclusive."
   fi
   if [ "${S_ROLE[$i]}" = dev ]; then
     cmd=$(dev_check_cmd "$brief")
@@ -3045,13 +3048,16 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
         END { exit !ok }' 
     }
     withdrawn() { request_withdrawn "$task" "${asked:-$since}" "$seat" "$contract"; }
-    st=""; held_by=""; free_at=""; told=""; t0=$(date +%s)
+    st=""; shown=""; held_by=""; free_at=""; told=""; t0=$(date +%s)
     # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
     q0=$t0
-    goes_on() { # 061: the seat is in a run or waits for the lane: the task stays, the lead gets a reminder
-      case "$held_by" in "its heavy run"|"it waits in the heavy queue") ;; *) return 1 ;; esac
+    goes_on() { # 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
+      local why=$held_by
+      case "$why" in "its heavy run"|"it waits in the heavy queue") ;;
+        *) [ "$shown" = working ] && [ -n "$(open_tasks | awk -v s="$seat" '$1 == s')" ] || return 1; why="it works on its open task" ;;
+      esac
       end=$((t0 + DISPATCH_QUEUE_WAIT))
-      lead_line "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min ($held_by). It stays in the queue." || true
+      lead_line "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min ($why). It stays in the queue." || true
     }
     while t1=$(date +%s); [ "$st" != limit ] || end=$((end + t1 - t0)); t0=$t1; [ "$t0" -lt "$end" ] || goes_on; do
       [ -d "$TEAM_DIR" ] || exit 0   # the team is gone (deleted, or a test's folder): nothing to send to
@@ -3064,7 +3070,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       if sent; then log_event "$seat" "$task" DISPATCH_DROPPED "already sent or done$(contract_tag "$contract")"; exit 0; fi
       ag=$(herdr_team agent list 2>/dev/null) || ag=unreadable
       st=$(seat_state "$ag" "$seat" 2>/dev/null) || st=off
-      held_by=""; ! seat_busy "$seat" || { st=working; held_by=$BUSY_WHY; }   # its own heavy run, the heavy queue, or background work (ticket 024)
+      shown=$st; held_by=""; ! seat_busy "$seat" || { st=working; held_by=$BUSY_WHY; }   # its own heavy run, the heavy queue, or background work (ticket 024)
       # 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
       case "$st:$held_by" in
         working:|working:background*) if ! queue_pending "$seat" "$mine" && [ -z "$(open_tasks | awk -v s="$seat" '$1 == s')" ]; then
@@ -3097,8 +3103,8 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       esac   # working, a dialog, a usage limit, off: wait
       sleep "${SQUAD_QUEUE_POLL:-15}"
     done
-    log_event "$seat" "$task" DISPATCH_LOST "still busy after $((DISPATCH_QUEUE_WAIT / 60)) min in the queue (${st:-$SEAT_NOW}${held_by:+: $held_by})$(contract_tag "$contract")"
-    tell_lead "[squad] $task waited $((DISPATCH_QUEUE_WAIT / 60)) min for $seat (${st:-$SEAT_NOW}${held_by:+: $held_by}) and was not sent." || keep=1
+    log_event "$seat" "$task" DISPATCH_LOST "still busy after $(((t0 - q0) / 60)) min in the queue (${st:-$SEAT_NOW}${held_by:+: $held_by})$(contract_tag "$contract")"
+    tell_lead "[squad] $task waited $(((t0 - q0) / 60)) min for $seat (${st:-$SEAT_NOW}${held_by:+: $held_by}) and was not sent." || keep=1
   ) >>"$log" 2>&1 </dev/null &
   disown $! 2>/dev/null || true
   case "$SEAT_NOW" in
@@ -3310,15 +3316,29 @@ stop_tree() { # <pid>: the run's process group (and any child that left it): TER
   wait "$1" 2>/dev/null || true
 }
 
+# A command hides its result when it reads the exit code of a test ($?, PIPESTATUS) and its last command can only succeed:
+# the run then ends with 0 whatever the test did. A last "true" says on purpose: only a report.
+hides_exit() { # <command>
+  local c=$1 re p found="" open shut
+  case "$c" in *'$?'*|*'${?'*|*PIPESTATUS*) ;; *) return 1 ;; esac
+  re=$'^(.*)[;\n][[:space:]]*(\\}|fi|done)?[[:space:]]*$'
+  while [[ "$c" =~ $re ]]; do c=${BASH_REMATCH[1]}; done
+  c=${c##*[;$'\n']}; c=${c##*'||'}
+  open=${c//[^(]/}; shut=${c//[^)]/}
+  [ "${#shut}" -le "${#open}" ] || case "$1" in *'$('*) return 1 ;; esac   # it ends inside $( ): the command around it decides
+  re=$'^[[:space:]]*((else|then|do|[{(]|[0-9]*>&?[^[:space:]]+)[[:space:]]*)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime)([^[:alnum:]_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]*$)'
+  c=${c//'&&'/|}
+  while [ -n "$c" ]; do   # each part of the last pipeline or && list
+    p=${c%%|*}; [[ "$p" =~ $re ]] || return 1
+    found=1; [ "$p" != "$c" ] || break
+    c=${c#*|}
+  done
+  [ -n "$found" ]
+}
+
 # run_in_group <dir> <command...> &: the command in its own process group (pgid = its pid),
 # so a stop reaches every process it started (Bazel: the runner owns the group).
 # macOS has no setsid; perl ships with it. Without perl: no group, the tree stop still works.
-hides_exit() { # <command>: after a ";" or a new line it echoes $? or PIPESTATUS, and neither an exit nor a last "; true" follows: the run ends with 0 whatever the test did
-  local re=$'(;|\n|\\|\\|)[[:space:]]*(echo|printf)[^;|&\n]*\\$(\\?|\\{\\?|\\{?PIPESTATUS)'
-  [[ "$1" =~ $re ]] || return 1
-  case "${1#*"${BASH_REMATCH[0]}"}" in *exit*|*";"*[[:space:]]true) return 1 ;; esac   # "; true" at the end says it on purpose: only a report
-}
-
 run_in_group() {
   local dir=$1; shift
   cd "$dir" || exit 1
@@ -3438,7 +3458,7 @@ cmd_heavy() {
   fi
   local hid
   for hid in ${batchv[@]+"${batchv[@]}"} "$*"; do
-    ! hides_exit "$hid" || die "the command ends a test with an echo of its exit code, so a failed test would count as passed. Leave the echo out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c. A run that is only a report ends with \"; true\". The command: $hid"
+    ! hides_exit "$hid" || die "the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. Only a report, never a check, ends with \"; true\". The command: $hid"
   done
   local si wt sha dirty minutes run_dir="" shard="" a
   local -a cmdv=()
@@ -4713,25 +4733,32 @@ owner_wait_tick() {
   v_notify "squad: $(basename "$REPO") still waits for you" "$what (since $(fmt_hm "$at"))"
 }
 
-READY_MINUTES=10   # approved work with no candidate in test: the lead is told after this long, then every 30 minutes, 3 times in all
+READY_MINUTES=10   # approved work with no candidate in test: the lead is told after this long, then every 30 minutes, 3 times for one list
 ready_tick() { # ticket 061: a merge that nobody starts
   local f="$TEAM_DIR/observer/.ready" r at n=0 last=0 key="" now; now=$(date +%s)
   has_role tester && [ ! -f "$TEAM_DIR/owner-wait" ] || return 0
-  # a candidate takes the approved tasks or leaves them out on purpose: only what was approved after the last build counts
+  # a candidate takes the approved tasks or leaves them out on purpose; when it fails or is withdrawn, those it took wait again
   r=$(awk -v l="$LEAD" "$LEDGER_AWK"'
     D !~ / / { next }
-    S == l && E == "CANDIDATE" { cur = K; split("", ok); n = 0; next }
-    K == cur && cur != "" && E ~ /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/ { cur = ""; end = D; next }
-    S == l && E == "APPROVE" { if (!(K in ok)) { ok[K] = D; ord[++n] = K } next }
-    E ~ /^(MERGE|DONE|FAIL)$/ || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) { delete ok[K] }
+    S == l && E == "CANDIDATE" { cur = built = K; split("", held); x = $0; sub(/^.* tasks=/, "", x); m = split(x, a, " ")
+      for (i = 1; i <= m; i++) if (a[i] in ok) held[a[i]] = ok[a[i]]
+      split("", ok); next }
+    built != "" && K == built && E == "DISPATCH" { cur = K; next }
+    cur != "" && K == cur && E ~ /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/ { cur = ""; end = D
+      if (E != "FAIL") built = ""
+      if (E != "CANDIDATE_MERGED") for (k in held) if (!(k in ok)) ok[k] = held[k]
+      next }
+    S == l && E == "APPROVE" { if (!(K in ok)) { ok[K] = D; ord[++n] = K; pos[K] = n } next }
+    E == "CANDIDATE_FAIL" { k = arg("task"); delete ok[k]; delete held[k]; next }
+    E ~ /^(MERGE|DONE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && !index($0, "contract=1")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) { delete ok[K]; delete held[K] }
     END { if (cur != "") exit
-      for (i = 1; i <= n; i++) { k = ord[i]; if (!(k in ok)) continue; if (since == "" || ok[k] < since) since = ok[k]; t = t " " k; delete ok[k] }
+      for (i = 1; i <= n; i++) { k = ord[i]; if (!(k in ok) || pos[k] != i) continue; if (since == "" || ok[k] < since) since = ok[k]; t = t " " k }
       if (t != "") print (end > since ? end : since) t }' "$TEAM_DIR/events.log" 2>/dev/null) || return 0
   [ -n "$r" ] || { rm -f "$f"; return 0; }
   at=$(day_epoch "${r:0:19}") || return 0
   [ $((now - at)) -ge $((READY_MINUTES * 60)) ] || return 0
   [ ! -f "$f" ] || { read -r n last && IFS= read -r key; } <"$f" || true
-  [ "$key" = "$r" ] || { n=0; last=0; }
+  [ "$key" = "$r" ] || n=0   # another list counts from 0, but the 30 minutes hold
   [ "$n" -lt 3 ] && [ $((now - last)) -ge 1800 ] || return 0
   mkdir -p "$TEAM_DIR/observer"; put "$f" "$((n + 1)) $now" "$r"
   lead_line "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}" || true
