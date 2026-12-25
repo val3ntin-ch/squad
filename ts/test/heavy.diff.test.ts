@@ -235,6 +235,14 @@ test('a waiting run writes its arrival, and each poll makes its file fresh again
   });
 });
 
+test('a poll that is too long, or no number, and a quiet limit under the poll: the run still starts (060)', () => {
+  for (const cmd of ['bash', 'ts'] as const) for (const env of [{ SQUAD_HEAVY_POLL: '300' }, { SQUAD_HEAVY_POLL: '5m' }, { SQUAD_HEAVY_POLL: '5', SQUAD_HEAVY_QUIET: '3' }]) waiting(cmd, env, (w) => {
+    w.start('lead');
+    rmSync(join(w.heavy, 'lock'));
+    w.until(`the run starts with ${JSON.stringify(env)}`, () => / lead T-1 HEAVY_END rc=0 /.test(w.log())); // within 30 s
+  });
+});
+
 test('after a sleep of the machine the run that is due still goes first (060)', () => {
   for (const cmd of ['bash', 'ts'] as const) waiting(cmd, { SQUAD_HEAVY_QUIET: '3' }, (w) => {
     const lead = w.start('lead'), due = join(w.q, readdirSync(w.q)[0]!), tester = w.start('tester');

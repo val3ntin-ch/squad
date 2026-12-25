@@ -19,7 +19,7 @@ takes the lane again each time it is free, and every dev waits until the whole t
   such a run never counts as late: otherwise it and a new tester would each wait for the other.
 - A queue file of this ticket holds `060` and its arrival, and each poll of its run touches it. A file that nobody has touched
   for 2 minutes gets no turn: its run was killed or is suspended. When that run goes on, it has its place again. After a sleep of
-  the machine each run waits one poll, so that the others are seen again. `squad heavy --status` lists the runs in the order
+  the machine each run waits 15 seconds, so that the others are seen again. `squad heavy --status` lists the runs in the order
   they start, and names those that get no turn.
 - Known limit while two versions share the lane: a run of an older squad still waits for a killed or suspended tester, as it did
   before, and a new run that came after it waits too, for at most 15 minutes. It ends when every waiting run is of this version.

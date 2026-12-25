@@ -64,8 +64,10 @@ function treeCpu(pg: number, root: number): string {
   return cpuSeconds(spawnSync('ps', ['-o', 'time=', '-p', [...pids].join(',')], { encoding: 'latin1' }).stdout ?? '').toFixed(2);
 }
 
-const POLL = (): number => Math.min(10, Number(process.env.SQUAD_HEAVY_POLL || 5)); // at most 10 s: every program judges a waiter by the same QUIET
-const QUIET = (): number => Number(process.env.SQUAD_HEAVY_QUIET || 120); // a waiter that has not polled for this long gets no turn
+// at most 10 s, so that every program can judge a waiter by the same limit; what is no number of seconds is 5
+const POLL = (): number => { const p = process.env.SQUAD_HEAVY_POLL || '5'; return /^[1-9][0-9]+(\.[0-9]*)?$/.test(p) ? 10 : /^([0-9]|[0-9]\.[0-9]*|\.[0-9]+)$/.test(p) ? Number(p) : 5; };
+// a waiter that has not polled for this long gets no turn; 3 with a poll of 1: the tests
+const QUIET = (): number => { const q = process.env.SQUAD_HEAVY_QUIET || '120'; return /^[1-9][0-9]*$/.test(q) && (Number(q) > 20 || (q === '3' && Math.trunc(POLL()) === 1)) ? Number(q) : 120; };
 
 export class Heavy {
   private readonly dir = heavyDir();
@@ -265,15 +267,16 @@ export class Heavy {
     this.val = `${me}:${process.pid}:${nowS()}:${budget}`;
     let waited = false;
     const poll = POLL();
-    let polled = nowS();
+    let polled = nowS(), grace = 0;
     for (;;) {
       await this.clearStale();
       if (!existsSync(B(this.me))) { this.me = ''; die('your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again.'); }
       try { utimesSync(B(this.me), new Date(), new Date()); } catch { /* cleared: the next look says so */ }
-      // after a sleep of the machine every waiter looks quiet: one poll for the others to be seen again. The time is read after the order
+      // after a sleep of the machine every waiter looks quiet: 15 s, more than the longest poll, for the others to be seen again. The time is read after the order
       const first = heavyOrder(this.waiters(), nowS(), QUIET())[0], woke = nowS() - polled;
       polled += woke;
-      if (woke <= QUIET() && first === basename(this.me)) {
+      if (woke > QUIET()) grace = polled + 15;
+      if (polled >= grace && first === basename(this.me)) {
         try { symlinkSync(B(this.val), B(`${dir}/lock`)); this.lockMine = true; break; } catch { /* held */ }
       }
       if (!waited) { const st = this.status().map((l) => `${l} `).join(''); out(`squad heavy: waiting (${st})\n`); waited = true; this.event(seat, task, 'HEAVY_WAIT', st); }

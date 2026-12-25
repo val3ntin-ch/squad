@@ -7,8 +7,10 @@
 # names its owner; a run over heavy_timeout minutes is stopped; a lock or queue
 # entry whose process is gone is cleared by the next caller.
 HEAVY_POLL=${SQUAD_HEAVY_POLL:-5}
-case "$HEAVY_POLL" in [1-9][0-9]*) HEAVY_POLL=10 ;; esac   # at most 10 s: every program judges a waiter by the same HEAVY_QUIET
+# at most 10 s, so that every program can judge a waiter by the same limit; what is no number of seconds is 5
+if [[ "$HEAVY_POLL" =~ ^[1-9][0-9]+(\.[0-9]*)?$ ]]; then HEAVY_POLL=10; elif ! [[ "$HEAVY_POLL" =~ ^([0-9]|[0-9]\.[0-9]*|\.[0-9]+)$ ]]; then HEAVY_POLL=5; fi
 HEAVY_QUIET=${SQUAD_HEAVY_QUIET:-120}   # seconds: a waiter that has not polled for this long gets no turn
+[[ "$HEAVY_QUIET" =~ ^[1-9][0-9]*$ ]] && [ "$HEAVY_QUIET" -gt 20 ] || [ "$HEAVY_QUIET:${HEAVY_POLL%%.*}" = 3:1 ] || HEAVY_QUIET=120   # 3 with a poll of 1: the tests
 # One lock for the whole machine: every team on this computer shares it (two teams' full
 # suites at once make both slow and turn slow tests into false failures).
 HEAVY_DIR=${SQUAD_HEAVY_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/squad/heavy}
@@ -205,7 +207,7 @@ cmd_heavy() {
   # a run that has waited 15 minutes, then the tester's, then arrival order (PROTOCOL.md, heavy_next); the pid in the name lets the next caller clear a dead waiter
   local rank=""; [ "${S_ROLE[$si]}" != tester ] || rank=0   # no rank for the others: they keep arrival order with the runs of an older squad
   HV_ME="$q/$rank$(heavy_ticket)-$$-$(heavy_me "$seat")"
-  local first woke polled; polled=$(date +%s)
+  local first woke grace=0 polled; polled=$(date +%s)
   printf '060 %s\n' "$polled" >"$HV_ME"   # its arrival; each poll touches the file (heavy_order)
   trap 'heavy_release' EXIT
   trap 'heavy_release; exit 130' INT TERM HUP
@@ -215,9 +217,10 @@ cmd_heavy() {
     # a waiter whose queue entry is gone would wait forever (a live team's observer, pass 64): stop and say so
     [ -e "$HV_ME" ] || { HV_ME=""; die "your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again."; }
     touch -c "$HV_ME" 2>/dev/null || true
-    # after a sleep of the machine every waiter looks quiet: one poll for the others to be seen again. The time is read after the order
+    # after a sleep of the machine every waiter looks quiet: 15 s, more than the longest poll, for the others to be seen again. The time is read after the order
     first=$(heavy_next); woke=$(($(date +%s) - polled)); polled=$((polled + woke))
-    if [ "$woke" -le "$HEAVY_QUIET" ] && [ "$first" = "$(basename "$HV_ME")" ] && ln -s "$HV_VAL" "$HV_LOCK" 2>/dev/null; then break; fi
+    [ "$woke" -le "$HEAVY_QUIET" ] || grace=$((polled + 15))
+    if [ "$polled" -ge "$grace" ] && [ "$first" = "$(basename "$HV_ME")" ] && ln -s "$HV_VAL" "$HV_LOCK" 2>/dev/null; then break; fi
     [ "$waited" = 1 ] || { say "squad heavy: waiting ($(heavy_status | tr '\n' ' '))"; waited=1; log_event "$seat" "$task" HEAVY_WAIT "$(heavy_status | tr '\n' ' ')"; }
     sleep "$HEAVY_POLL"
     HV_VAL="$(heavy_me "$seat"):$$:$(date +%s):$budget"
