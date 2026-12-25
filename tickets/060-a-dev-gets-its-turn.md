@@ -17,9 +17,10 @@ takes the lane again each time it is free, and every dev waits until the whole t
 
 - A run that waits with an older squad does not know this rule and lets the tester go first. Its queue file is empty, and
   such a run never counts as late: otherwise it and a new tester would each wait for the other.
-- A queue file of this ticket holds `060` and the start time of its process. A file whose pid now runs with another start
+- A queue file of this ticket holds `060` and the start of its process (on Linux from `/proc`, which a change of the clock does
+  not move). Only such a file can count as late. A file whose pid now runs with another start
   is a pid that was used again: it is cleared, as a stale lock already is. Without it a killed waiter could hold the lane
-  for good once it counted as late. A file of an older squad, or without a start time, is judged by its pid alone.
+  for good once it counted as late. A file of an older squad, or without a start, is judged by its pid alone and is never late.
 - The cost on a lane that is always full (a review's simulation, not a measurement): the tester's mean wait grows from 9
   to 29 minutes, the devs' falls from 30 to 22.
 

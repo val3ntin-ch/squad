@@ -80,6 +80,11 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
 // a process that ends by itself after <s> seconds, not a child of this test (its exit is not held as a zombie)
 const sleeper = (s: number): string => spawnSync('sh', ['-c', `sleep ${s} >/dev/null 2>&1 & echo $!`], { encoding: 'utf8' }).stdout.trim();
 
+// the start of a process as squad heavy writes it: on Linux the ticks since the boot and the boot's id, else the time of ps
+const born = (pid: string): string => (existsSync(`/proc/${pid}/stat`)
+  ? `${readFileSync(`/proc/${pid}/stat`, 'latin1').replace(/^[\s\S]*\) /, '').split(' ')[19]}-${readFileSync('/proc/sys/kernel/random/boot_id', 'latin1').trim()}`
+  : spawnSync('ps', ['-o', 'lstart=', '-p', pid], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', TZ: 'UTC0' } }).stdout.replace(/ +/g, ' ').trim());
+
 test('squad heavy: squad-ts does what bash does', () => {
   const lock = (h: string, val: string, cmd = '@abc1234 (20 min): npm test\n'): void => { symlinkSync(val, join(h, 'lock')); writeFileSync(join(h, 'lock.cmd'), cmd); };
   const cases: Record<string, Case> = {
@@ -105,8 +110,9 @@ test('squad heavy: squad-ts does what bash does', () => {
     'a lock over its time': { args: () => ['lead', '--', 'true'], live: () => [sleeper(60)], setup: (r) => { lock(r.heavy, `dev-b@x:${r.live[0]}:${nowS() - 2000}:60`); writeFileSync(join(r.heavy, 'lock.pgid'), '999999 x\n'); } },
     'a waiter, then the lock is free': { args: () => ['lead', 'T-1', '--', 'echo', 'ran'], live: () => [sleeper(6)], setup: (r) => lock(r.heavy, `dev-b@x:${r.live[0]}:${nowS()}:1200`) },
     'the tester goes before an earlier waiter': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(6)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); writeFileSync(join(r.heavy, `queue/000000000000-${r.live[0]}-lead@x`), ''); } },
-    'the tester waits for a dev that has waited 15 minutes (060)': { args: () => ['tester', '--', 'echo', 'second'], live: () => [sleeper(12)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, '060\n'); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
-    'the tester does not wait for a dev that has waited less (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(60)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, '060\n'); utimesSync(f, nowS() - 865, nowS() - 865); } },
+    'the tester waits for a dev that has waited 15 minutes (060)': { args: () => ['tester', '--', 'echo', 'second'], live: () => [sleeper(12)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, `060 ${born(r.live[0]!)}\n`); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
+    'the tester does not wait for a dev that has waited less (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(60)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, `060 ${born(r.live[0]!)}\n`); utimesSync(f, nowS() - 865, nowS() - 865); } },
+    'the tester does not wait for a file with no start, which can be a dead waiter\'s (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(60)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, '060 \n'); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
     'the tester does not wait for a waiter of an older squad (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(60)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, ''); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
     'a queue file whose pid is used by another process (another start time) is cleared (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(60)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, '060 Thu Jan  1 00:00:00 1970\n'); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
     'a waiter whose process is gone is cleared': { args: () => ['lead', '--', 'true'], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); writeFileSync(join(r.heavy, 'queue/000000000001-999999-dev-b@x'), ''); } },
@@ -210,8 +216,31 @@ test('squad-ts marks its own queue file with 060, so that a dev of it can be lat
       const f = existsSync(join(heavy, 'queue')) ? (readdirSync(join(heavy, 'queue'))[0] ?? '') : '';
       text = f === '' ? '' : readFileSync(join(heavy, 'queue', f), 'utf8');
     }
-    assert.match(text, /^060 [A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} \d\d:\d\d:\d\d \d{4}\n$/, 'squad-ts joined the queue with its marker and the start of its process'); // ps lstart, spaces squeezed, as in bash
-    assert.equal(text, `060 ${spawnSync('ps', ['-o', 'lstart=', '-p', String(child.pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', TZ: 'UTC0' } }).stdout.replace(/ +/g, ' ').trim()}\n`);
+assert.equal(text, `060 ${born(String(child.pid))}\n`, 'squad-ts joined the queue with its marker and the start of its process');
+    assert.ok(born(String(child.pid)).length > 8);
+  } finally {
+    child?.kill('SIGKILL');
+    for (const d of [repo, heavy, `${repo}-team`]) rmSync(d, { recursive: true, force: true });
+  }
+});
+
+// The cases above have the tester run and another waiter by hand: here squad-ts itself is the one that has waited too long
+test('a squad-ts run that has waited 15 minutes starts before a tester that waits (060)', () => {
+  const repo = teamRepo(CONF, ''), heavy = join(repo, '..', `${repo.split('/').pop()}-heavy`), q = join(heavy, 'queue');
+  const log = (): string => readFileSync(join(repo, '.team/events.log'), 'latin1'), pause = (): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); };
+  let child: ReturnType<typeof spawn> | undefined;
+  try {
+    mkdirSync(heavy); symlinkSync('squad-ts', join(repo, '.team/.runtime'));
+    const tester = sleeper(60);
+    symlinkSync(`dev-b@x:${tester}:${nowS()}:1200`, join(heavy, 'lock')); writeFileSync(join(heavy, 'lock.cmd'), '@abc1234 (20 min): npm test\n');
+    child = spawn('node', [TS, 'heavy', 'lead', 'T-1', '--', 'true'], { cwd: repo, stdio: 'ignore', env: { ...process.env, LC_ALL: 'C', SQUAD_HEAVY_DIR: heavy, SQUAD_HEAVY_POLL: '1' } });
+    for (let i = 0; i < 200 && !/ lead T-1 HEAVY_WAIT /.test(log()); i++) pause();
+    const mine = readdirSync(q)[0]!, other = join(q, `0000000000000-${tester}-tester@x`);
+    writeFileSync(other, `060 ${born(tester)}\n`); // it came first and is a tester, but has not waited 15 minutes
+    utimesSync(join(q, mine), nowS() - 1000, nowS() - 1000);
+    rmSync(join(heavy, 'lock'));
+    for (let i = 0; i < 200 && !/ lead T-1 HEAVY_END rc=0 /.test(log()); i++) pause();
+    assert.match(log(), / lead T-1 HEAVY_END rc=0 /); assert.ok(existsSync(other), 'the tester still waits');
   } finally {
     child?.kill('SIGKILL');
     for (const d of [repo, heavy, `${repo}-team`]) rmSync(d, { recursive: true, force: true });
