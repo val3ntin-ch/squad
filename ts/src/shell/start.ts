@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { jqPretty } from '../core/hook.ts';
 import type { Seat } from '../core/conf.ts';
-import { agentArgs, localHooks, loadsRole, seatCwd, seatFileText, seatHooks, seatMcp, seatSettings } from '../core/start.ts';
+import { agentArgs, codexResume, localHooks, loadsRole, seatCwd, seatFileText, seatHooks, seatMcp, seatSettings } from '../core/start.ts';
 import { vNotify } from './alert.ts';
 import { herdr } from './herdr.ts';
 import { transactSync } from './ledger.ts';
@@ -169,7 +169,7 @@ export function startSeat(t: Team, p: Paths, s: Seat, pane: string, self: readon
   const id = fresh ? '' : seatResumeId(t, s);
   if (id !== '') { // .resumed before the start: an agent whose start timed out and that a later run adopts had its conversation
     mkdirSync(B(sd), { recursive: true }); writeFileSync(B(`${sd}/${s.name}.resumed`), '');
-    a = s.kind === 'claude' ? ['--resume', id, ...a] : s.kind === 'codex' ? ['resume', id, ...a] : a;
+    a = s.kind === 'claude' ? ['--resume', id, ...a] : s.kind === 'codex' ? codexResume(id, a) : a;
   } else {
     rm(`${sd}/${s.name}.resumed`); // a fresh start gets the fresh-start brief, never the restart note
     if (existsSync(B(`${sd}/${s.name}.started`)) && !fresh) logEvent(t, s.name, '-', 'FRESH_START', 'no saved conversation to resume (none had a message yet, or it was deleted)');
