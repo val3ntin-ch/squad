@@ -7,6 +7,7 @@
 # names its owner; a run over heavy_timeout minutes is stopped; a lock or queue
 # entry whose process is gone is cleared by the next caller.
 HEAVY_POLL=${SQUAD_HEAVY_POLL:-5}
+HEAVY_QUIET=${SQUAD_HEAVY_QUIET:-$((${HEAVY_POLL%.*} > 40 ? ${HEAVY_POLL%.*} * 3 : 120))}   # seconds: a waiter that has not polled for this long gets no turn
 # One lock for the whole machine: every team on this computer shares it (two teams' full
 # suites at once make both slow and turn slow tests into false failures).
 HEAVY_DIR=${SQUAD_HEAVY_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/squad/heavy}
@@ -80,8 +81,11 @@ heavy_status() {
   else
     echo "lock: free"
   fi
-  for f in "$HEAVY_DIR"/queue/*; do [ -f "$f" ] && names="$names $(basename "$f" | cut -d- -f3-)"; done
+  local order quiet=""; order=$(heavy_order)
+  while IFS= read -r f; do [ -z "$f" ] || names="$names $(cut -d- -f3- <<<"$f")"; done <<<"$order"
   [ -z "$names" ] || echo "queue:$names"
+  for f in "$HEAVY_DIR"/queue/*; do [ -f "$f" ] || continue; grep -qxF -- "${f##*/}" <<<"$order" || quiet="$quiet $(basename "$f" | cut -d- -f3-)"; done
+  [ -z "$quiet" ] || echo "no turn, it no longer polls:$quiet"
 }
 
 heavy_ticket() { # -> the next arrival number (a counter under a mutex: callers in the same second keep their order)
@@ -100,7 +104,7 @@ heavy_order() { # -> the queue files in the order their runs start: those that h
     rank=2; [ "$(printf '%s' "${n%%-*}" | wc -c)" -ne 13 ] || rank=1
     mark=""; at=""; { read -r mark at <"$HEAVY_DIR/queue/$n"; } 2>/dev/null || true
     if [ "$mark" = 060 ]; then   # an older squad leaves its file empty: it keeps the old order and is never late
-      [ $((now - beat)) -le 120 ] || continue   # it no longer polls (killed, suspended): it would never take its turn
+      [ $((now - beat)) -le "$HEAVY_QUIET" ] || continue   # it no longer polls (killed, suspended): it would never take its turn
       case "$at" in ''|*[!0-9]*) ;; *) [ $((now - at)) -lt 900 ] || rank=0 ;; esac
     fi
     printf '%s %s %s\n' "$rank" "${n%%-*}" "$n"
@@ -200,7 +204,8 @@ cmd_heavy() {
   # a run that has waited 15 minutes, then the tester's, then arrival order (PROTOCOL.md, heavy_next); the pid in the name lets the next caller clear a dead waiter
   local rank=""; [ "${S_ROLE[$si]}" != tester ] || rank=0   # no rank for the others: they keep arrival order with the runs of an older squad
   HV_ME="$q/$rank$(heavy_ticket)-$$-$(heavy_me "$seat")"
-  printf '060 %s\n' "$(date +%s)" >"$HV_ME"   # its arrival; each poll touches the file (heavy_order)
+  local woke polled; polled=$(date +%s)
+  printf '060 %s\n' "$polled" >"$HV_ME"   # its arrival; each poll touches the file (heavy_order)
   trap 'heavy_release' EXIT
   trap 'heavy_release; exit 130' INT TERM HUP
   HV_VAL="$(heavy_me "$seat"):$$:$(date +%s):$budget"
@@ -209,7 +214,9 @@ cmd_heavy() {
     # a waiter whose queue entry is gone would wait forever (a live team's observer, pass 64): stop and say so
     [ -e "$HV_ME" ] || { HV_ME=""; die "your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again."; }
     touch -c "$HV_ME" 2>/dev/null || true
-    if [ "$(heavy_next)" = "$(basename "$HV_ME")" ] && ln -s "$HV_VAL" "$HV_LOCK" 2>/dev/null; then break; fi
+    # after a sleep of the machine every waiter looks quiet: one poll for the others to be seen again
+    woke=$(($(date +%s) - polled)); polled=$(date +%s)
+    if [ "$woke" -le "$HEAVY_QUIET" ] && [ "$(heavy_next)" = "$(basename "$HV_ME")" ] && ln -s "$HV_VAL" "$HV_LOCK" 2>/dev/null; then break; fi
     [ "$waited" = 1 ] || { say "squad heavy: waiting ($(heavy_status | tr '\n' ' '))"; waited=1; log_event "$seat" "$task" HEAVY_WAIT "$(heavy_status | tr '\n' ' ')"; }
     sleep "$HEAVY_POLL"
     HV_VAL="$(heavy_me "$seat"):$$:$(date +%s):$budget"

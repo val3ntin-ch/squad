@@ -18,7 +18,9 @@ takes the lane again each time it is free, and every dev waits until the whole t
 - A run that waits with an older squad does not know this rule and lets the tester go first. Its queue file is empty, and
   such a run never counts as late: otherwise it and a new tester would each wait for the other.
 - A queue file of this ticket holds `060` and its arrival, and each poll of its run touches it. A file that nobody has touched
-  for 2 minutes gets no turn: its run was killed or is suspended. When that run goes on, it has its place again.
+  for 2 minutes gets no turn: its run was killed or is suspended. When that run goes on, it has its place again. After a sleep of
+  the machine each run waits one poll, so that the others are seen again. `squad heavy --status` lists the runs in the order
+  they start, and names those that get no turn.
 - The cost on a lane that is always full (a review's simulation, not a measurement): the tester's mean wait grows from 9
   to 29 minutes, the devs' falls from 30 to 22.
 

@@ -64,6 +64,9 @@ function treeCpu(pg: number, root: number): string {
   return cpuSeconds(spawnSync('ps', ['-o', 'time=', '-p', [...pids].join(',')], { encoding: 'latin1' }).stdout ?? '').toFixed(2);
 }
 
+const POLL = (): number => Number(process.env.SQUAD_HEAVY_POLL || 5);
+const QUIET = (): number => Number(process.env.SQUAD_HEAVY_QUIET || Math.max(120, 3 * Math.trunc(POLL()))); // a waiter that has not polled for this long gets no turn
+
 export class Heavy {
   private readonly dir = heavyDir();
   private me = ''; private val = ''; private lockMine = false; private cpid = 0; private cancelled = false; private timer: NodeJS.Timeout | undefined; private log = ''; private pos = 0;
@@ -74,8 +77,8 @@ export class Heavy {
     transactSync(this.t.teamDir, this.t.conf, () => ({ ok: true, events: [{ seat, task, event: ev, detail }] }));
   }
   status(): string[] {
-    const q = entries(`${this.dir}/queue`).filter((n) => isFile(`${this.dir}/queue/${n}`));
-    return heavyStatus(owner(), cat(`${this.dir}/lock.cmd`) ?? '', q, hm);
+    const w = this.waiters(), order = heavyOrder(w, nowS(), QUIET());
+    return heavyStatus(owner(), cat(`${this.dir}/lock.cmd`) ?? '', order, w.map((x) => x.name).filter((n) => !order.includes(n)), hm);
   }
 
   private waiters(): Waiter[] {
@@ -261,12 +264,15 @@ export class Heavy {
     writeFileSync(B(this.me), `060 ${nowS()}\n`); // its arrival; each poll touches the file (heavyOrder)
     this.val = `${me}:${process.pid}:${nowS()}:${budget}`;
     let waited = false;
-    const poll = Number(process.env.SQUAD_HEAVY_POLL || 5);
+    const poll = POLL();
+    let polled = nowS();
     for (;;) {
       await this.clearStale();
       if (!existsSync(B(this.me))) { this.me = ''; die('your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again.'); }
       try { utimesSync(B(this.me), new Date(), new Date()); } catch { /* cleared: the next look says so */ }
-      if (heavyOrder(this.waiters(), nowS())[0] === basename(this.me)) {
+      // after a sleep of the machine every waiter looks quiet: one poll for the others to be seen again
+      const woke = nowS() - polled; polled = nowS();
+      if (woke <= QUIET() && heavyOrder(this.waiters(), nowS(), QUIET())[0] === basename(this.me)) {
         try { symlinkSync(B(this.val), B(`${dir}/lock`)); this.lockMine = true; break; } catch { /* held */ }
       }
       if (!waited) { const st = this.status().map((l) => `${l} `).join(''); out(`squad heavy: waiting (${st})\n`); waited = true; this.event(seat, task, 'HEAVY_WAIT', st); }
