@@ -1,7 +1,8 @@
 // The lead's short commands (ticket 048e), as bash's: squad seen, squad wait-owner, squad notify.
 import { Effect } from 'effect';
 import { readFileSync, rmSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, dirname } from 'node:path';
+import { seatBusy } from './busy.ts';
 import { openTasks } from '../core/project.ts';
 import { vNotify } from './alert.ts';
 import { die } from './die.ts';
@@ -51,13 +52,16 @@ export const waitOwner = (t: Team, repo: string, args: readonly string[]) => Eff
 export const notifyRule = (t: Team, args: readonly string[]) => Effect.gen(function* () {
   if (args.length < 2) return yield* die('usage: squad notify "<file and section>" "<the new rule in one sentence>"');
   const [where, rule] = args as [string, string];
-  let n = 0, skipped = '';
-  for (const seat of openTasks(readLines(t.teamDir), t.conf.lead).keys()) {
-    if (seat === '') continue;
+  let n = 0, skipped = '', left = '';
+  const open = openTasks(readLines(t.teamDir), t.conf.lead);
+  for (const { name: seat } of t.conf.seats) { // a seat at work has an open task, a run, or a place in the heavy queue
+    if (seat === t.conf.lead) continue;
+    const busy = open.has(seat) ? '' : seatBusy(t, dirname(t.teamDir), seat);
+    if (!open.has(seat) && (busy === '' || busy.startsWith('background'))) { left += ` ${seat}`; continue; }
     const rc = seatSend(t, 'message', seat, `[squad] Rule changed at ${hhmm()} in ${where}: ${rule} (Finish your current step, then follow it.)`);
     if (rc === 0) n++;
     else skipped += ` ${seat} (${rc === 2 ? SEAT_NOW : 'herdr refused the message'})`; // 2: nothing is typed into a seat that shows a dialog or its limit
   }
   yield* logEvent(t.teamDir, t.conf, t.conf.lead, '-', 'RULE', `${where}: ${rule}`);
-  return `told ${n} seat(s) at work.\n${skipped ? `not told (nothing may be typed into the pane now):${skipped}. Send the rule again when they are free: squad notify.\n` : ''}`;
+  return `told ${n} seat(s) at work.\n${left ? `not told, no open task and no run:${left}\n` : ''}${skipped ? `not told (nothing may be typed into the pane now):${skipped}. Send the rule again when they are free: squad notify.\n` : ''}`;
 });

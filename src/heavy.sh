@@ -25,6 +25,12 @@ stop_tree() { # <pid>: the run's process group (and any child that left it): TER
 # run_in_group <dir> <command...> &: the command in its own process group (pgid = its pid),
 # so a stop reaches every process it started (Bazel: the runner owns the group).
 # macOS has no setsid; perl ships with it. Without perl: no group, the tree stop still works.
+hides_exit() { # <command>: after a ";" or a new line it echoes $? or PIPESTATUS, and neither an exit nor a last "; true" follows: the run ends with 0 whatever the test did
+  local re=$'(;|\n|\\|\\|)[[:space:]]*(echo|printf)[^;|&\n]*\\$(\\?|\\{\\?|\\{?PIPESTATUS)'
+  [[ "$1" =~ $re ]] || return 1
+  case "${1#*"${BASH_REMATCH[0]}"}" in *exit*|*";"*[[:space:]]true) return 1 ;; esac   # "; true" at the end says it on purpose: only a report
+}
+
 run_in_group() {
   local dir=$1; shift
   cd "$dir" || exit 1
@@ -133,6 +139,10 @@ cmd_heavy() {
     [ "${1:-}" = -- ] || die "$usage"
     shift; [ $# -gt 0 ] || die "squad heavy: no command after --"
   fi
+  local hid
+  for hid in ${batchv[@]+"${batchv[@]}"} "$*"; do
+    ! hides_exit "$hid" || die "the command ends a test with an echo of its exit code, so a failed test would count as passed. Leave the echo out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c. A run that is only a report ends with \"; true\". The command: $hid"
+  done
   local si wt sha dirty minutes run_dir="" shard="" a
   local -a cmdv=()
   si=$(seat_index "$seat") || die "no seat named '$seat' in this team."
@@ -232,7 +242,7 @@ cmd_heavy() {
     [ -d "$run_dir" ] || run_dir=$snap
     snap_name=${snap#"$WT_ROOT"/}
   fi
-  local step=0 worst=0 rcs="" changed=0 retried=0 flakes="" ldir="" failed=""
+  local stopped="" step=0 worst=0 rcs="" changed=0 retried=0 flakes="" ldir="" failed=""
   if [ -n "$crec" ]; then   # a candidate keeps each step's output beside its receipt (ticket 026); a new run starts clean
     ldir="$TEAM_DIR/receipts/$task"; [ -d "$ldir" ] || rm -f "$ldir"
     mkdir -p "$ldir"; rm -f "$ldir"/step-*.log "$ldir/receipt"
@@ -262,9 +272,10 @@ cmd_heavy() {
     heavy_stream "$HV_LOG" || true
     if [ -n "$ldir" ]; then mv "$HV_LOG" "$ldir/step-$((step + 1)).log"; HV_LOG=""; else rm -f "$HV_LOG"; fi
     # a run that was stopped never counts as passed, whatever its exit code
-    if [ -f "$HEAVY_DIR/stopped.$$" ] || [ $(( $(date +%s) - start )) -ge "$limit" ]; then rc=124; fi
+    stopped=""; [ $(( $(date +%s) - start )) -lt "$limit" ] || stopped=" stopped=limit"
+    if [ -f "$HEAVY_DIR/stopped.$$" ] || [ -n "$stopped" ]; then rc=124; fi
     rm -f "$HEAVY_DIR/stopped.$$"
-    log_event "$seat" "$task" HEAVY_END "rc=$rc $(( ($(date +%s) - start + 30) / 60 ))m${batch:+ step=$((step + 1))/$nsteps}"
+    log_event "$seat" "$task" HEAVY_END "rc=$rc $(( ($(date +%s) - start + 30) / 60 ))m${batch:+ step=$((step + 1))/$nsteps}$stopped"
     # a candidate step leaves its commit as it found it: a check that edits a tracked file proves nothing
     if [ -n "$crec" ] && { [ "$(git -C "$wt" rev-parse HEAD)" != "$full" ] || [ -n "$(wt_changes "$wt")" ]; }; then changed=1; fi
     # the flake rule (ticket 026): a failed batch step runs once more alone; a pass then is a flake, on record.

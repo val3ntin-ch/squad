@@ -2659,6 +2659,10 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
   done
   [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence, in a table under the heading \"## Acceptance\"."
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
+  # a run that was stopped (rc=124) proves nothing: the report has to say so in a row, or a later run passes
+  if [ -z "$open" ] && [ "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { r = "" } E == "HEAVY_END" { r = arg("rc") } END { print r }' "$TEAM_DIR/events.log" 2>/dev/null)" = 124 ]; then
+    die "$status refused: your last run for $task was stopped before it ended, and every row says pass. Run it again in parts that each fit the time limit, or give the row that it should prove the result inconclusive."
+  fi
   if [ "${S_ROLE[$i]}" = dev ]; then
     cmd=$(dev_check_cmd "$brief")
     if [ -n "$cmd" ] && [ "$cmd" != "-" ]; then
@@ -3036,7 +3040,13 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
     withdrawn() { request_withdrawn "$task" "${asked:-$since}" "$seat" "$contract"; }
     st=""; held_by=""; free_at=""; told=""; t0=$(date +%s)
     # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
-    while t1=$(date +%s); [ "$st" != limit ] || end=$((end + t1 - t0)); t0=$t1; [ "$t0" -lt "$end" ]; do
+    q0=$t0
+    goes_on() { # 061: the end of the wait while the seat is in a run or waits for the lane: real work, so the task stays and the lead gets a reminder
+      case "$held_by" in "its heavy run"|"it waits in the heavy queue") ;; *) return 1 ;; esac
+      end=$((t0 + DISPATCH_QUEUE_WAIT))
+      lead_line "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min ($held_by). It stays in the queue." || true
+    }
+    while t1=$(date +%s); [ "$st" != limit ] || end=$((end + t1 - t0)); t0=$t1; [ "$t0" -lt "$end" ] || goes_on; do
       [ -d "$TEAM_DIR" ] || exit 0   # the team is gone (deleted, or a test's folder): nothing to send to
       if ! place; then   # without its place it would wait for itself, and every later waiter behind it
         log_event "$seat" "$task" DISPATCH_LOST "its place in the queue was removed or renamed: not sent$(contract_tag "$contract")"
@@ -3165,14 +3175,17 @@ report_lost_requests() { # a queued request whose waiter is gone (a restart): th
 cmd_notify() {
   find_repo; load_conf
   [ $# -ge 2 ] || die "usage: squad notify \"<file and section>\" \"<the new rule in one sentence>\""
-  local where=$1 rule=$2 seat task n=0 skipped="" rc
-  while read -r seat task; do
-    [ -n "$seat" ] || continue
+  local where=$1 rule=$2 seat open i n=0 skipped="" left="" rc
+  open=$(open_tasks | awk '{ printf " %s ", $1 }')
+  for ((i = 0; i < $(seat_count); i++)); do   # a seat at work has an open task, a run, or a place in the heavy queue
+    seat=${S_NAME[$i]}; [ "$seat" != "$LEAD" ] || continue
+    case "$open" in *" $seat "*) ;; *) if ! seat_busy "$seat" || [ "$BUSY_WHY" = "background work of its open task" ]; then left="$left $seat"; continue; fi ;; esac
     rc=0; seat_send message "$seat" "[squad] Rule changed at $(date +%H:%M) in $where: $rule (Finish your current step, then follow it.)" || rc=$?
     case "$rc" in 0) n=$((n + 1)) ;; 2) skipped="$skipped $seat ($SEAT_NOW)" ;; *) skipped="$skipped $seat (herdr refused the message)" ;; esac   # 2: nothing is typed into a seat that shows a dialog or its limit
-  done < <(open_tasks)
+  done
   log_event "$LEAD" - RULE "$where: $rule"
   say "told $n seat(s) at work."
+  [ -z "$left" ] || say "not told, no open task and no run:$left"
   [ -z "$skipped" ] || say "not told (nothing may be typed into the pane now):$skipped. Send the rule again when they are free: squad notify."
 }
 
@@ -3288,6 +3301,12 @@ stop_tree() { # <pid>: the run's process group (and any child that left it): TER
 # run_in_group <dir> <command...> &: the command in its own process group (pgid = its pid),
 # so a stop reaches every process it started (Bazel: the runner owns the group).
 # macOS has no setsid; perl ships with it. Without perl: no group, the tree stop still works.
+hides_exit() { # <command>: after a ";" or a new line it echoes $? or PIPESTATUS, and neither an exit nor a last "; true" follows: the run ends with 0 whatever the test did
+  local re=$'(;|\n|\\|\\|)[[:space:]]*(echo|printf)[^;|&\n]*\\$(\\?|\\{\\?|\\{?PIPESTATUS)'
+  [[ "$1" =~ $re ]] || return 1
+  case "${1#*"${BASH_REMATCH[0]}"}" in *exit*|*";"*[[:space:]]true) return 1 ;; esac   # "; true" at the end says it on purpose: only a report
+}
+
 run_in_group() {
   local dir=$1; shift
   cd "$dir" || exit 1
@@ -3396,6 +3415,10 @@ cmd_heavy() {
     [ "${1:-}" = -- ] || die "$usage"
     shift; [ $# -gt 0 ] || die "squad heavy: no command after --"
   fi
+  local hid
+  for hid in ${batchv[@]+"${batchv[@]}"} "$*"; do
+    ! hides_exit "$hid" || die "the command ends a test with an echo of its exit code, so a failed test would count as passed. Leave the echo out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c. A run that is only a report ends with \"; true\". The command: $hid"
+  done
   local si wt sha dirty minutes run_dir="" shard="" a
   local -a cmdv=()
   si=$(seat_index "$seat") || die "no seat named '$seat' in this team."
@@ -3495,7 +3518,7 @@ cmd_heavy() {
     [ -d "$run_dir" ] || run_dir=$snap
     snap_name=${snap#"$WT_ROOT"/}
   fi
-  local step=0 worst=0 rcs="" changed=0 retried=0 flakes="" ldir="" failed=""
+  local stopped="" step=0 worst=0 rcs="" changed=0 retried=0 flakes="" ldir="" failed=""
   if [ -n "$crec" ]; then   # a candidate keeps each step's output beside its receipt (ticket 026); a new run starts clean
     ldir="$TEAM_DIR/receipts/$task"; [ -d "$ldir" ] || rm -f "$ldir"
     mkdir -p "$ldir"; rm -f "$ldir"/step-*.log "$ldir/receipt"
@@ -3525,9 +3548,10 @@ cmd_heavy() {
     heavy_stream "$HV_LOG" || true
     if [ -n "$ldir" ]; then mv "$HV_LOG" "$ldir/step-$((step + 1)).log"; HV_LOG=""; else rm -f "$HV_LOG"; fi
     # a run that was stopped never counts as passed, whatever its exit code
-    if [ -f "$HEAVY_DIR/stopped.$$" ] || [ $(( $(date +%s) - start )) -ge "$limit" ]; then rc=124; fi
+    stopped=""; [ $(( $(date +%s) - start )) -lt "$limit" ] || stopped=" stopped=limit"
+    if [ -f "$HEAVY_DIR/stopped.$$" ] || [ -n "$stopped" ]; then rc=124; fi
     rm -f "$HEAVY_DIR/stopped.$$"
-    log_event "$seat" "$task" HEAVY_END "rc=$rc $(( ($(date +%s) - start + 30) / 60 ))m${batch:+ step=$((step + 1))/$nsteps}"
+    log_event "$seat" "$task" HEAVY_END "rc=$rc $(( ($(date +%s) - start + 30) / 60 ))m${batch:+ step=$((step + 1))/$nsteps}$stopped"
     # a candidate step leaves its commit as it found it: a check that edits a tracked file proves nothing
     if [ -n "$crec" ] && { [ "$(git -C "$wt" rev-parse HEAD)" != "$full" ] || [ -n "$(wt_changes "$wt")" ]; }; then changed=1; fi
     # the flake rule (ticket 026): a failed batch step runs once more alone; a pass then is a flake, on record.

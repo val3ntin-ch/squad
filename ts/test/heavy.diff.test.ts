@@ -86,6 +86,13 @@ test('squad heavy: squad-ts does what bash does', () => {
     'status: free': { args: () => ['--status'] },
     'status: held, two waiting': { args: () => ['--status'], setup: (r) => { lock(r.heavy, `dev-b@x:1:${nowS() - 60}:1200`); mkdirSync(join(r.heavy, 'queue')); writeFileSync(join(r.heavy, 'queue/000000000002-1-lead@x'), ''); writeFileSync(join(r.heavy, 'queue/0000000000001-1-tester@x'), ''); } },
     'status: the waiting runs in the order they start (061)': { args: () => ['--status'], live: () => [sleeper(12)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); for (const [n, age] of [['000000000001', 0], ['000000000002', 1000], ['0000000000003', 0]] as const) { const f = join(r.heavy, `queue/${n}-${r.live[0]}-w${Number(n)}@x`); writeFileSync(f, '060\n'); utimesSync(f, nowS() - age, nowS() - age); } } },
+    'an exit code hidden by echo: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false >x.log 2>&1; echo EXIT=$?'] },
+    'an exit code of a pipe hidden by echo: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false | tail -3; echo s=${PIPESTATUS[0]}; tail -1 x.log'] },
+    'a batch with a hidden exit code: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), 'true\nfalse; echo rc=$?\n') },
+    'an exit code that is echoed and kept: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 3); rc=$?; echo rc=$rc; exit $rc'] },
+    'an echo of $? before an exit: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'true; echo rc=$?; exit 4'] },
+    'an echo of $? in a run that is only a report: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "exit=$? (report only)"; true'] },
+    'the time limit is named (061)': { args: () => ['lead', 'T-1', '--', 'sleep', '30'], env: { SQUAD_HEAVY_LIMIT_SECONDS: '2' } },
     'usage: nothing': { args: () => [] },
     'usage: a seat only': { args: () => ['lead'] },
     'usage: an unknown option': { args: () => ['lead', 'T-1', '--bogus', '--', 'true'] },
@@ -158,7 +165,12 @@ test('squad heavy: squad-ts does what bash does', () => {
     assert.deepEqual(t.events, b.events, `${name}: events`);
     assert.deepEqual(t.files, b.files, `${name}: files`);
     if (name.includes('no receipt')) { assert.match(t.err, /no receipt for CANDIDATE-1/, t.err); assert.notEqual(t.code, 0); }
-    if (name.endsWith('(061)')) assert.match(b.out, /^queue: w2@x w3@x w1@x$/m, name);
+    if (name.startsWith('status: the waiting runs in the order')) assert.match(b.out, /^queue: w2@x w3@x w1@x$/m, name);
+    if (name.endsWith(': refused (061)')) { assert.equal(b.code, 1, name); assert.match(b.err, /would count as passed/, name); assert.deepEqual(b.events, [], name); }
+    if (name === 'an exit code that is echoed and kept: runs (061)') assert.equal(b.code, 3, name);
+    if (name === 'an echo of $? before an exit: runs (061)') assert.equal(b.code, 4, name);
+    if (name.includes('only a report')) assert.equal(b.code, 0, name);
+    if (name === 'the time limit is named (061)') assert.ok(b.events.some((e) => / HEAVY_END rc=124 .* stopped=limit$/.test(e)), `${name}: ${b.events.join(' | ')}`);
     if (name.endsWith('(060)')) { // beyond parity: what the lane really did; the tester must wait only for a due, live, new-squad dev
       const waited = b.events.some((e) => e.includes('HEAVY_WAIT')), started = b.events.some((e) => e.includes('HEAVY_START')), ended = b.events.some((e) => e.includes('HEAVY_END rc=0'));
       assert.equal(b.code, 0, name);

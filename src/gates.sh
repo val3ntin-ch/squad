@@ -103,6 +103,10 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
   done
   [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence, in a table under the heading \"## Acceptance\"."
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
+  # a run that was stopped (rc=124) proves nothing: the report has to say so in a row, or a later run passes
+  if [ -z "$open" ] && [ "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { r = "" } E == "HEAVY_END" { r = arg("rc") } END { print r }' "$TEAM_DIR/events.log" 2>/dev/null)" = 124 ]; then
+    die "$status refused: your last run for $task was stopped before it ended, and every row says pass. Run it again in parts that each fit the time limit, or give the row that it should prove the result inconclusive."
+  fi
   if [ "${S_ROLE[$i]}" = dev ]; then
     cmd=$(dev_check_cmd "$brief")
     if [ -n "$cmd" ] && [ "$cmd" != "-" ]; then

@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { compare, day, nowS, run, type Case } from './cmdlib.ts';
+import { type Out, compare, day, nowS, run, type Case } from './cmdlib.ts';
 
 const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude tester\nseat rev codex reviewer dev-a\nowner_name Maria\n';
 const AGENTS = (lead: string) => JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: lead }, { name: 'dev-a', agent_status: 'idle' }, { name: 'tester', agent_status: 'idle' }, { name: 'rev', agent_status: 'idle' }] } });
@@ -41,6 +41,9 @@ test('squad done: squad-ts does what bash does', () => {
     'DONE, no report': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF }) },
     'DONE, the heading of the rows names the task (061)': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF.replace(/## Dev check[\s\S]*/, ''), 'reports/T-1-dev.md': report('pass', 'pass').replace('## Acceptance', '**Acceptance (T-1):**') }) },
     'DONE, no heading above the rows (061)': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('pass', 'pass').replace('## Acceptance', 'Results') }) },
+    'DONE, the last run was stopped and every row says pass (061)': { args: ['done', 'dev-a', 'T-1', 'DONE'], env: env(), log: () => `${open()}${day(9)} dev-a T-1 HEAVY_START sha=? limit=20m npm test\n${day(8)} dev-a T-1 HEAVY_END rc=124 20m stopped=limit\n`, files: () => ({ 'tasks/T-1.md': BRIEF.replace(/## Dev check[\s\S]*/, ''), 'reports/T-1-dev.md': report('pass', 'pass') }) },
+    'DONE, the last run was stopped and a row says so (061)': { args: ['done', 'dev-a', 'T-1', 'DONE'], env: env(), log: () => `${open()}${day(9)} dev-a T-1 HEAVY_START sha=? limit=20m npm test\n${day(8)} dev-a T-1 HEAVY_END rc=124 20m stopped=limit\n`, files: () => ({ 'tasks/T-1.md': BRIEF.replace(/## Dev check[\s\S]*/, ''), 'reports/T-1-dev.md': report('pass', 'inconclusive') }) },
+    'DONE, a run after the stopped one passed (061)': { args: ['done', 'dev-a', 'T-1', 'DONE'], env: env(), log: () => `${open()}${day(9)} dev-a T-1 HEAVY_START sha=? limit=20m npm test\n${day(8)} dev-a T-1 HEAVY_END rc=124 20m stopped=limit\n${day(7)} dev-a T-1 HEAVY_START sha=? limit=20m npm test\n${day(6)} dev-a T-1 HEAVY_END rc=0 3m\n`, files: () => ({ 'tasks/T-1.md': BRIEF.replace(/## Dev check[\s\S]*/, ''), 'reports/T-1-dev.md': report('pass', 'pass') }) },
     'DONE, a row missing': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': '## Acceptance\n| 1 | pass | x |\n' }) },
     'DONE, a row failed': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('**PASS**', 'not met') }) },
     'DONE, a row with no valid result': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('pass', 'maybe') }) },
@@ -92,6 +95,9 @@ test('squad done: squad-ts does what bash does', () => {
   if (!process.env.ONLY || process.env.ONLY === '(061)') { // beyond parity: a heading that names the task is read, and a refusal names the heading
     const ok = run('bash', cases['DONE, the heading of the rows names the task (061)']!, CONF), no = run('bash', cases['DONE, no heading above the rows (061)']!, CONF);
     assert.equal(ok.code, 0, ok.err);
+    const [all, said, again] = ['DONE, the last run was stopped and every row says pass (061)', 'DONE, the last run was stopped and a row says so (061)', 'DONE, a run after the stopped one passed (061)'].map((n) => run('bash', cases[n]!, CONF)) as [Out, Out, Out];
+    assert.notEqual(all.code, 0); assert.match(all.err, /was stopped before it ended/);
+    assert.equal(said.code, 0, said.err); assert.equal(again.code, 0, again.err);
     assert.notEqual(no.code, 0); assert.match(no.err, /under the heading "## Acceptance"/);
   }
   if (!process.env.ONLY) assert.ok(effects >= 15 && refused >= 15, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty

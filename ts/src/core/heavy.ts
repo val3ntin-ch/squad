@@ -63,3 +63,11 @@ export const shardOf = (crc: number, percent: number): string => {
 // ps -o time= -> seconds ("[[dd-]hh:]mm:ss[.cc]")
 export const cpuSeconds = (times: string): number =>
   times.split('\n').filter((l) => l.trim() !== '').reduce((sum, l) => sum + l.trim().split(/[:-]/).reduce((s, t) => s * 60 + Number(t), 0), 0);
+
+// hides_exit: after a ";", a new line or a "||" the command echoes $? or PIPESTATUS, and neither an exit nor a last "; true" follows: the run ends with 0 whatever the test did
+export function hidesExit(cmd: string): boolean {
+  const m = /(;|\n|\|\|)\s*(echo|printf)[^;|&\n]*\$(\?|\{\?|\{?PIPESTATUS)/.exec(cmd);
+  if (m === null) return false;
+  const rest = cmd.slice(m.index + m[0].length);
+  return !rest.includes('exit') && !/;.*\strue$/s.test(rest); // "; true" at the end says it on purpose: only a report
+}

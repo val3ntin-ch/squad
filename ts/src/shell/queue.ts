@@ -157,11 +157,17 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   const sent = (): boolean => (contract === 1 && isFile(`${t.teamDir}/reports/${task}-contract.md`)) || queuedSent(readLines(t.teamDir), seat, task, since, contract);
   const withdrawn = (): string => withdrawnWhy(t, task, asked !== '' ? Number(asked) : since, seat, contract);
   let deadline = nowS() + QUEUE_WAIT(), st = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false;
+  const q0 = t0;
   for (;;) {
     const t1 = nowS();
     if (st === 'limit') deadline += t1 - t0; // the time at a usage limit does not count: it ends by itself
     t0 = t1;
-    if (t0 >= deadline) break;
+    if (t0 >= deadline) {
+      // 061: the seat is in a run or waits for the lane: real work, so the task stays and the lead gets a reminder
+      if (heldBy !== 'its heavy run' && heldBy !== 'it waits in the heavy queue') break;
+      deadline = t0 + QUEUE_WAIT();
+      leadLine(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${heldBy}). It stays in the queue.`);
+    }
     try { statSync(B(t.teamDir)); } catch { end(0); } // the team is gone: nothing to send to
     if (!place()) { // without its place it would wait for itself, and every later waiter behind it
       log('DISPATCH_LOST', 'its place in the queue was removed or renamed: not sent');

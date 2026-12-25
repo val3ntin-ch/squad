@@ -3,10 +3,11 @@
 import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compare, day, nowS, type Case } from './cmdlib.ts';
+import { compare, day, nowS, run, type Case } from './cmdlib.ts';
 
 const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat dev-b claude dev\nowner_name Maria\n';
 const IDLE = JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: 'idle' }, { name: 'dev-a', agent_status: 'idle' }, { name: 'dev-b', agent_status: 'blocked' }] } });
+const BUSY = JSON.stringify({ result: { agents: ['lead', 'dev-a', 'dev-b', 'dev-c', 'tester'].map((name) => ({ name, agent_status: 'idle' })) } });
 const open = () => `${day(30)} dev-a T-1 DISPATCH round=1\n${day(20)} dev-b T-2 DISPATCH round=1\n`;
 
 test('seen, wait-owner, notify: squad-ts does what bash does', () => {
@@ -27,8 +28,11 @@ test('seen, wait-owner, notify: squad-ts does what bash does', () => {
     'notify: two seats at work, one shows a dialog': { args: ['notify', 'AGENTS.md, Tests', 'run only your block'], role: 'lead', log: open, env: { MOCK_AGENTS: IDLE }, unordered: true },
     'notify: no seat at work': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', env: { MOCK_AGENTS: IDLE } },
     'notify: herdr refuses the prompt': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', log: open, env: { MOCK_AGENTS: IDLE, MOCK_FAIL_PROMPT: 'dev-a' }, unordered: true },
+    'notify: a seat with a run but no open task is told; the others are named (061)': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', conf: `${CONF}seat dev-c claude dev\nseat tester claude tester\n`, log: open, env: { MOCK_AGENTS: BUSY }, files: () => ({ 'seats/tester.heartbeat': `${nowS()}\n` }) },
     'notify: one argument': { args: ['notify', 'AGENTS.md'], role: 'lead' },
   };
   const { effects, refused } = compare(cases, CONF, assert);
-  assert.ok(effects >= 8 && refused >= 5, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty
+  const n = run('bash', cases['notify: a seat with a run but no open task is told; the others are named (061)']!, CONF);
+  assert.match(n.out, /^told 3 seat\(s\) at work\.\nnot told, no open task and no run: dev-c\n/); assert.match(n.herdr, /agent prompt tester \[squad\] Rule changed/);
+  if (!process.env.ONLY) assert.ok(effects >= 8 && refused >= 5, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty
 });

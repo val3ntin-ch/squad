@@ -333,7 +333,13 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
     withdrawn() { request_withdrawn "$task" "${asked:-$since}" "$seat" "$contract"; }
     st=""; held_by=""; free_at=""; told=""; t0=$(date +%s)
     # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
-    while t1=$(date +%s); [ "$st" != limit ] || end=$((end + t1 - t0)); t0=$t1; [ "$t0" -lt "$end" ]; do
+    q0=$t0
+    goes_on() { # 061: the end of the wait while the seat is in a run or waits for the lane: real work, so the task stays and the lead gets a reminder
+      case "$held_by" in "its heavy run"|"it waits in the heavy queue") ;; *) return 1 ;; esac
+      end=$((t0 + DISPATCH_QUEUE_WAIT))
+      lead_line "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min ($held_by). It stays in the queue." || true
+    }
+    while t1=$(date +%s); [ "$st" != limit ] || end=$((end + t1 - t0)); t0=$t1; [ "$t0" -lt "$end" ] || goes_on; do
       [ -d "$TEAM_DIR" ] || exit 0   # the team is gone (deleted, or a test's folder): nothing to send to
       if ! place; then   # without its place it would wait for itself, and every later waiter behind it
         log_event "$seat" "$task" DISPATCH_LOST "its place in the queue was removed or renamed: not sent$(contract_tag "$contract")"
@@ -462,14 +468,17 @@ report_lost_requests() { # a queued request whose waiter is gone (a restart): th
 cmd_notify() {
   find_repo; load_conf
   [ $# -ge 2 ] || die "usage: squad notify \"<file and section>\" \"<the new rule in one sentence>\""
-  local where=$1 rule=$2 seat task n=0 skipped="" rc
-  while read -r seat task; do
-    [ -n "$seat" ] || continue
+  local where=$1 rule=$2 seat open i n=0 skipped="" left="" rc
+  open=$(open_tasks | awk '{ printf " %s ", $1 }')
+  for ((i = 0; i < $(seat_count); i++)); do   # a seat at work has an open task, a run, or a place in the heavy queue
+    seat=${S_NAME[$i]}; [ "$seat" != "$LEAD" ] || continue
+    case "$open" in *" $seat "*) ;; *) if ! seat_busy "$seat" || [ "$BUSY_WHY" = "background work of its open task" ]; then left="$left $seat"; continue; fi ;; esac
     rc=0; seat_send message "$seat" "[squad] Rule changed at $(date +%H:%M) in $where: $rule (Finish your current step, then follow it.)" || rc=$?
     case "$rc" in 0) n=$((n + 1)) ;; 2) skipped="$skipped $seat ($SEAT_NOW)" ;; *) skipped="$skipped $seat (herdr refused the message)" ;; esac   # 2: nothing is typed into a seat that shows a dialog or its limit
-  done < <(open_tasks)
+  done
   log_event "$LEAD" - RULE "$where: $rule"
   say "told $n seat(s) at work."
+  [ -z "$left" ] || say "not told, no open task and no run:$left"
   [ -z "$skipped" ] || say "not told (nothing may be typed into the pane now):$skipped. Send the rule again when they are free: squad notify."
 }
 

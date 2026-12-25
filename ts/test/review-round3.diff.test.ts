@@ -309,3 +309,18 @@ test('a task waits for a seat with no open task that counts as busy: the lead is
   assert.doesNotMatch(log(), / dev-a T-[78] DISPATCH round/);
   return first;
 }));
+
+test('a task whose seat is in a run is not dropped at the end of its wait: the lead gets a reminder (061)', () => both((t, run, log) => {
+  idleTeam(t, `    [ "$3" != lead ] || printf '%s\\n' "$4" >>"$R/lead"`);
+  mkdirSync(join(t.repo, '.team/seats'), { recursive: true });
+  const beat = join(t.repo, '.team/seats/dev-a.heartbeat'); writeFileSync(beat, `${Math.floor(Date.now() / 1000)}\n`);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '3' }).code, 0);
+  const lead = (): string => (existsSync(join(t.root, 'lead')) ? readFileSync(join(t.root, 'lead'), 'latin1') : '');
+  for (const end = Date.now() + 20_000; !/T-7 still waits for dev-a/.test(lead()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
+  assert.match(lead(), /T-7 still waits for dev-a after \d+ min \(its heavy run\)\. It stays in the queue/);
+  assert.doesNotMatch(log(), /T-7 DISPATCH_LOST/);
+  rmSync(beat, { force: true }); // the run has ended: the task goes out
+  for (const end = Date.now() + 30_000; !/ dev-a T-7 DISPATCH(_NOT_STARTED|_FAILED|_LOST)? /.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
+  spawnSync('sleep', ['1']);
+  assert.match(typed(t), /do T-7/, 'the task was sent after the run');
+}));
