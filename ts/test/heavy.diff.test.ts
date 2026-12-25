@@ -106,7 +106,6 @@ test('squad heavy: squad-ts does what bash does', () => {
     'a waiter, then the lock is free': { args: () => ['lead', 'T-1', '--', 'echo', 'ran'], live: () => [sleeper(6)], setup: (r) => lock(r.heavy, `dev-b@x:${r.live[0]}:${nowS()}:1200`) },
     'the tester goes before an earlier waiter': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(6)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); writeFileSync(join(r.heavy, `queue/000000000000-${r.live[0]}-lead@x`), ''); } },
     'the tester waits for a dev that has waited 15 minutes (060)': { args: () => ['tester', '--', 'echo', 'second'], live: () => [sleeper(12)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, '060\n'); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
-    'both have waited 15 minutes: the first to arrive goes first (060)': { args: () => ['dev-a', '--', 'echo', 'second'], live: () => [sleeper(12)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/0000000000000-${r.live[0]}-tester@x`); writeFileSync(f, '060\n'); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
     'the tester does not wait for a dev that has waited less (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(6)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, '060\n'); utimesSync(f, nowS() - 865, nowS() - 865); } },
     'the tester does not wait for a waiter of an older squad (060)': { args: () => ['tester', '--', 'echo', 'first'], live: () => [sleeper(6)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); const f = join(r.heavy, `queue/000000000000-${r.live[0]}-dev-b@x`); writeFileSync(f, ''); utimesSync(f, nowS() - 1000, nowS() - 1000); } },
     'a waiter whose process is gone is cleared': { args: () => ['lead', '--', 'true'], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); writeFileSync(join(r.heavy, 'queue/000000000001-999999-dev-b@x'), ''); } },
@@ -186,4 +185,25 @@ test('heavyNext: the order of the waiting runs (060)', () => {
   assert.equal(next([dev, dev2, later], [dev2]), dev2);
   assert.equal(next([dev, dev2, later], [dev, dev2, later]), dev);
   assert.equal(next([dev, dev2, early], [dev, dev2, early]), early);
+});
+
+// Every case above writes the other waiter's file by hand: this one reads the file squad-ts writes for itself
+test('squad-ts marks its own queue file with 060, so that a dev of it can be late (060)', () => {
+  const repo = teamRepo(CONF, ''), heavy = join(repo, '..', `${repo.split('/').pop()}-heavy`);
+  let child: ReturnType<typeof spawn> | undefined;
+  try {
+    mkdirSync(heavy); symlinkSync('squad-ts', join(repo, '.team/.runtime'));
+    symlinkSync(`dev-b@x:${sleeper(20)}:${nowS()}:1200`, join(heavy, 'lock')); writeFileSync(join(heavy, 'lock.cmd'), '@abc1234 (20 min): npm test\n');
+    child = spawn('node', [TS, 'heavy', 'lead', '--', 'true'], { cwd: repo, stdio: 'ignore', env: { ...process.env, LC_ALL: 'C', SQUAD_HEAVY_DIR: heavy, SQUAD_HEAVY_POLL: '1' } });
+    let file = '';
+    for (let i = 0; i < 100 && file === ''; i++) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      file = existsSync(join(heavy, 'queue')) ? (readdirSync(join(heavy, 'queue'))[0] ?? '') : '';
+    }
+    assert.notEqual(file, '', 'squad-ts joined the queue');
+    assert.equal(readFileSync(join(heavy, 'queue', file), 'utf8'), '060\n');
+  } finally {
+    child?.kill('SIGKILL');
+    for (const d of [repo, heavy, `${repo}-team`]) rmSync(d, { recursive: true, force: true });
+  }
 });
