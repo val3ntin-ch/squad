@@ -10,7 +10,7 @@ const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 // render <template> <dest>: returns a template error, or ''
 export function render(t: Team, self: readonly string[], template: string, dest: string): string {
   const text = readFileSync(B(template)).toString('latin1');
-  const r = ownerFilter(subst(text, renderPairs(t.conf, t.teamDir, selfPath(self))), t.conf.settings.get('owner') || 'all');
+  const r = ownerFilter(subst(text, renderPairs(t.conf, t.teamDir, selfPath(self))), t.conf.settings.get('owner') || 'all', t.conf.settings.get('test_once') || 'off');
   writeFileSync(B(dest), B(r.out));
   return r.error ?? '';
 }

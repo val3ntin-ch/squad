@@ -1,0 +1,39 @@
+# 064 · Each task is tested once, in its merge group
+Status: Approved (val3ntin-ch, 25 Dec 2026: "yes i approve", to "testing each task once in its merge group")
+Size: M
+
+## Goal
+A finished task waits for the test lane once, not twice, and no check is lost.
+
+## Now
+The tester tests a task on its own branch; after the review the same stories run again in the candidate. On a live team the
+code of the candidate was never the code that the tester had passed, because the base had moved: the first result does not
+prove what is merged, and the second run repeats most of the first.
+
+## Scope
+- In: `test_once on` in `team.conf`, in both programs, with the texts of the lead, the tester and `PROTOCOL.md`:
+  1. After a dev's DONE the lead sends the task to the reviewer. Its APPROVE needs the reviewer's verdict on the commit, not a
+     PASS of the tester.
+  2. The candidate takes the approved tasks, at most 2.
+  3. The tester tests the candidate and writes the report of each of its tasks too (`reports/<ID>-test.md`, the same table as
+     today, with the line `Tested: CANDIDATE-<n> @ <sha>`). `squad done` refuses the candidate's PASS when a task of it has no
+     such report for this commit, or a row of its brief has no result or is not `pass`.
+  4. A FAIL names the task, as today; the others go into the next candidate.
+- Out: fewer checks; a test on GitHub; a change for a team without the setting. The lead can still send one task to the tester
+  before its candidate, for example a risky one.
+- The price: a task that fails holds the others of its candidate back for one more run. That is why a candidate has at most 2.
+
+## Decided (design choices are delegated)
+- A setting, off when it is missing: a running team changes only when its `team.conf` says so.
+- Not in the presets yet: `squad up` copies a preset's settings that `team.conf` lacks, so it would turn on in every running
+  team. The presets get it after the measurement on a live team.
+- The reports stay one file for each task: the dev who gets a task back reads the file that it reads today.
+
+## Done when
+- [ ] With `test_once on`: the lead's APPROVE is taken with the reviewer's verdict and no PASS; without the setting it is refused as today.
+- [ ] With `test_once on`: a candidate's PASS is refused for each of these: a task without a report, a report for another
+      commit, a row without a result, a row that is not `pass`. It is taken when every row of every task has passed.
+- [ ] A candidate of 3 tasks is refused with the setting.
+- [ ] `squad-ts` does the same (differential tests). Each test fails without its part of the change.
+- [ ] The role files say the same as the code, for both settings.
+- [ ] On a live team, over at least 10 merged tasks: the time from DONE to merged before and after, and the FAILs of the candidates.

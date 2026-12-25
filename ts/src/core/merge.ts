@@ -3,6 +3,8 @@
 // Pure: the files' texts, their hashes and the log come in; a reason, the events or a plan go out.
 import { arg, type Line } from './codec.ts';
 import type { Event } from './dispatch.ts';
+import { reportRows } from './done.ts';
+import { acceptanceRows } from './guards.ts';
 import { checkLines } from './heavy.ts';
 export { approvalEnded, leadVerdict } from './guards.ts'; // bash's one lead_verdict and approval_ended
 
@@ -48,6 +50,25 @@ export function candidateCheck(c: string, f: CandidateFiles): string {
   for (let k = 1; k <= want; k++) {
     const r = kv(f.receipt, `step${k}`);
     if (r !== '0') return `check ${k} of ${c} failed (exit ${r === '' ? '?' : r}).`;
+  }
+  return '';
+}
+
+// once_check: with test_once each task of the candidate has a report for its commit, with every row of its brief passed; or why not
+export function onceCheck(c: string, record: string, teamDir: string, read: (path: string) => string | undefined): string {
+  const sha = kv(record, 'sha');
+  for (const rt of recordTasks(record)) {
+    const task = rt.split(':')[0]!, r = `${teamDir}/reports/${task}-test.md`, b = `${teamDir}/tasks/${task}.md`, text = read(r);
+    if (text === undefined) return `${task} is tested in ${c}, and its report is missing: write ${r}.`;
+    const re = new RegExp(`^.*Tested: *(?:candidate/)?${c} *(?:@|at) *([0-9a-f]{7,40})(?:[^0-9a-f].*)?$`);
+    const named = text.replace(/[*`]/g, '').split('\n').map((l) => re.exec(l)?.[1]).filter((x) => x !== undefined).at(-1);
+    if (named === undefined || !sha.startsWith(named)) return `${r} does not say that it tested this candidate: write the line 'Tested: ${c} @ ${sha.slice(0, 12)}' in it.`;
+    const results = reportRows(text), rows = acceptanceRows(read(b) ?? '');
+    if (rows.length === 0) return `the brief ${b} has no acceptance rows, so nothing says that ${task} was tested: ask the lead to add them.`;
+    for (const n of rows) {
+      const v = results.find(([x]) => Number(x) === Number(n))?.[1] ?? '';
+      if (v !== 'pass') return `row ${n} of ${task} is ${v || 'without a result'} in ${r}: a candidate passes only when every row of its tasks passes. A task whose row fails goes back: report FAIL with --task ${task}.`;
+    }
   }
   return '';
 }

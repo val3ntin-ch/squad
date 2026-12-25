@@ -210,6 +210,7 @@ OWNER_MODE=all          # visual: the human tests what can be seen and gives fee
 VERIFY_HOOK=on          # off: team worktrees get .agents-verify-off (the owner's global Stop hook skips them)
 STALL_MINUTES=15        # a seat with an open task and no work for this long is stalled
 OBSERVE_MINUTES=20      # the longest gap between two observer passes
+TEST_ONCE=off          # team.conf "test_once on|off": a task is tested once, in its candidate (ticket 064)
 FLAKE_RERUN=1           # team.conf "flake_rerun 0|1": a failed batch step runs once more alone; a pass then is a flake (0: off)
 ESCALATE_MODEL=""       # model for a fix round from round 4 on (claude seats)
 OBSERVER_DEEP_MODEL=""  # model for an observer pass that found a large loss
@@ -257,6 +258,7 @@ load_conf() {
               rest=$((10#$rest))
               case "$kw" in heavy_timeout) HEAVY_TIMEOUT=$rest ;; heavy_timeout_dev) HEAVY_TIMEOUT_DEV=$rest ;; stall_minutes) STALL_MINUTES=$rest ;; *) OBSERVE_MINUTES=$rest ;; esac ;;
       flake_rerun) case "$rest" in 0|1) FLAKE_RERUN=$rest ;; *) die "team.conf line $line_no: 'flake_rerun' is 0 or 1." ;; esac ;;
+      test_once) case "$rest" in on|off) TEST_ONCE=$rest ;; *) die "team.conf line $line_no: 'test_once' is on or off." ;; esac ;;
       verify_hook) case "$rest" in on|off) VERIFY_HOOK=$rest ;; *) die "team.conf line $line_no: 'verify_hook' is on or off." ;; esac ;;
       name|notify|step) ;;   # Squad Deck lines (reverted 16 Nov 2026): a team.conf that has them still loads
       # read by update_conf from the file itself; here it is only checked
@@ -426,15 +428,15 @@ subst() { # <file> NAME=VALUE... : print <file> with each {{NAME}}-style key rep
     { l = $0; for (k = 1; k <= n; k++) l = rep(l, from[k], to[k]); print l }' "$1"
 }
 
-owner_filter() { # keep the <!-- owner:MODE --> sections of this team's owner mode, drop the others and the markers;
+owner_filter() { # keep the <!-- owner:MODE --> and <!-- test_once:on|off --> sections of this team's settings, drop the others and the markers;
   # sections do not nest, and every one is closed by its own marker: anything else is a template error
-  awk -v m="$OWNER_MODE" '
+  awk -v m="$OWNER_MODE" -v once="$TEST_ONCE" '
     function bad(msg) { printf "squad: template error, line %d: %s\n", NR, msg > "/dev/stderr"; err = 1; exit 1 }
-    /^<!-- owner:[a-z]+ -->$/ { if (sec != "") bad("an owner section opens inside another"); sec = $0; sub(/^<!-- owner:/, "", sec); sub(/ -->$/, "", sec); next }
-    /^<!-- \/owner:[a-z]+ -->$/ { c = $0; sub(/^<!-- \/owner:/, "", c); sub(/ -->$/, "", c); if (c != sec) bad("closes owner:" c " but owner:" sec " is open"); sec = ""; next }
-    /<!-- \/?owner:/ { bad("an owner marker must be alone on its line") }
-    sec == "" || sec == m { print }
-    END { if (!err && sec != "") bad("owner:" sec " is never closed") }'
+    /^<!-- (owner|test_once):[a-z]+ -->$/ { if (sec != "") bad("an owner section opens inside another"); sec = $0; sub(/^<!-- /, "", sec); sub(/ -->$/, "", sec); next }
+    /^<!-- \/(owner|test_once):[a-z]+ -->$/ { c = $0; sub(/^<!-- \//, "", c); sub(/ -->$/, "", c); if (c != sec) bad("closes " c " but " (sec == "" ? "owner:" : sec) " is open"); sec = ""; next }
+    /<!-- \/?(owner|test_once):/ { bad("an owner marker must be alone on its line") }
+    sec == "" || sec == "owner:" m || sec == "test_once:" once { print }
+    END { if (!err && sec != "") bad(sec " is never closed") }'
 }
 
 render() { # <template> <dest>
@@ -2565,15 +2567,16 @@ cmd_clean() {
 # ==== gates: the proof that a step needs ==============================================================
 
 # Guards of TASK_TABLE: each gets the task and dies when the event may not happen (tickets 038 and 042).
-evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdict name the task's commit (only for the seats the team has)
+evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdict name the task's commit (only for the seats the team has). test_once: no PASS, but a FAIL counts until the dev reports again
   has_role tester || has_role reviewer || return 0
   local head i n tst=" " revs=" " miss
   head=${TASK_HEAD:-}; [ -n "$head" ] || return 0   # no task branch: there is no commit to approve
   n=$(seat_count); for ((i = 0; i < n; i++)); do case "${S_ROLE[$i]}" in tester) tst="$tst${S_NAME[$i]} " ;; reviewer) revs="$revs${S_NAME[$i]} " ;; esac; done
-  miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" "$LEDGER_AWK"'D !~ / / || (K "") != (t "") { next }
-    (E == "PASS" || E == "FAIL") && index(tst, " " S " ") { p = (E == "PASS" && arg("head") == h) }
+  miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" -v once="$TEST_ONCE" "$LEDGER_AWK"'D !~ / / || (K "") != (t "") { next }
+    (E == "PASS" || E == "FAIL") && index(tst, " " S " ") { p = (E == "PASS" && arg("head") == h); f = (E == "FAIL") }
+    E == "DONE" { f = 0 }
     (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") && arg("head") == h { r = 1 }
-    END { if (tst != " " && !p) print "the tester\047s PASS"; if (revs != " " && !r) print "a reviewer\047s verdict" }' | paste -sd, - | sed 's/,/ and /')
+    END { if (once == "on") p = !f; if (tst != " " && !p) print "the tester\047s PASS"; if (revs != " " && !r) print "a reviewer\047s verdict" }' | paste -sd, - | sed 's/,/ and /')
   [ -z "$miss" ] || die "APPROVE refused: $miss of ${head:0:7}, the commit of task/$1, is not on record. A PASS or a verdict counts for the commit its report names (\"Tested: task/$1 @ <sha>\", \"Reviewed: …\"); one with no commit (an older squad, or no such line) does not: dispatch the tester on it again, then the reviewer."
 }
 rows_gate() { # a dev's DONE: its brief says what done means
@@ -2596,6 +2599,24 @@ candidate_check() { # <CANDIDATE-n>: its record, the runner's receipt and today'
   want=$(check_lines "$TEAM_DIR/tasks/$c.checks" | wc -l | tr -d ' ')
   n=$(kv steps "$rcp"); [ "${n:-0}" = "$want" ] || { echo "the receipt has ${n:-0} of $want checks: the run did not finish."; return 1; }
   for ((k = 1; k <= n; k++)); do r=$(kv "step$k" "$rcp"); [ "$r" = 0 ] || { echo "check $k of $c failed (exit ${r:-?})."; return 1; }; done
+  return 0
+}
+
+once_check() { # <CANDIDATE-n>: with test_once each task of the candidate has a report for its commit, with every row of its brief passed; prints why not
+  local c=$1 rec="$TEAM_DIR/candidates/$1" sha t r named rows results n v
+  sha=$(sed -n 's/^sha=//p' "$rec" | head -1)
+  while IFS= read -r t; do
+    t=${t%%:*}; r="$TEAM_DIR/reports/$t-test.md"
+    [ -f "$r" ] || { echo "$t is tested in $c, and its report is missing: write $r."; return 1; }
+    named=$(tr -d '*`' <"$r" | sed -nE "s/.*Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\3/p" | tail -1)
+    [ -n "$named" ] && [ "${sha#"$named"}" != "$sha" ] || { echo "$r does not say that it tested this candidate: write the line 'Tested: $c @ ${sha:0:12}' in it."; return 1; }
+    rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(report_rows "$r")
+    [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
+    for n in $rows; do
+      v=$(awk -v n="$n" '$1 == n { print $2; exit }' <<<"$results")
+      [ "$v" = pass ] || { echo "row $n of $t is ${v:-without a result} in $r: a candidate passes only when every row of its tasks passes. A task whose row fails goes back: report FAIL with --task $t."; return 1; }
+    done
+  done < <(sed -n 's/^task=//p' "$rec")
   return 0
 }
 
@@ -2647,6 +2668,7 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
       [ -f "$report" ] || die "PASS refused: write $report first."
       [ "$(grep -m1 '^RESULT:' "$report" | tr -d ' ')" = "RESULT:PASS" ] || die "PASS refused: $report does not say RESULT: PASS."
       local why; why=$(candidate_check "$task") || die "PASS refused: $why"
+      [ "$TEST_ONCE" != on ] || why=$(once_check "$task") || die "PASS refused: $why"
     fi ;;
   esac
   [ -f "$brief" ] || { DONE_NOTE="no brief $brief: gate skipped"; return 0; }
@@ -2746,6 +2768,7 @@ default_task_line() { # <role> <task> <round> [<seat>]
          if [[ "$sb" == *" $2 SENT_BACK from="* ]]; then sb=${sb#* SENT_BACK from=}
            if [[ "$sb" == *" log="*,/* ]]; then sb="${sb%% *} ${sb#* log=}"; echo "$2 was sent back: its candidate ${sb%% *} failed. Read the logs of the steps that failed, ${sb//,\//, /}, fix what they show, update your report."
            elif [[ "$sb" == *" log="* ]]; then echo "$2 was sent back: its candidate ${sb%% *} failed. Read the log of the step that failed, ${sb#* log=}, fix what it shows, update your report."
+           elif [ "$TEST_ONCE" = on ] && [ -f "$TEAM_DIR/reports/$2-test.md" ]; then echo "$2 was sent back: its candidate ${sb%% *} failed. No failed step is on record: read the rows that failed in $TEAM_DIR/reports/$2-test.md, fix them, update your report."
            else echo "$2 was sent back: its candidate ${sb%% *} failed. No failed step is on record: ask the lead what failed, fix it, update your report."; fi
          elif [ "$3" -gt 1 ] || [ -f "$TEAM_DIR/reports/$2-test.md" ]; then echo "$2 needs changes. Read the newest review in $TEAM_DIR/reports/$2-review-*.md (and $TEAM_DIR/reports/$2-test.md if it failed), fix every finding, update your report."
          else echo "Task $2 is yours. Read $TEAM_DIR/tasks/$2.md and follow your role file."; fi ;;
@@ -3239,7 +3262,7 @@ cmd_done() {
   [ "$seat" = "$LEAD" ] && return 0
   # ticket 033: a sent-back task's fix goes to the reviewer before the next candidate (squad candidate refuses it until then)
   if [ "$role:$status" = dev:DONE ] && has_role reviewer; then
-    local sb tst; sb=$(sent_back_from "$task"); tst=$(first_role tester)
+    local sb tst; sb=$(sent_back_from "$task"); tst=$([ "$TEST_ONCE" = on ] || first_role tester)
     [ -z "$sb" ] || hint="$hint This task was sent back from ${sb%% *}: dispatch ${tst:+$tst, then }$(first_role reviewer) on it before the next candidate."
   fi
   # Codex injects a message that arrives mid-turn into the running turn and
@@ -3798,6 +3821,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
   # shellcheck disable=SC2086  # the task list is split into its IDs; each is checked by valid_task below
   set -- $tasks
   v=" "; for t in "$@"; do case "$v" in *" $t "*) die "$t is named twice." ;; esac; v="$v$t "; done
+  [ "$TEST_ONCE" != on ] || [ $# -le 2 ] || die "a candidate has at most 2 tasks when each task is tested once, in its candidate (test_once in team.conf): one that fails holds the others back for a run. Build $cand from two of them, the others go into the next one."
   # one number is one commit (ticket 026): a number with a record, a receipt or a branch is used; checked before any git change
   if [ -e "$TEAM_DIR/candidates/$cand" ] || [ -e "$TEAM_DIR/receipts/$cand" ] || git -C "$REPO" rev-parse -q --verify "refs/heads/candidate/$cand" >/dev/null; then
     die "$cand is used already (one number is one commit): the next free number is CANDIDATE-$(candidate_next)."
@@ -3823,7 +3847,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
     # approved against the review of the old commit failed the next candidate too). A team with no reviewer seat: the lead's review.
     r=$(sent_back_from "$t")
     if [ -n "$r" ] && has_role reviewer && ! reviewer_approved "$t" "$h" "${r#* }"; then
-      die "$t was sent back from ${r%% *}, and no reviewer has approved its commit ${h:0:12}: dispatch the tester, then the reviewer first (squad dispatch $(first_role reviewer) $t), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)"
+      die "$t was sent back from ${r%% *}, and no reviewer has approved its commit ${h:0:12}: dispatch $([ "$TEST_ONCE" = on ] || printf 'the tester, then ')the reviewer first (squad dispatch $(first_role reviewer) $t), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)"
     fi
     if [ -n "$from" ]; then   # the same approved commits as the earlier candidate: its record names each task's commit
       r=$(awk -v t="$t" 'index($0, "task=" t ":") == 1 { print substr($0, length(t) + 7); exit }' "$rec" 2>/dev/null || true)
@@ -5752,7 +5776,7 @@ case "$cmd" in
   start-seat) cmd_start_seat "$@" ;;
   decisions) cmd_decisions "$@" ;;
   feedback) cmd_feedback "$@" ;;
-  _owner-filter) OWNER_MODE=${1:-visual}; owner_filter ;;   # internal: tests
+  _owner-filter) OWNER_MODE=${1:-visual}; TEST_ONCE=${2:-off}; owner_filter ;;   # internal: tests
   report)  cmd_report "$@" ;;
   tokens)  cmd_tokens ;;
   session-id) cmd_session_id "$@" ;;

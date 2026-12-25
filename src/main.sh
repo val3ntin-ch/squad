@@ -41,7 +41,7 @@ case "$cmd" in
   start-seat) cmd_start_seat "$@" ;;
   decisions) cmd_decisions "$@" ;;
   feedback) cmd_feedback "$@" ;;
-  _owner-filter) OWNER_MODE=${1:-visual}; owner_filter ;;   # internal: tests
+  _owner-filter) OWNER_MODE=${1:-visual}; TEST_ONCE=${2:-off}; owner_filter ;;   # internal: tests
   report)  cmd_report "$@" ;;
   tokens)  cmd_tokens ;;
   session-id) cmd_session_id "$@" ;;

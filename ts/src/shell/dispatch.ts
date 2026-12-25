@@ -99,7 +99,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
   }
   let text: string, contract: 0 | 1 = 0, rfile = '';
   const reports: Reports = {
-    exists: (p) => existsSync(B(p)), isFile,
+    exists: (p) => existsSync(B(p)), isFile, testOnce: setting('test_once', 'off') === 'on',
     // every seats/*.review, also of a seat that left team.conf while it reviews (bash's glob)
     reviews: new Map(entries(`${teamDir}/seats`).filter((n) => n.endsWith('.review') && isFile(`${teamDir}/seats/${n}`))
       .map((n) => [n.slice(0, -'.review'.length), readOr(`${teamDir}/seats/${n}`) ?? ''] as const)),

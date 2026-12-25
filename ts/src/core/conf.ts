@@ -59,7 +59,7 @@ export function parseConf(text: string): ConfResult {
       case 'flake_rerun':
         if (rest !== '0' && rest !== '1') return fail(`${at}'flake_rerun' is 0 or 1.`);
         break;
-      case 'verify_hook': case 'upgrade': case 'notify_os': case 'seat_restart':
+      case 'test_once': case 'verify_hook': case 'upgrade': case 'notify_os': case 'seat_restart':
         if (rest !== 'on' && rest !== 'off') return fail(`${at}'${kw}' is on or off.`);
         break;
       case 'owner':

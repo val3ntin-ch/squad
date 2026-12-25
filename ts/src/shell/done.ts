@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { checkRan, doneGate, namedCommit } from '../core/done.ts';
-import { candidateCheck } from '../core/merge.ts';
+import { candidateCheck, onceCheck } from '../core/merge.ts';
 import { candidateNext, failedLogs } from './candidate.ts';
 import { sentBackFrom, taskGuards, usageTag, type GuardInput } from '../core/guards.ts';
 import { allToOs, toOs } from './bytes.ts';
@@ -92,7 +92,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
   // one look at the task's commit: the one the guard checks is the one a verdict records
   const taskHead = git(['-C', repo, 'rev-parse', '-q', '--verify', `refs/heads/task/${task}`]);
   const gi: GuardInput = {
-    lines: readLines(teamDir), team: conf, teamDir, planMode: setting('plan', 'optional'), ownerName: setting('owner_name', 'the owner'), taskHead,
+    lines: readLines(teamDir), team: conf, testOnce: setting('test_once', 'off') === 'on', teamDir, planMode: setting('plan', 'optional'), ownerName: setting('owner_name', 'the owner'), taskHead,
     brief: isFile(`${teamDir}/tasks/${task}.md`) ? readOr(`${teamDir}/tasks/${task}.md`) ?? '' : undefined, planFile: isFile(`${teamDir}/PLAN.md`),
     approved: () => false, // no status of done has the plan gate (TASK_TABLE): only a dispatch asks
   };
@@ -123,6 +123,8 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
         checks: fileOr(checks), checksHash: hash(checks), brief: fileOr(brief), briefHash: hash(brief),
       });
       if (why !== '') return yield* refuse(`PASS refused: ${why}`);
+      const each = setting('test_once', 'off') !== 'on' ? '' : onceCheck(task, readOr(rec) ?? '', teamDir, fileOr);
+      if (each !== '') return yield* refuse(`PASS refused: ${each}`);
     }
     const gate = doneGate(task, status, role, brief, isFile(brief) ? readOr(brief) ?? '' : undefined, report, isFile(report) ? readOr(report) ?? '' : undefined);
     if ('why' in gate) return yield* refuse(gate.why);
@@ -171,7 +173,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
   if (seat === lead) return out;
   if (role === 'dev' && status === 'DONE' && conf.seats.some((s) => s.role === 'reviewer')) { // ticket 033: a sent-back task's fix goes to the reviewer first
     const sb = sentBackFrom(readLines(teamDir), task);
-    const tst = conf.seats.find((s) => s.role === 'tester')?.name ?? '';
+    const tst = setting('test_once', 'off') === 'on' ? '' : conf.seats.find((s) => s.role === 'tester')?.name ?? '';
     const rev = conf.seats.find((s) => s.role === 'reviewer')!.name;
     if (sb !== '') hint += ` This task was sent back from ${sb.split(' ')[0]}: dispatch ${tst ? `${tst}, then ` : ''}${rev} on it before the next candidate.`;
   }

@@ -19,6 +19,7 @@ OWNER_MODE=all          # visual: the human tests what can be seen and gives fee
 VERIFY_HOOK=on          # off: team worktrees get .agents-verify-off (the owner's global Stop hook skips them)
 STALL_MINUTES=15        # a seat with an open task and no work for this long is stalled
 OBSERVE_MINUTES=20      # the longest gap between two observer passes
+TEST_ONCE=off          # team.conf "test_once on|off": a task is tested once, in its candidate (ticket 064)
 FLAKE_RERUN=1           # team.conf "flake_rerun 0|1": a failed batch step runs once more alone; a pass then is a flake (0: off)
 ESCALATE_MODEL=""       # model for a fix round from round 4 on (claude seats)
 OBSERVER_DEEP_MODEL=""  # model for an observer pass that found a large loss
@@ -66,6 +67,7 @@ load_conf() {
               rest=$((10#$rest))
               case "$kw" in heavy_timeout) HEAVY_TIMEOUT=$rest ;; heavy_timeout_dev) HEAVY_TIMEOUT_DEV=$rest ;; stall_minutes) STALL_MINUTES=$rest ;; *) OBSERVE_MINUTES=$rest ;; esac ;;
       flake_rerun) case "$rest" in 0|1) FLAKE_RERUN=$rest ;; *) die "team.conf line $line_no: 'flake_rerun' is 0 or 1." ;; esac ;;
+      test_once) case "$rest" in on|off) TEST_ONCE=$rest ;; *) die "team.conf line $line_no: 'test_once' is on or off." ;; esac ;;
       verify_hook) case "$rest" in on|off) VERIFY_HOOK=$rest ;; *) die "team.conf line $line_no: 'verify_hook' is on or off." ;; esac ;;
       name|notify|step) ;;   # Squad Deck lines (reverted 16 Nov 2026): a team.conf that has them still loads
       # read by update_conf from the file itself; here it is only checked
@@ -235,15 +237,15 @@ subst() { # <file> NAME=VALUE... : print <file> with each {{NAME}}-style key rep
     { l = $0; for (k = 1; k <= n; k++) l = rep(l, from[k], to[k]); print l }' "$1"
 }
 
-owner_filter() { # keep the <!-- owner:MODE --> sections of this team's owner mode, drop the others and the markers;
+owner_filter() { # keep the <!-- owner:MODE --> and <!-- test_once:on|off --> sections of this team's settings, drop the others and the markers;
   # sections do not nest, and every one is closed by its own marker: anything else is a template error
-  awk -v m="$OWNER_MODE" '
+  awk -v m="$OWNER_MODE" -v once="$TEST_ONCE" '
     function bad(msg) { printf "squad: template error, line %d: %s\n", NR, msg > "/dev/stderr"; err = 1; exit 1 }
-    /^<!-- owner:[a-z]+ -->$/ { if (sec != "") bad("an owner section opens inside another"); sec = $0; sub(/^<!-- owner:/, "", sec); sub(/ -->$/, "", sec); next }
-    /^<!-- \/owner:[a-z]+ -->$/ { c = $0; sub(/^<!-- \/owner:/, "", c); sub(/ -->$/, "", c); if (c != sec) bad("closes owner:" c " but owner:" sec " is open"); sec = ""; next }
-    /<!-- \/?owner:/ { bad("an owner marker must be alone on its line") }
-    sec == "" || sec == m { print }
-    END { if (!err && sec != "") bad("owner:" sec " is never closed") }'
+    /^<!-- (owner|test_once):[a-z]+ -->$/ { if (sec != "") bad("an owner section opens inside another"); sec = $0; sub(/^<!-- /, "", sec); sub(/ -->$/, "", sec); next }
+    /^<!-- \/(owner|test_once):[a-z]+ -->$/ { c = $0; sub(/^<!-- \//, "", c); sub(/ -->$/, "", c); if (c != sec) bad("closes " c " but " (sec == "" ? "owner:" : sec) " is open"); sec = ""; next }
+    /<!-- \/?(owner|test_once):/ { bad("an owner marker must be alone on its line") }
+    sec == "" || sec == "owner:" m || sec == "test_once:" once { print }
+    END { if (!err && sec != "") bad(sec " is never closed") }'
 }
 
 render() { # <template> <dest>
