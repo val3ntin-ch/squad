@@ -29,7 +29,7 @@ function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; h
     if (c.ready) { mkdirSync(join(repo, '.team/observer'), { recursive: true }); writeFileSync(f, c.ready(`${log.slice(0, 19)} T-1`)); }
     const env = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log') };
     const r = cmd === 'bash' ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env }) : spawnSync('node', [TS, '_tick', 'ready'], { cwd: repo, encoding: 'latin1', env });
-    const herdr = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')).replaceAll(repo.split('/').pop()!, 'REPO') : '';
+    const herdr = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')).replaceAll(repo.split('/').pop()!, 'REPO').replaceAll(`${process.execPath} ${TS}`, 'squad') : ''; // squad-ts names itself
     return { code: r.status, herdr, file: existsSync(f) ? readFileSync(f, 'latin1').replace(/ [0-9]{10}$/m, ' AT') : '' };
   } finally { rmSync(repo, { recursive: true, force: true }); rmSync(root, { recursive: true, force: true }); }
 }

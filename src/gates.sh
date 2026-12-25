@@ -57,7 +57,7 @@ acceptance_rows() { # <brief> -> the row numbers of its acceptance table
 }
 
 report_rows() { # <report> -> "<number> <result>" from its acceptance table; result is one word
-  awk '/^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance\**:? *$/ { on = 1; next }
+  awk '/^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/ { on = 1; next }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; r = tolower(a[3]); gsub(/ /, "", n); gsub(/[*`_]/, "", r); gsub(/^ +| +$/, "", r)
          if (r ~ /^(not met|not-met|fail|failed)( |$)/) r = "fail"
          else if (r ~ /^(met|pass|passed)( |$)/) r = "pass"
@@ -101,7 +101,7 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
       *) open="$open $n($r)" ;;
     esac
   done
-  [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence."
+  [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence, in a table under the heading \"## Acceptance\"."
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
   if [ "${S_ROLE[$i]}" = dev ]; then
     cmd=$(dev_check_cmd "$brief")

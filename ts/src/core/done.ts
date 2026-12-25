@@ -12,7 +12,7 @@ export function reportRows(report: string): [string, string][] {
   const out: [string, string][] = [];
   let on = false, table = false;
   for (const rec of records(report)) {
-    if (/^#+ .*[Aa]cceptance/.test(rec) || /^\**[Aa]cceptance\**:? *$/.test(rec)) { on = true; continue; }
+    if (/^#+ .*[Aa]cceptance/.test(rec) || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/.test(rec)) { on = true; continue; }
     if (on && /^\| *[0-9]+ *\|/.test(rec)) {
       const a = rec.split('|');
       const n = (a[1] ?? '').replace(/ /g, '');
@@ -58,7 +58,7 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
     else if (r === 'unknown') return { why: `${status} refused: acceptance row ${n} has no valid result. Write one of: pass, fail, pending, unavailable, inconclusive.` };
     else if (r !== 'pass') open += ` ${n}(${r})`;
   }
-  if (missing) return { why: `${status} refused: the report has no row for acceptance row(s)${missing}. Add each row with its result and evidence.` };
+  if (missing) return { why: `${status} refused: the report has no row for acceptance row(s)${missing}. Add each row with its result and evidence, in a table under the heading "## Acceptance".` };
   if (failed) return { why: `${status} refused: acceptance row(s)${failed} failed. Fix them, or report BLOCKED (dev) / FAIL (tester).` };
   const devCheck = role === 'dev' ? devCheckCmd(brief) : '';
   if (task.startsWith('CANDIDATE-') && status === 'PASS') {

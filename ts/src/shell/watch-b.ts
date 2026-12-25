@@ -13,6 +13,7 @@ import { agentList } from './herdr.ts';
 import { logEvent, readLines, transactSync } from './ledger.ts';
 import { leadKeep, leadLine, tellLead } from './queue.ts';
 import { nowS, seatMayTypeIO, seatSend, sleep, waitReady, type Team } from './seat.ts';
+import { sq } from './self.ts';
 
 const bytes = (s: string): Buffer => Buffer.from(s, 'latin1');
 const read = (f: string): string | undefined => { try { return readFileSync(bytes(f)).toString('latin1'); } catch { return undefined; } };
@@ -69,7 +70,7 @@ export function readyTick(t: Team): void {
   if (n >= 3 || now - last < 1800) return;
   mkdirSync(bytes(`${t.teamDir}/observer`), { recursive: true });
   put(f, `${n + 1} ${now}`, r);
-  leadLine(t, `[squad] approved and in no candidate: ${r.slice(20)} (since ${fmtHm(String(at))}), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r.slice(20)}`);
+  leadLine(t, `[squad] approved and in no candidate: ${r.slice(20)} (since ${fmtHm(String(at))}), and no candidate is in test. Build one: ${sq()} candidate CANDIDATE-<n> ${r.slice(20)}`);
 }
 
 const onPath = (cmd: string): boolean => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', toOs(cmd)], { stdio: 'ignore' }).status === 0;

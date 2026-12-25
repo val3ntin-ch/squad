@@ -49,6 +49,6 @@ proved the task, and a mark is read less often than a refusal.
 
 ## Done when
 - [ ] For each item, a test in `test/smoke.sh` (and `ts/test/` for item 11 and every item that exists in `squad-ts`) that fails without the fix.
-  Done: 1, 8, 10 and 12.
+  Done: 1, 7, 8, 10, 11 and 12.
 - [ ] The reviews of the dual-review rule on the final diff: every finding fixed with a test or answered.
 - [ ] On a live team after the update, for one day: no item of the table seen again in its event log.
