@@ -19,9 +19,10 @@ It is an open defect of Codex (openai/codex#69148), and both programs passed the
 squad clears a seat before each task, so leaving the flag out is not enough.
 
 ## Scope
-- In: `bin/squad` and `squad-ts`: on the resume of a Codex seat, each `--add-dir`, also one from `team.conf`, becomes an
-  entry of `writable_roots`. A new conversation keeps `--add-dir`.
-- Out: `writable_roots` of the owner's own Codex configuration: the option takes its place for a resumed seat.
+- In: `bin/squad` and `squad-ts`: on the resume of a Codex seat, each `--add-dir`, also one from `team.conf` and also
+  `--add-dir=<folder>`, becomes an entry of `writable_roots`. A new conversation keeps `--add-dir`.
+- Out: `writable_roots` of the owner's own Codex configuration, or given with `-c` in `team.conf`: squad's list takes its
+  place for a resumed seat. In `team.conf`, give a seat its folders with `--add-dir`.
 
 ## Done when
 - [x] A check in `test/smoke.sh` fails on `main`: the resume names the folders as config and has no `--add-dir`.
