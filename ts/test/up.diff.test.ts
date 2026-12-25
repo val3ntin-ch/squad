@@ -88,6 +88,12 @@ test("a team's life: squad-ts does what bash does", () => {
   };
   const cases: Record<string, Case> = {
     'up: seats resume their conversations (Claude, one after an empty one, one behind its floor, Codex)': { steps: [['up']], conf: SMALL, files: talks },
+    'up: a Codex seat with its own folders resumes': { steps: [['up']], conf: SMALL.replace(/^seat plan-gpt .*$/m, '$& --add-dir /opt/two --add-dir=/opt/one'), files: talks },
+    'up: a Codex seat with a folder that starts with a dash resumes (058)': { steps: [['up']], conf: SMALL.replace(/^seat plan-gpt .*$/m, '$& --add-dir=-work'), files: talks },
+    'up: a Codex seat whose line ends in a bare --add-dir: only that seat is refused (058)': { steps: [['up']], conf: SMALL.replace(/^seat plan-gpt .*$/m, '$& --add-dir'), files: talks },
+    'up: a Codex seat whose --add-dir has no folder: only that seat is refused (058)': { steps: [['up']], conf: SMALL.replace(/^seat plan-gpt .*$/m, '$& --add-dir='), files: talks },
+    'up: the resume of the Codex seat fails: only that seat stays stopped, the seats after it start (058)': { steps: [['up']], conf: `${SMALL}seat observer claude observer -\n`, files: talks, env: { MOCK_FAIL_RESUME: 'plan-gpt' } },
+    "up: a Codex seat with writable_roots of its own resumes: squad's list is the last (058)": { steps: [['up']], conf: SMALL.replace(/^seat plan-gpt .*$/m, '$& -c sandbox_workspace_write.writable_roots=["/old/one"]'), files: talks },
     'up: the lead runs, but its restart note was not sent': { steps: [['up']], conf: SMALL, ...FULL, agents: Object.fromEntries(smallSeats.map((x) => [x, 'w1'])),
       files: { ...Object.fromEntries(smallSeats.map((x) => [`proj/.team/.briefed/${x}`, ''])), 'proj/.team/seats/lead.resumed': '' }, env: { MOCK_PANE_TEXT: 'Claude Code\n❯ ' } },
     'up: the resume of one seat fails': { steps: [['up']], conf: SMALL, files: talks, env: { MOCK_FAIL_RESUME: 'dev-a' } },
@@ -155,6 +161,25 @@ test("a team's life: squad-ts does what bash does", () => {
     if (name.startsWith("up: a dev's setup")) { assert.deepEqual(b.code, [1, 0, 0]); assert.equal((b.out.match(/running setup in dev-a\n/g) ?? []).length, 2); assert.equal((b.out.match(/running setup in integration\n/g) ?? []).length, 1); }
     if (name.startsWith('up: the setup fails inside a pipe')) { assert.deepEqual(b.code, [1, 1]); continue; }
     if (name.startsWith('up: the setup fails')) { assert.deepEqual(b.code, [1, 0, 0]); assert.equal((b.out.match(/running setup in integration\n/g) ?? []).length, 2); }
+    if (name.endsWith('(058)') && name.includes('only that seat is refused')) { // the malformed seat's option stays as it is (codex refuses it) and is no writable root; every other seat starts
+      assert.deepEqual(b.code, [0], name);
+      assert.match(b.herdr, /agent start plan-gpt .* resume id-gpt .* -c sandbox_workspace_write\.writable_roots=\["[^"]*\.team","[^"]*\.git"\]/, name);
+      assert.match(b.herdr, /agent start plan-gpt .* --add-dir(=)?( |\n)/, name);
+      for (const seat of smallSeats.filter((x) => x !== 'plan-gpt')) assert.match(b.herdr, new RegExp(`agent start ${seat} `), `${name}: ${seat} started`);
+    }
+    if (name.startsWith('up: the resume of the Codex seat fails')) { // the other seats come up; the seat that failed stays stopped, and says so
+      assert.deepEqual(b.code, [1], name);
+      assert.deepEqual(b.events.filter((e) => e.includes('RESUME_FAILED')).map((e) => e.split(' ')[0]), ['plan-gpt'], `${name}: RESUME_FAILED of that seat only`);
+      for (const seat of ['lead', 'dev-a', 'tester', 'planner', 'observer']) assert.match(b.herdr, new RegExp(`agent start ${seat} `), `${name}: ${seat} started`);
+      assert.equal((b.herdr.match(/agent start plan-gpt /g) ?? []).length, 1, `${name}: no fresh start in its place`);
+    }
+    if (name.startsWith("up: a Codex seat with writable_roots of its own")) { // a later -c of the same key replaces an earlier one (codex 0.180.0): squad's must be the last, and name the team and git folders
+      const line = b.herdr.split('\n').find((l) => l.includes('agent start plan-gpt ')) ?? '';
+      const roots = [...line.matchAll(/writable_roots=(\[[^\]]*\])/g)].map((m) => m[1]!);
+      assert.equal(roots.length, 2, `${name}: the seat's own and squad's (${line})`);
+      assert.equal(roots[0], '["/old/one"]', `${name}: the seat's own first`);
+      assert.match(roots[1]!, /^\["[^"]*\.team","[^"]*\.git"\]$/, `${name}: squad's last, the team and git folders`);
+    }
     started += (b.herdr.match(/agent start /g) ?? []).length;
   }
   if (!process.env.ONLY) assert.ok(started >= 10, `bash started ${started} agents`); // the test is not empty
