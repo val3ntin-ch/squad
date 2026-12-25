@@ -1,5 +1,5 @@
 # 061 · The faults of the first night on a live team
-Status: Proposed (waits for the approval of val3ntin-ch)
+Status: In progress (val3ntin-ch, 25 Dec 2026: write and build it; ask before the merge)
 Size: M
 
 ## Goal
@@ -21,6 +21,7 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
 | 8 | `untested=2` reads as two rows, and it means row 2 | a wrong reading |
 | 9 | The tester's text lets one matrix run longer than the limit | a run stopped by the limit |
 | 10 | `squad heavy --status` and `HEAVY_WAIT` list the queue in file-name order, not in run order | a wrong picture of who goes next (ticket 060) |
+| 12 | Approved work waits while no candidate is in test, and nothing tells the lead | a merge that starts late |
 | 11 | `read.diff.test.ts` ("usage") compares two clock readings and fails when they straddle a minute | a red CI run with no defect |
 
 ## Scope
@@ -36,6 +37,7 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
   9. The tester's text: a long matrix runs as separate `squad heavy` runs that each fit the limit.
   10. The status line and `HEAVY_WAIT` list the queue in run order.
   11. The clock of the `usage` test is fixed in one reading shared by both programs.
+  12. squad tells the lead when approved work waits and no candidate is built or in test.
 - Out: a second test lane; refusing wrong moves of the state machine (039c); a change to the 15 minutes of ticket 060.
 
 ## Open decision for val3ntin-ch
@@ -44,5 +46,6 @@ proved the task, and a mark is read less often than a refusal.
 
 ## Done when
 - [ ] For each item, a test in `test/smoke.sh` (and `ts/test/` for item 11 and every item that exists in `squad-ts`) that fails without the fix.
+  Done: 8 and 10.
 - [ ] The reviews of the dual-review rule on the final diff: every finding fixed with a test or answered.
 - [ ] On a live team after the update, for one day: no item of the table seen again in its event log.

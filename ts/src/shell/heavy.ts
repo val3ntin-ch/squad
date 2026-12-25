@@ -10,7 +10,7 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSyn
 import { constants as osConstants } from 'node:os';
 import { basename, dirname } from 'node:path';
 import { cksum } from '../core/hook.ts';
-import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyNext, heavyStatus, shardOf } from '../core/heavy.ts';
+import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyNext, heavyOrder, heavyStatus, shardOf } from '../core/heavy.ts';
 import { entries, heavyDir, heavyMe } from './busy.ts';
 import { transactSync, stamp } from './ledger.ts';
 import { mutex } from './mutex.ts';
@@ -73,9 +73,12 @@ export class Heavy {
   private event(seat: string, task: string, ev: string, detail: string): void {
     transactSync(this.t.teamDir, this.t.conf, () => ({ ok: true, events: [{ seat, task, event: ev, detail }] }));
   }
+  // the seconds a waiter has waited; 0 for one of an older squad (an empty file) and for one that is gone (its run started)
+  private age = (n: string): number => { try { const f = statSync(B(`${this.dir}/queue/${n}`)); return f.size > 0 ? nowS() - Math.floor(f.mtimeMs / 1000) : 0; } catch { return 0; } };
+
   status(): string[] {
     const q = entries(`${this.dir}/queue`).filter((n) => isFile(`${this.dir}/queue/${n}`));
-    return heavyStatus(owner(), cat(`${this.dir}/lock.cmd`) ?? '', q, hm);
+    return heavyStatus(owner(), cat(`${this.dir}/lock.cmd`) ?? '', heavyOrder(q, this.age), hm);
   }
 
   // heavy_clear_stale: a waiter whose process is gone, and a lock whose owner is gone or over its time
@@ -266,8 +269,7 @@ export class Heavy {
     for (;;) {
       await this.clearStale();
       if (!existsSync(B(this.me))) { this.me = ''; die('your place in the heavy queue was removed (by a stale-lock cleanup or by hand); nothing ran. Run the command again.'); }
-      const age = (n: string): number => { try { const f = statSync(B(`${q}/${n}`)); return f.size > 0 ? nowS() - Math.floor(f.mtimeMs / 1000) : 0; } catch { return 0; } }; // gone: its run started
-      if (heavyNext(entries(q), age) === basename(this.me)) {
+      if (heavyNext(entries(q), this.age) === basename(this.me)) {
         try { symlinkSync(B(this.val), B(`${dir}/lock`)); this.lockMine = true; break; } catch { /* held */ }
       }
       if (!waited) { const st = this.status().map((l) => `${l} `).join(''); out(`squad heavy: waiting (${st})\n`); waited = true; this.event(seat, task, 'HEAVY_WAIT', st); }

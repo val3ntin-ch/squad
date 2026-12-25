@@ -2,13 +2,16 @@
 
 export const HEAVY_USAGE = 'usage: squad heavy <seat> [<task>] [--sample] [--limit <minutes>] [--batch <file>] -- <command...>';
 
-// heavy_next: the queue entry whose run starts next: of those that have waited 15 minutes the first to arrive, else the
-// first tester's (13 digits: its 0, then the arrival), else the first
-export function heavyNext(sortedNames: readonly string[], ageSeconds: (name: string) => number): string {
+// heavy_order: the queue entries in the order their runs start: those that have waited 15 minutes, then the tester's
+// (13 digits: its 0, then the arrival), then the others; each by arrival
+export function heavyOrder(names: readonly string[], ageSeconds: (name: string) => number): string[] {
   const digits = (n: string): string => n.split('-')[0]!;
-  const late = sortedNames.filter((n) => ageSeconds(n) >= 900).sort((a, b) => Number(digits(a)) - Number(digits(b)));
-  return late[0] ?? sortedNames.find((n) => digits(n).length === 13) ?? sortedNames[0] ?? '';
+  const rank = new Map(names.map((n) => [n, ageSeconds(n) >= 900 ? 0 : digits(n).length === 13 ? 1 : 2]));
+  return [...names].sort((a, b) => rank.get(a)! - rank.get(b)! || Number(digits(a)) - Number(digits(b)));
 }
+
+// heavy_next: the queue entry whose run starts next
+export const heavyNext = (names: readonly string[], ageSeconds: (name: string) => number): string => heavyOrder(names, ageSeconds)[0] ?? '';
 
 // heavy_status: the lock's owner and command, and the seats in the queue
 export function heavyStatus(owner: string, cmd: string, queue: readonly string[], hm: (epoch: number) => string): string[] {

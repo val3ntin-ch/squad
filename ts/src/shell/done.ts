@@ -166,7 +166,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
   }
   if (report !== '' && !isFile(report)) say(`squad: note ${DASH} ${report} does not exist yet; write the report first.`);
   const tag = usageTag(usageClaude(), usageCodex()); // slow: not under the lock
-  const detail = `${report === '' ? '' : `report=${report.slice(report.lastIndexOf('/') + 1)}`} ${tag}${untested ? ` untested=${untested}` : ''}${head ? ` head=${head}` : ''}${build ? ` build=${build}` : ''}`;
+  const detail = `${report === '' ? '' : `report=${report.slice(report.lastIndexOf('/') + 1)}`} ${tag}${untested ? ` untested_rows=${untested}` : ''}${head ? ` head=${head}` : ''}${build ? ` build=${build}` : ''}`;
   transactSync(teamDir, conf, () => ({ ok: true, events: [{ seat, task, event: status, detail }, ...(culprit ? [{ seat, task, event: 'CANDIDATE_FAIL', detail: `task=${culprit}` }] : [])] }));
   if (seat === lead) return out;
   if (role === 'dev' && status === 'DONE' && conf.seats.some((s) => s.role === 'reviewer')) { // ticket 033: a sent-back task's fix goes to the reviewer first

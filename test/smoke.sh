@@ -1447,7 +1447,7 @@ check "020: the HTML Cost tab shows ? too" sh -c "'$squad' report >/dev/null 2>&
 printf '# T-893\n## Acceptance\n| # | Check |\n|---|---|\n| 1 | a |\n| 2 | b |\n| 3 | c |\n' >.team/tasks/T-893.md
 printf 'RESULT: PASS\nAcceptance:\n| # | Result | Evidence |\n|---|---|---|\n| 1 | pass | x |\n| 2 | pending | y |\n| 3 | unavailable | z |\n' >.team/reports/T-893-test.md
 "$squad" "done" tester T-893 PASS >/dev/null 2>&1 || true
-check "020: a PASS with untested rows says which rows in events.log" grep -qE ' tester T-893 PASS .*untested=2,3' .team/events.log
+check "020: a PASS with untested rows says which rows in events.log" grep -qE ' tester T-893 PASS .* untested_rows=2,3( |$)' .team/events.log
 sed 's/T-893/T-894/' .team/tasks/T-893.md >.team/tasks/T-894.md
 printf 'RESULT: PASS\nAcceptance:\n| # | Result | Evidence |\n|---|---|---|\n| 1 | pass | x |\n| 2 | pass | y |\n| 3 | pass | z |\n' >.team/reports/T-894-test.md
 "$squad" "done" tester T-894 PASS >/dev/null 2>&1 || true
@@ -3899,6 +3899,13 @@ kill "$reuse60" 2>/dev/null || true; wait "$reuse60" 2>/dev/null || true; rm -f 
 check "060: a tester that has waited 15 minutes too keeps its place before a dev that came later" test "$(order47 T-6003)" = "dev-b dev-a dev-c "
 check "060: a dev that has waited 15 minutes runs before the tester" test "$(order47 T-6001)" = "dev-b dev-c dev-a "
 check "060: one that has waited less does not" test "$(order47 T-6002)" = "dev-b dev-a dev-c "
+# 061: the status names the waiting runs in the order they will start, not in the order of their file names
+sleep 30 & st61=$!
+for f in "000000000001-$st61-dev-b@x" "000000000002-$st61-dev-c@x" "0000000000003-$st61-dev-a@x"; do echo 060 >"$SQUAD_HEAVY_DIR/queue/$f"; done
+perl -e '$t = time - 901; utime $t, $t, @ARGV' "$SQUAD_HEAVY_DIR/queue/000000000002-$st61-dev-c@x"
+"$squad" heavy --status >"$tmp/o61" 2>&1 || true
+check "061: heavy --status lists the runs in the order they start: the late one, the tester, the others" grep -qx 'queue: dev-c@x dev-a@x dev-b@x' "$tmp/o61"
+kill "$st61" 2>/dev/null || true; wait "$st61" 2>/dev/null || true; rm -f "$SQUAD_HEAVY_DIR"/queue/*-"$st61"-*
 # the dispatch queue of the tester: a candidate goes before task tests; the lead can move one to the front
 q47() { echo working >"$tmp/state"; d47 dev-a "$@"; }
 q47 T-4711; q47 T-4712; q47 T-4713 --contract; q47 CANDIDATE-47

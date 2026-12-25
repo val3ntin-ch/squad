@@ -1,5 +1,5 @@
 # 062 · The defects of the old review threads that are still on main
-Status: Proposed (waits for the approval of val3ntin-ch)
+Status: Open (val3ntin-ch, 25 Dec 2026: fix what is still real, answer and resolve the threads; ask before the merge)
 Size: M
 
 ## Goal
@@ -22,6 +22,8 @@ Twenty threads were never closed. Each was judged against `main` on 25 Dec 2026 
 | G | PR 44, `src/dispatch.sh`, `ts/src/shell/queue.ts` (`request_kind`) | Only one `--escalate` is skipped, `cmd_dispatch` accepts several | `squad dispatch tester T-1 --escalate --escalate --contract` is queued as a normal test |
 | H | PR 44, `src/dispatch.sh` (`report_lost_requests`) | A log read error is taken as "not sent" and the request file is deleted | events.log not readable: a delivered task is reported lost (bash only; small reach) |
 | I | PR 44, `src/watch.sh`, `ts/src/shell/seats.ts` | The restart note types a task withdrawn during the restart | `seat_restart on`: "Your open task: T-1" for a withdrawn T-1 |
+
+The eleven threads that need no fix were answered and resolved on 25 Dec 2026.
 
 ## Scope
 - In: A to I, with the test first, in both programs where the behaviour exists in both; then an answer on each thread, naming the commit.

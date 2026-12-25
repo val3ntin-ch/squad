@@ -85,6 +85,7 @@ test('squad heavy: squad-ts does what bash does', () => {
   const cases: Record<string, Case> = {
     'status: free': { args: () => ['--status'] },
     'status: held, two waiting': { args: () => ['--status'], setup: (r) => { lock(r.heavy, `dev-b@x:1:${nowS() - 60}:1200`); mkdirSync(join(r.heavy, 'queue')); writeFileSync(join(r.heavy, 'queue/000000000002-1-lead@x'), ''); writeFileSync(join(r.heavy, 'queue/0000000000001-1-tester@x'), ''); } },
+    'status: the waiting runs in the order they start (061)': { args: () => ['--status'], live: () => [sleeper(12)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); for (const [n, age] of [['000000000001', 0], ['000000000002', 1000], ['0000000000003', 0]] as const) { const f = join(r.heavy, `queue/${n}-${r.live[0]}-w${Number(n)}@x`); writeFileSync(f, '060\n'); utimesSync(f, nowS() - age, nowS() - age); } } },
     'usage: nothing': { args: () => [] },
     'usage: a seat only': { args: () => ['lead'] },
     'usage: an unknown option': { args: () => ['lead', 'T-1', '--bogus', '--', 'true'] },
@@ -157,6 +158,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     assert.deepEqual(t.events, b.events, `${name}: events`);
     assert.deepEqual(t.files, b.files, `${name}: files`);
     if (name.includes('no receipt')) { assert.match(t.err, /no receipt for CANDIDATE-1/, t.err); assert.notEqual(t.code, 0); }
+    if (name.endsWith('(061)')) assert.match(b.out, /^queue: w2@x w3@x w1@x$/m, name);
     if (name.endsWith('(060)')) { // beyond parity: what the lane really did; the tester must wait only for a due, live, new-squad dev
       const waited = b.events.some((e) => e.includes('HEAVY_WAIT')), started = b.events.some((e) => e.includes('HEAVY_START')), ended = b.events.some((e) => e.includes('HEAVY_END rc=0'));
       assert.equal(b.code, 0, name);

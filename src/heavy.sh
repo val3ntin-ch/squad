@@ -83,7 +83,7 @@ heavy_status() {
   else
     echo "lock: free"
   fi
-  for f in "$HEAVY_DIR"/queue/*; do [ -f "$f" ] && names="$names $(basename "$f" | cut -d- -f3-)"; done
+  while IFS= read -r f; do names="$names $(cut -d- -f3- <<<"$f")"; done < <(heavy_order)
   [ -z "$names" ] || echo "queue:$names"
 }
 
@@ -96,12 +96,13 @@ heavy_ticket() { # -> the next arrival number (a counter under a mutex: callers 
   printf '%012d' "$n"
 }
 
-heavy_next() { # -> the queue file whose run starts next: of those that have waited 15 minutes the first to arrive, else the first tester's (13 digits: its 0, then the arrival), else the first one
-  local late; late=$(cd "$HEAVY_DIR/queue" && { stat -c '%Y %s %n' [0-9]* 2>/dev/null || stat -f '%m %z %N' [0-9]* 2>/dev/null; } |
-    awk -v due="$(($(date +%s) - 900))" '$1 ~ /^[0-9]+$/ && $1 <= due && $2 > 0 { sub(/^[0-9]+ [0-9]+ /, ""); if (f == "" || $0 + 0 < f + 0) f = $0 } END { print f }' || true)
-  [ -z "$late" ] || { printf '%s\n' "$late"; return 0; }
-  ls "$HEAVY_DIR/queue" | awk -F- 'NR == 1 { a = $0 } length($1) == 13 && t == "" { t = $0 } END { print (t != "" ? t : a) }'
+heavy_order() { # -> the queue files in the order their runs start: those that have waited 15 minutes, then the tester's (13 digits: its 0, then the arrival), then the others; each by arrival
+  { cd "$HEAVY_DIR/queue" 2>/dev/null && { stat -c '%Y %s %n' [0-9]* 2>/dev/null || stat -f '%m %z %N' [0-9]* 2>/dev/null; } || true; } |
+    awk -v due="$(($(date +%s) - 900))" '$1 ~ /^[0-9]+$/ { late = ($1 <= due && $2 > 0); sub(/^[0-9]+ [0-9]+ /, ""); n = $0; sub(/-.*/, "", n); print (late ? 0 : length(n) == 13 ? 1 : 2), n, $0 }' |
+    sort -k1,1n -k2,2n | cut -d' ' -f3-
 }
+
+heavy_next() { heavy_order | awk 'NR == 1'; }   # -> the queue file whose run starts next
 
 cmd_heavy() {
   find_repo; load_conf
