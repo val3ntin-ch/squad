@@ -35,6 +35,11 @@ const die = (m: string): never => { throw new HeavyDie(m); };
 
 const owner = (): string => { try { return readlinkSync(B(`${heavyDir()}/lock`), 'latin1'); } catch { return ''; } };
 const procStart = (pid: string, env: Record<string, string> = { LC_ALL: 'C', TZ: 'UTC0' }): string => pid === '' ? '' : (spawnSync('ps', ['-o', 'lstart=', '-p', pid], { encoding: 'latin1', env: { ...process.env, ...env } }).stdout ?? '').replace(/ +/g, ' ').split('\n').map((l) => l.replace(/^ /, '').replace(/ $/, '')).join('\n').replace(/\n$/, ''); // bash: tr -s ' ' | sed 's/^ //; s/ $//'
+// heavy_born: what tells a process from a later one with the same number: on Linux not the clock time of ps, which moves when the clock is set
+const born = (pid: string): string => {
+  const stat = cat(`/proc/${pid}/stat`);
+  return stat === undefined ? procStart(pid) : `${stat.replace(/^[\s\S]*\) /, '').split(' ')[19] ?? ''}-${cat('/proc/sys/kernel/random/boot_id') ?? ''}`;
+};
 const groupAlive = (pg: number | string): boolean => spawnSync('pgrep', ['-g', String(pg)], { stdio: 'ignore' }).status === 0;
 const pidAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
 const signal = (pid: number, sig: NodeJS.Signals): void => { try { process.kill(pid, sig); } catch { /* gone */ } };
@@ -73,8 +78,8 @@ export class Heavy {
   private event(seat: string, task: string, ev: string, detail: string): void {
     transactSync(this.t.teamDir, this.t.conf, () => ({ ok: true, events: [{ seat, task, event: ev, detail }] }));
   }
-  // the seconds a waiter has waited; 0 for one of an older squad (an empty file) and for one that is gone (its run started)
-  private age = (n: string): number => { try { const f = statSync(B(`${this.dir}/queue/${n}`)); return f.size > 0 ? nowS() - Math.floor(f.mtimeMs / 1000) : 0; } catch { return 0; } };
+  // the seconds a waiter has waited; 0 for one whose file names no start (an older squad's) and for one that is gone (its run started)
+  private age = (n: string): number => { try { const f = statSync(B(`${this.dir}/queue/${n}`)); return f.size > 5 ? nowS() - Math.floor(f.mtimeMs / 1000) : 0; } catch { return 0; } };
 
   status(): string[] {
     const q = entries(`${this.dir}/queue`).filter((n) => isFile(`${this.dir}/queue/${n}`));
@@ -88,8 +93,8 @@ export class Heavy {
       if (!isFile(path)) continue;
       const pid = f.split('-')[1] ?? '';
       if (!alive(pid)) { rm(path); continue; }
-      // a file of 060 names the start of its process: another start is a pid that was used again (an older file has none)
-      const st = (cat(path) ?? '').split('\n')[0]!.replace(/^[ \t]*\S*[ \t]*/, '').trim(), cur = procStart(pid);
+      // another start than the file names: a pid that was used again (an older file names none)
+      const st = (cat(path) ?? '').split('\n')[0]!.replace(/^[ \t]*\S*[ \t]*/, '').trim(), cur = born(pid);
       if (st !== '' && cur !== '' && cur !== st) rm(path);
     }
     const v = owner();
@@ -263,7 +268,8 @@ export class Heavy {
     const rank = s.role === 'tester' ? '0' : '';
     const me = heavyMe(seat, this.repo);
     this.me = `${q}/${rank}${this.ticket()}-${process.pid}-${me}`;
-    writeFileSync(B(this.me), `060 ${procStart(String(process.pid))}\n`); // an older squad leaves it empty and always lets the tester go first: never late, or both would wait
+    // only a file that names its start (more than "060 ") can be late: an older squad leaves it empty and lets the tester go first, and one with no start cannot be told from a dead waiter
+    writeFileSync(B(this.me), `060 ${born(String(process.pid))}\n`);
     this.val = `${me}:${process.pid}:${nowS()}:${budget}`;
     let waited = false;
     const poll = Number(process.env.SQUAD_HEAVY_POLL || 5);

@@ -43,14 +43,19 @@ run_in_group() {
 heavy_me() { local r; r=$(basename "$REPO"); printf '%s@%s\n' "$1" "${r//:/_}"; }   # <seat> -> its name in the lock and the queue; ":" separates the fields of the lock
 heavy_owner() { readlink "$HEAVY_DIR/lock" 2>/dev/null || true; }
 
+heavy_born() { # <pid> -> what tells its process from a later one with the same number: on Linux not the clock time of ps, which moves when the clock is set
+  if [ -r "/proc/$1/stat" ]; then printf '%s-%s\n' "$(sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20)" "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
+  else proc_start "$1"; fi
+}
+
 heavy_clear_stale() {
   local q="$HEAVY_DIR/queue" f pid val seat since st cur
   for f in "$q"/*; do
     [ -f "$f" ] || continue
     pid=$(basename "$f" | cut -d- -f2)
     if ! kill -0 "$pid" 2>/dev/null; then rm -f "$f"; continue; fi
-    # a file of 060 names the start of its process: another start is a pid that was used again (an older file has none)
-    st=""; { read -r _ st <"$f"; } 2>/dev/null || true; cur=$(proc_start "$pid")
+    # another start than the file names: a pid that was used again (an older file names none)
+    st=""; { read -r _ st <"$f"; } 2>/dev/null || true; cur=$(heavy_born "$pid")
     [ -z "$st" ] || [ -z "$cur" ] || [ "$cur" = "$st" ] || rm -f "$f"
   done
   val=$(heavy_owner)
@@ -104,7 +109,7 @@ heavy_ticket() { # -> the next arrival number (a counter under a mutex: callers 
 
 heavy_order() { # -> the queue files in the order their runs start: those that have waited 15 minutes, then the tester's (13 digits: its 0, then the arrival), then the others; each by arrival
   { cd "$HEAVY_DIR/queue" 2>/dev/null && { stat -c '%Y %s %n' [0-9]* 2>/dev/null || stat -f '%m %z %N' [0-9]* 2>/dev/null; } || true; } |
-    awk -v due="$(($(date +%s) - 900))" '$1 ~ /^[0-9]+$/ { late = ($1 <= due && $2 > 0); sub(/^[0-9]+ [0-9]+ /, ""); n = $0; sub(/-.*/, "", n); print (late ? 0 : length(n) == 13 ? 1 : 2), n, $0 }' |
+    awk -v due="$(($(date +%s) - 900))" '$1 ~ /^[0-9]+$/ { late = ($1 <= due && $2 > 5); sub(/^[0-9]+ [0-9]+ /, ""); n = $0; sub(/-.*/, "", n); print (late ? 0 : length(n) == 13 ? 1 : 2), n, $0 }' |
     sort -k1,1n -k2,2n | cut -d' ' -f3-
 }
 
@@ -205,7 +210,8 @@ cmd_heavy() {
   # a run that has waited 15 minutes, then the tester's, then arrival order (PROTOCOL.md, heavy_next); the pid in the name lets the next caller clear a dead waiter
   local rank=""; [ "${S_ROLE[$si]}" != tester ] || rank=0   # no rank for the others: they keep arrival order with the runs of an older squad
   HV_ME="$q/$rank$(heavy_ticket)-$$-$(heavy_me "$seat")"
-  printf '060 %s\n' "$(proc_start $$)" >"$HV_ME"   # an older squad leaves it empty and always lets the tester go first: such a run is never "late", or both would wait
+  # only a file that names its start (more than "060 ") can be late: an older squad leaves it empty and lets the tester go first, and one with no start cannot be told from a dead waiter
+  printf '060 %s\n' "$(heavy_born $$)" >"$HV_ME"
   trap 'heavy_release' EXIT
   trap 'heavy_release; exit 130' INT TERM HUP
   HV_VAL="$(heavy_me "$seat"):$$:$(date +%s):$budget"

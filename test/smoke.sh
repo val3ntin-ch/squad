@@ -3907,7 +3907,9 @@ check "060: a dev that has waited 15 minutes runs before the tester" test "$(ord
 check "060: one that has waited less does not" test "$(order47 T-6002)" = "dev-b dev-a dev-c "
 # 061: the status names the waiting runs in the order they will start, not in the order of their file names
 sleep 30 & st61=$!
-for f in "000000000001-$st61-dev-b@x" "000000000002-$st61-dev-c@x" "0000000000003-$st61-dev-a@x"; do echo 060 >"$SQUAD_HEAVY_DIR/queue/$f"; done
+# the start of that process as squad writes it: /proc on Linux, else ps
+if [ -r "/proc/$st61/stat" ]; then born61="$(sed 's/^.*) //' "/proc/$st61/stat" | cut -d' ' -f20)-$(cat /proc/sys/kernel/random/boot_id)"; else born61=$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$st61" | tr -s ' '); fi
+for f in "000000000001-$st61-dev-b@x" "000000000002-$st61-dev-c@x" "0000000000003-$st61-dev-a@x"; do printf '060 %s\n' "$born61" >"$SQUAD_HEAVY_DIR/queue/$f"; done
 perl -e '$t = time - 901; utime $t, $t, @ARGV' "$SQUAD_HEAVY_DIR/queue/000000000002-$st61-dev-c@x"
 "$squad" heavy --status >"$tmp/o61" 2>&1 || true
 check "061: heavy --status lists the runs in the order they start: the late one, the tester, the others" grep -qx 'queue: dev-c@x dev-a@x dev-b@x' "$tmp/o61"
