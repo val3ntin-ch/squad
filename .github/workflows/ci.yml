@@ -1,9 +1,14 @@
 name: CI
 
+# A pull request and a push run on Linux. The full run adds macOS (bash 5, bash 3.2, squad-ts): on the 1st and the 15th, and by
+# hand (Actions, CI, "Run workflow", on any branch). Ticket 063.
 on:
   pull_request:
   push:
     branches: [main, typescript]
+  schedule:
+    - cron: "17 2 1,15 * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,11 +19,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: test (ubuntu-latest), os: ubuntu-latest, bash: /usr/bin/bash, version: 5 }
-          # macOS runs the whole suite once for each bash, at the same time: one after the other took over 45 min
-          - { name: macos (bash 5), os: macos-latest, bash: /opt/homebrew/bin/bash, version: 5 }
-          - { name: macos (bash 3.2), os: macos-latest, bash: /bin/bash, version: 3 }   # macOS ships bash 3.2: squad must work with it
+        # macOS runs the whole suite once for each bash, at the same time: one after the other took over 45 min.
+        # macOS ships bash 3.2: squad must work with it
+        include: >-
+          ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+          && '[{"name":"test (ubuntu-latest)","os":"ubuntu-latest","bash":"/usr/bin/bash","version":5},
+          {"name":"macos (bash 5)","os":"macos-latest","bash":"/opt/homebrew/bin/bash","version":5},
+          {"name":"macos (bash 3.2)","os":"macos-latest","bash":"/bin/bash","version":3}]'
+          || '[{"name":"test (ubuntu-latest)","os":"ubuntu-latest","bash":"/usr/bin/bash","version":5}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45   # one run takes about 25 min on macOS
     steps:
@@ -48,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -77,14 +85,14 @@ jobs:
         working-directory: ts/proto
         run: npm ci --ignore-scripts && ./race.sh 200 20000 && ./kill.sh 50   # each exits non-zero when a count is wrong
 
-  # the branch protection asks for this name: it is green only when both macOS runs are, and the ts jobs
+  # the branch protection asks for this name: it is green only when every job above that ran is. On a pull request those are the Linux jobs
   macos:
     name: test (macos-latest)
     needs: [test, ts]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: both macOS runs and the ts jobs passed
+      - name: every smoke run and every ts job passed
         env:
           RESULT: ${{ needs.test.result }}
           TS: ${{ needs.ts.result }}
