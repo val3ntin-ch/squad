@@ -3191,6 +3191,7 @@ report_lost_requests() { # a queued request whose waiter is gone (a restart): th
 cmd_notify() {
   find_repo; load_conf
   [ $# -ge 2 ] || die "usage: squad notify \"<file and section>\" \"<the new rule in one sentence>\""
+  [ -z "${TEAM_ROLE:-}" ] || [ "$TEAM_ROLE" = "$LEAD" ] || die "only the lead (or $OWNER_NAME at a terminal) runs squad notify."
   local where=$1 rule=$2 seat open i n=0 skipped="" left="" rc
   open=$(open_tasks | awk '{ printf " %s ", $1 }')
   for ((i = 0; i < $(seat_count); i++)); do   # a seat at work has an open task, a run, or a place in the heavy queue

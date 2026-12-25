@@ -51,6 +51,7 @@ export const waitOwner = (t: Team, repo: string, args: readonly string[]) => Eff
 // squad notify "<file and section>" "<the rule>": each seat at work is told a rule changed; the lead's RULE event
 export const notifyRule = (t: Team, args: readonly string[]) => Effect.gen(function* () {
   if (args.length < 2) return yield* die('usage: squad notify "<file and section>" "<the new rule in one sentence>"');
+  if (role() !== '' && role() !== t.conf.lead) return yield* die(`only the lead (or ${owner(t)} at a terminal) runs squad notify.`);
   const [where, rule] = args as [string, string];
   let n = 0, skipped = '', left = '';
   const open = openTasks(readLines(t.teamDir), t.conf.lead);

@@ -33,11 +33,14 @@ test('seen, wait-owner, notify: squad-ts does what bash does', () => {
     'notify: a seat with a run but no open task is told; the others are named (061)': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', conf: `${CONF}seat dev-c claude dev\nseat tester claude tester\n`, log: open, env: { MOCK_AGENTS: BUSY }, files: () => ({ 'seats/tester.heartbeat': `${nowS()}\n`, 'seats/dev-c.background': `1 ${nowS()}\n` }) },
     'notify: a seat that waits for the lane with no open task is told (061)': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', conf: `${CONF}seat tester claude tester\n`, log: open, env: { MOCK_AGENTS: BUSY },
       setup: (repo) => { const q = join(repo, '..', `${basename(repo)}-bin/heavy/queue`); mkdirSync(q, { recursive: true }); writeFileSync(join(q, `000000000001-${process.pid}-tester@${basename(repo)}`), `060 ${nowS()}\n`); } },
+    'notify: a dev (061)': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'dev-a', log: open, env: { MOCK_AGENTS: BUSY } },
     'notify: one argument': { args: ['notify', 'AGENTS.md'], role: 'lead' },
   };
   const { effects, refused } = compare(cases, CONF, assert);
   const n = run('bash', cases['notify: a seat with a run but no open task is told; the others are named (061)']!, CONF);
   assert.match(n.out, /^told 3 seat\(s\) at work\.\nnot told, no open task and no run: dev-c\n/); assert.match(n.herdr, /agent prompt tester \[squad\] Rule changed/);
+  const dev = run('bash', cases['notify: a dev (061)']!, CONF);
+  assert.equal(dev.code, 1); assert.doesNotMatch(dev.herdr, /agent prompt/); assert.deepEqual(dev.events, []);
   const lane = run('bash', cases['notify: a seat that waits for the lane with no open task is told (061)']!, CONF);
   assert.match(lane.out, /^told 3 seat\(s\) at work\./); assert.match(lane.herdr, /agent prompt tester \[squad\] Rule changed/);
   if (!process.env.ONLY) assert.ok(effects >= 8 && refused >= 5, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty

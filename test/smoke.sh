@@ -622,6 +622,11 @@ check "2b: and prints which seats it skipped" grep -qE 'not told.* dev-b' <<<"$n
 reset_log; nout=$(MOCK_PANE_TEXT=$(printf 'Do you want to proceed?\n❯ 1. Yes\n  2. No') "$squad" notify 'SPEC Checks' 'rule three' 2>&1) || true
 check "2b: nor into a seat whose pane shows a menu" refuses log_has "agent prompt dev-b"
 check "2b: that seat is named too" grep -qE 'not told.* dev-b' <<<"$nout"
+reset_log; mkdir -p .team/seats; date +%s >.team/seats/tester.heartbeat
+check "061: notify tells a seat in a run that has no open task" sh -c "'$squad' notify 'SPEC Checks' 'rule four' >/dev/null && grep -q 'agent prompt tester \[squad\] Rule changed' '$MOCK_LOG'"
+reset_log
+check "061: a worker's own notify is refused and reaches no seat" sh -c "! TEAM_ROLE=dev-b '$squad' notify 'SPEC Checks' 'rule five' && ! grep -q 'agent prompt' '$MOCK_LOG' && ! grep -q 'rule five' .team/events.log"
+rm -f .team/seats/tester.heartbeat
 
 # 002 · the gate in squad done
 mkdir -p .team/tasks
@@ -3973,6 +3978,9 @@ check "061: a task stays at the end of its wait while background work of the ope
 check "061: and it is not dropped" sh -c "! grep -q ' dev-a T-4753 DISPATCH_LOST' .team/events.log"
 e47 lead T-4753 WITHDRAWN; ev47 ' dev-a T-4753 DISPATCH_DROPPED' || true
 rm -f .team/seats/dev-a.background; e47 dev-a T-4752 PASS
+free47; echo working >"$tmp/state"; SQUAD_QUEUE_TELL=1 SQUAD_DISPATCH_QUEUE_WAIT=60 d47 dev-a T-4754
+check "061: a task waits for a seat that has no open task and counts as busy: the lead is told" told47 'T-4754 waits for dev-a, which has no open task but counts as busy'
+e47 lead T-4754 WITHDRAWN; ev47 ' dev-a T-4754 DISPATCH_DROPPED' || true; echo idle >"$tmp/state"
 # Q18: while 'squad up' starts the seats, a seat that does not run yet is not gone
 e47 dev-b T-4761 DISPATCH round=1; e47 dev-c T-4762 DISPATCH round=1
 a47='{"result":{"agents":[{"name":"lead","agent_status":"working","pane_id":"w2:p1"}]}}'
