@@ -1,7 +1,7 @@
 name: CI
 
 # A pull request and a push run on Linux. The full run adds macOS (bash 5, bash 3.2, squad-ts): on the 1st and the 15th for main,
-# and by hand for any branch (Actions, CI, "Run workflow"). The jobs of each event: .github/ci-jobs.sh. Ticket 063.
+# and by hand for a branch that has this file (Actions, CI, "Run workflow"). The jobs of each event: .github/ci-jobs.sh. Ticket 063.
 on:
   pull_request:
   push:
@@ -44,7 +44,7 @@ jobs:
       - name: bin/squad is the join of src/
         run: ./build.sh --check
       - name: shellcheck
-        run: shellcheck -S warning bin/squad build.sh install.sh test/smoke.sh
+        run: shellcheck -S warning bin/squad build.sh install.sh test/smoke.sh .github/ci-jobs.sh
       - name: smoke test
         env:
           TEST_BASH: ${{ matrix.bash }}

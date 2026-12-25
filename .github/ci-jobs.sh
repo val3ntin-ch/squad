@@ -14,9 +14,13 @@ jobs_of() {
   esac
 }
 if [ "${1:-}" = --check ]; then
-  names() { jobs_of "$1" | sed -n 's/^test=//p' | jq -r '[.[].name] | join(", ")'; jobs_of "$1" | sed -n 's/^ts=//p' | jq -r 'join(", ")'; }
-  for e in schedule workflow_dispatch; do [ "$(names "$e")" = $'test (ubuntu-latest), macos (bash 5), macos (bash 3.2)\nubuntu-latest, macos-latest' ]; done
-  for e in pull_request push; do [ "$(names "$e")" = $'test (ubuntu-latest)\nubuntu-latest' ]; done
+  # every field counts: a "macos" job on a Linux machine, or with another bash, proves nothing about macOS
+  rows() { jobs_of "$1" | sed -n 's/^test=//p' | jq -r '.[] | "\(.name) \(.os) \(.bash) \(.version)"'; jobs_of "$1" | sed -n 's/^ts=//p' | jq -r '.[] | "ts \(.)"'; }
+  linux='test (ubuntu-latest) ubuntu-latest /usr/bin/bash 5'
+  for e in schedule workflow_dispatch; do
+    [ "$(rows "$e")" = "$linux"$'\nmacos (bash 5) macos-latest /opt/homebrew/bin/bash 5\nmacos (bash 3.2) macos-latest /bin/bash 3\nts ubuntu-latest\nts macos-latest' ]
+  done
+  for e in pull_request push; do [ "$(rows "$e")" = "$linux"$'\nts ubuntu-latest' ]; done
   ! jobs_of other 2>/dev/null || exit 1
   echo "each event has its jobs"
 else

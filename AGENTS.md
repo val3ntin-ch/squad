@@ -17,8 +17,8 @@ A live team can run a checkout of this repository through a link (`install.sh --
 6. The pull request merges when CI is green and every review thread is answered and resolved.
 
 ## Tests
-- `test/smoke.sh` takes 13 to 40 minutes and starts many processes: it runs in GitHub CI: on Ubuntu for each pull request; on macOS too (bash 5 and bash 3.2, and `ts/`) in the full run, on the 1st and the 15th for `main`, and by hand. Start the full run on your branch (Actions, CI, "Run workflow") when a change can behave differently on macOS: `stat`, `date`, `sed`, `ps`, awk, bash 3.2; in `ts/`: locks, processes and signals, files and paths. A red `full run` is fixed before the merge. On a machine with a live team, run only the block you changed: the file's setup, then the block.
-- `shellcheck -S warning bin/squad build.sh install.sh test/smoke.sh` is clean.
+- `test/smoke.sh` takes 13 to 40 minutes and starts many processes: it runs in GitHub CI: on Ubuntu for each pull request; on macOS too (bash 5 and bash 3.2, and `ts/`) in the full run, on the 1st and the 15th for `main`, and by hand. Start the full run on your branch (Actions, CI, "Run workflow"; a branch from before ticket 063 merges `main` first) when a change can behave differently on macOS: `stat`, `date`, `sed`, `ps`, awk, bash 3.2; in `ts/`: locks, processes and signals, files and paths. A red `full run` is fixed before the merge. On a machine with a live team, run only the block you changed: the file's setup, then the block.
+- `shellcheck -S warning bin/squad build.sh install.sh test/smoke.sh .github/ci-jobs.sh` is clean.
 - `ts/` (Node 24): `cd ts && npm ci --ignore-scripts && npm run verify` (types, bundle, all tests). One file: `npm run build`, then `node --test test/<file>`. The `*.diff.test.ts` files compare squad-ts with `bin/squad`: a change of behaviour in one needs the same change in the other, or a line in ticket 048 that says it is deliberate.
 - A stand-in `herdr` at the top of the smoke test records every call. A behaviour of the real herdr, Claude Code or Codex needs a trial with real agents on a throwaway team; the stand-in proves only what squad does.
 
