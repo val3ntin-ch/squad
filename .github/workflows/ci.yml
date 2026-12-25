@@ -92,8 +92,7 @@ jobs:
         working-directory: ts/proto
         run: npm ci --ignore-scripts && ./race.sh 200 20000 && ./kill.sh 50   # each exits non-zero when a count is wrong
 
-  # the branch protection asks for "test (macos-latest)": green only when every job above is. A full run has a name of its own, so its
-  # result never stands in for that of a pull request on the same commit, nor the other way round
+  # the branch protection asks for "test (macos-latest)": green only when every job above is. A full run has names of its own
   macos:
     name: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full run' || 'test (macos-latest)' }}
     needs: [plan, test, ts]

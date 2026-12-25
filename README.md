@@ -447,7 +447,7 @@ Known limits:
 
 ## Contributing
 
-Change the program in `src/`, run `./build.sh`, and commit both: `bin/squad` is the joined file. Run `bash test/smoke.sh` and `shellcheck -S warning bin/squad build.sh install.sh test/smoke.sh` before sending a change (CI runs both, also under bash 3.2). A change in `ts/`: `cd ts && npm ci --ignore-scripts && npm run verify`. The role prompts in `templates/roles/` matter as much as the script.
+Change the program in `src/`, run `./build.sh`, and commit both: `bin/squad` is the joined file. Run `bash test/smoke.sh` and `shellcheck -S warning bin/squad build.sh install.sh test/smoke.sh .github/ci-jobs.sh` before sending a change (CI runs both on Linux for a pull request; the full run adds macOS and bash 3.2, on the 1st and the 15th and by hand). A change in `ts/`: `cd ts && npm ci --ignore-scripts && npm run verify`. The role prompts in `templates/roles/` matter as much as the script.
 
 ## License
 
