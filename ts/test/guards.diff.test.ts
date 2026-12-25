@@ -370,6 +370,18 @@ test('default_task_line and review_file: the reports that exist and the reviews 
   run.check(conf, SENT, 'reports');
 });
 
+test('a task sent back for a row of its candidate: with test_once its dev reads the test report (064)', () => {
+  const log = '2026-12-01 10:00:00 lead T-1 SENT_BACK from=CANDIDATE-1\n';
+  const dir = caseDir({ files: { 'reports/T-1-test.md': 'x\n' } });
+  const files = (testOnce: boolean): Reports => ({ exists: () => true, isFile: () => true, testOnce, reviews: new Map() });
+  for (const [once, want] of [[true, /read the rows that failed in @TD\/reports\/T-1-test\.md/], [false, /ask the lead what failed/]] as const) {
+    const conf = `seat lead claude lead\nseat dev-a claude dev\n${once ? 'test_once on\n' : ''}`;
+    const line = answers(DRIVE, conf, log, [`use ${dir}`, 'dl dev T-1 1 -'])[1]!;
+    assert.match(line, want);
+    assert.equal(ans(defaultTaskLine('dev', 'T-1', 1, '', parseLog(log), '@TD', files(once)), 0), line);
+  }
+});
+
 test('request_kind, clear_cmd, seat_model_arg and usage_tag', () => {
   const dir = mkdtempSync(join(ROOT, 'str-'));
   let n = 0;

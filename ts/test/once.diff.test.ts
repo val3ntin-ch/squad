@@ -91,16 +91,3 @@ test('a candidate has at most 2 tasks with the setting', () => {
   assert.equal(no.code, 1); assert.match(no.err, /a candidate has at most 2 tasks/); assert.equal(no.built, false);
   const yes = build(false); assert.equal(yes.code, 0, yes.err); assert.equal(yes.built, true);
 });
-
-test('a task sent back for a row: its dev reads the test report', () => {
-  const line = (once: boolean) => both((t, run) => {
-    if (once) conf(t, 'test_once on');
-    mkdirSync(join(t.repo, '.team/reports'), { recursive: true });
-    for (const f of ['test', 'contract']) writeFileSync(join(t.repo, `.team/reports/T-1-${f}.md`), 'x\n');
-    appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-1 SENT_BACK from=CANDIDATE-1\n`);
-    run('lead', 'dispatch', 'dev-a', 'T-1');
-    return /T-1 was sent back[^\n]*/.exec(readFileSync(join(t.root, 'log'), 'latin1'))?.[0].replaceAll(t.root, 'ROOT');
-  });
-  assert.match(line(true) ?? '', /read the rows that failed in ROOT\/repo\/\.team\/reports\/T-1-test\.md/);
-  assert.match(line(false) ?? '', /ask the lead what failed/);
-});
