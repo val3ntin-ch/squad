@@ -115,6 +115,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
   # shellcheck disable=SC2086  # the task list is split into its IDs; each is checked by valid_task below
   set -- $tasks
   v=" "; for t in "$@"; do case "$v" in *" $t "*) die "$t is named twice." ;; esac; v="$v$t "; done
+  [ "$TEST_ONCE" != on ] || [ $# -le 2 ] || die "a candidate has at most 2 tasks when each task is tested once, in its candidate (test_once in team.conf): one that fails holds the others back for a run. Build $cand from two of them, the others go into the next one."
   # one number is one commit (ticket 026): a number with a record, a receipt or a branch is used; checked before any git change
   if [ -e "$TEAM_DIR/candidates/$cand" ] || [ -e "$TEAM_DIR/receipts/$cand" ] || git -C "$REPO" rev-parse -q --verify "refs/heads/candidate/$cand" >/dev/null; then
     die "$cand is used already (one number is one commit): the next free number is CANDIDATE-$(candidate_next)."
@@ -140,7 +141,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
     # approved against the review of the old commit failed the next candidate too). A team with no reviewer seat: the lead's review.
     r=$(sent_back_from "$t")
     if [ -n "$r" ] && has_role reviewer && ! reviewer_approved "$t" "$h" "${r#* }"; then
-      die "$t was sent back from ${r%% *}, and no reviewer has approved its commit ${h:0:12}: dispatch the tester, then the reviewer first (squad dispatch $(first_role reviewer) $t), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)"
+      die "$t was sent back from ${r%% *}, and no reviewer has approved its commit ${h:0:12}: dispatch $([ "$TEST_ONCE" = on ] || printf 'the tester, then ')the reviewer first (squad dispatch $(first_role reviewer) $t), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)"
     fi
     if [ -n "$from" ]; then   # the same approved commits as the earlier candidate: its record names each task's commit
       r=$(awk -v t="$t" 'index($0, "task=" t ":") == 1 { print substr($0, length(t) + 7); exit }' "$rec" 2>/dev/null || true)

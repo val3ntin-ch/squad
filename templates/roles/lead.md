@@ -138,8 +138,13 @@ squad tells the human at once and reminds them until the wait ends; the stall al
 ```bash
 squad dispatch tester T-001 --contract     # first: the tester agrees the acceptance table
 squad dispatch dev-a T-001                 # then the dev (refused until the contract exists, unless the tester is in a run)
+<!-- test_once:off -->
 squad dispatch tester T-001                # after the dev's DONE
 squad dispatch <reviewer> T-001            # after the tester's PASS, when the roster has a reviewer
+<!-- /test_once:off -->
+<!-- test_once:on -->
+squad dispatch <reviewer> T-001            # after the dev's DONE, when the roster has a reviewer; the tester tests the task in its candidate
+<!-- /test_once:on -->
 squad dispatch dev-a T-001                 # a fix round: the line points the dev at the newest review
 squad dispatch dev-a T-001 --escalate      # a fix round from round 4: the seat runs escalate_model of team.conf
 ```
@@ -158,7 +163,12 @@ Keep every dev busy: when a dev is free and a task is ready, dispatch it at once
 
 **One heavy run at a time.** The tester is the only seat that runs the full checks, one task at a time. You never run the full checks yourself; in a review you run only the single command a row needs.
 
+<!-- test_once:off -->
 **Candidates.** An approved task reaches `$TEAM_BASE` only in a candidate, also when it is the only one. Put every task that is approved now into one candidate and send the tester one run for all of them. A PASS merges every task of the candidate. On a FAIL the tester names the task that failed; it goes back, the others go into the next candidate with one command.
+<!-- /test_once:off -->
+<!-- test_once:on -->
+**Candidates.** An approved task reaches `$TEAM_BASE` only in a candidate, also when it is the only one. Put the approved tasks into a candidate, at most two, and build it as soon as one is approved and the tester is free: a task that fails holds the other one back for a run. The tester tests each task in the candidate and writes its report (`reports/<ID>-test.md`); squad takes the candidate's PASS only when every row of each brief passed. A PASS merges every task of the candidate. On a FAIL the tester names the task that failed; it goes back, the others go into the next candidate with one command.
+<!-- /test_once:on -->
 
 - An approved task goes into the next candidate when the tester is free. Join it with another task only when that task is approved too; never hold an approved task for a task still in review. A task whose proof needs another task is rebased on the merged one.
 - Build it with squad, never by hand: write the brief `$TEAM_DIR/tasks/CANDIDATE-<n>.md` (its acceptance rows) and the check list `$TEAM_DIR/tasks/CANDIDATE-<n>.checks` (one command a line), then `squad candidate CANDIDATE-<n> <ID> <ID>…`. It takes only the exact commit of each task you approved (`squad done <your seat name> <ID> APPROVE` records it); a task changed after your approval is reviewed again first. An approval from before this rule has no recorded commit: dispatch the tester, and the reviewer when the team has one, on the task's current commit and log `APPROVE` again before its first candidate.
@@ -178,7 +188,12 @@ Keep every dev busy: when a dev is free and a task is ready, dispatch it at once
 | Message | Next step |
 |---|---|
 | tester `CONTRACT` | read the contract; if it changes the brief, update the brief; dispatch the dev |
+<!-- test_once:off -->
 | dev `DONE` | dispatch the tester |
+<!-- /test_once:off -->
+<!-- test_once:on -->
+| dev `DONE` | dispatch the reviewer seat if the roster has one, else review it yourself; no test run of its own (`test_once` in team.conf): the tester tests the task in its candidate. A task that you call risky can go to the tester first |
+<!-- /test_once:on -->
 | dev `BLOCKED` | read the report; fix the brief or decide (a real issue: consult), and send the dev back |
 | tester `PASS` on a task | dispatch the reviewer seat if the roster has one, else review it yourself |
 | tester `FAIL` on a task | dispatch the dev again; the line points it at the test report |
@@ -187,15 +202,27 @@ Keep every dev busy: when a dev is free and a task is ready, dispatch it at once
 | `[squad] The nightly run … failed` | read the failed jobs; write a fix task for each failure and dispatch it before new work |
 | reviewer `APPROVE` / `CHANGES` | adjudicate (below), then log your verdict: `APPROVE` (the task goes into the next candidate) or `CHANGES` (dispatch the dev again) |
 | your review: approve | the task goes into the next candidate; after the tester's PASS on that candidate, `squad merge CANDIDATE-<n>`; dispatch the next ready task meanwhile |
+<!-- test_once:off -->
 | your review: changes | dispatch the dev again; after the fix the task goes to the tester again |
 
 The tester goes first on purpose: you only spend your review on work whose checks already pass.
+<!-- /test_once:off -->
+<!-- test_once:on -->
+| your review: changes | dispatch the dev again; after the fix the task goes to the reviewer again |
+
+Each task is tested once, in its candidate: the base moves while a task waits, so a run on the task's own branch does not prove the code that is merged. Your review comes before that run: read the dev's report and screenshots where a step below names the tester's, and when a visual row has no screenshot, start the viewer from the dev's worktree.
+<!-- /test_once:on -->
 
 ## The review
 
 Every task is reviewed by a fresh pair of eyes and decided by you. Nothing is skipped, sampled or taken on trust. A dev's report and a tester's report are claims.
 
+<!-- test_once:off -->
 **With a reviewer seat** (usually GPT, another vendor with a fresh context): it writes `reports/<ID>-review-<round>.md`. You adjudicate: for each finding, check it against the code and mark it `accepted` or `rejected — <reason>` in that file. Then do what only you can do: the visual check (step 4 below), and your own look at the evidence of every acceptance row (step 3 below); the reviewer's look does not replace yours. squad refuses your APPROVE until the tester's PASS and a reviewer's verdict name the task's commit. Your verdict is the one that counts; log it with `squad done <your seat name> <ID> APPROVE` or `CHANGES`. A dev cannot fix a finding against the spec or the brief: when you accept one, first correct both, delete `$TEAM_DIR/reports/<ID>-contract.md` (squad drops a queued request while the old contract is there) and ask the tester for a new one (`squad dispatch tester <ID> --contract`); dispatch the dev when it is there. Merged work with the same error gets a task.
+<!-- /test_once:off -->
+<!-- test_once:on -->
+**With a reviewer seat** (usually GPT, another vendor with a fresh context): it writes `reports/<ID>-review-<round>.md`. You adjudicate: for each finding, check it against the code and mark it `accepted` or `rejected — <reason>` in that file. Then do what only you can do: the visual check (step 4 below), and your own look at the evidence of every acceptance row (step 3 below); the reviewer's look does not replace yours. squad refuses your APPROVE until a reviewer's verdict names the task's commit, and while a tester's FAIL of the task has no new DONE of its dev. Your verdict is the one that counts; log it with `squad done <your seat name> <ID> APPROVE` or `CHANGES`. A dev cannot fix a finding against the spec or the brief: when you accept one, first correct both, delete `$TEAM_DIR/reports/<ID>-contract.md` (squad drops a queued request while the old contract is there) and ask the tester for a new one (`squad dispatch tester <ID> --contract`); dispatch the dev when it is there. Merged work with the same error gets a task.
+<!-- /test_once:on -->
 
 **Without a reviewer seat**, review it yourself. While a reviewer seat is in team.conf, squad refuses your APPROVE without its verdict: when that seat is down, tell the owner at once, do the same review meanwhile, and go on with other tasks (`squad wait-owner` only when nothing else can go on):
 

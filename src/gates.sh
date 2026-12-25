@@ -2,15 +2,16 @@
 # ==== gates: the proof that a step needs ==============================================================
 
 # Guards of TASK_TABLE: each gets the task and dies when the event may not happen (tickets 038 and 042).
-evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdict name the task's commit (only for the seats the team has)
+evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdict name the task's commit (only for the seats the team has). test_once: no PASS, but a FAIL counts until the dev reports again
   has_role tester || has_role reviewer || return 0
   local head i n tst=" " revs=" " miss
   head=${TASK_HEAD:-}; [ -n "$head" ] || return 0   # no task branch: there is no commit to approve
   n=$(seat_count); for ((i = 0; i < n; i++)); do case "${S_ROLE[$i]}" in tester) tst="$tst${S_NAME[$i]} " ;; reviewer) revs="$revs${S_NAME[$i]} " ;; esac; done
-  miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" "$LEDGER_AWK"'D !~ / / || (K "") != (t "") { next }
-    (E == "PASS" || E == "FAIL") && index(tst, " " S " ") { p = (E == "PASS" && arg("head") == h) }
+  miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" -v once="$TEST_ONCE" "$LEDGER_AWK"'D !~ / / || (K "") != (t "") { next }
+    (E == "PASS" || E == "FAIL") && index(tst, " " S " ") { p = (E == "PASS" && arg("head") == h); f = (E == "FAIL") }
+    E == "DONE" { f = 0 }
     (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") && arg("head") == h { r = 1 }
-    END { if (tst != " " && !p) print "the tester\047s PASS"; if (revs != " " && !r) print "a reviewer\047s verdict" }' | paste -sd, - | sed 's/,/ and /')
+    END { if (once == "on") p = !f; if (tst != " " && !p) print "the tester\047s PASS"; if (revs != " " && !r) print "a reviewer\047s verdict" }' | paste -sd, - | sed 's/,/ and /')
   [ -z "$miss" ] || die "APPROVE refused: $miss of ${head:0:7}, the commit of task/$1, is not on record. A PASS or a verdict counts for the commit its report names (\"Tested: task/$1 @ <sha>\", \"Reviewed: …\"); one with no commit (an older squad, or no such line) does not: dispatch the tester on it again, then the reviewer."
 }
 rows_gate() { # a dev's DONE: its brief says what done means
@@ -33,6 +34,24 @@ candidate_check() { # <CANDIDATE-n>: its record, the runner's receipt and today'
   want=$(check_lines "$TEAM_DIR/tasks/$c.checks" | wc -l | tr -d ' ')
   n=$(kv steps "$rcp"); [ "${n:-0}" = "$want" ] || { echo "the receipt has ${n:-0} of $want checks: the run did not finish."; return 1; }
   for ((k = 1; k <= n; k++)); do r=$(kv "step$k" "$rcp"); [ "$r" = 0 ] || { echo "check $k of $c failed (exit ${r:-?})."; return 1; }; done
+  return 0
+}
+
+once_check() { # <CANDIDATE-n>: with test_once each task of the candidate has a report for its commit, with every row of its brief passed; prints why not
+  local c=$1 rec="$TEAM_DIR/candidates/$1" sha t r named rows results n v
+  sha=$(sed -n 's/^sha=//p' "$rec" | head -1)
+  while IFS= read -r t; do
+    t=${t%%:*}; r="$TEAM_DIR/reports/$t-test.md"
+    [ -f "$r" ] || { echo "$t is tested in $c, and its report is missing: write $r."; return 1; }
+    named=$(tr -d '*`' <"$r" | sed -nE "s/.*Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\3/p" | tail -1)
+    [ -n "$named" ] && [ "${sha#"$named"}" != "$sha" ] || { echo "$r does not say that it tested this candidate: write the line 'Tested: $c @ ${sha:0:12}' in it."; return 1; }
+    rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(report_rows "$r")
+    [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
+    for n in $rows; do
+      v=$(awk -v n="$n" '$1 == n { print $2; exit }' <<<"$results")
+      [ "$v" = pass ] || { echo "row $n of $t is ${v:-without a result} in $r: a candidate passes only when every row of its tasks passes. A task whose row fails goes back: report FAIL with --task $t."; return 1; }
+    done
+  done < <(sed -n 's/^task=//p' "$rec")
   return 0
 }
 
@@ -84,6 +103,7 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
       [ -f "$report" ] || die "PASS refused: write $report first."
       [ "$(grep -m1 '^RESULT:' "$report" | tr -d ' ')" = "RESULT:PASS" ] || die "PASS refused: $report does not say RESULT: PASS."
       local why; why=$(candidate_check "$task") || die "PASS refused: $why"
+      [ "$TEST_ONCE" != on ] || why=$(once_check "$task") || die "PASS refused: $why"
     fi ;;
   esac
   [ -f "$brief" ] || { DONE_NOTE="no brief $brief: gate skipped"; return 0; }

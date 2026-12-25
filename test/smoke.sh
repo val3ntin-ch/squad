@@ -1202,6 +1202,12 @@ printf 'a\n<!-- owner:all -->\nhidden\n' >"$tmp/open.md"
 check "an unclosed owner section is a template error" refuses "$squad" _owner-filter visual <"$tmp/open.md"
 printf 'a\n<!-- owner:all -->\nold\n<!-- /owner:all -->\n<!-- owner:visual -->\nnew\n<!-- /owner:visual -->\nb\n' >"$tmp/ok.md"
 check "a well-formed template keeps only its mode" sh -c "test \"\$('$squad' _owner-filter visual <'$tmp/ok.md' | tr '\n' ' ')\" = 'a new b '"
+roles64() { local f; for f in PROTOCOL roles/lead roles/tester roles/reviewer; do "$squad" _owner-filter visual "$1" <"$here/../templates/$f.md" || return 1; done; }
+roles64 off >"$tmp/r64.off"; roles64 on >"$tmp/r64.on"
+check "064: without test_once the role files send a task to the tester first, and none names a candidate's task reports" sh -c "grep -q 'squad dispatch tester T-001' '$tmp/r64.off' && ! grep -qE 'Tested: CANDIDATE-|test_once' '$tmp/r64.off'"
+check "064: with test_once the lead sends a finished task to the reviewer, and builds candidates of at most two" sh -c "grep -q 'dispatch the reviewer seat if the roster has one, else review it yourself; no test run of its own' '$tmp/r64.on' && grep -q 'Put the approved tasks into a candidate, at most two' '$tmp/r64.on'"
+check "064: with test_once the tester writes a report for each task of the candidate" grep -qF 'Tested: CANDIDATE-<n> @ <short sha>' "$tmp/r64.on"
+check "064: no marker is left in a role file" refuses grep -q '<!-- /*test_once' "$tmp/r64.on" "$tmp/r64.off"
 reset_log
 check "squad feedback saves, logs and tells the lead" sh -c "'$squad' feedback 'The tooltip gap looks 1 px too tight in dark' | grep -q 'F-1 saved and sent' && grep -q '^## F-1 · ' .team/FEEDBACK.md && grep -q 'too tight in dark' .team/FEEDBACK.md && grep -q ' owner - FEEDBACK F-1 The tooltip gap' .team/events.log && grep -q 'agent prompt lead \[squad\] Feedback F-1 from the owner' '$MOCK_LOG'"
 printf 'Card raised: the shadow is too strong at 390 px\nCompare with the preview.\n' >"$tmp/fb.txt"

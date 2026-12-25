@@ -98,6 +98,8 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     const list = tasks.split(/[ \t\n]+/).filter(Boolean);
     const twice = list.find((x, i) => list.indexOf(x) !== i);
     if (twice !== undefined) return yield* die(`${twice} is named twice.`);
+    const once = conf.settings.get('test_once') === 'on';
+    if (once && list.length > 2) return yield* die(`a candidate has at most 2 tasks when each task is tested once, in its candidate (test_once in team.conf): one that fails holds the others back for a run. Build ${cand} from two of them, the others go into the next one.`);
     const brief = `${teamDir}/tasks/${cand}.md`, checks = `${teamDir}/tasks/${cand}.checks`;
     let copyB: string | undefined, copyC: string | undefined; // the earlier candidate's texts: written only with the new one's record
     if (exists(`${teamDir}/candidates/${cand}`) || exists(`${teamDir}/receipts/${cand}`) || git(['-C', repo, 'rev-parse', '-q', '--verify', `refs/heads/candidate/${cand}`], true).ok) {
@@ -134,7 +136,7 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
       // ticket 033: the fix of a task that failed in a candidate is reviewed before the next candidate
       const r = sentBackFrom(lines, task);
       if (r !== '' && conf.seats.some((s) => s.role === 'reviewer') && !reviewerApproved(lines, conf, task, h.out, Number(r.slice(r.indexOf(' ') + 1)))) {
-        return yield* die(`${task} was sent back from ${r.split(' ')[0]}, and no reviewer has approved its commit ${h.out.slice(0, 12)}: dispatch the tester, then the reviewer first (squad dispatch ${conf.seats.find((s) => s.role === 'reviewer')!.name} ${task}), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)`);
+        return yield* die(`${task} was sent back from ${r.split(' ')[0]}, and no reviewer has approved its commit ${h.out.slice(0, 12)}: dispatch ${once ? '' : 'the tester, then '}the reviewer first (squad dispatch ${conf.seats.find((s) => s.role === 'reviewer')!.name} ${task}), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)`);
       }
       if (from !== '') { // the same approved commits as the earlier candidate: its record names each task's commit
         const c = recTask(rec, task);
