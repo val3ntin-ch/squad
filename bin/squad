@@ -534,22 +534,28 @@ TOML
   say "herdr's sidebar and status line now show squad (backup: $bak)."
 }
 
+# the squad commands that a Codex seat runs, one a line, and the rule that lets it: squad permissions writes them, squad doctor looks for them
+CODEX_SUBS="herdr git done heavy dispatch queue merge notify consult decisions report wait-owner seen push"
+codex_rule() { # <command> <program> -> sub (its name for the reader) and rule
+  local pat="\"$1\""; sub=$1
+  # the lead's push after a merge (061): this one command, for timed runs any
+  [ "$1" != push ] || { sub="timed 90 -- squad git push"; pat="\"timed\", \"90\", \"--\", \"$2\", \"git\", \"push\""; }
+  rule="prefix_rule(pattern=[\"$2\", $pat], decision=\"allow\")"
+}
+
 # squad permissions — one-time machine setup: Claude Code's status line set to
 # 'squad statusline' (plan usage) unless you already have one. On a machine
 # with Codex it also adds the rules so 'squad herdr', 'squad git' and
 # 'squad done' never ask.
 cmd_permissions() {
   local rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules"
-  local sub rule prog pat; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
+  local c sub rule prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
   # Codex rules only on a machine that has Codex (a team may still seat it)
   command -v codex >/dev/null 2>&1 || rules=""
   [ -z "$rules" ] || mkdir -p "$(dirname "$rules")"
-  for sub in herdr git "done" heavy dispatch queue merge notify consult decisions report wait-owner seen push; do
+  for c in $CODEX_SUBS; do
     [ -n "$rules" ] || break
-    pat="\"$sub\""
-    # the lead's push after a merge (061): this one command, for timed runs any
-    [ "$sub" != push ] || { sub="timed 90 -- squad git push"; pat="\"timed\", \"90\", \"--\", \"$prog\", \"git\", \"push\""; }
-    rule="prefix_rule(pattern=[\"$prog\", $pat], decision=\"allow\")"
+    codex_rule "$c" "$prog"
     if grep -qxF "$rule" "$rules" 2>/dev/null; then say "ok       Codex may run 'squad $sub' ($rules)"; continue; fi
     printf '%s\n' "$rule" >>"$rules"
     say "Added to $rules:"
@@ -779,9 +785,10 @@ cmd_doctor() {
   fi
   if command -v codex >/dev/null 2>&1; then
     local codex_rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules"
-    local sub missing="" prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
-    for sub in herdr git "done" heavy timed; do
-      grep -qF "\"$prog\", \"$sub\"" "$codex_rules" 2>/dev/null || missing="$missing $sub"
+    local c sub rule missing="" prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
+    for c in $CODEX_SUBS; do
+      codex_rule "$c" "$prog"
+      grep -qxF "$rule" "$codex_rules" 2>/dev/null || missing="$missing${missing:+,} $sub"
     done
     if [ -z "$missing" ]; then
       say "ok       codex may run the squad commands of its seats without asking"
@@ -4689,10 +4696,12 @@ ready_tick() { # ticket 061: a merge that nobody starts
   # a candidate takes the approved tasks or leaves them out on purpose; when it fails or is withdrawn, those it took wait again
   r=$(awk -v l="$LEAD" -v devs=" $(dev_seats) " "$LEDGER_AWK"'
     D !~ / / { next }
-    S == l && E == "CANDIDATE" { for (k in held) if (!(k in ok)) ok[k] = held[k]
+    S == l && E == "CANDIDATE" { split("", was); for (k in held) { was[k]; if (!(k in ok)) ok[k] = held[k] }
       cur = built = K; split("", held); x = $0; sub(/^.* tasks=/, "", x); m = split(x, a, " ")
-      for (i = 1; i <= m; i++) if (a[i] in ok) held[a[i]] = ok[a[i]]
-      split("", ok); next }
+      for (i = 1; i <= m; i++) if (a[i] in ok) { held[a[i]] = ok[a[i]]; delete ok[a[i]] }
+      # left out on purpose, but not when --from fixed the list, nor a task of the candidate that this one replaces
+      if (arg("from") == "") for (k in ok) if (!(k in was)) delete ok[k]
+      next }
     built != "" && K == built && E == "DISPATCH" { cur = K; next }
     cur != "" && K == cur && E ~ /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/ { cur = ""; end = D
       if (E == "CANDIDATE_MERGED") { built = ""; split("", held) }

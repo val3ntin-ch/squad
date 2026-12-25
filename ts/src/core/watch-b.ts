@@ -1,5 +1,5 @@
 // The watch's decisions for the owner's wait, the nightly run and the observer's passes (ticket 048d2), pure.
-import type { Line } from './codec.ts';
+import { arg, type Line } from './codec.ts';
 import { QueuedAt } from './watch.ts';
 
 // bash's `read -r a b c`: words on blanks and tabs; the last keeps the rest of the line, trimmed
@@ -177,7 +177,9 @@ export function readyTasks(log: readonly Line[], lead: string, devs: readonly st
     const { seat: S, task: K, event: E, date: D } = l;
     if (S === lead && E === 'CANDIDATE') {
       const tasks = l.raw.slice(l.raw.lastIndexOf(' tasks=') + 7).split(/[ \t]+/);
-      cur = built = K; held = new Map([...held, ...ok].filter(([k]) => tasks.includes(k))); ok = new Map();
+      const was = held, all = [...held, ...ok], from = arg(l, 'from') !== '';
+      cur = built = K; held = new Map(all.filter(([k]) => tasks.includes(k)));
+      ok = new Map(all.filter(([k]) => !tasks.includes(k) && (from || was.has(k)))); // left out on purpose, but not when --from fixed the list, nor a task of the candidate that this one replaces
     } else if (built !== '' && K === built && E === 'DISPATCH') cur = K;
     else if (cur !== '' && K === cur && /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/.test(E)) {
       cur = ''; end = D;

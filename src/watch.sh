@@ -535,10 +535,12 @@ ready_tick() { # ticket 061: a merge that nobody starts
   # a candidate takes the approved tasks or leaves them out on purpose; when it fails or is withdrawn, those it took wait again
   r=$(awk -v l="$LEAD" -v devs=" $(dev_seats) " "$LEDGER_AWK"'
     D !~ / / { next }
-    S == l && E == "CANDIDATE" { for (k in held) if (!(k in ok)) ok[k] = held[k]
+    S == l && E == "CANDIDATE" { split("", was); for (k in held) { was[k]; if (!(k in ok)) ok[k] = held[k] }
       cur = built = K; split("", held); x = $0; sub(/^.* tasks=/, "", x); m = split(x, a, " ")
-      for (i = 1; i <= m; i++) if (a[i] in ok) held[a[i]] = ok[a[i]]
-      split("", ok); next }
+      for (i = 1; i <= m; i++) if (a[i] in ok) { held[a[i]] = ok[a[i]]; delete ok[a[i]] }
+      # left out on purpose, but not when --from fixed the list, nor a task of the candidate that this one replaces
+      if (arg("from") == "") for (k in ok) if (!(k in was)) delete ok[k]
+      next }
     built != "" && K == built && E == "DISPATCH" { cur = K; next }
     cur != "" && K == cur && E ~ /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/ { cur = ""; end = D
       if (E == "CANDIDATE_MERGED") { built = ""; split("", held) }
