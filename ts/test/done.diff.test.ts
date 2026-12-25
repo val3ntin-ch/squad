@@ -39,6 +39,8 @@ test('squad done: squad-ts does what bash does', () => {
     'DONE, herdr cannot be reached': { args: ['done', 'dev-a', 'T-1', 'DONE'], role: 'dev-a', log: open, env: env('idle', { MOCK_FAIL_PROMPT: 'lead' }) },
     'DONE, the brief has no rows': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': '# T-1\nno table\n', 'reports/T-1-dev.md': 'x\n' }) },
     'DONE, no report': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF }) },
+    'DONE, the heading of the rows names the task (061)': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('pass', 'pass').replace('## Acceptance', '**Acceptance (T-1):**') }) },
+    'DONE, no heading above the rows (061)': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('pass', 'pass').replace('## Acceptance', 'Results') }) },
     'DONE, a row missing': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': '## Acceptance\n| 1 | pass | x |\n' }) },
     'DONE, a row failed': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('**PASS**', 'not met') }) },
     'DONE, a row with no valid result': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('pass', 'maybe') }) },
@@ -87,7 +89,12 @@ test('squad done: squad-ts does what bash does', () => {
     '--task on a DONE': { args: ['done', 'dev-a', 'T-1', 'DONE', '--task', 'T-2'], log: open, env: env() },
   };
   const { effects, refused } = compare(cases, CONF, assert);
-  assert.ok(effects >= 15 && refused >= 15, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty
+  if (!process.env.ONLY || process.env.ONLY === '(061)') { // beyond parity: a heading that names the task is read, and a refusal names the heading
+    const ok = run('bash', cases['DONE, the heading of the rows names the task (061)']!, CONF), no = run('bash', cases['DONE, no heading above the rows (061)']!, CONF);
+    assert.equal(ok.code, 0, ok.err);
+    assert.notEqual(no.code, 0); assert.match(no.err, /under the heading "## Acceptance"/);
+  }
+  if (!process.env.ONLY) assert.ok(effects >= 15 && refused >= 15, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty
 });
 
 test('a report while the lead is being cleared is held, with the reason', () => {
