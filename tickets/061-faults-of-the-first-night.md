@@ -34,7 +34,7 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
      the lane without a limit.
   3. `squad heavy` refuses a command (also a step of a batch; `squad candidate` refuses a check list with one) that
      reads `$?` or `PIPESTATUS`: squad records the exit code, so no command needs it. A test that may fail: `<test> || true`. Limits: honest commands are refused too (`rc=$?; ...; exit $rc`; write
-     `l=$(mktemp); <test> >"$l" 2>&1 || { tail -40 "$l"; exit 1; }`), and a test that hides its failure without reading the code (`test; echo done`), or reads `$status` of zsh or fish, is not
+     the test alone: squad shows its output and records its exit code), and a test that hides its failure without reading the code (`test; echo done`), or reads `$status` of zsh or fish, is not
      seen. The first version read the shell syntax and accepted the honest forms: each of five reviews found one more hole in it.
   4. A DONE or PASS is refused when a run of the seat for the task was stopped (rc=124), none for the task passed after it, and no row says
      `inconclusive` (another open row says nothing about the run). Any later run of the seat for the task that passes ends it; a new round does not. Limit: squad does not judge what that run proves.
