@@ -97,7 +97,12 @@ test('squad done: squad-ts does what bash does', () => {
     ['a whole run failed', [STOP, ['', '1']], false],
     ['a sample passed', [STOP, ['sample=1/5 ', '0']], true],
     ['a later run was stopped too', [STOP, ['', '0'], ['sample=1/5 ', '124']], false],
-    ['a step of a batch passed', [STOP, ['step=1/2 ', '0'], ['step=2/2 ', '1']], true],
+    ['a batch whose last step failed', [STOP, ['step=1/2 ', '0'], ['step=2/2 ', '1']], false],
+    ['a batch whose first step failed', [STOP, ['step=1/2 ', '1'], ['step=2/2 ', '0']], false],
+    ['a batch that did not reach its end', [STOP, ['step=1/2 ', '0']], false],
+    ['a whole batch passed', [STOP, ['step=1/2 ', '0'], ['step=2/2 ', '0']], true],
+    ['a batch passed, its steps on a second try', [STOP, ['step=1/2 ', '1'], ['step=1/2 ', '0'], ['step=2/2 ', '1'], ['step=2/2 ', '0']], true],
+    ['a batch was stopped, the next one passed', [['step=1/2 ', '0'], ['step=2/2 ', '124'], ['step=1/2 ', '0'], ['step=2/2 ', '0']], true],
   ];
   const at = (n: number): string => day(39 - n), stopped = (runs: [string, string][], who: string, task: string): string =>
     runs.map(([own, rc], i) => `${at(2 * i)} ${who} ${task} HEAVY_START sha=? limit=20m ${own}npm test -- true\n${at(2 * i + 1)} ${who} ${task} HEAVY_END rc=${rc} 3m${/step=\S+/.exec(own)?.[0].replace(/^/, ' ') ?? ''}\n`).join('');

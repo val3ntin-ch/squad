@@ -77,8 +77,21 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
 // a heavy run of the seat for the task was stopped, and none passed after it. squad does not judge what a run proves; a
 // candidate's PASS has its receipt (candidateCheck)
 export function lastRunStopped(log: readonly Line[], seat: string, task: string): boolean {
-  const ends = log.filter((l) => !l.intent && l.date.includes(' ') && l.seat === seat && l.task === task && l.event === 'HEAVY_END').map((l) => arg(l, 'rc'));
-  return ends.lastIndexOf('124') > ends.lastIndexOf('0');
+  let stopped = false, step = '', before = false, last = false;
+  for (const l of log) {
+    if (l.intent || !l.date.includes(' ') || l.seat !== seat || l.task !== task || l.event !== 'HEAVY_END') continue;
+    const rc = arg(l, 'rc'), of = arg(l, 'step');
+    let ok = rc === '0';
+    if (of) { // a batch passes as a whole; a step that ran again counts with its last result
+      const [k = '', n = ''] = of.split('/');
+      if (k === '1') before = true;
+      else if (k !== step) before = before && last;
+      step = k; last = ok; ok = ok && before && k === n;
+    }
+    if (rc === '124') stopped = true;
+    if (ok) stopped = false;
+  }
+  return stopped;
 }
 
 // done_checks: a passed, whole 'squad heavy' run of this seat for this task on this commit, for one check

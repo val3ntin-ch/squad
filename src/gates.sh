@@ -107,7 +107,11 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
   # a run that was stopped (rc=124) proves nothing: a later one has to pass, or a row of the report says so.
   # squad does not judge what a run proves; a candidate's PASS has its receipt (candidate_check).
   if case "$task:$status:$open" in CANDIDATE-*:PASS:*|*"(inconclusive)"*) false ;; esac && [ -n "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'
-      D ~ / / && (S "") == (s "") && (K "") == (t "") && E == "HEAVY_END" { x = arg("rc"); if (x == "124") stopped = 1; if (x == "0") stopped = "" }
+      D ~ / / && (S "") == (s "") && (K "") == (t "") && E == "HEAVY_END" { x = arg("rc"); ok = x == "0"; y = arg("step")
+        if (y != "") {   # a batch passes as a whole; a step that ran again counts with its last result
+          split(y, p, "/"); if (p[1] == 1) before = 1; else if (p[1] != k) before = before && last
+          k = p[1]; last = ok; ok = ok && before && p[1] == p[2] }
+        if (x == "124") stopped = 1; if (ok) stopped = "" }
       END { print stopped }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
     die "$status refused: a run for $task was stopped before it ended, no run of ${S_NAME[$i]} for $task passed after it, and no row says inconclusive. Run it again with 'squad heavy ${S_NAME[$i]} $task', whole or in parts that each fit the time limit, or give the row that it should prove the result inconclusive."
   fi
