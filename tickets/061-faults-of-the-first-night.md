@@ -35,10 +35,10 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
   3. `squad heavy` refuses a command (also a step of a batch; `squad candidate` refuses a check list with one) that
      reads `$?` or `PIPESTATUS`: squad records the exit code, so no command needs it. A last `true` or `exit 0` says on purpose
      that the run is only a report. Limits: honest commands are refused too (`rc=$?; ...; exit $rc`; write
-     `<test> || { tail -40 log; exit 1; }`), and a test that hides its failure without reading the code (`test; echo done`) is not
+     `<test> || { tail -40 log; exit 1; }`), and a test that hides its failure without reading the code (`test; echo done`), or reads `$status` of zsh or fish, is not
      seen. The first version read the shell syntax and accepted the honest forms: each of five reviews found one more hole in it.
   4. A DONE or PASS is refused when a run of the seat for the task was stopped (rc=124), none passed after it and every row says
-     pass. Limit: squad cannot tell which part a later run repeats, so any run that passes ends it; a run that was killed before it could write its end
+     pass. Limit: squad cannot tell which part a later run repeats, so any whole run that passes ends it (no sample, no batch with a failed step, no run that ends in `true` or `exit 0`: that is only a report). With no brief, or no rows in it, the whole gate is off, as before. A run that was killed before it could write its end
      (`HEAVY_START` with no `HEAVY_END`) is not seen. `HEAVY_END`
      names the time limit: `stopped=limit` (047b).
   5. A queued task is not dropped while its seat does real work (a run, a place in the lane, or herdr

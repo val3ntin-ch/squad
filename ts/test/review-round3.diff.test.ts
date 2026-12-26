@@ -22,7 +22,7 @@ function both(f: (t: Team, run: Run, log: () => string, cmd: string) => unknown)
         const r = spawnSync(prog === TS ? process.execPath : 'bash', [prog, ...args], { cwd: t.repo, env: { ...t.env, ...env }, encoding: 'latin1', timeout: 60_000 });
         return { code: r.status, out: clean(r.stdout), err: clean(r.stderr) };
       }, () => readFileSync(join(t.repo, '.team/events.log'), 'latin1'), prog === TS ? `'${process.execPath}' '${TS}'` : `bash '${BASH}'`);
-    } finally { rmSync(t.root, { recursive: true, force: true }); }
+    } finally { rmSync(t.root, { recursive: true, force: true, maxRetries: 10 }); } // a waiter can still write its last line there
   });
   assert.deepEqual(n, b);
 }
@@ -156,7 +156,7 @@ function idleTeam(t: Team, on: string): void {
   writeFileSync(join(t.root, 'bin/herdr'), `#!/bin/sh
 R='${t.root}'; L='${t.repo}/.team/seats/dev-a.dispatching'
 if [ "$1 $2" = "agent list" ]; then
-  # down: no answer. everyother: each second one fails. lastlook: one answer, then none
+  # freeonce: idle for one look, then blocked. down: no answer. everyother: each second one fails. lastlook: one answer, then none
   if [ -e "$R/down" ] || [ -e "$R/failnow" ] || [ -e "$R/lastdone" ]; then rm -f "$R/failnow"; echo x >>"$R/failed"; exit 1; fi
   [ ! -e "$R/everyother" ] || : >"$R/failnow"
   [ ! -e "$R/lastlook" ] || : >"$R/lastdone"
@@ -165,7 +165,7 @@ if [ "$1 $2" = "agent list" ]; then
   if [ -e "$R/steal" ]; then echo x >>"$R/steal"; case "$(wc -l <"$R/steal")" in *2) ln -s ${process.pid} "$L" ;; *5) rm -f "$L" "$R/steal" ;; esac; fi
 fi
 case "$1 $2" in
-  "agent list") if [ -e "$R/blocked" ]; then echo '${agents('blocked')}'; elif [ -e "$R/absent" ]; then echo '${agents('x').replaceAll('dev-a', 'dev-z')}'; elif [ -e "$R/working" ]; then echo '${agents('working')}'; else echo '${agents('idle')}'; fi ;;
+  "agent list") if [ -e "$R/freeonce" ]; then mv "$R/freeonce" "$R/blocked"; echo '${agents('idle')}'; elif [ -e "$R/blocked" ]; then echo '${agents('blocked')}'; elif [ -e "$R/absent" ]; then echo '${agents('x').replaceAll('dev-a', 'dev-z')}'; elif [ -e "$R/working" ]; then echo '${agents('working')}'; else echo '${agents('idle')}'; fi ;;
   "agent read") printf 'Claude Code\\n❯ \\n' ;;
   "agent prompt") [ "$3" != dev-a ] || echo "$4" >>"$R/typed"
 ${on}
@@ -443,6 +443,17 @@ test('a seat is free at the end of the wait, and another dispatch takes the last
   sentAfter(t, log); assert.ok(!existsSync(join(t.root, 'steal')), 'the other dispatch came and went');
 }));
 
+test('a seat is free for one look at the end of the wait, then shows a dialog for one more wait: the task still gets its last look (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); openTask(t);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '9', SQUAD_QUEUE_POLL: '5' }).code, 0);
+  until(() => /T-7 still waits/.test(said(t))); spawnSync('sleep', ['1']);
+  const looks = join(t.root, 'looks'), n = count(looks); until(() => count(looks) >= n + 1); // the next look is at the end of the new wait
+  writeFileSync(join(t.root, 'freeonce'), ''); rmSync(join(t.root, 'working')); // its open task stays open
+  until(() => count(looks) >= n + 5 || / T-7 DISPATCH_LOST/.test(log())); // two polls of two looks each: the next poll is past the one more wait
+  assert.ok(existsSync(join(t.root, 'blocked'))); rmSync(join(t.root, 'blocked'));
+  sentAfter(t, log);
+}));
+
 test('herdr stops answering just when a seat is free at the end of the wait: the task goes out when it answers again (061)', () => both((t, run, log) => {
   idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); openTask(t);
   assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '12', SQUAD_QUEUE_POLL: '3' }).code, 0);
@@ -526,7 +537,9 @@ test('a task whose seat waits for the lane stays, and the lead gets one reminder
   for (const end = Date.now() + 30_000; told().length === 0 && Date.now() < end;) spawnSync('sleep', ['0.2']);
   spawnSync('sleep', ['3']); // some looks later
   const lines = told();
-  assert.equal(lines.length, 1, lines.join(' | ')); assert.match(lines[0]!, /\(it waits in the heavy queue\)\. It stays in the queue/);
+  assert.equal(lines.length, 1, lines.join(' | '));
+  until(() => told().length >= 2); spawnSync('sleep', ['3']);
+  assert.equal(told().length, 2, 'the second wait has its own reminder'); assert.match(lines[0]!, /\(it waits in the heavy queue\)\. It stays in the queue/);
   assert.doesNotMatch(log(), /T-7 DISPATCH_LOST/);
   rmSync(place, { force: true });
   sentAfter(t, log);

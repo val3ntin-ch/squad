@@ -186,6 +186,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
         if (!ahead && last) break;
         last = !ahead;
       } else {
+        last = false;
         if (why === '') why = seen && shown === 'working' && open ? 'it works on its open task' : '';
         if (why === '' && !ahead) break;
       }

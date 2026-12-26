@@ -3058,7 +3058,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       ahead=0; [ "$t0" -ge $((end + DISPATCH_QUEUE_WAIT)) ] || { [ -z "$again" ] && ! queue_pending "$seat" "$mine" && ! queue_lock_held "$seat"; } || ahead=1
       case "$shown:$why" in idle:|done:) [ "$ahead" = 0 ] || { last=""; return 0; }; [ -z "$last" ] || return 1; last=1; return 0 ;; esac   # free since the last look: one more look sends it
       if [ -z "$why" ]; then
-        [ "$seen:$shown" = 1:working ] && [ -n "$open" ] || { [ "$ahead" = 1 ]; return; }
+        [ "$seen:$shown" = 1:working ] && [ -n "$open" ] || { last=""; [ "$ahead" = 1 ]; return; }
         why="it works on its open task"
       fi
       end=$((t0 + DISPATCH_QUEUE_WAIT)); last=""
