@@ -86,7 +86,7 @@ export function taskState(lines: readonly Line[], team: Team, t: string, me?: As
     if (E === 'DISPATCH' && arg(l, 'round') !== '') round = arg(l, 'round');
     if (E === 'REASSIGNED') { // <from> -> <to>; a copy that only waited is dropped
       const from = field(l, l.argStart);
-      rf = w.get(from) ? from : awkEq(rt, from) ? rf : '';
+      rf = w.get(from) ? from : '';
       w = new Map(); q = new Map();
       rt = field(l, l.argStart + 2);
       continue;
@@ -102,7 +102,7 @@ export function taskState(lines: readonly Line[], team: Team, t: string, me?: As
       if (isRev(S)) rv.set(S, `${E} head=${h} line=${l.nr}`);
     }
     if (isDev(S)) {
-      if (E === 'DISPATCH') { w.set(S, true); q.set(S, false); if (S === rf) rf = ''; }
+      if (E === 'DISPATCH') { w.set(S, true); q.set(S, false); }
       else if (E === 'DISPATCH_QUEUED') q.set(S, true);
       else if (E === 'DISPATCH_FAILED') { if (!q.get(S) || contractKind(l, '') !== '') w.set(S, false); q.set(S, false); }
       else if (E === 'DISPATCH_NOT_STARTED') w.set(S, false);
@@ -140,24 +140,13 @@ const ANSWERS = /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAIL
 
 // open_tasks: seat -> task, for each seat whose last dispatch has no answer yet
 export function openTasks(lines: readonly Line[], lead: string): Map<string, string> {
-  const open = new Map<string, string>(), moved = new Map<string, { from: string; to: string }>();
+  const open = new Map<string, string>();
   for (const l of lines) {
     if (l.intent) continue;
     const { seat: S, task: K, event: E } = l;
-    if (E === 'DISPATCH') { open.set(S, K); for (const [k, m] of moved) if (m.from === S) moved.delete(k); }
+    if (E === 'DISPATCH') open.set(S, K);
     if (ANSWERS.test(E) && open.get(S) === K) open.delete(S);
     if (E === 'WITHDRAWN' && S === lead) for (const [s, t] of open) if (t === K) open.delete(s);
-    if (E === 'REASSIGNED' && S === lead) { // <from> -> <to>: moved to another seat; moved on before it was sent, the first seat is still the one that had it
-      const from = field(l, l.argStart), to = field(l, l.argStart + 2), before = moved.get(K);
-      if (open.get(from) === K) { open.delete(from); moved.set(K, { from, to }); }
-      else if (before?.to === from) moved.set(K, { from: before.from, to }); else moved.delete(K);
-    }
-    if (E === 'MERGE' || E === 'WITHDRAWN') moved.delete(K);
-    const m = moved.get(K);
-    if (m === undefined) continue;
-    if ((E === 'DONE' || E === 'BLOCKED') && (S === m.from || S === m.to)) moved.delete(K);
-    // the move failed: the first seat has the task again, as in task_state
-    if (S === m.to && /^DISPATCH_(FAILED|NOT_STARTED|LOST)$/.test(E) && open.get(S) !== K) { open.set(m.from, K); moved.delete(K); }
   }
   return open;
 }
