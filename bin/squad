@@ -2666,13 +2666,13 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
   done
   [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence, in a table under the heading \"## Acceptance\"."
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
-  # a run that was stopped (rc=124) proves nothing: a later run has to pass whole (each step of a batch, one of them more than a report; no sample, no report), or a row of the report says so
-  if [ -z "$open" ] && [ "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { r = "" }
-      E == "HEAVY_START" { part = ""; for (j = A; $j ~ /^(sha|limit|waited|sample|in|step|report)=/; j++) { if ($j ~ /^(sample|report)=/) part = 1; if ($j ~ /^step=1\//) n = real = 0 } }   # not those of the command after them
-      E == "HEAVY_END" { x = arg("rc"); st = arg("step"); split(st, b, "/"); if (x == "0" && st != "" && b[1] == n + 1) { n++; if (part == "") real = 1 }
-        if (x == "124" || (x == "0" && (st == "" ? part == "" : n == b[2] && real))) r = x }
-      END { print r }' "$TEAM_DIR/events.log" 2>/dev/null)" = 124 ]; then
-    die "$status refused: a run for $task was stopped before it ended, no whole run passed after it, and every row says pass. A --sample, a batch with a failed step and a run that is only a report (it ends in true or exit 0) do not count. Run it again, whole or in parts that each fit the time limit, or give the row that it should prove the result inconclusive."
+  # a run that was stopped (rc=124) proves nothing: a later whole run has to pass (a sample clears a sample), or a row of
+  # the report says so. A run that is only a report counts for neither; a candidate has its receipt (candidate_check).
+  if [ -z "$open" ] && case "$task" in CANDIDATE-*) false ;; esac && [ -n "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { stopped = "" }
+      E == "HEAVY_START" { kind = "whole"; for (j = A; $j ~ /^(sha|limit|waited|sample|in|step|report)=/; j++) { if ($j ~ /^sample=/) kind = "sample"; if ($j ~ /^report=/) kind = "report" } }   # not those of the command after them
+      E == "HEAVY_END" && kind != "report" { x = arg("rc"); if (x == "124" && stopped != "whole") stopped = kind; if (x == "0" && (kind == "whole" || stopped == "sample")) stopped = "" }
+      END { print stopped }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
+    die "$status refused: a run for $task was stopped before it ended, no run passed after it that proves as much, and every row says pass. Run it again, whole or in parts that each fit the time limit (a --sample clears only a stopped --sample; a run that ends in true or exit 0 is only a report and clears nothing), or give the row that it should prove the result inconclusive."
   fi
   if [ "${S_ROLE[$i]}" = dev ]; then
     cmd=$(dev_check_cmd "$brief")

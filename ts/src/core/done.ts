@@ -61,7 +61,7 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   if (missing) return { why: `${status} refused: the report has no row for acceptance row(s)${missing}. Add each row with its result and evidence, in a table under the heading "## Acceptance".` };
   if (failed) return { why: `${status} refused: acceptance row(s)${failed} failed. Fix them, or report BLOCKED (dev) / FAIL (tester).` };
   // a run that was stopped (rc=124) proves nothing: a later run has to pass whole, or a row of the report says so
-  if (stopped && !open) return { why: `${status} refused: a run for ${task} was stopped before it ended, no whole run passed after it, and every row says pass. A --sample, a batch with a failed step and a run that is only a report (it ends in true or exit 0) do not count. Run it again, whole or in parts that each fit the time limit, or give the row that it should prove the result inconclusive.` };
+  if (stopped && !open) return { why: `${status} refused: a run for ${task} was stopped before it ended, no run passed after it that proves as much, and every row says pass. Run it again, whole or in parts that each fit the time limit (a --sample clears only a stopped --sample; a run that ends in true or exit 0 is only a report and clears nothing), or give the row that it should prove the result inconclusive.` };
   const devCheck = role === 'dev' ? devCheckCmd(brief) : '';
   if (task.startsWith('CANDIDATE-') && status === 'PASS') {
     if (results.some(([, r]) => r !== 'pass')) return { why: 'PASS refused: the report has a row that is not pass (a candidate passes only when every row passes).' };
@@ -72,23 +72,24 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   return open ? { note: `not verified: rows${open}`, untested: open.replace(/\([a-z]*\)/g, '').replace(/^ /, '').replace(/ /g, ','), devCheck } : { note: '', untested: '', devCheck };
 }
 
-// a heavy run of the seat for the task, since its last dispatch, was stopped, and none passed whole after it (each step of a batch, one of them more than a report; no sample, no report)
+// a heavy run of the seat for the task, since its last dispatch, was stopped, and no later one proves as much: a whole run, or a
+// sample for a sample. A run that is only a report counts for neither; a candidate has its receipt (candidateCheck)
 export function lastRunStopped(log: readonly Line[], seat: string, task: string): boolean {
-  let rc = '', part = false, passed = 0, real = false;
+  if (task.startsWith('CANDIDATE-')) return false;
+  let kind = '', stopped = '';
   for (const l of log) {
     if (l.intent || !l.date.includes(' ') || l.seat !== seat || l.task !== task) continue;
-    if (l.event === 'DISPATCH') rc = '';
+    if (l.event === 'DISPATCH') stopped = '';
     else if (l.event === 'HEAVY_START') { // squad's own fields, not those of the command after them
       const f = l.fields.slice(l.argStart - 1), end = f.findIndex((x) => !/^(sha|limit|waited|sample|in|step|report)=/.test(x)), own = end < 0 ? f : f.slice(0, end);
-      part = own.some((x) => /^(sample|report)=/.test(x)); if (own.some((x) => x.startsWith('step=1/'))) { passed = 0; real = false; }
-    }
-    else if (l.event === 'HEAVY_END') {
-      const x = arg(l, 'rc'), step = arg(l, 'step'), [k, of] = step.split('/').map(Number);
-      if (x === '0' && step !== '' && k === passed + 1) { passed++; real ||= !part; }
-      if (x === '124' || (x === '0' && (step === '' ? !part : passed === of && real))) rc = x;
+      kind = own.some((x) => x.startsWith('report=')) ? 'report' : own.some((x) => x.startsWith('sample=')) ? 'sample' : 'whole';
+    } else if (l.event === 'HEAVY_END' && kind !== 'report') {
+      const rc = arg(l, 'rc');
+      if (rc === '124' && stopped !== 'whole') stopped = kind;
+      if (rc === '0' && (kind === 'whole' || stopped === 'sample')) stopped = '';
     }
   }
-  return rc === '124';
+  return stopped !== '';
 }
 
 // done_checks: a passed, whole 'squad heavy' run of this seat for this task on this commit, for one check
