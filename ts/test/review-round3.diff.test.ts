@@ -322,6 +322,8 @@ test('a task waits for a seat with no open task that counts as busy: the lead is
   go('T-9', '30'); spawnSync('sleep', ['4']); assert.equal(said(t), '', 'not before its time'); withdraw(t, log, 'T-9');
   go('T-7', '2'); until(() => said(t) !== ''); assert.match(said(t), /^\[squad\] T-7 waits for dev-a, which has no open task but counts as busy/);
   spawnSync('sleep', ['4']); assert.equal(times(t, NO_TASK), 1, 'once');
+  mkdirSync(join(t.repo, '.team/seats'), { recursive: true }); const beat = join(t.repo, '.team/seats/dev-a.heartbeat');
+  writeFileSync(beat, `${Math.floor(Date.now() / 1000)}\n`); spawnSync('sleep', ['3']); rmSync(beat); spawnSync('sleep', ['5']); assert.equal(times(t, NO_TASK), 1, 'a run in between is no new time');
   writeFileSync(join(t.root, 'blocked'), ''); spawnSync('sleep', ['3']); rmSync(join(t.root, 'blocked')); // it shows a question, then a turn runs again
   until(() => times(t, NO_TASK) >= 2); assert.equal(times(t, NO_TASK), 2, 'a new time');
   openTask(t); spawnSync('sleep', ['4']); assert.equal(times(t, NO_TASK), 2, 'a seat at work on its task is left alone');
@@ -397,6 +399,17 @@ test('a contract whose seat was gone for a whole wait: the lead reads the comman
   writeFileSync(join(t.root, 'new'), readFileSync(herdr, 'latin1').replaceAll('"name":"tester"', '"name":"other"'), { mode: 0o755 }); renameSync(join(t.root, 'new'), herdr); rmSync(beat);
   until(() => /T-7 was not sent/.test(said(t))); assert.match(said(t), /T-7 was not sent: tester was not there for \d+ min\. .*send it again: .*squad.* dispatch tester T-7 --contract\./);
   assert.match(log(), / tester T-7 DISPATCH_LOST tester was gone .* contract=1/);
+}));
+
+test('the seat is free for a moment and then works on the first request: the next one says nothing (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); const other = spawn('sleep', ['90'], { stdio: 'ignore' });
+  try {
+    mkdirSync(join(t.repo, '.team/seats/dev-a.pending'), { recursive: true }); writeFileSync(join(t.repo, `.team/seats/dev-a.pending/21000000000000000000-${other.pid}-T-6`), '');
+    assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '3', SQUAD_QUEUE_TELL: '6' }).code, 0);
+    spawnSync('sleep', ['2']); writeFileSync(join(t.root, 'working'), ''); spawnSync('sleep', ['8']); assert.equal(said(t), '', 'the seat works');
+    rmSync(join(t.root, 'working')); spawnSync('sleep', ['3']); assert.equal(said(t), '', 'free again, for a moment');
+    withdraw(t, log);
+  } finally { other.kill('SIGKILL'); }
 }));
 
 test('a free seat whose first request does not move: the next one tells the lead how to go first (061)', () => both((t, run, log) => {

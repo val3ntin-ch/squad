@@ -198,7 +198,8 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
       if (!told && nowS() - freeAt >= TELL_AFTER()) {
         told = tellLead(t, `[squad] ${task} waits for ${seat}, which has no open task but counts as busy. Read its pane: a background command that it left can hold it (ask it to stop that command), or it works on a task that it reported BLOCKED.`);
       }
-    } else if (!mute || heldBy !== '') { freeAt = 0; told = false; } // no answer of herdr is no other state
+    } else if (heldBy !== '' && !heldBy.startsWith('background')) freeAt = 0; // its run, or its place in the lane: the lead knows the rest already
+    else if (!mute || heldBy !== '') { freeAt = 0; told = false; } // no answer of herdr is no other state
     if ((st === 'idle' || st === 'done') && !seatMayTypeIO(t, 'command', seat, ag)) st = SEAT_NOW; // a question, its limit
     if ((st === 'idle' || st === 'done') && !queuePending(t, seat, mine) && !queueLockHeld(t, seat) && link(me, lockd)) {
       if (!place() || queuePending(t, seat, mine)) { rmSync(B(lockd), { force: true }); continue; } // moved before the lock was mine
