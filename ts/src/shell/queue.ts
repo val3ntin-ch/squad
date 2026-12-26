@@ -167,13 +167,13 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     leadLine(t, `[squad] ${task} was not queued for ${seat}: ${QUEUE_MAX} requests wait there already. When it is still needed, send it again later: ${sq()} dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`);
     end(0);
   }
-  let st = '', heldBy = '', mute = false, n = 0, noted = '', t0 = nowS(), freeAt = 0, told = false, gone = 0, remind = t0 + QUEUE_WAIT();
+  let st = '', heldBy = '', mute = false, n = 0, noted = '', sends = '', t0 = nowS(), freeAt = 0, told = false, gone = 0, remind = t0 + QUEUE_WAIT();
   const q0 = t0;
   // not sent at this look: the first task of the queue gets the lead a reminder after each QUEUE_WAIT; one that cannot be sent is tried at the next look
   const pause = (): Promise<void> => {
     if (n !== 0) remind = t0 + QUEUE_WAIT();
     else if (t0 >= remind && st !== 'off') {
-      const why = heldBy !== '' ? heldBy : st === 'working' && openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : `its state: ${st}`;
+      const why = heldBy !== '' ? heldBy : sends !== '' ? sends : st === 'working' && openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : `its state: ${st}`;
       // tellLead, here and below: a line kept for later could be false when the lead reads it
       if (tellLead(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${why}). It stays in the queue.`)) remind = t0 + QUEUE_WAIT();
     }
@@ -205,13 +205,14 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     if ((st === 'idle' || st === 'done') && !seatMayTypeIO(t, 'command', seat, ag)) st = SEAT_NOW; // a question, its limit
     n = queueAhead(t, seat, mine);
     const quiet = heldBy === '' || heldBy.startsWith('background');
+    const p = (st === 'idle' || st === 'done') && queueLockHeld(t, seat) ? linked() : undefined;
+    sends = p === undefined ? '' : `process ${p} has its delivery lock. If ps -p ${p} shows a squad process that hangs, end what it started: pgrep -P ${p}`;
     let note = '', after = TELL_AFTER(); // 061: squad cannot tell what is wrong, so the lead looks
     if (n === 0 && st === 'working' && quiet && !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) { // a shell it left, or what herdr shows
       note = 'which has no open task but counts as busy. Read its pane: a background command that it left can hold it (ask it to stop that command), or it works on a task that it reported BLOCKED.';
     } else if (n > 0 && (st === 'idle' || st === 'done')) { // an earlier waiter hangs, or another process got its number: the next one says so, and after each whole wait the one behind it; while a delivery runs only so
-      const p = queueLockHeld(t, seat) ? linked() : undefined;
-      if (p !== undefined) after = n * QUEUE_WAIT(); else if (n > 1) after = (n - 1) * QUEUE_WAIT();
-      note = p !== undefined ? `which is free, but process ${p} sends an earlier request and does not end: look at what it started (pgrep -P ${p}) and end that.` : `which is free, but an earlier request does not move: ${sq()} queue ${seat} first ${task} puts this one in front.`;
+      if (sends !== '') after = n * QUEUE_WAIT(); else if (n > 1) after = (n - 1) * QUEUE_WAIT();
+      note = sends !== '' ? `which is free, but ${sends}.` : `which is free, but an earlier request does not move: ${sq()} queue ${seat} first ${task} puts this one in front.`;
     }
     if (note !== '') {
       if (`${after} ${note}` !== noted) { noted = `${after} ${note}`; freeAt = 0; told = false; }

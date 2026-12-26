@@ -357,9 +357,9 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       lead_line "[squad] $task was not queued for $seat: $QUEUE_MAX requests wait there already. When it is still needed, send it again later: squad dispatch $seat $task$([ "$contract" = 0 ] || printf ' --contract')." || true
       exit 0
     fi
-    st=""; held_by=""; mute=""; n=0; noted=""; free_at=""; told=""; gone=0; poll=${SQUAD_QUEUE_POLL:-15}; asleep=${poll%%.*}; asleep=$((300 + ${asleep:-0})); t0=$(date +%s); q0=$t0; remind=$((t0 + DISPATCH_QUEUE_WAIT))
+    st=""; held_by=""; mute=""; n=0; noted=""; sends=""; free_at=""; told=""; gone=0; poll=${SQUAD_QUEUE_POLL:-15}; asleep=${poll%%.*}; asleep=$((300 + ${asleep:-0})); t0=$(date +%s); q0=$t0; remind=$((t0 + DISPATCH_QUEUE_WAIT))
     pause() { # not sent at this look: the first task of the queue gets the lead a reminder after each DISPATCH_QUEUE_WAIT; one that cannot be sent is tried at the next look
-      local why=$held_by
+      local why=${held_by:-$sends}
       if [ "$n" != 0 ]; then remind=$((t0 + DISPATCH_QUEUE_WAIT))
       elif [ "$t0" -ge "$remind" ] && [ "$st" != off ]; then
         [ -n "$why" ] || [ "$st" != working ] || [ -z "$(open_tasks | awk -v s="$seat" '$1 == s')" ] || why="it works on its open task"
@@ -387,13 +387,14 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       held_by=""; ! seat_busy "$seat" || { st=working; held_by=$BUSY_WHY; }   # its own heavy run, the heavy queue, or background work (ticket 024)
       [ "$st" != off ] || [ "$gone" -lt "$DISPATCH_QUEUE_WAIT" ] || break   # after this look: the seat can be back since the last one
       case "$st" in idle|done) seat_may_type command "$seat" "$ag" || st=$SEAT_NOW ;; esac   # a question (in a narrow pane herdr shows the seat idle for the whole dialog), its usage limit
-      n=$(queue_ahead "$seat" "$mine"); note=""; after=${SQUAD_QUEUE_TELL:-120}
+      n=$(queue_ahead "$seat" "$mine"); note=""; after=${SQUAD_QUEUE_TELL:-120}; sends=""
+      case "$st" in idle|done) ! queue_lock_held "$seat" || ! p=$(readlink "$lockd") || sends="process $p has its delivery lock. If ps -p $p shows a squad process that hangs, end what it started: pgrep -P $p" ;; esac
       case "$n:$st:$held_by" in   # 061: squad cannot tell what is wrong, so the lead looks
         0:working:|0:working:background*)   # a shell it left, or what herdr shows
           [ -n "$(open_tasks | awk -v s="$seat" '$1 == s')" ] || note="which has no open task but counts as busy. Read its pane: a background command that it left can hold it (ask it to stop that command), or it works on a task that it reported BLOCKED." ;;
         [1-9]*:idle:|[1-9]*:done:)   # an earlier waiter hangs, or another process got its number: the next one says so, and after each whole wait the one behind it; while a delivery runs only so
           note="which is free, but an earlier request does not move: squad queue $seat first $task puts this one in front."
-          if queue_lock_held "$seat" && p=$(readlink "$lockd"); then after=$((n * DISPATCH_QUEUE_WAIT)); note="which is free, but process $p sends an earlier request and does not end: look at what it started (pgrep -P $p) and end that."
+          if [ -n "$sends" ]; then after=$((n * DISPATCH_QUEUE_WAIT)); note="which is free, but $sends."
           elif [ "$n" -gt 1 ]; then after=$(((n - 1) * DISPATCH_QUEUE_WAIT)); fi ;;
       esac
       if [ -n "$note" ]; then
@@ -517,7 +518,7 @@ cmd_notify() {
   open=$(open_tasks | awk '{ printf " %s ", $1 }'); ag=$(herdr_team agent list 2>/dev/null | jq -ce 'select(.result.agents | type == "array")' 2>/dev/null) || ag=""
   for ((i = 0; i < $(seat_count); i++)); do   # a seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED); a pane that takes no text now, or no answer of herdr: squad cannot tell, and tries it
     seat=${S_NAME[$i]}; [ "$seat" != "$LEAD" ] || continue
-    case "$open" in *" $seat "*) ;; *) if [ -n "$ag" ] && [ "$(seat_state "$ag" "$seat" 2>/dev/null)" != working ] && { ! seat_busy "$seat" || [ "$BUSY_WHY" = "background work of its open task" ]; } && seat_may_type message "$seat" "$ag"; then left="$left $seat"; continue; fi ;; esac
+    case "$open" in *" $seat "*) ;; *) if [ -n "$ag" ] && [ "$(seat_state "$ag" "$seat" 2>/dev/null)" != working ] && { ! seat_busy "$seat" || [ "$BUSY_WHY" = "background work of its open task" ]; } && { [ "$(seat_state "$ag" "$seat" 2>/dev/null)" = off ] || seat_may_type message "$seat" "$ag"; }; then left="$left $seat"; continue; fi ;; esac
     rc=0; seat_send message "$seat" "[squad] Rule changed at $(date +%H:%M) in $where: $rule (Finish your current step, then follow it.)" || rc=$?
     case "$rc" in 0) n=$((n + 1)) ;; 2) skipped="$skipped $seat ($SEAT_NOW)" ;; *) skipped="$skipped $seat (herdr refused the message)" ;; esac   # 2: nothing is typed into a seat that shows a dialog or its limit
   done

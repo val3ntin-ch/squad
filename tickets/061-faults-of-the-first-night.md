@@ -49,7 +49,7 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
      At most 20 requests wait for one seat: each is a process with no time limit, so one more is refused; dispatches of the same moment count again when they start to wait, and the lead is told of one too many.
      A task that the lead moved away stays an open task of its first seat until that seat reports or gets another one, as before: following each move through its failures needed a rule for every order of events.
      Known limits (final review): a step of more than 5 minutes over the poll between two looks counts as a sleep, a shorter one as time; in bash a call of herdr has no time limit, as before, so one that hangs holds its waiter; a run or background work of the seat hides its
-     usage limit, so the reminder comes early. Neither loses a task.
+     usage limit, so the reminder comes early. Two of these lines can come together when the lead could not be told for hours, or when a direct dispatch hangs. None of these loses a task.
   6. `squad notify` reaches seats with queued or running tests, and a seat in a turn on a task it reported BLOCKED, and names the seats it left out.
   7. The report heading accepts `Acceptance (...)`, and the refusal names the expected heading.
   8. `untested=2` becomes `untested_rows=2`.

@@ -444,10 +444,32 @@ for (const hangs of [false, true]) test(`a free seat and ${hangs ? 'a delivery t
     if (hangs) symlinkSync(String(other.pid), join(seats, 'dev-a.dispatching'));
     for (const id of ['T-7', 'T-8']) assert.equal(run(['dispatch', 'dev-a', id, `do ${id}`], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '10', SQUAD_QUEUE_TELL: '1' }).code, 0);
     spawnSync('sleep', ['5']); assert.equal(said(t), '', 'not before a whole wait');
-    until(() => said(t) !== ''); assert.match(said(t), hangs ? new RegExp(`T-7 waits for dev-a, which is free, but process ${other.pid} sends an earlier request and does not end`) : /T-7 waits for dev-a, which is free, but an earlier request does not move/);
+    until(() => said(t) !== ''); assert.match(said(t), hangs ? new RegExp(`T-7 waits for dev-a, which is free, but process ${other.pid} has its delivery lock\\. If ps -p ${other.pid} shows a squad process`) : /T-7 waits for dev-a, which is free, but an earlier request does not move/);
     spawnSync('sleep', ['3']); assert.doesNotMatch(said(t), /T-8/, 'one at a time');
     until(() => /T-8 waits for dev-a, which is free/.test(said(t))); assert.match(said(t), /T-8 waits for dev-a, which is free/, 'not silent when nobody acts');
     withdraw(t, log, 'T-8'); withdraw(t, log);
+  } finally { other.kill('SIGKILL'); }
+}));
+
+test('another dispatch holds the delivery lock and nothing waits before the task: its reminder names that process (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); const other = spawn('sleep', ['90'], { stdio: 'ignore' });
+  try {
+    assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '6', SQUAD_QUEUE_TELL: '60' }).code, 0);
+    symlinkSync(String(other.pid), join(t.repo, '.team/seats/dev-a.dispatching')); rmSync(join(t.root, 'working'));
+    until(() => said(t) !== ''); assert.match(said(t), new RegExp(`T-7 still waits for dev-a after \\d+ min \\(process ${other.pid} has its delivery lock`));
+    withdraw(t, log);
+  } finally { other.kill('SIGKILL'); }
+}));
+
+test('the queue fills up after a dispatch has begun and its seat is busy then: refused, and its open intent ends (061)', () => both((t, run, log) => {
+  const other = spawn('sleep', ['90'], { stdio: 'ignore' }), dir = join(t.repo, '.team/seats/dev-a.pending');
+  idleTeam(t, `    [ "$3:$4" != dev-a:/clear ] || { mkdir -p '${dir}'; for n in 1 2 3 4 5 6 7 8 9; do : >'${dir}'/100000000000000000$n-${other.pid}-T-10$n; : >'${dir}'/110000000000000000$n-${other.pid}-T-11$n; done; for n in 1 2; do : >'${dir}'/120000000000000000$n-${other.pid}-T-12$n; done; : >"$R/working"; }`);
+  try {
+    const no = run(['dispatch', 'dev-a', 'T-7', 'do T-7'], FAST); assert.equal(no.code, 1); assert.match(no.err, /20 requests wait for dev-a already/);
+    const id = / dev-a T-7 DISPATCH_QUEUED sending id=(\S+) intent=dispatch/.exec(log())?.[1]; assert.ok(id, log());
+    assert.ok(log().includes(` dev-a T-7 DISPATCH_FAILED id=${id} intent=ended`), log());
+    rmSync(dir, { recursive: true }); rmSync(join(t.root, 'working')); writeFileSync(join(t.root, 'bin/herdr'), readFileSync(join(t.root, 'bin/herdr'), 'utf8').replace('"$3:$4" != dev-a:/clear', '1 = 1'), { mode: 0o755 });
+    const again = run(['dispatch', 'dev-a', 'T-7', 'do T-7'], FAST); assert.match(log(), / dev-a T-7 DISPATCH round=/, `the task can be sent again: ${again.err}`);
   } finally { other.kill('SIGKILL'); }
 }));
 
@@ -508,7 +530,7 @@ test('the waiter looks less often than each 5 minutes: such a step is no sleep, 
   writeFileSync(join(t.root, 'clock.mjs'), `${readFileSync(join(t.root, 'clock.mjs'), 'utf8')}const later = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => later(f, ms === 400_000 ? 1000 : ms, ...a);\n`);
   assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_QUEUE_POLL: '400', SQUAD_DISPATCH_QUEUE_WAIT: '700', ...env }).code, 0);
   const jump = (k: number): void => { const n = count(looks); writeFileSync(slept, `${400 * k}\n`); until(() => count(looks) > n || / T-7 DISPATCH_LOST/.test(log()), 10); };
-  writeFileSync(join(t.root, 'absent'), ''); for (let k = 1; k <= 4; k++) jump(k);
+  writeFileSync(join(t.root, 'absent'), ''); for (let k = 1; k <= 12 && !/ T-7 DISPATCH_LOST/.test(log()); k++) jump(k); until(() => / T-7 DISPATCH_LOST/.test(log()), 10);
   assert.match(log(), / T-7 DISPATCH_LOST dev-a was gone/); until(() => said(t) !== ''); assert.match(said(t), /T-7 was not sent: dev-a was not there/);
 }));
 

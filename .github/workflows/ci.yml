@@ -65,7 +65,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(needs.plan.outputs.ts) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60   # the tests alone take about 38 min on macOS
     defaults:
       run:
         working-directory: ts

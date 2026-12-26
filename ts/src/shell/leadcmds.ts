@@ -59,7 +59,7 @@ export const notifyRule = (t: Team, args: readonly string[]) => Effect.gen(funct
   for (const { name: seat } of t.conf.seats) { // a seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED); a pane that takes no text now, or no answer of herdr: squad cannot tell, and tries it
     if (seat === t.conf.lead) continue;
     const busy = open.has(seat) ? '' : seatBusy(t, dirname(t.teamDir), seat);
-    if (!open.has(seat) && ag !== '' && seatState(ag, seat) !== 'working' && (busy === '' || busy.startsWith('background')) && seatMayTypeIO(t, 'message', seat, ag)) { left += ` ${seat}`; continue; }
+    if (!open.has(seat) && ag !== '' && seatState(ag, seat) !== 'working' && (busy === '' || busy.startsWith('background')) && (seatState(ag, seat) === 'off' || seatMayTypeIO(t, 'message', seat, ag))) { left += ` ${seat}`; continue; }
     const rc = seatSend(t, 'message', seat, `[squad] Rule changed at ${hhmm()} in ${where}: ${rule} (Finish your current step, then follow it.)`);
     if (rc === 0) n++;
     else skipped += ` ${seat} (${rc === 2 ? SEAT_NOW : 'herdr refused the message'})`; // 2: nothing is typed into a seat that shows a dialog or its limit
