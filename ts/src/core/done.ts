@@ -61,7 +61,7 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   if (missing) return { why: `${status} refused: the report has no row for acceptance row(s)${missing}. Add each row with its result and evidence, in a table under the heading "## Acceptance".` };
   if (failed) return { why: `${status} refused: acceptance row(s)${failed} failed. Fix them, or report BLOCKED (dev) / FAIL (tester).` };
   // a run that was stopped (rc=124) proves nothing: a later run has to pass whole, or a row of the report says so
-  if (stopped && !open) return { why: `${status} refused: a run for ${task} was stopped before it ended, no run for ${task} passed after it (a --sample counts only after a stopped --sample), and every row says pass. Run it again with 'squad heavy ${stopped} ${task}', whole or in parts that each fit the time limit, or give the row that it should prove the result inconclusive.` };
+  if (stopped && !open) return { why: `${status} refused: a run for ${task} was stopped before it ended, no run for ${task} passed after it, and every row says pass. Run it again with 'squad heavy ${stopped} ${task}', whole or in parts that each fit the time limit, or give the row that it should prove the result inconclusive.` };
   const devCheck = role === 'dev' ? devCheckCmd(brief) : '';
   if (task.startsWith('CANDIDATE-') && status === 'PASS') {
     if (results.some(([, r]) => r !== 'pass')) return { why: 'PASS refused: the report has a row that is not pass (a candidate passes only when every row passes).' };
@@ -72,25 +72,12 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   return open ? { note: `not verified: rows${open}`, untested: open.replace(/\([a-z]*\)/g, '').replace(/^ /, '').replace(/ /g, ','), devCheck } : { note: '', untested: '', devCheck };
 }
 
-// a heavy run of the seat for the task, since its last dispatch, was stopped, and none passed after it: a whole run, or a
-// sample for a sample. squad does not judge what a run proves; a candidate has its receipt (candidateCheck)
+// a heavy run of the seat for the task was stopped, and none passed after it. squad does not judge what a run proves; a
+// candidate has its receipt (candidateCheck)
 export function lastRunStopped(log: readonly Line[], seat: string, task: string): boolean {
   if (task.startsWith('CANDIDATE-')) return false;
-  let kind = '', stopped = '', was = '';
-  for (const l of log) {
-    if (l.intent || !l.date.includes(' ') || l.seat !== seat || l.task !== task) continue;
-    if (l.event === 'DISPATCH') { was = stopped; stopped = ''; }
-    else if (/^DISPATCH_(FAILED|NOT_STARTED)$/.test(l.event)) { stopped ||= was; was = ''; } // that round did not start
-    else if (l.event === 'HEAVY_START') { // squad's own fields, not those of the command after them
-      const f = l.fields.slice(l.argStart - 1), end = f.findIndex((x) => !/^(sha|limit|waited|sample|in|step)=/.test(x)), own = end < 0 ? f : f.slice(0, end);
-      kind = own.some((x) => x.startsWith('sample=')) ? 'sample' : 'whole';
-    } else if (l.event === 'HEAVY_END') {
-      const rc = arg(l, 'rc');
-      if (rc === '124' && stopped !== 'whole') stopped = kind;
-      if (rc === '0' && (kind === 'whole' || stopped === 'sample')) stopped = '';
-    }
-  }
-  return stopped !== '';
+  const ends = log.filter((l) => !l.intent && l.date.includes(' ') && l.seat === seat && l.task === task && l.event === 'HEAVY_END').map((l) => arg(l, 'rc'));
+  return ends.lastIndexOf('124') > ends.lastIndexOf('0');
 }
 
 // done_checks: a passed, whole 'squad heavy' run of this seat for this task on this commit, for one check
