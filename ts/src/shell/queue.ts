@@ -183,9 +183,10 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   for (;;) {
     const t1 = nowS(), dt = t1 - t0;
     t0 = t1;
-    if (st === 'limit') remind += dt; // a usage limit ends by itself, and the lead knows of it
-    // a longer step is a sleep of the machine, in which nobody could see the seat
-    if (dt > 300 + Math.trunc(POLL())) freeAt = 0; else if (st === 'off') gone += dt;
+    // a longer step is a sleep of the machine, in which nobody could see the seat; a usage limit ends by itself, and the lead knows of it
+    const asleep = dt > 300 + Math.trunc(POLL());
+    if (st === 'limit' || asleep) remind += dt;
+    if (asleep) freeAt = 0; else if (st === 'off') gone += dt;
     if (st !== 'off') gone = 0;
     try { statSync(B(t.teamDir)); } catch { end(0); } // the team is gone: nothing to send to
     if (!place()) { // without its place it would wait for itself, and every later waiter behind it

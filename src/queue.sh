@@ -154,8 +154,8 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
     }
     while :; do
       t1=$(date +%s); dt=$((t1 - t0)); t0=$t1
-      [ "$st" != limit ] || remind=$((remind + dt))   # a usage limit ends by itself, and the lead knows of it
-      # a longer step is a sleep of the machine, in which nobody could see the seat
+      # a longer step is a sleep of the machine, in which nobody could see the seat; a usage limit ends by itself, and the lead knows of it
+      if [ "$st" = limit ] || [ "$dt" -gt "$asleep" ]; then remind=$((remind + dt)); fi
       if [ "$dt" -gt "$asleep" ]; then free_at=""; elif [ "$st" = off ]; then gone=$((gone + dt)); fi
       [ "$st" = off ] || gone=0
       [ -d "$TEAM_DIR" ] || exit 0   # the team is gone (deleted, or a test's folder): nothing to send to
