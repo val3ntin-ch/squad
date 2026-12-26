@@ -11,8 +11,10 @@ const lower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase())
 export function reportRows(report: string, all = false): [string, string][] {
   const out: [string, string][] = [];
   let on = false, table = false, h = 6, level = 0; // h: the level of the newest heading; level: that of the section, which a deeper heading does not end
+  let code = false; // a "# comment" in a code block is no heading; a row there counts, so a failed one is never lost
   for (const rec of records(report)) {
-    const depth = /^#+/.exec(rec)?.[0].length;
+    if (all && /^ *(```|~~~)/.test(rec)) code = !code;
+    const depth = code ? undefined : /^(#+)([ \t\r]|$)/.exec(rec)?.[1]!.length;
     if (depth !== undefined) { h = depth; if (all && h <= level) on = false; }
     if (/^#+ .*[Aa]cceptance/.test(rec) || /^\**[Aa]cceptance\**:? *$/.test(rec)) { if (!on) level = h; on = true; continue; }
     if (on && /^\| *[0-9]+ *\|/.test(rec)) {

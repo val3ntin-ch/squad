@@ -53,7 +53,7 @@ s/.*Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\3/p
 }" | tail -2)
     named=${at#*$'\n'}
     [ -n "$named" ] && [ "${sha#"$named"}" != "$sha" ] || { echo "$r does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: $c @ ${sha:0:12}'."; return 1; }
-    rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(tail -n "+${at%%$'\n'*}" "$r" | report_rows /dev/stdin all)
+    rows=$(report_rows "$TEAM_DIR/tasks/$t.md" all 2>/dev/null | cut -d' ' -f1 || true); results=$(tail -n "+${at%%$'\n'*}" "$r" | report_rows /dev/stdin all)
     [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
     for n in $({ echo "$rows"; awk '{ print $1 }' <<<"$results"; } | sort -un); do   # the rows of the report too: the contract can add one
       v=$(awk -v n="$n" '$1 == n { v = v (c++ ? ", " : "") $2 } END { print (c > 1 ? "listed " c " times (" v ")" : v) }' <<<"$results")
@@ -84,8 +84,9 @@ acceptance_rows() { # <brief> -> the row numbers of its acceptance table
 }
 
 report_rows() { # <report> [all] -> "<number> <result>" from its acceptance table (all: every such row below an acceptance heading); result is one word
-  # h: the level of the newest heading; lv: the level of the section (a bold line belongs to the heading above it), which a deeper heading does not end
-  awk -v all="${2:-}" 'BEGIN { h = 6 } match($0, /^#+/) { h = RLENGTH; if (all != "" && h <= lv) on = 0 }
+  # h: the level of the newest heading; lv: the level of the section (a bold line belongs to the heading above it), which a deeper heading does not end.
+  # A "# comment" in a code block is no heading; a row there counts, so a failed one is never lost
+  awk -v all="${2:-}" 'BEGIN { h = 6 } all != "" && /^ *(```|~~~)/ { code = !code } !code && /^#+([ \t\r]|$)/ { match($0, /^#+/); h = RLENGTH; if (all != "" && h <= lv) on = 0 }
        /^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance\**:? *$/ { if (!on) lv = h; on = 1; next }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; r = tolower(a[3]); gsub(/ /, "", n); gsub(/[*`_]/, "", r); gsub(/^ +| +$/, "", r)
          if (r ~ /^(not met|not-met|fail|failed)( |$)/) r = "fail"
