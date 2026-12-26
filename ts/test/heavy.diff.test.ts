@@ -197,12 +197,12 @@ test('squad heavy: squad-ts does what bash does', () => {
     assert.deepEqual(t.files, b.files, `${name}: files`);
     if (name.includes('no receipt')) { assert.match(t.err, /no receipt for CANDIDATE-1/, t.err); assert.notEqual(t.code, 0); }
     if (name.startsWith('status: the runs in the order')) { assert.match(b.out, /^queue: w2@x w3@x w1@x\nno turn, it no longer polls: w4@x$/m, name); continue; }
-    if (name.endsWith(': refused (061)')) { assert.equal(b.code, 1, name); assert.match(b.err, /would count as passed/, name); assert.deepEqual(b.events, [], name); assert.doesNotMatch(JSON.stringify(b.files), /checks\.[0-9]/, `${name}: no copy of the list stays`); }
+    if (name.endsWith(': refused (061)')) { assert.equal(b.code, 1, name); assert.match(b.err, /would count as passed/, name); assert.deepEqual(b.events, [], name); assert.doesNotMatch(JSON.stringify(b.files), /checks\.(PID|[0-9])/, `${name}: no copy of the list stays`); }
     const code = CODES[name.replace(/: runs \(061\)$/, '')];
     if (code !== undefined) { assert.equal(b.code, code, name); assert.ok(b.events.some((e) => e.includes(` HEAVY_END rc=${code} `)), `${name}: it ran (${b.err})`); }
     if (name.startsWith('a candidate built with a list')) assert.match(b.err, /CANDIDATE-1 was built with this list, so a changed list is refused too: build a new candidate with a corrected list\. The command: /, name);
     else if (name.endsWith(': refused (061)')) assert.doesNotMatch(b.err, /was built with this list/, name);
-    if (name === 'a batch for a seat that is not in the team (061)') { assert.match(b.err, /no seat named 'nobody'/); assert.doesNotMatch(JSON.stringify(b.files), /checks\.[0-9]/, 'no copy of the list stays'); }
+    if (name === 'a batch for a seat that is not in the team (061)') { assert.match(b.err, /no seat named 'nobody'/); assert.doesNotMatch(JSON.stringify(b.files), /checks\.(PID|[0-9])/, 'no copy of the list stays'); }
     if (name === 'hung: no output, no CPU') { assert.ok(b.events.some((e) => / HUNG /.test(e)), b.events.join(' | ')); assert.ok(b.events.some((e) => / HEAVY_END rc=124 /.test(e) && !e.includes('stopped=limit')), b.events.join(' | ')); }
     if (name === 'the time limit is named (061)') assert.ok(b.events.some((e) => / HEAVY_END rc=124 .* stopped=limit$/.test(e)), `${name}: ${b.events.join(' | ')}`);
     if (name.endsWith('(060)')) { // beyond parity: what the lane really did; the tester must wait only for a due, live, new-squad dev
