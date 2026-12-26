@@ -244,7 +244,7 @@ seat_question() { # <seat> -> the first line of what it asks, from its screen
 }
 
 seat_restart() { # <index> <open task> <why>: start the seat again with its full options (start_seat, as 'squad up' does); true when it runs again
-  local i=$1 task=$2 why=$3 name=${S_NAME[$1]} mk="$TEAM_DIR/observer/.watchdog" f now n ws pane round quit agents st last hold=""
+  local i=$1 task=$2 why=$3 name=${S_NAME[$1]} mk="$TEAM_DIR/observer/.watchdog" f now n ws pane round quit agents st last first hold=""
   ! up_runs || return 1   # 'squad up' runs: it starts the seats itself
   f="$mk/restart-$name"; now=$(date +%s)
   if [ ! -e "$f.stopped" ]; then
@@ -280,7 +280,8 @@ seat_restart() { # <index> <open task> <why>: start the seat again with its full
   esac
   if [ -n "$hold" ]; then   # nothing is typed; the next tick looks again, and the owner is told when it stays so
     [ -f "$mk/defer-$name" ] || put "$mk/defer-$name" "$now"
-    [ $((now - $(num_in "$mk/defer-$name"))) -lt $((RESTART_GAP_MINUTES * 60)) ] \
+    first=$(num_in "$mk/defer-$name"); past first
+    [ $((now - first)) -lt $((RESTART_GAP_MINUTES * 60)) ] \
       || owner_alert "restart-$name" "squad: $name needs a restart" "squad does not start it again ($why) while $hold. Read its pane, then run squad up."
     return 1
   fi

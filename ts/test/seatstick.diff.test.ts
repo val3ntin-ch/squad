@@ -107,6 +107,8 @@ test('the per-seat tick: squad-ts does what bash does', () => {
       'restart on, stopped after 3 restarts: the owner is told': () => ({ conf: ON, log: OPEN, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }) }, files: { 'observer/.watchdog/restart-dev-a.stopped': '' } }),
       'restart on, 3 restarts in the hour: it stops': () => ({ conf: ON, log: OPEN, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }) }, files: { 'observer/.watchdog/restart-dev-a': `${ago(50)}\n${ago(30)}\n${ago(12)}\n` } }),
       'restart on, the last restart 5 min ago: wait': () => ({ conf: ON, log: OPEN, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }) }, files: { 'observer/.watchdog/restart-dev-a': `${ago(5)}\n` } }),
+      'restart on, the last restart is ahead of the clock: the owner is told that its pane is closed (065)': () => ({ conf: ON, log: OPEN, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }) }, files: { 'observer/.watchdog/restart-dev-a': `${ago(-60)}\n` } }),
+      'restart on, held since a time ahead of the clock: the owner is told (065)': () => ({ conf: ON, ws: true, env: { MOCK_CMDLINE: 'claude --resume x' }, files: { 'seats/dev-a.heartbeat': `${ago(1)}\n`, 'observer/.watchdog/defer-dev-a': `${ago(-60)}\n` } }),
       'restart on, its pane is closed': () => ({ conf: ON, log: OPEN, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }) } }),
       'restart on, bare, but its heavy run is alive: held': () => ({ conf: ON, ws: true, env: { MOCK_CMDLINE: 'claude --resume x' }, files: { 'seats/dev-a.heartbeat': `${ago(1)}\n` } }),
       'restart on, held for 12 min: the owner is told': () => ({ conf: ON, ws: true, env: { MOCK_CMDLINE: 'claude --resume x' }, files: { 'seats/dev-a.heartbeat': `${ago(1)}\n`, 'observer/.watchdog/defer-dev-a': `${ago(12)}\n` } }),
@@ -140,6 +142,7 @@ test('the per-seat tick: squad-ts does what bash does', () => {
       const undone = b.kept.some((x) => x.includes('restart-dev-a.undone'));
       if (name.includes('it does not exit in time')) assert.ok(undone && b.events.some((x) => x.includes('SEAT_RESTART_FAILED')), name);
       else if (name.startsWith('restart on')) assert.equal(undone, false, name);
+      if (name.includes('ahead of the clock')) assert.match(b.herdr, /notification show squad: dev-a (is gone|needs a restart)/, name);
       if (name.includes('ended by squad with no task')) assert.match(b.herdr, /agent start dev-a/, name);
       if (name.includes('not by squad')) assert.doesNotMatch(b.herdr, /agent start/, name);
       told += (b.herdr.match(/notification show /g) ?? []).length;

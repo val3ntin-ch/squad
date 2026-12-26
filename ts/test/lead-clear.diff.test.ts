@@ -44,7 +44,7 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
     if (c.codex !== undefined) { mkdirSync(join(root, 'codex/sessions'), { recursive: true }); writeFileSync(join(root, 'codex/sessions/rollout-x-sess-1.jsonl'), c.codex); }
     writeFileSync(join(root, 'claude/projects/p/sess-1/subagents/a.jsonl'), call('sub', 900000)); // a subagent's context is not the lead's
     for (const [n, text] of Object.entries(c.files ?? {})) {
-      const f = join(repo, '.team', n); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text.replace(/@(\d+)/, (_, ago) => String(now - Number(ago))));
+      const f = join(repo, '.team', n); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text.replace(/@(-?\d+)/, (_, ago) => String(now - Number(ago))));
       const at = now - (c.age?.[n] ?? 2 * DAY); utimesSync(f, at, at);
     }
     if (c.lock) { mkdirSync(join(repo, '.team/observer'), { recursive: true }); symlinkSync(String(process.pid), join(repo, '.team/observer/.lead-clear.tick')); }
@@ -119,6 +119,7 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'an old handoff does not count': { want: 'nothing', left: 'asked', log: merged, session: big, files: wrote, age: { [M]: 60, 'HANDOFF.md': 600 } },
     'asked 25 min ago, no handoff: waits': { want: 'nothing', left: 'asked', log: merged, session: big, files: mark('asked', 1500) },
     'asked over 30 min ago, no handoff: asked again': { want: 'ask', log: merged, session: big, files: mark('asked', 1900) },
+    'asked at a time ahead of the clock, no handoff: asked again (065)': { want: 'ask', log: merged, session: big, files: mark('asked', -3600) },
     'asked, but another conversation runs now': { want: 'nothing', left: '', log: merged, now: 'sess-7', session: big, files: wrote, age: later },
     'the handoff is written: the clear, then the line': { want: 'clear', log: merged, session: big, files: wrote, age: later },
     'written at an earlier look, nothing since: the clear': { want: 'clear', log: merged, session: big, files: { ...mark('written'), 'HANDOFF.md': 'x\n' } },

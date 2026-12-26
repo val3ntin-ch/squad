@@ -211,7 +211,7 @@ export function ownerWaitOpen(w: OwnerWait): { open: boolean; step: WaitStep } {
   if (age < OWNER_WAIT_BOUND) return { open: true, step };
   // an old record: a later turn end of the seat (its Stop hook), or a later report of its own, says the dialog is over
   const [, bat = ''] = w.files.background === undefined ? [] : readVars(firstLine(w.files.background), 2);
-  if (DIGITS.test(bat) && Number(bat) > Number(at)) return { open: false, step };
+  if (at !== '0' && pastTime(bat, w.now) > Number(at)) return { open: false, step }; // at 0: when it opened is not known, so no other time is later
   if (!DIGITS.test(nr)) return { open: true, step };
   const n = Number(nr);
   return { open: !w.log.some((l) => l.nr > n && l.date.includes(' ') && l.seat === w.name && LATER.test(l.event)), step };

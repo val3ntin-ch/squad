@@ -125,7 +125,7 @@ owner_wait_open() { # <seat> [<agents json> [<its screen text> [<its look>]]]: i
   [ $((now - at)) -ge "$OWNER_WAIT_BOUND" ] || return 0
   # an old record: a later turn end of the seat (its Stop hook), or a later report of its own, says the dialog is over
   { read -r _ bat <"$TEAM_DIR/seats/$1.background"; } 2>/dev/null || true
-  if [[ "${bat:-}" =~ ^[0-9]+$ ]] && [ "$bat" -gt "$at" ]; then return 1; fi
+  past bat; if [ "$at" -gt 0 ] && [ "$bat" -gt "$at" ]; then return 1; fi   # at 0: when it opened is not known, so no other time is later
   [[ "${nr:-}" =~ ^[0-9]+$ ]] || return 0
   ! awk -v n="$nr" -v s="$1" "$LEDGER_AWK"'NR > n && D ~ / / && S == s && E ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|BLOCKED|CONTRACT|SEEN|WAIT_OWNER|MERGE|CANDIDATE|RULE|CONSULT)$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null
 }

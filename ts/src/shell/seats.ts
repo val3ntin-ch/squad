@@ -111,7 +111,7 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
   } else hold = `it is ${st || 'not readable'} now`;
   if (hold !== '') { // nothing is typed; the next tick looks again, and the owner is told when it stays so
     if (!isFile(`${mk}/defer-${name}`)) put(`${mk}/defer-${name}`, String(now));
-    if (now - numIn(`${mk}/defer-${name}`) >= RESTART_GAP_MINUTES * 60) {
+    if (now - pastTime(String(numIn(`${mk}/defer-${name}`)), now) >= RESTART_GAP_MINUTES * 60) {
       ownerAlert(t, `restart-${name}`, `squad: ${name} needs a restart`, `squad does not start it again (${why}) while ${hold}. Read its pane, then run squad up.`);
     }
     return false;

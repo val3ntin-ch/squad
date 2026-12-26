@@ -82,12 +82,15 @@ test('a damaged time, or one ahead of the clock, keeps no seat busy, holds no le
     'echo "$V -" >"$TEAM_DIR/seats/dev-a.limit"; limit_now dev-a && echo limit',
     'echo "1 $V" >"$TEAM_DIR/observer/.watchdog/held-k"; owner_alert k title body',
     'echo "$V 0" >"$TEAM_DIR/observer/.watchdog/held-c"; owner_alert c count body',
+    // the dialog stays: its time is not known; an older dialog, and the seat's turn end at that time
+    'echo "$V Bash 9 1" >"$TEAM_DIR/seats/dev-a.owner-wait"; echo "0 $((NOW_T - 500))" >"$TEAM_DIR/seats/dev-a.background"; owner_wait_open dev-a && echo open',
+    'echo "$((NOW_T - 300)) Bash 9 1" >"$TEAM_DIR/seats/dev-a.owner-wait"; echo "0 $V" >"$TEAM_DIR/seats/dev-a.background"; owner_wait_open dev-a && echo open; rm -f "$TEAM_DIR"/seats/dev-a.*',
     'look_ready() { :; }; OWNER_WAIT_AGAIN=0; echo "$V Bash 0 1" >"$TEAM_DIR/seats/dev-a.owner-wait"; owner_wait_open dev-a; owner_wait_open dev-a && echo dialog; rm -f "$TEAM_DIR"/seats/dev-a.*',
     'printf "%s 1 dev-a DONE T-1\\nline\\n" "$V" >"$TEAM_DIR/observer/.notices/n"; : >"$TEAM_DIR/observer/.notices/.owner-n"; notices_tick_1',
     'printf "0 99 %s\\nthe logo\\n" "$V" >"$TEAM_DIR/owner-wait"; REPO=/r/repo; owner_wait_tick',
   ].join('\n');
   // LATE: the notice goes out again, the owner is reminded; NOW: the time holds, as it must
-  const LATE = 'told squad: repo still waits for you', NOW = 'busy background held limit dialog';
+  const LATE = 'open open told squad: repo still waits for you', NOW = 'busy background held limit open dialog';
   for (const [v, want] of [[X, `title count ${LATE}`], ['08', `title count ${LATE}`], ['999999999999', `title ${LATE}`], ['+61', `title ${LATE}`], ['+60', NOW], ['+0', NOW]] as const) {
     const repo = teamRepo(CONF, LOG), out = mkdtempSync(join(tmpdir(), 'sqts-ran-'));
     try {

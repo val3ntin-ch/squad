@@ -371,6 +371,8 @@ test('seat_now: the state of a seat, and what it does to its records', () => {
   const now = 1790100000;
   const idle = { now: String(now), name: 'dev-a', agents: '{"result":{"agents":[{"name":"dev-a","agent_status":"idle"}]}}', text: b('Claude Code\n❯ ') };
   for (const ago of [5, 9, 10]) cases.push({ ...idle, 'seats/dev-a.owner-wait': `${now - 30} Bash 0 rm\n`, 'seats/dev-a.owner-wait.free': `${now - 30} ${now - ago}\n` });
+  // 065: a dialog whose time is ahead of the clock or damaged, with an older turn end; a true one, with a turn end ahead of the clock
+  for (const [at, end] of [[now + 3600, now - 10], ['08', now - 10], [now - 500, now + 61], [now - 500, now + 60]]) cases.push({ ...idle, text: b('Where?\n❯ 1. Here'), 'seats/dev-a.owner-wait': `${at} Bash 9 rm\n`, 'seats/dev-a.background': `0 ${end}\n` });
   for (const ev of [...LATER, 'DISPATCH']) {
     cases.push({ ...idle, text: b('Where?\n❯ 1. Here'), 'seats/dev-a.owner-wait': `${now - 500} Bash 1 rm\n`, 'events.log': `2026-12-01 10:00:00 lead T-1 DONE\n2026-12-01 10:00:01 dev-a T-1 ${ev}\n` });
   }

@@ -64,6 +64,8 @@ test('the observer tick: squad-ts does what bash does', () => {
     '25 min and new work: a timed pass': { log: `${open}${D} dev-a T-1 DONE\n`, files: { ...done, '.last-pass': m(25) } },
     '25 min, only a dispatch that died before its send: no new work': { log: `${open}${D} dev-a T-3 DISPATCH_QUEUED sending id=1-1 intent=dispatch\n${D} dev-a T-3 DISPATCH_FAILED id=1-1 intent=ended x\n`, files: { ...done, '.last-pass': m(25) } },
     "an intent line between a dispatch and its failure: the task is closed": { log: `${open}${D} dev-a T-3 DISPATCH_QUEUED sending id=1-1 intent=dispatch\n${D} dev-a T-1 DISPATCH_FAILED busy\n`, files: done },
+    'the last pass is ahead of the clock, nothing is new: a first pass (065)': { log: open, files: { ...done, '.last-pass': m(-60) } },
+    'the time of the last pass is damaged, nothing is new: a first pass (065)': { log: open, files: { ...done, '.last-pass': '08\n' } },
     '25 min, no new work: no pass': { log: open, files: { ...done, '.last-pass': m(25) } },
     'observe_minutes 30, 25 min: no pass': { log: `${open}${D} dev-a T-1 DONE\n`, files: { ...done, '.last-pass': m(25) }, conf: `${CONF}observe_minutes 30\n` },
     'a dispatch that failed closes its task': { log: `${open}${D} dev-a T-1 DISPATCH_FAILED busy\n`, files: done },
@@ -109,9 +111,10 @@ test('the observer tick: squad-ts does what bash does', () => {
     if (name.endsWith(': no pass') && name.includes('the clear')) { assert.equal(sends, 1, name); assert.equal(line, '.last-line: 1\n', name); }
     if (name.startsWith('a team from before')) assert.match(b.herdr, /new from line 3\b/);
     if (name === 'after a deep pass: back to the seat model') assert.match(b.herdr, /\/clear[\s\S]*\/model sonnet[\s\S]*Observer pass/);
+    if (name.endsWith(': a first pass (065)')) assert.match(b.herdr, /Observer pass 4 \(first pass\)/, name);
     passes += b.events.filter((l) => l.includes(' OBSERVE ')).length;
     deeps += b.events.filter((l) => l.includes('deep pass')).length;
   }
-  assert.equal(passes, 17, 'bash gave 17 passes'); // the test is not empty
+  assert.equal(passes, 19, 'bash gave 19 passes'); // the test is not empty
   assert.equal(deeps, 2, 'bash gave 2 deep passes');
 });

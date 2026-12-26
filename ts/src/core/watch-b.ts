@@ -163,6 +163,6 @@ export interface ObserveFiles { readonly last: string; readonly prevMarks: strin
 export function observeDue(f: ObserveFiles, marks: number, work: number, now: number, minutes: number): string {
   if (f.last === '0') return 'first pass';
   if (String(marks) !== f.prevMarks) return 'new events';
-  if (now - pastTime(f.last, now) >= minutes * 60 && String(work) !== f.lastWork) return `${minutes} min`;
+  if (now - Number(f.last) >= minutes * 60 && String(work) !== f.lastWork) return `${minutes} min`;
   return '';
 }

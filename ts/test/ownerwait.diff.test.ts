@@ -56,6 +56,7 @@ test('the owner-wait tick: squad-ts does what bash does', () => {
     'reminded and shown: no NOTIFY_NOT_SHOWN': { log: log2, wait: `${h(5)} 2 ${h(5)}\nthe logo\n`, env: { MOCK_NOTIFY: SHOWN } },
     '1 h since the start: not yet': { log: log2, wait: `${h(1)} 2 ${h(1)}\nthe logo\n` },
     'a reminder 1 h ago: not yet': { log: log2, wait: `${h(9)} 2 ${h(9)}\nthe logo\n`, reminded: `${h(1)}\n` },
+    'a reminder ahead of the clock: reminded (065)': { log: log2, wait: `${h(5)} 2 ${h(5)}\nthe logo\n`, reminded: `${h(-1)}\n` },
     'a reminder of an earlier wait: reminded': { log: log2, wait: `${h(5)} 2 ${h(5)}\nthe logo\n`, reminded: `${h(30)}\n` },
     'owner_reminder_hours 1, 2 h: reminded': { log: log2, wait: `${h(2)} 2 ${h(2)}\nthe logo\n`, conf: 'owner_reminder_hours 1\n' },
     'a dispatch that waited in the queue since before the wait does not end it': { log: `${D} dev-a T-2 DISPATCH_QUEUED\n${log2}${D} dev-a T-2 DISPATCH round=1\n`, wait: `${h(1)} 3 ${h(1)}\nthe logo\n` },
@@ -79,6 +80,6 @@ test('the owner-wait tick: squad-ts does what bash does', () => {
     reminded += (b.herdr.match(/notification show squad: \S+ still waits for you/g) ?? []).length;
     ended += b.events.filter((l) => l.includes('WAIT_OWNER_DONE')).length;
   }
-  assert.equal(reminded, 5, 'bash reminded the owner in 5 cases'); // the test is not empty
+  assert.equal(reminded, 6, 'bash reminded the owner in 6 cases'); // the test is not empty
   assert.equal(ended, 2, 'bash ended 2 waits');
 });

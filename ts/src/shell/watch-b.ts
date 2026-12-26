@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { clearCmd, seatModelArg } from '../core/guards.ts';
-import { seatState } from '../core/seat.ts';
+import { pastTime, seatState } from '../core/seat.ts';
 import { failedJobs, largestLoss, nightlyNames, nightlyOld, nightlyRun, numIn, observeDue, observeMarks, observeWork, readOwnerWait, reminderDue, teamHasWork, waitDispatched } from '../core/watch-b.ts';
 import { allToOs, toOs } from './bytes.ts';
 import { vNotify } from './alert.ts';
@@ -145,7 +145,7 @@ export function observeTick(t: Team): void {
   if (state !== 'idle' && state !== 'done') return;
   if (!seatMayTypeIO(t, 'message', name)) return; // nothing is typed into a seat that shows a dialog or its limit
   const now = nowS();
-  const last = cat(`${dir}/.last-pass`, '0');
+  const last = String(pastTime(cat(`${dir}/.last-pass`, '0'), now));
   const text = read(`${t.teamDir}/events.log`) ?? '';
   const lines = readLines(t.teamDir);
   const marks = observeMarks(text);
