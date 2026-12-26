@@ -43,7 +43,7 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
      names the time limit: `stopped=limit` (047b).
   5. A queued task is not dropped while its seat does real work (a run, a place in the lane, or herdr
      shows it at work on its open task); the lead gets a reminder; a seat that is free when the wait ends gets the task, and a task behind it waits on. That is at most one more wait, then `DISPATCH_LOST`: also for a herdr that does not answer, a seat with an open task that shows a dialog or is not listed, and a seat that has just reported its task. Limit: a seat that works on a task it reported BLOCKED has no open task, so its next task is dropped after the wait; the line of item 1 says so before; a copy that went to another seat is removed at once.
-  6. `squad notify` reaches seats with queued or running tests and names the seats it left out. Only the lead, or the owner at a terminal, runs it.
+  6. `squad notify` reaches seats with queued or running tests, and a seat in a turn on a task it reported BLOCKED, and names the seats it left out. Only the lead, or the owner at a terminal, runs it.
   7. The report heading accepts `Acceptance (...)`, and the refusal names the expected heading.
   8. `untested=2` becomes `untested_rows=2`.
   9. The tester's text: a long matrix runs as separate `squad heavy` runs that each fit the limit.

@@ -156,11 +156,11 @@ function idleTeam(t: Team, on: string): void {
   writeFileSync(join(t.root, 'bin/herdr'), `#!/bin/sh
 R='${t.root}'; L='${t.repo}/.team/seats/dev-a.dispatching'
 if [ "$1 $2" = "agent list" ]; then
-  # freeonce: idle for one look, then blocked. down: no answer. everyother: each second one fails. lastlook: one answer, then none
+  # freeonce: idle for one look, then blocked. down: no answer. onein3: two answers, then a failure (the line to the lead takes a look of its own). lastlook: one answer, then none
   if [ -e "$R/down" ] || [ -e "$R/failnow" ] || [ -e "$R/lastdone" ]; then rm -f "$R/failnow"; echo x >>"$R/failed"; exit 1; fi
-  [ ! -e "$R/everyother" ] || : >"$R/failnow"
   [ ! -e "$R/lastlook" ] || : >"$R/lastdone"
   echo x >>"$R/looks"
+  [ ! -e "$R/onein3" ] || [ $(($(wc -l <"$R/looks") % 2)) = 1 ] || : >"$R/failnow"
   # third: the third look fails (its first line is fail), or shows the seat at work, once
   if [ -e "$R/third" ]; then echo x >>"$R/third"; if [ "$(wc -l <"$R/third")" -ge 4 ]; then
     if grep -q fail "$R/third"; then rm -f "$R/third"; exit 1; fi; rm -f "$R/third"; echo '${agents('working')}'; exit 0; fi; fi
@@ -467,8 +467,10 @@ for (const line of ['which has no open task', 'still waits']) test(`the lead can
   idleTeam(t, `    [ "$3" != lead ] || [ ! -e "$R/deaf" ] || exit 1\n${TELL_LEAD}`); writeFileSync(join(t.root, 'working'), ''); writeFileSync(join(t.root, 'deaf'), '');
   if (line === 'still waits') openTask(t);
   assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: line === 'still waits' ? '3' : '60', SQUAD_QUEUE_TELL: '2' }).code, 0);
+  if (line !== 'still waits') assert.equal(run(['dispatch', 'dev-a', 'T-8', 'do T-8'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '60', SQUAD_QUEUE_TELL: '1' }).code, 0); // behind it: only the first one tells
   spawnSync('sleep', ['7']); assert.equal(said(t), ''); assert.doesNotMatch(log(), / T-7 DISPATCH_LOST/);
   rmSync(join(t.root, 'deaf')); until(() => said(t).includes(line)); assert.ok(said(t).includes(line), 'told while it is true');
+  if (line !== 'still waits') { spawnSync('sleep', ['3']); appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-8 WITHDRAWN\n`); until(() => / T-8 DISPATCH_DROPPED/.test(log())); assert.doesNotMatch(said(t), /T-8 waits for/); }
   withdraw(t, log);
 }));
 
@@ -517,13 +519,10 @@ test('herdr stops answering just when a seat is free at the end of the wait: the
 test('a herdr that fails now and then does not put off the line about a busy seat with no open task (061)', () => both((t, run, log) => {
   idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), '');
   assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '60', SQUAD_QUEUE_TELL: '4' }).code, 0);
-  assert.equal(run(['dispatch', 'dev-a', 'T-8', 'do T-8'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '60', SQUAD_QUEUE_TELL: '1' }).code, 0); // behind it: only the first one tells
-  writeFileSync(join(t.root, 'everyother'), '');
+  writeFileSync(join(t.root, 'onein3'), '');
   until(() => /T-7 waits for dev-a, which has no open task/.test(said(t)), 20);
   assert.ok(count(join(t.root, 'failed')) >= 2); assert.match(said(t), /T-7 waits for dev-a, which has no open task but counts as busy/);
-  rmSync(join(t.root, 'everyother')); rmSync(join(t.root, 'failnow'), { force: true });
-  appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-8 WITHDRAWN\n`); until(() => / T-8 DISPATCH_DROPPED/.test(log()));
-  assert.doesNotMatch(said(t), /T-8 waits for/);
+  rmSync(join(t.root, 'onein3')); rmSync(join(t.root, 'failnow'), { force: true });
   withdraw(t, log);
 }));
 

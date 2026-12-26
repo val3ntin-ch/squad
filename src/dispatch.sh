@@ -491,11 +491,11 @@ cmd_notify() {
   find_repo; load_conf
   [ $# -ge 2 ] || die "usage: squad notify \"<file and section>\" \"<the new rule in one sentence>\""
   [ -z "${TEAM_ROLE:-}" ] || [ "$TEAM_ROLE" = "$LEAD" ] || die "only the lead (or $OWNER_NAME at a terminal) runs squad notify."
-  local where=$1 rule=$2 seat open i n=0 skipped="" left="" rc
-  open=$(open_tasks | awk '{ printf " %s ", $1 }')
-  for ((i = 0; i < $(seat_count); i++)); do   # a seat at work has an open task, a run, or a place in the heavy queue
+  local where=$1 rule=$2 seat open ag i n=0 skipped="" left="" rc
+  open=$(open_tasks | awk '{ printf " %s ", $1 }'); ag=$(herdr_team agent list 2>/dev/null) || ag=""
+  for ((i = 0; i < $(seat_count); i++)); do   # a seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED)
     seat=${S_NAME[$i]}; [ "$seat" != "$LEAD" ] || continue
-    case "$open" in *" $seat "*) ;; *) if ! seat_busy "$seat" || [ "$BUSY_WHY" = "background work of its open task" ]; then left="$left $seat"; continue; fi ;; esac
+    case "$open" in *" $seat "*) ;; *) if [ "$(seat_state "$ag" "$seat" 2>/dev/null)" != working ] && { ! seat_busy "$seat" || [ "$BUSY_WHY" = "background work of its open task" ]; }; then left="$left $seat"; continue; fi ;; esac
     rc=0; seat_send message "$seat" "[squad] Rule changed at $(date +%H:%M) in $where: $rule (Finish your current step, then follow it.)" || rc=$?
     case "$rc" in 0) n=$((n + 1)) ;; 2) skipped="$skipped $seat ($SEAT_NOW)" ;; *) skipped="$skipped $seat (herdr refused the message)" ;; esac   # 2: nothing is typed into a seat that shows a dialog or its limit
   done

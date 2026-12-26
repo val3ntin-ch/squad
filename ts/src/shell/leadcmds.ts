@@ -4,6 +4,8 @@ import { readFileSync, rmSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { seatBusy } from './busy.ts';
 import { openTasks } from '../core/project.ts';
+import { seatState } from '../core/seat.ts';
+import { agentList } from './herdr.ts';
 import { vNotify } from './alert.ts';
 import { die } from './die.ts';
 import { logEvent, readLines } from './ledger.ts';
@@ -54,11 +56,11 @@ export const notifyRule = (t: Team, args: readonly string[]) => Effect.gen(funct
   if (role() !== '' && role() !== t.conf.lead) return yield* die(`only the lead (or ${owner(t)} at a terminal) runs squad notify.`);
   const [where, rule] = args as [string, string];
   let n = 0, skipped = '', left = '';
-  const open = openTasks(readLines(t.teamDir), t.conf.lead);
-  for (const { name: seat } of t.conf.seats) { // a seat at work has an open task, a run, or a place in the heavy queue
+  const open = openTasks(readLines(t.teamDir), t.conf.lead), ag = agentList(t.teamDir, '');
+  for (const { name: seat } of t.conf.seats) { // a seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED)
     if (seat === t.conf.lead) continue;
     const busy = open.has(seat) ? '' : seatBusy(t, dirname(t.teamDir), seat);
-    if (!open.has(seat) && (busy === '' || busy.startsWith('background'))) { left += ` ${seat}`; continue; }
+    if (!open.has(seat) && seatState(ag, seat) !== 'working' && (busy === '' || busy.startsWith('background'))) { left += ` ${seat}`; continue; }
     const rc = seatSend(t, 'message', seat, `[squad] Rule changed at ${hhmm()} in ${where}: ${rule} (Finish your current step, then follow it.)`);
     if (rc === 0) n++;
     else skipped += ` ${seat} (${rc === 2 ? SEAT_NOW : 'herdr refused the message'})`; // 2: nothing is typed into a seat that shows a dialog or its limit
