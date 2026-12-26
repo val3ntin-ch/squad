@@ -11,7 +11,7 @@ import { vNotify } from './alert.ts';
 import { heavyDir } from './busy.ts';
 import { agentList } from './herdr.ts';
 import { logEvent, readLines, transactSync } from './ledger.ts';
-import { leadKeep, leadLine, tellLead } from './queue.ts';
+import { leadKeep, tellLead } from './queue.ts';
 import { nowS, seatMayTypeIO, seatSend, sleep, waitReady, type Team } from './seat.ts';
 import { sq } from './self.ts';
 
@@ -66,11 +66,12 @@ export function readyTick(t: Team): void {
   const at = Math.floor(new Date(r.slice(0, 19).replace(' ', 'T')).getTime() / 1000);
   if (Number.isNaN(at) || now - at < 600) return;
   const [head = '', key = ''] = (read(f) ?? '').split('\n');
-  const [told = 0, last = 0] = head.split(' ').map(Number), n = key === r ? told : 0; // another list counts from 0, but the 30 minutes hold
+  const [, told = 0, last = 0] = (/^([0-3]) (0|[1-9][0-9]{0,9})$/.exec(head) ?? []).map(Number), n = key === r ? told : 0; // another list counts from 0, but the 30 minutes hold
   if (n >= 3 || now - last < 1800) return;
+  // a line that is not sent is not kept: the next look reads the list again
+  if (!tellLead(t, `[squad] approved and in no candidate: ${r.slice(20)} (since ${fmtHm(String(at))}), and no candidate is in test. Build one: ${sq()} candidate CANDIDATE-<n> ${r.slice(20)}`)) return;
   mkdirSync(bytes(`${t.teamDir}/observer`), { recursive: true });
   put(f, `${n + 1} ${now}`, r);
-  leadLine(t, `[squad] approved and in no candidate: ${r.slice(20)} (since ${fmtHm(String(at))}), and no candidate is in test. Build one: ${sq()} candidate CANDIDATE-<n> ${r.slice(20)}`);
 }
 
 const onPath = (cmd: string): boolean => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', toOs(cmd)], { stdio: 'ignore' }).status === 0;

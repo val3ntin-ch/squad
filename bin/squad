@@ -4691,13 +4691,13 @@ owner_wait_tick() {
 
 READY_MINUTES=10   # approved work with no candidate in test: the lead is told after this long, then every 30 minutes, 3 times for one list
 ready_tick() { # ticket 061: a merge that nobody starts
-  local f="$TEAM_DIR/observer/.ready" r at n=0 last=0 key="" now; now=$(date +%s)
+  local f="$TEAM_DIR/observer/.ready" r r1="" at n=0 last=0 key="" now; now=$(date +%s)
   has_role tester && [ ! -f "$TEAM_DIR/owner-wait" ] || return 0
   # a candidate takes the approved tasks or leaves them out on purpose; when it fails or is withdrawn, those it took wait again
   r=$(awk -v l="$LEAD" -v devs=" $(dev_seats) " "$LEDGER_AWK"'
     D !~ / / { next }
     S == l && E == "CANDIDATE" { for (k in held) if (!(k in ok)) ok[k] = held[k]
-      cur = built = K; split("", held); x = $0; sub(/^.* tasks=/, "", x); m = split(x, a, " ")
+      cur = built = K; split("", held); names = $0; sub(/^.* tasks=/, "", names); m = split(names, a, " ")
       for (i = 1; i <= m; i++) if (a[i] in ok) { held[a[i]] = ok[a[i]]; took[a[i]]; delete ok[a[i]] }
       # left out on purpose, but not when --from fixed the list, nor a task that a candidate took before
       if (arg("from") == "") for (k in ok) if (!(k in took)) delete ok[k]
@@ -4716,11 +4716,13 @@ ready_tick() { # ticket 061: a merge that nobody starts
   [ -n "$r" ] || { rm -f "$f"; return 0; }
   at=$(day_epoch "${r:0:19}") || return 0
   [ $((now - at)) -ge $((READY_MINUTES * 60)) ] || return 0
-  [ ! -f "$f" ] || { read -r n last && IFS= read -r key; } <"$f" || true
+  [ ! -f "$f" ] || { IFS= read -r r1 && IFS= read -r key; } <"$f" || true
+  [[ "$r1" =~ ^([0-3])\ (0|[1-9][0-9]{0,9})$ ]] && { n=${BASH_REMATCH[1]}; last=${BASH_REMATCH[2]}; }   # a seat can write this file, and $(( )) runs a command in it
   [ "$key" = "$r" ] || n=0   # another list counts from 0, but the 30 minutes hold
   [ "$n" -lt 3 ] && [ $((now - last)) -ge 1800 ] || return 0
+  # a line that is not sent is not kept: the next look reads the list again
+  tell_lead "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}" || return 0
   mkdir -p "$TEAM_DIR/observer"; put "$f" "$((n + 1)) $now" "$r"
-  lead_line "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}" || true
 }
 
 # ---- squad nightly: the night's full run on GitHub (ticket 029) ----------------

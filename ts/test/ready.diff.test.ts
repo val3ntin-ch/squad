@@ -6,7 +6,7 @@ import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { driver, teamRepo } from './bashlib.ts';
 
@@ -18,20 +18,20 @@ const DRIVE = driver('ready_tick\n');
 const p2 = (n: number): string => String(n).padStart(2, '0');
 const ago = (min: number): string => { const d = new Date(Date.now() - min * 60_000); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
 
-interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string }
+interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: string }
 
-function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; herdr: string; file: string } {
-  const repo = teamRepo(c.conf ?? TEAM, log), root = join(repo, '..', `${repo.split('/').pop()}-bin`), f = join(repo, '.team/observer/.ready');
+function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; herdr: string; file: string; kept: string[]; ran: boolean } {
+  const repo = teamRepo(c.conf ?? TEAM, log), root = join(repo, '..', `${repo.split('/').pop()}-bin`), f = join(repo, '.team/observer/.ready'), kept = join(repo, '.team/observer/.lead-lines');
   try {
     mkdirSync(join(root, 'bin'), { recursive: true });
     writeFileSync(join(root, 'bin/herdr'), `${HERDR}\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
     if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime'));
     if (c.ownerWait) writeFileSync(join(repo, '.team/owner-wait'), '1 1 1\nthe logo\n');
     if (c.ready) { mkdirSync(join(repo, '.team/observer'), { recursive: true }); writeFileSync(f, c.ready(`${log.slice(0, 19)} T-1`)); }
-    const env = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log') };
+    const env = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), ...(c.deaf ? { MOCK_FAIL_PROMPT: 'lead' } : {}) };
     const r = cmd === 'bash' ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env }) : spawnSync('node', [TS, '_tick', 'ready'], { cwd: repo, encoding: 'latin1', env });
     const herdr = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')).replaceAll(repo.split('/').pop()!, 'REPO').replaceAll(`${process.execPath} ${TS}`, 'squad') : ''; // squad-ts names itself
-    return { code: r.status, herdr, file: existsSync(f) ? readFileSync(f, 'latin1').replace(/ [0-9]{10}$/m, ' AT') : '' };
+    return { code: r.status, herdr, file: existsSync(f) ? readFileSync(f, 'latin1').replace(/ [0-9]{10}$/m, ' AT') : '', kept: existsSync(kept) ? readdirSync(kept) : [], ran: existsSync(join(repo, 'ran')) };
   } finally { rmSync(repo, { recursive: true, force: true }); rmSync(root, { recursive: true, force: true }); }
 }
 
@@ -73,6 +73,11 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'one more approval after three lines: told again': { log: ok(600) + ok(1, 'T-2'), told: 'T-1 T-2', ready: (k) => `3 ${now - 1860}\n${k}\n` },
     'told 20 min ago: not again yet': { log: ok(60), told: '', ready: (k) => `1 ${now - 1200}\n${k}\n` },
     'told 31 min ago: again': { log: ok(60), told: 'T-1', ready: (k) => `1 ${now - 1860}\n${k}\n` },
+    'the lead cannot be reached: no line is kept and none is counted, so the next look reads the list again': { log: ok(60), told: 'T-1', deaf: true, file: '' },
+    'the lead cannot be reached for the second line: the first one stays counted': { log: ok(60), told: 'T-1', deaf: true, ready: (k) => `1 ${now - 1860}\n${k}\n`, file: `1 AT\n${ago(60)} T-1\n` },
+    'the tick file holds a command in place of a number: it does not run, the count starts again': { log: ok(60), told: 'T-1', ready: (k) => `1 BASH_VERSINFO[$(touch<TAB>ran)]\n${k}\n`.replace('<TAB>', '\t'), file: `1 AT\n${ago(60)} T-1\n` },
+    'the tick file holds a command in place of the count: it does not run': { log: ok(60), told: 'T-1', ready: (k) => `a[$(touch\${IFS}ran)] 0\n${k}\n`, file: `1 AT\n${ago(60)} T-1\n` },
+    'the tick file holds a number that bash reads as octal: the count starts again': { log: ok(60), told: 'T-1', ready: (k) => `1 0899999999\n${k}\n`, file: `1 AT\n${ago(60)} T-1\n` },
     'told three times: no more': { log: ok(600), told: '', ready: (k) => `3 ${now - 9000}\n${k}\n` },
   };
   for (const [name, c] of Object.entries(cases)) {
@@ -80,6 +85,8 @@ test('approved work that waits with no candidate in test is told to the lead, by
     assert.equal(b.code, 0, name);
     const m = /agent prompt lead \[squad\] approved and in no candidate: (.*?) \(/.exec(b.herdr);
     assert.equal(m?.[1] ?? '', c.told, `${name}: what the lead was told (${b.herdr})`);
+    assert.deepEqual([b.ran, b.kept], [false, []], `${name}: nothing ran from the tick's file and no line is kept`);
+    if (c.file !== undefined) assert.equal(b.file, c.file, `${name}: the tick's file`);
     assert.deepEqual(t, b, `${name}: squad-ts as bash`);
   }
 });
