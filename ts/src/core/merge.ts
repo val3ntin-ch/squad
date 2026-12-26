@@ -3,7 +3,7 @@
 // Pure: the files' texts, their hashes and the log come in; a reason, the events or a plan go out.
 import { arg, type Line } from './codec.ts';
 import type { Event } from './dispatch.ts';
-import { checkLines } from './heavy.ts';
+import { checkLines, readsExit } from './heavy.ts';
 export { approvalEnded, leadVerdict } from './guards.ts'; // bash's one lead_verdict and approval_ended
 
 // sed -n 's/^<k>=//p' <file>: every value of key k, one a line (cmd_merge reads base and sha so)
@@ -41,6 +41,8 @@ export function candidateCheck(c: string, f: CandidateFiles): string {
     return `the check list of ${c} changed after it was built or run: build a new candidate with the next free number.`;
   if (f.brief === undefined || kv(f.record, 'brief') !== f.briefHash)
     return `the brief of ${c} changed after it was built: build a new candidate with the next free number.`;
+  const hidden = checkLines(f.checks).find((x) => readsExit(x));
+  if (hidden !== undefined) return `a check of ${c} reads the exit code of a test ($? or PIPESTATUS), so its pass proves nothing: build a new candidate with a list without that. The check: ${hidden}`;
   const want = checkLines(f.checks).length;
   const n = kv(f.receipt, 'steps');
   if ((n === '' ? '0' : n) !== String(want)) return `the receipt has ${n === '' ? '0' : n} of ${want} checks: the run did not finish.`;

@@ -3,6 +3,7 @@
 // A refusal is bash's die message; '' lets the report through. Texts are bytes as latin1 strings.
 import { arg, type Line } from './codec.ts';
 import { acceptanceRows } from './guards.ts';
+import { readsExit } from './heavy.ts';
 
 const records = (text: string): string[] => { const r = text.split('\n'); if (r[r.length - 1] === '') r.pop(); return r; };
 const lower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
@@ -63,6 +64,7 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   // a run that was stopped (rc=124) proves nothing: a later run has to pass whole, or a row of the report says so
   if (stopped && !open) return { why: `${status} refused: a run for ${task} was stopped before it ended, no run for ${task} passed after it, and every row says pass. Run it again with 'squad heavy ${stopped} ${task}', whole or in parts that each fit the time limit, or give the row that it should prove the result inconclusive.` };
   const devCheck = role === 'dev' ? devCheckCmd(brief) : '';
+  if (readsExit(devCheck)) return { why: `${status} refused: the dev check of ${briefPath} reads the exit code of a test ($? or PIPESTATUS), so a failed test would count as passed. Ask the lead to write it without that: ${devCheck}` };
   if (task.startsWith('CANDIDATE-') && status === 'PASS') {
     if (results.some(([, r]) => r !== 'pass')) return { why: 'PASS refused: the report has a row that is not pass (a candidate passes only when every row passes).' };
     const ns = results.map(([n]) => n);

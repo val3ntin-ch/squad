@@ -69,7 +69,7 @@ const QUIET = (): number => quietSeconds(process.env.SQUAD_HEAVY_QUIET, POLL());
 
 export class Heavy {
   private readonly dir = heavyDir();
-  private me = ''; private val = ''; private lockMine = false; private cpid = 0; private cancelled = false; private timer: NodeJS.Timeout | undefined; private log = ''; private pos = 0;
+  private me = ''; private val = ''; private lockMine = false; private cpid = 0; private cancelled = false; private timer: NodeJS.Timeout | undefined; private log = ''; private pos = 0; private atLimit = false;
   private readonly t: Team; private readonly repo: string;
   constructor(t: Team, repo: string) { this.t = t; this.repo = repo; }
   private setting = (k: string, d: string): string => this.t.conf.settings.get(k) ?? d;
@@ -157,7 +157,9 @@ export class Heavy {
     this.cpid = child.pid ?? 0;
     if (this.cpid !== 0) writeFileSync(B(`${this.dir}/lock.pgid`), `${this.cpid} ${procStart(String(this.cpid))}\n`);
     const tdev = this.setting('heavy_timeout_dev', '');
+    this.atLimit = false;
     this.timer = setTimeout(() => {
+      if (!existsSync(B(`${this.dir}/stopped.${process.pid}`))) this.atLimit = true;
       writeFileSync(B(`${this.dir}/stopped.${process.pid}`), '');
       err(`squad heavy: stopped after ${minutes} min (heavy_timeout${tdev ? ' / heavy_timeout_dev' : ''} in team.conf, or --limit)\n`);
       if (this.cpid !== 0) void stopTree(this.cpid);
@@ -192,7 +194,8 @@ export class Heavy {
     if (this.timer) clearTimeout(this.timer); this.timer = undefined;
     if (pg !== 0 && groupAlive(pg)) await stopGroup(pg); // what is left in its group ends before the last output is read
     this.stream();
-    if (this.cancelled || existsSync(B(`${this.dir}/stopped.${process.pid}`)) || nowS() - start >= limit) rc = 124; // a stopped or cancelled run never passes
+    if (this.cancelled || existsSync(B(`${this.dir}/stopped.${process.pid}`))) rc = 124; // a stopped or cancelled run never passes
+    else if (nowS() - start >= limit) { rc = 124; this.atLimit = true; }
     rm(`${this.dir}/stopped.${process.pid}`);
     return rc;
   }
@@ -319,7 +322,7 @@ export class Heavy {
       wsecs = '';
       rm(`${dir}/stopped.${process.pid}`);
       let rc = await this.step(seat, task, cur, runDir, shard, limit, minutes, silent);
-      const stopped = rc === 124 && nowS() - start >= limit ? ' stopped=limit' : '';
+      const stopped = this.atLimit ? ' stopped=limit' : '';
       if (this.cancelled) await new Promise<never>(() => {}); // as bash's trap: no HEAVY_END, no receipt
       if (ldir !== '') copyFileSync(B(this.log), B(`${ldir}/step-${step + 1}.log`)); // no rename: the heavy folder can be on another file system
       rm(this.log);

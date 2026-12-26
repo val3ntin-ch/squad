@@ -113,6 +113,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     'a command that does not exist': { args: () => ['lead', '--', 'no-such-command-x'] },
     'the time limit': { args: () => ['lead', '--', 'sleep', '30'], env: { SQUAD_HEAVY_LIMIT_SECONDS: '2' } },
     'hung: no output, no CPU': { args: () => ['lead', '--', 'sleep', '30'], env: { SQUAD_SILENT_SECONDS: '3' } },
+    'hung just before the limit, and it ends after it: not named as the limit (061)': { args: () => ['lead', '--', 'sh', '-c', 'trap "" TERM; sleep 30'], env: { SQUAD_SILENT_SECONDS: '3', SQUAD_HEAVY_LIMIT_SECONDS: '6', SQUAD_STOP_GRACE: '5' } },
     'a lock whose owner is gone': { args: () => ['lead', '--', 'true'], setup: (r) => lock(r.heavy, `dev-b@x:999999:${nowS() - 60}:1200`) },
     'a lock over its time': { args: () => ['lead', '--', 'true'], live: () => [sleeper(60)], setup: (r) => { lock(r.heavy, `dev-b@x:${r.live[0]}:${nowS() - 2000}:60`); writeFileSync(join(r.heavy, 'lock.pgid'), '999999 x\n'); } },
     'a waiter, then the lock is free': { args: () => ['lead', 'T-1', '--', 'echo', 'ran'], live: () => [sleeper(6)], setup: (r) => lock(r.heavy, `dev-b@x:${r.live[0]}:${nowS()}:1200`) },
@@ -203,7 +204,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     if (name.startsWith('a candidate built with a list')) assert.match(b.err, /CANDIDATE-1 was built with this list, so a changed list is refused too: build a new candidate with a corrected list\. The command: /, name);
     else if (name.endsWith(': refused (061)')) assert.doesNotMatch(b.err, /was built with this list/, name);
     if (name === 'a batch for a seat that is not in the team (061)') { assert.match(b.err, /no seat named 'nobody'/); assert.doesNotMatch(JSON.stringify(b.files), /checks\.(PID|[0-9])/, 'no copy of the list stays'); }
-    if (name === 'hung: no output, no CPU') { assert.ok(b.events.some((e) => / HUNG /.test(e)), b.events.join(' | ')); assert.ok(b.events.some((e) => / HEAVY_END rc=124 /.test(e) && !e.includes('stopped=limit')), b.events.join(' | ')); }
+    if (name === 'hung: no output, no CPU' || name.startsWith('hung just before the limit')) { assert.ok(b.events.some((e) => / HUNG /.test(e)), b.events.join(' | ')); assert.ok(b.events.some((e) => / HEAVY_END rc=124 /.test(e) && !e.includes('stopped=limit')), b.events.join(' | ')); }
     if (name === 'the time limit is named (061)') assert.ok(b.events.some((e) => / HEAVY_END rc=124 .* stopped=limit$/.test(e)), `${name}: ${b.events.join(' | ')}`);
     if (name.endsWith('(060)')) { // beyond parity: what the lane really did; the tester must wait only for a due, live, new-squad dev
       const waited = b.events.some((e) => e.includes('HEAVY_WAIT')), started = b.events.some((e) => e.includes('HEAVY_START')), ended = b.events.some((e) => e.includes('HEAVY_END rc=0'));

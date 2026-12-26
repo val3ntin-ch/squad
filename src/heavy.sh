@@ -277,7 +277,7 @@ cmd_heavy() {
     ( export SQUAD_SHARD="$shard"; run_in_group "$run_dir" "${cmdv[@]}" ) >"$HV_LOG" 2>&1 & HV_CPID=$!
     HV_PGID=$HV_CPID
     printf '%s %s\n' "$HV_CPID" "$(proc_start "$HV_CPID")" >"$HEAVY_DIR/lock.pgid"
-    ( sleep "$limit"; : >"$HEAVY_DIR/stopped.$$"
+    ( sleep "$limit"; [ -e "$HEAVY_DIR/stopped.$$" ] || echo limit >"$HEAVY_DIR/stopped.$$"
       echo "squad heavy: stopped after $minutes min (heavy_timeout${HEAVY_TIMEOUT_DEV:+ / heavy_timeout_dev} in team.conf, or --limit)" >&2
       stop_tree "$HV_CPID" ) &
     HV_WPID=$!
@@ -292,8 +292,9 @@ cmd_heavy() {
     heavy_stream "$HV_LOG" || true
     if [ -n "$ldir" ]; then mv "$HV_LOG" "$ldir/step-$((step + 1)).log"; HV_LOG=""; else rm -f "$HV_LOG"; fi
     # a run that was stopped never counts as passed, whatever its exit code
-    stopped=""; [ $(( $(date +%s) - start )) -lt "$limit" ] || stopped=" stopped=limit"
-    if [ -f "$HEAVY_DIR/stopped.$$" ] || [ -n "$stopped" ]; then rc=124; fi
+    stopped=""
+    if [ -f "$HEAVY_DIR/stopped.$$" ]; then rc=124; ! grep -q limit "$HEAVY_DIR/stopped.$$" || stopped=" stopped=limit"   # empty: it was hung, or another run took the lock
+    elif [ $(( $(date +%s) - start )) -ge "$limit" ]; then rc=124; stopped=" stopped=limit"; fi
     rm -f "$HEAVY_DIR/stopped.$$"
     log_event "$seat" "$task" HEAVY_END "rc=$rc $(( ($(date +%s) - start + 30) / 60 ))m${batch:+ step=$((step + 1))/$nsteps}$stopped"
     # a candidate step leaves its commit as it found it: a check that edits a tracked file proves nothing

@@ -30,6 +30,7 @@ candidate_check() { # <CANDIDATE-n>: its record, the runner's receipt and today'
     || { echo "the check list of $c changed after it was built or run: build a new candidate with the next free number."; return 1; }
   [ -f "$TEAM_DIR/tasks/$c.md" ] && [ "$(kv brief "$rec")" = "$(plan_hash "$TEAM_DIR/tasks/$c.md")" ] \
     || { echo "the brief of $c changed after it was built: build a new candidate with the next free number."; return 1; }
+  while IFS= read -r r; do ! reads_exit "$r" || { echo "a check of $c reads the exit code of a test (\$? or PIPESTATUS), so its pass proves nothing: build a new candidate with a list without that. The check: $r"; return 1; }; done < <(check_lines "$TEAM_DIR/tasks/$c.checks")
   want=$(check_lines "$TEAM_DIR/tasks/$c.checks" | wc -l | tr -d ' ')
   n=$(kv steps "$rcp"); [ "${n:-0}" = "$want" ] || { echo "the receipt has ${n:-0} of $want checks: the run did not finish."; return 1; }
   for ((k = 1; k <= n; k++)); do r=$(kv "step$k" "$rcp"); [ "$r" = 0 ] || { echo "check $k of $c failed (exit ${r:-?})."; return 1; }; done
@@ -113,6 +114,7 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
   if [ "${S_ROLE[$i]}" = dev ]; then
     cmd=$(dev_check_cmd "$brief")
     if [ -n "$cmd" ] && [ "$cmd" != "-" ]; then
+      ! reads_exit "$cmd" || die "$status refused: the dev check of $brief reads the exit code of a test (\$? or PIPESTATUS), so a failed test would count as passed. Ask the lead to write it without that: $cmd"
       log="$TEAM_DIR/reports/$task-devcheck.log"
       say "squad done: running the dev check: $cmd"
       if ! ( cd "$(seat_cwd "$i")" && bash -c "$cmd" ) >"$log" 2>&1; then
