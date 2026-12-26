@@ -477,7 +477,7 @@ cmd_notify() {
   [ $# -ge 2 ] || die "usage: squad notify \"<file and section>\" \"<the new rule in one sentence>\""
   [ -z "${TEAM_ROLE:-}" ] || [ "$TEAM_ROLE" = "$LEAD" ] || die "only the lead (or $OWNER_NAME at a terminal) runs squad notify."
   local where=$1 rule=$2 seat open ag i n=0 skipped="" left="" rc
-  open=$(open_tasks | awk '{ printf " %s ", $1 }'); ag=$(herdr_team agent list 2>/dev/null) || ag=""
+  open=$(open_tasks | awk '{ printf " %s ", $1 }'); ag=$(herdr_team agent list 2>/dev/null | jq -ce 'select(.result.agents | type == "array")' 2>/dev/null) || ag=""
   for ((i = 0; i < $(seat_count); i++)); do   # a seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED); with no answer of herdr squad cannot tell, and tries each one
     seat=${S_NAME[$i]}; [ "$seat" != "$LEAD" ] || continue
     case "$open" in *" $seat "*) ;; *) if [ -n "$ag" ] && [ "$(seat_state "$ag" "$seat" 2>/dev/null)" != working ] && { ! seat_busy "$seat" || [ "$BUSY_WHY" = "background work of its open task" ]; }; then left="$left $seat"; continue; fi ;; esac

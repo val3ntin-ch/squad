@@ -325,6 +325,7 @@ test('a task waits for a seat with no open task that counts as busy: the lead is
   writeFileSync(join(t.root, 'blocked'), ''); spawnSync('sleep', ['3']); rmSync(join(t.root, 'blocked')); // it shows a question, then a turn runs again
   until(() => times(t, NO_TASK) >= 2); assert.equal(times(t, NO_TASK), 2, 'a new time');
   openTask(t); spawnSync('sleep', ['4']); assert.equal(times(t, NO_TASK), 2, 'a seat at work on its task is left alone');
+  appendFileSync(join(t.repo, '.team/events.log'), `${D} dev-a T-5 DONE\n`); until(() => times(t, NO_TASK) >= 3); assert.equal(times(t, NO_TASK), 3, 'it reported that one, and is busy again');
   withdraw(t, log);
 }));
 

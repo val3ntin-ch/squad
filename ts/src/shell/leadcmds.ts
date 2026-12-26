@@ -50,13 +50,15 @@ export const waitOwner = (t: Team, repo: string, args: readonly string[]) => Eff
   return `${owner(t)} was told and is reminded every ${t.conf.settings.get('owner_reminder_hours') ?? '4'} h. When the answer is there: squad wait-owner --done (a new dispatch ends the wait too).\n`;
 });
 
+const isAgentList = (s: string): boolean => { try { return Array.isArray(JSON.parse(s)?.result?.agents); } catch { return false; } };
+
 // squad notify "<file and section>" "<the rule>": each seat at work is told a rule changed; the lead's RULE event
 export const notifyRule = (t: Team, args: readonly string[]) => Effect.gen(function* () {
   if (args.length < 2) return yield* die('usage: squad notify "<file and section>" "<the new rule in one sentence>"');
   if (role() !== '' && role() !== t.conf.lead) return yield* die(`only the lead (or ${owner(t)} at a terminal) runs squad notify.`);
   const [where, rule] = args as [string, string];
   let n = 0, skipped = '', left = '';
-  const open = openTasks(readLines(t.teamDir), t.conf.lead), ag = agentList(t.teamDir, '');
+  const open = openTasks(readLines(t.teamDir), t.conf.lead), list = agentList(t.teamDir, ''), ag = isAgentList(list) ? list : '';
   for (const { name: seat } of t.conf.seats) { // a seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED); with no answer of herdr squad cannot tell, and tries each one
     if (seat === t.conf.lead) continue;
     const busy = open.has(seat) ? '' : seatBusy(t, dirname(t.teamDir), seat);
