@@ -188,7 +188,7 @@ export function readyTasks(log: readonly Line[], lead: string, devs: readonly st
       cur = ''; end = D;
       if (E === 'CANDIDATE_MERGED') { built = ''; for (const k of inc) ok.delete(k); }
     } else if (S === lead && E === 'APPROVE' && ID.test(K)) add(K);
-    else if (E === 'CANDIDATE_FAIL') { if (K === built) drop(l.fields.slice(l.argStart - 1).find((f) => f.startsWith('task='))?.slice(5) ?? ''); }
+    else if (E === 'CANDIDATE_FAIL') { if (K === built) { const k = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('task='))?.slice(5) ?? ''; drop(k); undo.delete(k); } }
     else if (/^(MERGE|FAIL|SENT_BACK)$/.test(E) || (E === 'DISPATCH' && devs.includes(S)) || (S === lead && /^(CHANGES|WITHDRAWN)$/.test(E))) {
       if (E === 'DISPATCH') { const o = ok.get(K), t = took.has(K); undo.set(K, { seat: S, back: () => { if (o) ok.set(K, o); if (t) took.add(K); } }); }
       drop(K); }

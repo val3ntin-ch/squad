@@ -64,7 +64,7 @@ export function readyTick(t: Team): void {
   if (r === '') { rmSync(bytes(f), { force: true }); return; }
   const at = Math.floor(new Date(r.slice(0, 19).replace(' ', 'T')).getTime() / 1000);
   if (Number.isNaN(at) || now - at < 600) return;
-  if (statSync(bytes(f), { throwIfNoEntry: false })?.isFile() === false) return; // a read of a pipe never ends, and a folder cannot hold the count
+  if (existsSync(bytes(f)) && !statSync(bytes(f)).isFile()) return; // a read of a pipe never ends, and a folder cannot hold the count
   const [head = '', key = ''] = (lstatSync(bytes(f), { throwIfNoEntry: false })?.isSymbolicLink() ? '' : read(f) ?? '').split('\n');
   const row = /^([0-3]) (0|[1-9][0-9]{0,9})$/.exec(head);
   let [, told = 0, last = 0] = (row ?? []).map(Number);
@@ -73,8 +73,8 @@ export function readyTick(t: Team): void {
   if (n >= 3 || now - last < 1800) return;
   // stored before it is sent: without a count the lead would get the line at each look
   try { mkdirSync(bytes(`${t.teamDir}/observer`), { recursive: true }); put(f, `${n + 1} ${now}`, r); } catch { return; }
-  // a line that is not sent is not kept and not counted: the next look reads the list again
-  if (!tellLead(t, `[squad] approved and in no candidate: ${r.slice(20)} (since ${fmtHm(at)}), and no candidate is in test. Build one: ${sq()} candidate CANDIDATE-<n> ${r.slice(20)}`)) { if (row) put(f, head, key); else rmSync(bytes(f), { force: true }); }
+  // a line that was not typed (2) is not kept and not counted: the next look reads the list again. 1: herdr can have typed it, so it counts
+  if (seatSend(t, 'message', t.conf.lead, `[squad] approved and in no candidate: ${r.slice(20)} (since ${fmtHm(at)}), and no candidate is in test. Build one: ${sq()} candidate CANDIDATE-<n> ${r.slice(20)}`) > 1) { if (row) put(f, head, key); else rmSync(bytes(f), { force: true }); }
 }
 
 const onPath = (cmd: string): boolean => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', toOs(cmd)], { stdio: 'ignore' }).status === 0;

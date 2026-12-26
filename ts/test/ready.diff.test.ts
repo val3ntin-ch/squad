@@ -18,7 +18,7 @@ const DRIVE = driver('ready_tick; ready_tick || true\n'); // two looks: the seco
 const p2 = (n: number): string => String(n).padStart(2, '0');
 const ago = (min: number): string => { const d = new Date(Date.now() - min * 60_000); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
 
-interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: (key: string) => string; last?: boolean; dir?: boolean; pipe?: boolean; link?: boolean; trap?: boolean }
+interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: (key: string) => string; last?: boolean; dir?: boolean; pipe?: boolean; link?: boolean; loop?: boolean; trap?: boolean; cleared?: boolean }
 
 function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; herdr: string; file: string; kept: string[]; ran: boolean; owner: string } {
   const repo = teamRepo(c.conf ?? TEAM, log), root = join(repo, '..', `${repo.split('/').pop()}-bin`), f = join(repo, '.team/observer/.ready'), kept = join(repo, '.team/observer/.lead-lines');
@@ -31,6 +31,8 @@ function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; h
     if (c.dir) mkdirSync(f, { recursive: true });
     if (c.pipe) { mkdirSync(join(f, '..'), { recursive: true }); spawnSync('mkfifo', [f]); }
     if (c.link) { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(`${f}.other`, '1 0\nSECRET\n'); symlinkSync('.ready.other', f); }
+    if (c.loop) { mkdirSync(join(f, '..'), { recursive: true }); symlinkSync('.ready', f); }
+    if (c.cleared) { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(join(f, '../.lead-clear'), `going x ${Math.floor(Date.now() / 1000)} x\n`); }
     const env = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), OWNER: join(root, 'owner'), ...(c.deaf ? { MOCK_FAIL_PROMPT: 'lead' } : {}) };
     // exec keeps the process number, so the link has the name of the temp file that the tick will write
     const TRAP = ['-c', 'mkdir -p .team/observer; ln -s "$OWNER" ".team/observer/.tmp.$$..ready"; exec "$@"', 'x'];
@@ -83,8 +85,12 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'told twice, 31 min ago: a third time': { log: ok(90), told: 'T-1', ready: (k) => `2 ${now - 1860}\n${k}\n`, file: (k) => `3 AT\n${k}\n` },
     'a candidate took the task after a line: the count ends': { log: ok(60) + built(5, 1, 'T-1'), told: '', ready: (k) => `2 ${now - 600}\n${k}\n`, file: () => '' },
     'that candidate failed 11 min ago, and no count is left: told': { log: ok(60) + built(30, 1, 'T-1') + `${ago(11)} tester CANDIDATE-1 FAIL\n`, told: 'T-1', last: true, file: (k) => `1 AT\n${k}\n` },
-    'the lead cannot be reached: no line is kept and none is counted, so the next look reads the list again': { log: ok(60), told: 'T-1', deaf: true, file: () => '' },
-    'the lead cannot be reached for the second line: the first one stays counted': { log: ok(60), told: 'T-1', deaf: true, ready: (k) => `1 ${now - 1860}\n${k}\n`, file: (k) => `1 AT\n${k}\n` },
+    'herdr refuses the line, and can have typed it: it counts, so the next look is silent': { log: ok(60), told: 'T-1', deaf: true, file: (k) => `1 AT\n${k}\n` },
+    'the lead is being cleared: nothing is typed, kept or counted, so the next look reads the list again': { log: ok(60), told: '', cleared: true, file: () => '' },
+    'the lead is being cleared at the second line: the first one stays counted': { log: ok(60), told: '', cleared: true, ready: (k) => `1 ${now - 1860}\n${k}\n`, file: (k) => `1 AT\n${k}\n` },
+    'a link to itself stands there: the lead is told, and the count takes its place': { log: ok(60), told: 'T-1', loop: true, file: (k) => `1 AT\n${k}\n` },
+    'its candidate fails on it while a send of it to its dev waits, and the send does not start: silent': { log: ok(90) + built(60, 1, 'T-1') + `${ago(30)} dev-a T-1 DISPATCH round=2\n${ago(20)} tester CANDIDATE-1 FAIL\n${ago(20)} tester CANDIDATE-1 CANDIDATE_FAIL task=T-1\n${ago(19)} dev-a T-1 DISPATCH_NOT_STARTED no running turn\n`, told: '' },
+    'back with its dev, whose seat is cleared for a second send that fails: the task is with nobody, it waits': { log: ok(60) + `${ago(20)} dev-a T-1 DISPATCH round=2\n${ago(18)} dev-a T-1 DISPATCH_FAILED not at its prompt\n`, told: 'T-1' },
     'the tick file holds a command in place of a number: it does not run, the count starts again': { log: ok(60), told: 'T-1', ready: (k) => `1 BASH_VERSINFO[$(touch<TAB>ran)]\n${k}\n`.replace('<TAB>', '\t'), file: (k) => `1 AT\n${k}\n` },
     'the tick file holds a command in place of the count: it does not run': { log: ok(60), told: 'T-1', ready: (k) => `a[$(touch\${IFS}ran)] 0\n${k}\n`, file: (k) => `1 AT\n${k}\n` },
     'the tick file holds a number that bash reads as octal: the count starts again': { log: ok(60), told: 'T-1', ready: (k) => `1 0899999999\n${k}\n`, file: (k) => `1 AT\n${k}\n` },
@@ -95,7 +101,7 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'a link of a seat stands where the temp file goes: the file behind it is not written': { log: ok(60), told: 'T-1', trap: true, file: (k) => `1 AT\n${k}\n` },
     'sent back to its dev, which did not start: it still waits': { log: ok(60) + `${ago(20)} dev-a T-1 DISPATCH round=2\n${ago(19)} dev-a T-1 DISPATCH_NOT_STARTED no running turn\n`, told: 'T-1' },
     'sent back to its dev, which started; a later send fails: silent': { log: ok(60) + `${ago(20)} dev-a T-1 DISPATCH round=2\n${ago(18)} dev-a T-1 DONE report=x\n${ago(17)} dev-a T-1 DISPATCH_FAILED not at its prompt\n`, told: '' },
-    'a link to a file stands there and the lead cannot be reached: nothing of that file is written': { log: ok(60), told: 'T-1', link: true, deaf: true, file: () => '' },
+    'a link to a file stands there and the lead is being cleared: nothing of that file is written': { log: ok(60), told: '', link: true, cleared: true, file: () => '' },
     'a newer candidate is built before the send of an older one fails: the newer one is in test, silent': { log: ok(90) + built(60, 1, 'T-1') + `${ago(50)} tester CANDIDATE-1 FAIL\n${ago(40)} tester CANDIDATE-1 DISPATCH round=2\n` + built(30, 2, 'T-1') + `${ago(29)} tester CANDIDATE-1 DISPATCH_NOT_STARTED no running turn\n`, told: '' },
     'the same, and the newer one fails: its task waits': { log: ok(90) + built(60, 1, 'T-1') + `${ago(40)} tester CANDIDATE-1 DISPATCH round=1\n` + built(30, 2, 'T-1') + `${ago(29)} tester CANDIDATE-1 DISPATCH_NOT_STARTED no running turn\n${ago(11)} tester CANDIDATE-2 FAIL\n`, told: 'T-1' },
     'a failed candidate is sent again and does not start: its task waits': { log: ok(90) + built(60, 1, 'T-1') + `${ago(40)} tester CANDIDATE-1 FAIL\n${ago(30)} tester CANDIDATE-1 DISPATCH round=2\n${ago(29)} tester CANDIDATE-1 DISPATCH_FAILED could not send\n`, told: 'T-1' },
@@ -110,7 +116,7 @@ test('approved work that waits with no candidate in test is told to the lead, by
     assert.equal(b.code, 0, name);
     const m = /agent prompt lead \[squad\] approved and in no candidate: (.*?) \(/.exec(b.herdr);
     assert.equal(m?.[1] ?? '', c.told, `${name}: what the lead was told (${b.herdr})`);
-    assert.equal((b.herdr.match(/agent prompt lead/g) ?? []).length, c.told === '' ? 0 : c.deaf ? 2 : 1, `${name}: the lines of two looks`);
+    assert.equal((b.herdr.match(/agent prompt lead/g) ?? []).length, c.told === '' ? 0 : 1, `${name}: the lines of two looks`);
     assert.deepEqual([b.ran, b.kept, b.owner], [false, [], 'mine\n'], `${name}: nothing ran from the tick's file, no line is kept, the owner's file is as it was`);
     if (c.file !== undefined) assert.equal(b.file, c.file(`${(c.last ? c.log.trimEnd().split('\n').at(-1)! : c.log).slice(0, 19)} T-1`), `${name}: the tick's file`);
     assert.deepEqual(t, b, `${name}: squad-ts as bash`);

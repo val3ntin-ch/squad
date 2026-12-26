@@ -4798,7 +4798,7 @@ ready_tick() { # ticket 061: a merge that nobody starts
       if (E == "CANDIDATE_MERGED") { built = ""; for (k in inc) delete ok[k] }
       next }
     S == l && E == "APPROVE" && K ~ ID { add(K); next }
-    E == "CANDIDATE_FAIL" { if (K == built) { k = arg("task"); delete ok[k]; delete took[k] } next }
+    E == "CANDIDATE_FAIL" { if (K == built) { k = arg("task"); delete ok[k]; delete took[k]; delete us[k]; delete uo[k]; delete ut[k] } next }
     E ~ /^(MERGE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && index(devs, " " S " ")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) {
       if (E == "DISPATCH") { us[K] = S; delete uo[K]; delete ut[K]; if (K in ok) uo[K] = ok[K]; if (K in took) ut[K] }
       delete ok[K]; delete took[K] }
@@ -4815,8 +4815,9 @@ ready_tick() { # ticket 061: a merge that nobody starts
   [ "$n" -lt 3 ] && [ $((now - last)) -ge 1800 ] || return 0
   # stored before it is sent: without a count the lead would get the line at each look
   { [ ! -e "$f" ] || [ -f "$f" ]; } && mkdir -p "$TEAM_DIR/observer" && put "$f" "$((n + 1)) $now" "$r" || return 0
-  # a line that is not sent is not kept and not counted: the next look reads the list again
-  tell_lead "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}" || { if [ -n "$r1" ]; then put "$f" "$r1" "$key"; else rm -f "$f"; fi; }
+  # a line that was not typed (2, 3) is not kept and not counted: the next look reads the list again. 1: herdr can have typed it, so it counts
+  local rc=0; tell_lead "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}" || rc=$?
+  [ "$rc" -lt 2 ] || { if [ -n "$r1" ]; then put "$f" "$r1" "$key"; else rm -f "$f"; fi; }
 }
 
 # ---- squad nightly: the night's full run on GitHub (ticket 029) ----------------
