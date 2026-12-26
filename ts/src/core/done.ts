@@ -80,7 +80,7 @@ export function lastRunStopped(log: readonly Line[], seat: string, task: string)
     if (l.event === 'DISPATCH') rc = '';
     else if (l.event === 'HEAVY_START') { // squad's own fields, not those of the command after them
       const f = l.fields.slice(l.argStart - 1), end = f.findIndex((x) => !/^(sha|limit|waited|sample|in|step)=/.test(x)), own = end < 0 ? f : f.slice(0, end);
-      part = own.some((x) => x.startsWith('sample=')) || /[;&|{( ](true|exit +0)[\]"')}; ]*$/.test(l.raw); // only a report: its rc=0 says nothing
+      part = own.some((x) => x.startsWith('sample=')) || /[;&|{( \t-\r](true|exit[ \t-\r]+0)[\]"')}; \t-\r]*$/.test(l.raw); // only a report: its rc=0 says nothing
       if (own.some((x) => x.startsWith('step=1/'))) passed = 0;
     }
     else if (l.event === 'HEAVY_END') {
