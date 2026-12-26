@@ -331,21 +331,22 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
         END { exit !ok }' 
     }
     withdrawn() { request_withdrawn "$task" "${asked:-$since}" "$seat" "$contract"; }
-    st=""; shown=""; held_by=""; free_at=""; told=""; last=""; mute=""; t0=$(date +%s)
+    st=""; shown=""; held_by=""; free_at=""; told=""; last=""; mute=""; again=""; t0=$(date +%s)
     # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
     q0=$t0
     goes_on() { # 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
-      local why ahead ag
+      local why ahead ag seen=1
       [ "$st" != limit ] || { last=""; return 0; }   # its usage limit began at the end of the wait: it ends by itself
-      # now: the last look is one poll old; the last one that herdr answered stands when it does not
-      if ag=$(herdr_team agent list 2>/dev/null); then shown=$(seat_state "$ag" "$seat" 2>/dev/null) || shown=off; else mute=1; fi
+      # now: the last look is one poll old
+      if ag=$(herdr_team agent list 2>/dev/null); then shown=$(seat_state "$ag" "$seat" 2>/dev/null) || shown=off; case "$shown" in idle|done) ;; *) st=$shown ;; esac
+      else seen=""; again=1; fi
       held_by=""; ! seat_busy "$seat" || held_by=$BUSY_WHY
       why=$held_by
-      # a task ahead of this one, waiting or being sent, ends by itself, and a herdr that did not answer comes back: at most one more wait
-      ahead=0; [ "$t0" -ge $((end + DISPATCH_QUEUE_WAIT)) ] || { [ -z "$mute" ] && ! queue_pending "$seat" "$mine" && ! queue_lock_held "$seat"; } || ahead=1
+      # at most one more wait: a task ahead of this one, waiting or being sent, a herdr that did not answer, a delivery that was put off
+      ahead=0; [ "$t0" -ge $((end + DISPATCH_QUEUE_WAIT)) ] || { [ -z "$again" ] && ! queue_pending "$seat" "$mine" && ! queue_lock_held "$seat"; } || ahead=1
       case "$shown:$why" in idle:|done:) [ "$ahead" = 0 ] || return 0; [ -z "$last" ] || return 1; last=1; return 0 ;; esac   # free since the last look: one more look sends it
       if [ -z "$why" ]; then
-        [ "$shown" = working ] && [ -n "$(open_tasks | awk -v s="$seat" '$1 == s')" ] || { [ "$ahead" = 1 ]; return; }
+        [ "$seen:$shown" = 1:working ] && [ -n "$(open_tasks | awk -v s="$seat" '$1 == s')" ] || { [ "$ahead" = 1 ]; return; }
         why="it works on its open task"
       fi
       end=$((t0 + DISPATCH_QUEUE_WAIT)); last=""
@@ -363,7 +364,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       [ "$t0" -lt "$end" ] || goes_on || break
       mute=""; ag=$(herdr_team agent list 2>/dev/null) || { ag=unreadable; mute=1; }
       st=$(seat_state "$ag" "$seat" 2>/dev/null) || st=off
-      [ -n "$mute" ] || shown=$st
+      again=$mute; [ -n "$mute" ] || shown=$st
       held_by=""; ! seat_busy "$seat" || { st=working; held_by=$BUSY_WHY; }   # its own heavy run, the heavy queue, or background work (ticket 024)
       # 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
       case "$st:$held_by" in
@@ -387,7 +388,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
             case "$st" in idle|done) ;; *) rm -f "$lockd"; sleep "${SQUAD_QUEUE_POLL:-15}"; continue ;; esac
             rc=0; SQUAD_DISPATCH_QUEUED=1 SQUAD_DISPATCH_SINCE=${asked:-$since} "$SQUAD_HOME/bin/squad" dispatch "$@" || rc=$?
             [ "$rc" != 0 ] || exit 0
-            if [ "$rc" = 75 ]; then rm -f "$lockd"; sleep "${SQUAD_QUEUE_POLL:-15}"; continue; fi   # the seat cannot take it now (a dialog, its limit): the task waits on
+            if [ "$rc" = 75 ]; then again=1; rm -f "$lockd"; sleep "${SQUAD_QUEUE_POLL:-15}"; continue; fi   # the seat cannot take it now (a dialog, its limit): the task waits on
             # refused before it was sent (a gate, the round limit): the queued copy ends here, so it holds the task no longer (ticket 033)
             awk -v s="$seat" -v t="$task" -v n="$since" -v c="$contract" "$LEDGER_AWK"'NR > n && D ~ / / && S == s && K == t && E ~ /^DISPATCH(_FAILED|_NOT_STARTED|_DROPPED|_LOST)?$/ && ckind(E == "DISPATCH" ? 0 : c) == c { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null \
               || log_event "$seat" "$task" DISPATCH_LOST "queued dispatch refused (exit $rc)$(contract_tag "$contract")"

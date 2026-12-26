@@ -156,7 +156,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   const wait = (secs: number): Promise<void> => new Promise((r) => setTimeout(r, secs * 1000));
   const sent = (): boolean => (contract === 1 && isFile(`${t.teamDir}/reports/${task}-contract.md`)) || queuedSent(readLines(t.teamDir), seat, task, since, contract);
   const withdrawn = (): string => withdrawnWhy(t, task, asked !== '' ? Number(asked) : since, seat, contract);
-  let deadline = nowS() + QUEUE_WAIT(), st = '', shown = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false, last = false, mute = false;
+  let deadline = nowS() + QUEUE_WAIT(), st = '', shown = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false, last = false, mute = false, again = false;
   const q0 = t0;
   for (;;) {
     const t1 = nowS();
@@ -174,17 +174,17 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     if (t0 >= deadline && st === 'limit') last = false; // its usage limit began at the end of the wait: it ends by itself
     else if (t0 >= deadline) {
       // 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
-      const ag = agentList(t.teamDir, 'unreadable'); // now: the last look is one poll old; the last one that herdr answered stands when it does not
-      if (ag !== 'unreadable') shown = seatState(ag, seat) ?? 'off'; else mute = true;
+      const ag = agentList(t.teamDir, 'unreadable'), seen = ag !== 'unreadable'; // now: the last look is one poll old
+      if (seen) { shown = seatState(ag, seat) ?? 'off'; if (shown !== 'idle' && shown !== 'done') st = shown; } else again = true;
       heldBy = seatBusy(t, repo, seat);
       why = heldBy;
-      // a task ahead of this one, waiting or being sent, ends by itself, and a herdr that did not answer comes back: at most one more wait
-      const ahead = t0 < deadline + QUEUE_WAIT() && (mute || queuePending(t, seat, mine) || queueLockHeld(t, seat));
+      // at most one more wait: a task ahead of this one, waiting or being sent, a herdr that did not answer, a delivery that was put off
+      const ahead = t0 < deadline + QUEUE_WAIT() && (again || queuePending(t, seat, mine) || queueLockHeld(t, seat));
       if (why === '' && (shown === 'idle' || shown === 'done')) { // free since the last look: one more look sends it
         if (!ahead && last) break;
         last ||= !ahead;
       } else {
-        if (why === '') why = shown === 'working' && openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : '';
+        if (why === '') why = seen && shown === 'working' && openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : '';
         if (why === '' && !ahead) break;
       }
       if (why !== '') {
@@ -195,6 +195,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     const ag = agentList(t.teamDir, 'unreadable');
     st = seatState(ag, seat) ?? 'off';
     mute = ag === 'unreadable';
+    again = mute;
     if (!mute) shown = st;
     heldBy = seatBusy(t, repo, seat);
     if (heldBy !== '') st = 'working'; // its own heavy run, the heavy queue, or background work (ticket 024)
@@ -219,7 +220,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
       await new Promise((r) => setImmediate(r)); // a signal that came during the delivery is handled now
       const rc = r.status ?? 1;
       if (rc === 0) end(0);
-      if (rc === 75) { rmSync(B(lockd), { force: true }); await wait(POLL()); continue; } // the seat cannot take it now: the task waits on
+      if (rc === 75) { again = true; rmSync(B(lockd), { force: true }); await wait(POLL()); continue; } // the seat cannot take it now: the task waits on
       // refused before it was sent (a gate, the round limit): the queued copy ends here, so it holds the task no longer (ticket 033)
       if (!readLines(t.teamDir).some((l) => l.nr > since && !l.intent && l.date.includes(' ') && l.seat === seat && l.task === task && /^DISPATCH(_FAILED|_NOT_STARTED|_DROPPED|_LOST)?$/.test(l.event) && contractKind(l, l.event === 'DISPATCH' ? 0 : contract) === contract)) {
         log('DISPATCH_LOST', `queued dispatch refused (exit ${rc})`);

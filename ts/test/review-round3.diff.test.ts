@@ -2,7 +2,7 @@
 import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -163,7 +163,7 @@ if [ "$1 $2" = "agent list" ]; then
   echo x >>"$R/looks"
 fi
 case "$1 $2" in
-  "agent list") if [ -e "$R/working" ]; then echo '${agents('working')}'; else echo '${agents('idle')}'; fi ;;
+  "agent list") if [ -e "$R/blocked" ]; then echo '${agents('blocked')}'; elif [ -e "$R/working" ]; then echo '${agents('working')}'; else echo '${agents('idle')}'; fi ;;
   "agent read") printf 'Claude Code\\n❯ \\n' ;;
   "agent prompt") [ "$3" != dev-a ] || echo "$4" >>"$R/typed"
 ${on}
@@ -354,17 +354,62 @@ test('a task whose seat is in a run is not dropped at the end of its wait: the l
   sentAfter(t, log);
 }));
 
-test('herdr does not answer from before the wait of a task ends until after it: the last look at its seat stands (061)', () => both((t, run, log) => {
+test('herdr does not answer when the wait of a task ends: the task waits on, and the lead is told when herdr answers again (061)', () => both((t, run, log) => {
   idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); openTask(t);
-  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '8', SQUAD_QUEUE_POLL: '2' }).code, 0);
-  const looks = join(t.root, 'looks'), n = count(looks);
-  until(() => count(looks) > n); writeFileSync(join(t.root, 'down'), '');
-  until(() => /T-7 still waits/.test(said(t)) || / T-7 DISPATCH_LOST/.test(log()));
-  assert.ok(count(join(t.root, 'failed')) >= 2, 'more than one look failed');
-  assert.doesNotMatch(log(), / T-7 DISPATCH_LOST/);
-  assert.match(said(t), /T-7 still waits for dev-a after \d+ min \(it works on its open task\)\. It stays in the queue/);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '12', SQUAD_QUEUE_POLL: '2' }).code, 0);
+  writeFileSync(join(t.root, 'down'), '');
+  spawnSync('sleep', ['16']); // past its 12 s, before the end of one more wait
+  assert.doesNotMatch(log(), / T-7 DISPATCH_LOST/); assert.doesNotMatch(said(t), /still waits/, 'nothing is said about a seat that nobody sees');
   rmSync(join(t.root, 'down'));
+  until(() => /T-7 still waits/.test(said(t)) || / T-7 DISPATCH_LOST/.test(log()));
+  assert.match(said(t), /T-7 still waits for dev-a after \d+ min \(it works on its open task\)\. It stays in the queue/);
   withdraw(t, log);
+}));
+
+// seconds from the DISPATCH_QUEUED to the DISPATCH_LOST of a task
+const waited = (log: string, id: string): number => {
+  const at = (e: string): number => Date.parse(new RegExp(`^(.{19}) dev-a ${id} ${e} `, 'm').exec(log)![1]!.replace(' ', 'T'));
+  return (at('DISPATCH_LOST') - at('DISPATCH_QUEUED')) / 1000;
+};
+
+test('herdr never answers again: a task waits one more time, then it is reported as lost (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); openTask(t);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '4' }).code, 0);
+  writeFileSync(join(t.root, 'down'), '');
+  until(() => / T-7 DISPATCH_LOST/.test(log()));
+  assert.match(log(), / T-7 DISPATCH_LOST still busy after/); assert.ok(waited(log(), 'T-7') >= 7, log()); // two waits of 4 s, in whole seconds
+}));
+
+test('a task behind another one that waits on: one more wait, then it is reported as lost (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'blocked'), '');
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '60' }).code, 0);
+  assert.equal(run(['dispatch', 'dev-a', 'T-8', 'do T-8'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '4' }).code, 0);
+  until(() => / T-8 DISPATCH_LOST/.test(log()));
+  assert.match(log(), / T-8 DISPATCH_LOST still busy after \d+ min in the queue \(blocked\)/); assert.ok(waited(log(), 'T-8') >= 7, log());
+  assert.doesNotMatch(log(), / T-7 DISPATCH_LOST/);
+  withdraw(t, log);
+}));
+
+test('a seat whose run ends and that then shows a question: the lost task names the question (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), '');
+  mkdirSync(join(t.repo, '.team/seats'), { recursive: true });
+  const beat = join(t.repo, '.team/seats/dev-a.heartbeat'); writeFileSync(beat, `${Math.floor(Date.now() / 1000)}\n`);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '5', SQUAD_QUEUE_POLL: '7' }).code, 0);
+  spawnSync('sleep', ['3']); writeFileSync(join(t.root, 'blocked'), ''); rmSync(beat); // between its first look and the one after 7 s
+  until(() => / T-7 DISPATCH_LOST/.test(log()));
+  assert.match(log(), / T-7 DISPATCH_LOST still busy after \d+ min in the queue \(blocked\)/);
+}));
+
+test('a free seat whose task is just being sent by another dispatch when the wait ends: it is sent after that one (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), '');
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '10' }).code, 0);
+  const other = spawn('sleep', ['60'], { stdio: 'ignore' });
+  try { // 4294967295: the start of a process that is not known, so its number decides
+    appendFileSync(join(t.repo, '.team/events.log'), `${D} dev-a T-7 DISPATCH_QUEUED sending id=${other.pid}-4294967295 intent=dispatch\n`); free(t);
+    spawnSync('sleep', ['15']); assert.doesNotMatch(log(), / T-7 DISPATCH_LOST/);
+  } finally { process.kill(other.pid!, 'SIGKILL'); }
+  appendFileSync(join(t.repo, '.team/events.log'), `${D} dev-a T-7 DISPATCH_FAILED id=${other.pid}-4294967295 intent=ended\n`);
+  sentAfter(t, log);
 }));
 
 test('herdr stops answering just when a seat is free at the end of the wait: the task goes out when it answers again (061)', () => both((t, run, log) => {
