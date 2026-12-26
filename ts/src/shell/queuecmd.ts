@@ -47,7 +47,9 @@ export const queue = (t: Team, args: readonly string[]) => Effect.gen(function* 
     if (to.startsWith('1')) return yield* fail(`${task} waits with an older squad's program, which cannot follow a move: withdraw it (squad done ${lead} ${task} WITHDRAWN) and dispatch it again.`);
     if (to !== front) { // 00<10 digits> sorts before a waiter's 0<time>; each move is one before the first file
       const k0 = front.split('-')[0]!;
-      const k = /^00[0-9]{10}$/.test(k0) && Number(k0) > 0 ? Number(k0) - 1 : 5000000000;
+      const moved = /^00[0-9]{10}$/.test(k0) && Number(k0) > 1;
+      if (!moved && k0.startsWith('00')) return yield* fail(`the first file in the queue of ${seat} has a damaged name, so nothing can go before it: remove ${d}/${front}, then run this again.`);
+      const k = moved ? Number(k0) - 1 : 5000000000;
       renameSync(B(`${d}/${to}`), B(`${d}/${String(k).padStart(12, '0')}-${to.split('-')[1]}-${task}`));
     }
     transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat: lead, task, event: 'QUEUE_FIRST', detail: seat }] }));

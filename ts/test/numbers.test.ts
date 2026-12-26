@@ -4,7 +4,7 @@ import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { driver, teamRepo } from './bashlib.ts';
@@ -85,12 +85,26 @@ for (const who of ['bash', 'ts']) {
       writeFileSync(join(dir, 'FEEDBACK.md'), `## F-08 · x\n## F-${MAX} · x\n`);
       run('plan', 'goal', '--feature'); assert.ok(existsSync(join(dir, 'plan/F-9.md')), 'plan F-9');
       run('consult', '--wait', 'q'); assert.ok(existsSync(join(dir, 'consult/9.md')), 'consult 9');
-      for (const n of [9, 10]) { const r = run('feedback', 'text'); assert.match(readFileSync(join(dir, 'FEEDBACK.md'), 'utf8'), new RegExp(`^## F-${n} · `, 'm'), r.stderr); }
+      for (const n of [9, 10]) { // two in a row: an id never repeats
+        const r = run('feedback', 'text'); assert.match(readFileSync(join(dir, 'FEEDBACK.md'), 'utf8'), new RegExp(`^## F-${n} · `, 'm'), r.stderr); }
+      // the longest number that counts, and what comes after it
+      const TOP = '999999999999999', NEXT = ['1000000000000000', '1000000000000001'];
+      for (const f of [`plan/F-${TOP}.md`, `consult/${TOP}.md`]) writeFileSync(join(dir, f), '');
+      appendFileSync(join(dir, 'FEEDBACK.md'), `## F-${TOP} · x\n`);
+      for (const n of NEXT) {
+        run('plan', `goal ${n}`, '--feature'); assert.ok(existsSync(join(dir, `plan/F-${n}.md`)), `plan F-${n}`);
+        run('consult', '--wait', 'q'); assert.ok(existsSync(join(dir, `consult/${n}.md`)), `consult ${n}`);
+        run('feedback', 'text'); assert.equal(readFileSync(join(dir, 'FEEDBACK.md'), 'utf8').split(`\n## F-${n} · `).length, 2, `feedback F-${n}, once`);
+      }
       const q = join(dir, 'seats/dev-a.pending'), me = process.pid; // a waiter that lives
-      for (const [front, want] of [['000000000089', '000000000088'], ['000000000000', '005000000000'], ['00' + MAX, '005000000000'], ['00,BASH_VERSINFO[$(touch$IFS$RUN)]', '005000000000']]) {
+      let moves = 0;
+      for (const [front, want] of [['000000000089', '000000000088'], ['01765000001', '005000000000'], ['000000000000', ''], ['00' + MAX, ''], ['00,BASH_VERSINFO[$(touch$IFS$RUN)]', '']]) {
         for (const f of [`${front}-${me}-T-1`, `01765000002-${me}-T-2`]) writeFileSync(join(q, f), `squad-request\0dev-a\0${f.slice(-3)}\0`);
         const r = run('queue', 'dev-a', 'first', 'T-2');
-        assert.deepEqual(readdirSync(q).sort(), [`${front}-${me}-T-1`, `${want}-${me}-T-2`].sort(), `${front}: ${r.stderr}`);
+        // the order of the names is the order of the queue; before a damaged name nothing can go, and the command says so
+        assert.deepEqual(readdirSync(q).sort(), want === '' ? [`${front}-${me}-T-1`, `01765000002-${me}-T-2`] : [`${want}-${me}-T-2`, `${front}-${me}-T-1`], `${front}: ${r.stderr}`);
+        assert.equal(r.status, want === '' ? 1 : 0); if (want === '') assert.match(r.stderr, /has a damaged name, so nothing can go before it/);
+        assert.equal(readFileSync(join(dir, 'events.log'), 'utf8').split(' T-2 QUEUE_FIRST ').length - 1, want === '' ? 2 : moves += 1, 'the log says only what happened');
         assert.ok(!existsSync(join(repo, 'ran')), 'nothing ran');
         for (const f of readdirSync(q)) rmSync(join(q, f));
       }

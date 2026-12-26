@@ -264,6 +264,7 @@ cmd_feedback() {
   [ -f "$TEAM_DIR/FEEDBACK.md" ] || cp "$TEMPLATES/FEEDBACK.md" "$TEAM_DIR/FEEDBACK.md"
   # the highest F-number + 1: a pasted note with its own headings, or a deleted entry, never repeats an id
   n=$(( $(sed -n 's/^## F-0*\([0-9]\{1,15\}\) · .*/\1/p' "$TEAM_DIR/FEEDBACK.md" | sort -n | tail -1 || true) + 1 ))
+  while grep -q "^## F-$n · " "$TEAM_DIR/FEEDBACK.md"; do n=$((n + 1)); done   # after a number too long to count from
   printf '\n## F-%s · %s\n\n%s\n\n- Status: open\n' "$n" "$(date '+%Y-%m-%d %H:%M')" "$text" >>"$TEAM_DIR/FEEDBACK.md"
   rm -f "$TEAM_DIR/.feedback.lock"
   log_event owner - FEEDBACK "F-$n $(printf '%s' "$text" | head -1 | cut -c1-80)"
