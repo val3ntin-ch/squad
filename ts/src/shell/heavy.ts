@@ -30,6 +30,9 @@ const err = (s: string): void => { process.stderr.write(B(s)); };
 const git = (args: readonly string[], stdio: 'pipe' | 'inherit' = 'pipe') => spawnSync('git', allToOs(args), { encoding: 'latin1', maxBuffer: Infinity, stdio: ['ignore', 'pipe', stdio === 'inherit' ? 'inherit' : 'pipe'] });
 const sha256 = (f: string): string | undefined => { try { return createHash('sha256').update(readFileSync(B(f))).digest('hex'); } catch { return undefined; } };
 
+// digits: a plain number, or 0 for any other text (as in bash)
+const digits = (s: string): number => (/^(0|[1-9][0-9]{0,17})$/.test(s) ? Number(s) : 0);
+
 class HeavyDie extends Error { constructor(m: string) { super(m); } }
 const die = (m: string): never => { throw new HeavyDie(m); };
 
@@ -93,9 +96,9 @@ export class Heavy {
     for (const f of entries(`${this.dir}/queue`)) if (isFile(`${this.dir}/queue/${f}`) && !alive(f.split('-')[1] ?? '')) rm(`${this.dir}/queue/${f}`);
     const v = owner();
     if (v === '') return;
-    const [seat = '', pid = '', since = '', lim0 = ''] = v.split(':');
-    const lim = lim0 !== '' ? Number(lim0) : Number(this.setting('heavy_timeout', '20')) * 60;
-    if (alive(pid) && nowS() - Number(since || 0) <= lim + 300) return;
+    const [seat = '', pid0 = '', since = '', lim0 = ''] = v.split(':'), pid = String(digits(pid0)); // a seat can write the lock: no path stands here
+    const lim = lim0 !== '' ? digits(lim0) : Number(this.setting('heavy_timeout', '20')) * 60;
+    if (pid !== '0' && alive(pid) && nowS() - digits(since) <= lim + 300) return;
     const clean = `${this.dir}/clean`;
     const m = mutex(clean); if (m !== '') die(m);
     try {
@@ -114,7 +117,7 @@ export class Heavy {
   private ticket(): string {
     const l = `${this.dir}/seq.lock`;
     const m = mutex(l); if (m !== '') die(m);
-    const n = Number(cat(`${this.dir}/seq`) ?? '0') + 1;
+    const n = digits((cat(`${this.dir}/seq`) ?? '').trim().split(/\s/)[0]!) + 1;
     writeFileSync(B(`${this.dir}/seq`), `${n}\n`); rm(l);
     return String(n).padStart(12, '0');
   }

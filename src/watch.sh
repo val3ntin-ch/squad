@@ -51,7 +51,7 @@ lead_clear_tick_1() {
   local f="$TEAM_DIR/observer/.lead-clear" i kind clear phase="" tokens=0 at=0 was="" key="" id now ctx call i2 rc wrote
   i=$(seat_index "$LEAD") || return 0
   kind=${S_KIND[$i]}; clear=$(clear_cmd "$kind"); [ "$kind" = claude ] || return 0   # Codex: not measured when its new session id shows
-  { read -r phase tokens at was key <"$f"; } 2>/dev/null || true
+  { read -r phase tokens at was key <"$f"; } 2>/dev/null || true; digits tokens at
   id=$(lead_session); now=$(date +%s)
   case "$phase" in going|line) lead_restart; return 0 ;; esac
   [ "$LEAD_CLEAR_TOKENS" -gt 0 ] || return 0
@@ -222,8 +222,8 @@ owner_alert() { # <key> <title> <body>
   local f="$TEAM_DIR/observer/.watchdog/held-$1" n=0 last=0 now; now=$(date +%s)
   mkdir -p "$TEAM_DIR/observer/.watchdog"
   if [ -f "$f" ]; then
-    read -r n last <"$f" || true
-    [ "${n:-0}" -le "$OWNER_REPEATS" ] && [ $((now - ${last:-0})) -ge $((OWNER_REPEAT_MINUTES * 60)) ] || return 0
+    read -r n last <"$f" || true; digits n last
+    [ "$n" -le "$OWNER_REPEATS" ] && [ $((now - last)) -ge $((OWNER_REPEAT_MINUTES * 60)) ] || return 0
   fi
   put "$f" "$((n + 1)) $now"
   if [ "$n" -gt 0 ]; then v_notify "$2" "$3 (reminder $n of $OWNER_REPEATS)"; else v_notify "$2" "$3"; fi
@@ -434,6 +434,7 @@ notices_tick_1() {
     [ -f "$f" ] || continue
     b=${f##*/}
     { read -r at nr seat status task && IFS= read -r line; } <"$f" || continue
+    digits at nr
     # the lead acted on the task after the notice: its own event for it (a verdict, a merge, 'squad seen', a candidate
     # that holds it), a new dispatch of it (not a contract request to another seat: squad sends those itself), or, for
     # a BLOCKED, a wait for the owner. A candidate's notice: the lead's event for it (CANDIDATE_MERGED, a new build of
@@ -513,6 +514,7 @@ owner_wait_tick() {
   local f="$TEAM_DIR/owner-wait" at nr last what now r; now=$(date +%s)
   [ -f "$f" ] || return 0
   { read -r at nr last && IFS= read -r what; } <"$f" || return 0
+  digits at nr last
   # squad sends a deferred contract itself (dispatch): it is no answer. When that one failed in the queue, a later one is the lead's
   if [ -n "$(awk -v n="$nr" "$LEDGER_AWK$ASKED_AWK"'E == "CONTRACT_DEFERRED" { own[K] = 1 }
       E ~ /^DISPATCH_(FAILED|LOST|DROPPED)$/ && qc && (asked < NR || index($0, "contract=1")) { delete own[K] }
@@ -776,7 +778,7 @@ observe_tick() {
   case "$state" in idle|"done") ;; *) return 0 ;; esac
   seat_may_type message "$name" || return 0   # nothing is typed into a seat that shows a dialog or its limit
   now=$(date +%s)
-  last=$(cat "$dir/.last-pass" 2>/dev/null || echo 0)
+  last=$(num_in "$dir/.last-pass")
   # no pass while no task is open (ticket 026); the timer starts again at the first event that opens work
   marks=$(grep -cE ' (MERGE|STALLED|SEAT_STALLED|SEAT_DEAD|SEAT_LOGIN|SEAT_BLOCKED|BLOCKED|RESTART|FAIL)( |$)' "$TEAM_DIR/events.log" 2>/dev/null || true)
   # (the marks too: the merge that closed the last task is no "new event" for the next pass)
@@ -789,7 +791,7 @@ observe_tick() {
   elif [ "${marks:-0}" != "$prev" ]; then due="new events"
   elif [ $((now - last)) -ge $((OBSERVE_MINUTES * 60)) ] && [ "$work" != "$(cat "$dir/.last-work" 2>/dev/null || echo -)" ]; then due="$OBSERVE_MINUTES min"; fi
   [ -n "$due" ] || return 0
-  pass=$(( $(cat "$dir/.pass" 2>/dev/null || echo 0) + 1 ))
+  pass=$(num_in "$dir/.pass"); pass=$((pass + 1))
   local lines; lines=$(grep -c '' "$TEAM_DIR/events.log" 2>/dev/null || true); lines=${lines:-0}   # before the pass: a line written meanwhile is new for the next one
   # ticket 041: each pass starts with an empty conversation (what the observer knows is in its files); before a change of
   # model, which reads the whole conversation again

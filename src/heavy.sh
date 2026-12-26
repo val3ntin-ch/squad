@@ -54,7 +54,8 @@ heavy_clear_stale() {
   local lim
   IFS=: read -r seat pid since lim <<<"$val"
   [ -n "$lim" ] || lim=$((HEAVY_TIMEOUT * 60))
-  if ! kill -0 "$pid" 2>/dev/null || [ $(( $(date +%s) - ${since:-0} )) -gt $(( lim + 300 )) ]; then
+  digits pid since lim
+  if [ "$pid" = 0 ] || ! kill -0 "$pid" 2>/dev/null || [ $(( $(date +%s) - since )) -gt $(( lim + 300 )) ]; then
     mutex "$HEAVY_DIR/clean"
     # still the same stale owner? (another caller may have cleared it and a new run taken the lock)
     if [ "$(heavy_owner)" = "$val" ]; then
@@ -96,7 +97,7 @@ heavy_status() {
 heavy_ticket() { # -> the next arrival number (a counter under a mutex: callers in the same second keep their order)
   local n
   mutex "$HEAVY_DIR/seq.lock"
-  n=$(( $(cat "$HEAVY_DIR/seq" 2>/dev/null || echo 0) + 1 ))
+  n=$(num_in "$HEAVY_DIR/seq"); n=$((n + 1))
   echo "$n" >"$HEAVY_DIR/seq"
   rm -f "$HEAVY_DIR/seq.lock"
   printf '%012d' "$n"

@@ -404,7 +404,7 @@ cmd_queue() { # squad queue <seat> [first <task>]: the dispatches that wait for 
   case "$(basename "$to")" in 1*) die "$task waits with an older squad's program, which cannot follow a move: withdraw it (squad done $LEAD $task WITHDRAWN) and dispatch it again." ;; esac
   p=$(basename "$to" | cut -d- -f2)
   if [ "$to" != "$front" ]; then   # 00<10 digits> sorts before a candidate (0<time>); each move is one before the first file
-    k=$(basename "$front" | cut -d- -f1); case "$k" in 00*) k=$((10#$k - 1)) ;; *) k=5000000000 ;; esac
+    k=$(basename "$front" | cut -d- -f1); case "$k" in *[!0-9]*) k=5000000000 ;; 00*) k=$((10#$k - 1)) ;; *) k=5000000000 ;; esac
     mv "$to" "$d/$(printf '%012d' "$k")-$p-$task"
   fi
   log_event "$LEAD" "$task" QUEUE_FIRST "$seat"
