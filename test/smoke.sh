@@ -430,7 +430,7 @@ check "squad timed stops a command that hangs (exit 124)" sh -c "start=\$(date +
 check "squad timed passes a command's own exit code" sh -c "'$squad' timed 10 -- sh -c 'exit 7'; test \$? = 7"
 check "061: the time still stops the command when squad timed itself was killed" sh -c "'$squad' timed 3 -- sh -c 'trap \"\" HUP; echo \$\$ >\"$tmp/tl.pid\"; exec sleep 60' >/dev/null 2>&1 & p=\$!; for k in 1 2 3 4 5 6 7 8 9 10; do test -s '$tmp/tl.pid' && break; sleep 0.2; done; sleep 0.5; kill -KILL \$p; c=\$(cat '$tmp/tl.pid'); kill -0 \$c || exit 1; for k in 1 2 3 4 5 6 7 8 9 10; do kill -0 \$c 2>/dev/null || exit 0; sleep 1; done; kill -KILL \$c; exit 1"
 mkdir -p "$tmp/tl"; printf '#!/bin/sh\nexit 1\n' >"$tmp/tl/pgrep"; chmod +x "$tmp/tl/pgrep"
-check "061: squad timed returns when its command ends, also where pgrep finds nothing" sh -c "start=\$(date +%s); PATH='$tmp/tl':\"\$PATH\" '$squad' timed 30 -- sleep 1 && test \$(( \$(date +%s) - start )) -lt 15"
+check "061: squad timed returns when its command ends, also where pgrep finds nothing" sh -c "start=\$(date +%s); PATH='$tmp/tl':\"\$PATH\" o=\$('$squad' timed 30 -- sleep 1 2>&1) && test \$(( \$(date +%s) - start )) -lt 15"
 check "061: squad timed ends a command that ignores TERM, and says 124" sh -c "start=\$(date +%s); o=\$('$squad' timed 1 -- sh -c 'trap : TERM; while :; do sleep 1; done' 2>&1); test \$? = 124 && test \$(( \$(date +%s) - start )) -lt 20 && printf '%s' \"\$o\" | grep -q 'stopped after 1 s'"
 check "061: the time ends while a child of the command that ended is stopped: 124" sh -c "'$squad' timed 1 -- sh -c 'trap \"\" TERM; sleep 30 & exit 0' >/dev/null 2>&1; test \$? = 124"
 # a stopped wrapper frees the lock only after its command is gone

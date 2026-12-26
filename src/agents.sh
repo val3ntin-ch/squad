@@ -62,8 +62,8 @@ cmd_timed() { # <seconds> -- <command...>: run it, stop it (its whole process gr
   trap 'exit 130' INT TERM HUP
   ( run_in_group "$(pwd -P)" "$@" ) & TM_P=$!
   # the timer answers on a pipe: its process id first, then a line when the time is over.
-  # Its sleeps do not hold the pipe: one that is left would keep the last read waiting. PIPE is ignored: it stops the command also when squad itself was killed
-  exec 9< <(trap '' PIPE; sh -c 'echo $PPID'; sleep "$secs" >/dev/null; echo stopped 2>/dev/null || true; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5 >/dev/null; kill -KILL -- "-$TM_P" 2>/dev/null)
+  # Its sleeps hold no output: one that is left would keep the last read, or the caller, waiting. PIPE is ignored: it stops the command also when squad itself was killed
+  exec 9< <(trap '' PIPE; sh -c 'echo $PPID'; sleep "$secs" >/dev/null 2>&1; echo stopped 2>/dev/null || true; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5 >/dev/null 2>&1; kill -KILL -- "-$TM_P" 2>/dev/null)
   read -r TM_W <&9
   wait "$TM_P" || rc=$?
   if group_alive "$TM_P"; then stop_group "$TM_P"; fi   # a child that ignored TERM ends too

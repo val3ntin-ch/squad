@@ -36,3 +36,13 @@ test("bash's put opens no link or pipe at its temp file, and replaces a link to 
     assert.equal(r.status, 1); assert.deepEqual([readdirSync(join(d, 'f')), readdirSync(d)], [[], ['f']]);
   } finally { rmSync(d, { recursive: true, force: true }); } }
 });
+
+test("bash's put is silent under a locale that is not installed (061)", () => {
+  const put = /^put\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))![0];
+  const d = mkdtempSync(join(tmpdir(), 'sqts-put-'));
+  try {
+    // set inside the shell: bash's own warning about the name is not put's
+    const r = spawnSync('bash', ['-c', `${put}\nexport LC_ALL=xx_XX.UTF-8 2>/dev/null; put f 'é x'`], { cwd: d, encoding: 'utf8', timeout: 10_000, env: { PATH: process.env.PATH } });
+    assert.equal(r.status, 0, r.stderr); assert.doesNotMatch(r.stderr, /perl/); assert.equal(readFileSync(join(d, 'f'), 'utf8'), 'é x\n');
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
