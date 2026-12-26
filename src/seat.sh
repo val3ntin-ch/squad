@@ -10,8 +10,8 @@ seat_busy() { # <seat> (true: BUSY_WHY says what keeps it busy)
   local name=$1 me now hb ow f p bg at
   BUSY_WHY="its heavy run"
   me=$(heavy_me "$name"); now=$(date +%s)
-  hb=$(cat "$TEAM_DIR/seats/$name.heartbeat" 2>/dev/null) || hb=0; digits hb
-  [ "$hb" -le $((now + 60)) ] && [ $((now - hb)) -lt 180 ] && return 0   # a time ahead would keep it busy for ever
+  hb=$(cat "$TEAM_DIR/seats/$name.heartbeat" 2>/dev/null) || hb=0; past hb
+  [ $((now - hb)) -lt 180 ] && return 0
   ow=$(heavy_owner)
   case "$ow" in "$me:"*) p=$(printf '%s' "$ow" | cut -d: -f2); kill -0 "$p" 2>/dev/null && return 0 ;; esac
   BUSY_WHY="it waits in the heavy queue"
@@ -22,7 +22,7 @@ seat_busy() { # <seat> (true: BUSY_WHY says what keeps it busy)
   BUSY_WHY="background work of its open task"
   [ -f "$TEAM_DIR/seats/$name.background" ] || return 1
   read -r bg at <"$TEAM_DIR/seats/$name.background" || true
-  digits bg at; [ "$bg" -gt 0 ] && [ "$at" -le $((now + 60)) ] && [ $((now - at)) -lt $((BUSY_HOOK_MINUTES * 60)) ] || return 1
+  digits bg; past at; [ "$bg" -gt 0 ] && [ $((now - at)) -lt $((BUSY_HOOK_MINUTES * 60)) ] || return 1
   # only while its task is open: a process the seat keeps alive after its report (a dev server) does not hold its next dispatch
   [ -n "$(open_tasks | awk -v s="$name" '$1 == s')" ]
 }
@@ -104,7 +104,7 @@ owner_wait_open() { # <seat> [<agents json> [<its screen text> [<its look>]]]: i
   local w="$TEAM_DIR/seats/$1.owner-wait" at nr bat now i fat="" ft="" agents=${2:-} text wl=""
   [ -f "$w" ] || return 1
   { IFS= read -r wl <"$w"; } 2>/dev/null || true; read -r at _ nr _ <<<"$wl" || true
-  digits at
+  past at
   now=$(date +%s)
   # The screen refutes the record: Escape closes a dialog and no hook fires (Claude Code 2.1.323). The proof is positive
   # (wait_ready: the prompt line at the bottom, no menu on the screen), seen twice in a row; the first sighting is kept
@@ -114,7 +114,7 @@ owner_wait_open() { # <seat> [<agents json> [<its screen text> [<its look>]]]: i
      && [ "$(seat_state "$agents" "$1")" != working ] \
      && { if [ $# -ge 3 ]; then text=$3; else text=$(pane_text "$1"); fi; } \
      && case "${S_KIND[$i]}" in claude|codex) look_ready "${S_KIND[$i]}" "${4:-$(screen_look "$text")}" ;; *) false ;; esac; then
-    { read -r fat ft <"$w.free"; } 2>/dev/null || true; digits ft
+    { read -r fat ft <"$w.free"; } 2>/dev/null || true; past ft
     if [ "$fat" != "$at" ] || [ "$ft" = 0 ]; then put "$w.free" "$at $now"
     elif [ $((now - ft)) -ge "$OWNER_WAIT_AGAIN" ]; then
       if wait_end "$w" "$wl"; then owner_alert_end "wait-$1"; return 1; fi
@@ -169,7 +169,7 @@ limit_now() { # <seat>: its hook reported a usage limit (seats/<seat>.limit: "<e
   local at="" t=""
   { read -r at t <"$TEAM_DIR/seats/$1.limit"; } 2>/dev/null || return 1
   local now; now=$(date +%s)
-  digits at; [ "$at" -gt 0 ] && [ "$at" -le $((now + 60)) ] && [ "$now" -lt "$(limit_end "$at" "$t")" ]   # a time ahead: the clock was wrong
+  past at; [ "$at" -gt 0 ] && [ "$now" -lt "$(limit_end "$at" "$t")" ]
 }
 
 # ---- the seat states (ticket 045): one answer to "may squad type into this seat now?" ----------
@@ -225,10 +225,10 @@ seat_send() { # <purpose> <seat> <text> [herdr options...]: the only prompt that
   herdr_team agent prompt "${@:2}" >/dev/null || return 1
 }
 lead_held() { # the watch clears the lead's conversation now: a message would be lost with it (at most 3 minutes, when that watch is gone)
-  local phase="" at=0 now; now=$(date +%s)
+  local phase="" at=0
   [ -z "${LEAD_CLEARING:-}" ] || return 1
-  { read -r phase _ at _ <"$TEAM_DIR/observer/.lead-clear"; } 2>/dev/null || true; digits at
-  case "$phase" in going|line) [ "$at" -le $((now + 60)) ] && [ $((now - at)) -lt 180 ] ;; *) return 1 ;; esac
+  { read -r phase _ at _ <"$TEAM_DIR/observer/.lead-clear"; } 2>/dev/null || true; past at
+  case "$phase" in going|line) [ $(($(date +%s) - at)) -lt 180 ] ;; *) return 1 ;; esac
 }
 seat_press() { # <purpose> <seat> <key>: the only key that squad presses; returns as seat_send
   seat_may_type "$1" "$2" || return 2

@@ -6,7 +6,7 @@ import { basename } from 'node:path';
 import { defaultTaskLine, type Reports } from '../core/guards.ts';
 import { troubleHint } from '../core/look.ts';
 import { openTasks } from '../core/project.ts';
-import { agentsRead, hasMenu, inputEmpty, seatState } from '../core/seat.ts';
+import { pastTime, agentsRead, hasMenu, inputEmpty, seatState } from '../core/seat.ts';
 import { ownerAlert, ownerAlertEnd } from './alert.ts';
 import { entries, queueLockHeld, seatBusy } from './busy.ts';
 import { herdr, paneText } from './herdr.ts';
@@ -81,7 +81,7 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
     return false;
   }
   const last = (cat(f) ?? '').split('\n').at(-1) ?? '';
-  if (now - (/^[0-9]+$/.test(last) ? Number(last) : 0) < RESTART_GAP_MINUTES * 60) return false;
+  if (now - pastTime(last, now) < RESTART_GAP_MINUTES * 60) return false;
   const ws = list(json(herdr(t.teamDir, ['workspace', 'list']).out), 'result', 'workspaces').find((w) => field(w, 'label') === `${basename(repo)} team`);
   const wsId = field(ws, 'workspace_id');
   let pane = '';

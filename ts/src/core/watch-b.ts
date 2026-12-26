@@ -1,4 +1,5 @@
 // The watch's decisions for the owner's wait, the nightly run and the observer's passes (ticket 048d2), pure.
+import { pastTime } from './seat.ts';
 import type { Line } from './codec.ts';
 import { QueuedAt } from './watch.ts';
 
@@ -51,8 +52,7 @@ export function waitDispatched(log: readonly Line[], nr: string): boolean {
 // the reminder is due: owner_reminder_hours since the start, or since the newest reminder of this wait (a reminder of
 // an earlier wait is older than this wait's start)
 export function reminderDue(w: OwnerWait, reminded: number, now: number, hours: number): boolean {
-  const last = /^[-+]?[0-9]+$/.test(w.last) && reminded <= Number(w.last) ? Number(w.last) : reminded;
-  return now - last >= hours * 3600;
+  return now - Math.max(pastTime(w.last, now), pastTime(String(reminded), now)) >= hours * 3600;
 }
 
 export interface NightlyRun { readonly id: string; readonly sha: string; readonly concl: string; readonly status: string; readonly at: string; readonly url: string; readonly ts: string }
@@ -163,6 +163,6 @@ export interface ObserveFiles { readonly last: string; readonly prevMarks: strin
 export function observeDue(f: ObserveFiles, marks: number, work: number, now: number, minutes: number): string {
   if (f.last === '0') return 'first pass';
   if (String(marks) !== f.prevMarks) return 'new events';
-  if (now - Number(f.last) >= minutes * 60 && String(work) !== f.lastWork) return `${minutes} min`;
+  if (now - pastTime(f.last, now) >= minutes * 60 && String(work) !== f.lastWork) return `${minutes} min`;
   return '';
 }

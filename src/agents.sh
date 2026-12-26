@@ -423,7 +423,7 @@ seat_hook() {
   args=$(hook_args)
   seat=$(hook_seat "$json" "$args") || return 0
   w="$TEAM_DIR/seats/$seat.owner-wait"
-  wat=""; wn=""; ws=""; { IFS= read -r wl <"$w"; } 2>/dev/null || true; read -r wat wn _ ws <<<"$wl" || true; digits wat
+  wat=""; wn=""; ws=""; { IFS= read -r wl <"$w"; } 2>/dev/null || true; read -r wat wn _ ws <<<"$wl" || true; past wat
   # the call the event is for: its tool and a checksum of its input (a question: of its questions; the answers come later)
   n=$(jq -r '.tool_name // "-" | gsub("[^A-Za-z0-9_.-]"; "_")' <<<"$json" 2>/dev/null || echo -)
   sum=$(jq -cS '.tool_input | (.questions? // .)' <<<"$json" 2>/dev/null | cksum | cut -d' ' -f1 || true)

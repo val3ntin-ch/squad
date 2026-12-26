@@ -8,6 +8,11 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readd
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { driver, teamRepo } from './bashlib.ts';
+import { parseConf } from '../src/core/conf.ts';
+import { observeDue, reminderDue } from '../src/core/watch-b.ts';
+import { ownerAlert } from '../src/shell/alert.ts';
+import { seatBusy } from '../src/shell/busy.ts';
+import { leadHeld } from '../src/shell/seat.ts';
 
 const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude tester\nseat observer claude observer\nnotify_os off\n';
 const LOG = '2026-11-01 10:00:00 dev-a T-1 DISPATCH round=1\n';
@@ -76,15 +81,38 @@ test('a damaged time, or one ahead of the clock, keeps no seat busy, holds no le
     'echo "going 1 $V x" >"$TEAM_DIR/observer/.lead-clear"; lead_held && echo held',
     'echo "$V -" >"$TEAM_DIR/seats/dev-a.limit"; limit_now dev-a && echo limit',
     'echo "1 $V" >"$TEAM_DIR/observer/.watchdog/held-k"; owner_alert k title body',
-    '[ "$V" = "$(date +%s)" ] || { echo "$V 0" >"$TEAM_DIR/observer/.watchdog/held-c"; owner_alert c count body; }',
+    'echo "$V 0" >"$TEAM_DIR/observer/.watchdog/held-c"; owner_alert c count body',
+    'look_ready() { :; }; OWNER_WAIT_AGAIN=0; echo "$V Bash 0 1" >"$TEAM_DIR/seats/dev-a.owner-wait"; owner_wait_open dev-a; owner_wait_open dev-a && echo dialog; rm -f "$TEAM_DIR"/seats/dev-a.*',
+    'printf "%s 1 dev-a DONE T-1\\nline\\n" "$V" >"$TEAM_DIR/observer/.notices/n"; : >"$TEAM_DIR/observer/.notices/.owner-n"; notices_tick_1',
+    'printf "0 99 %s\\nthe logo\\n" "$V" >"$TEAM_DIR/owner-wait"; REPO=/r/repo; owner_wait_tick',
   ].join('\n');
-  for (const [v, want] of [[X, 'title count'], ['08', 'title count'], ['999999999999', 'title'], ['', 'busy background held limit']]) {
+  // LATE: the notice goes out again, the owner is reminded; NOW: the time holds, as it must
+  const LATE = 'told squad: repo still waits for you', NOW = 'busy background held limit dialog';
+  for (const [v, want] of [[X, `title count ${LATE}`], ['08', `title count ${LATE}`], ['999999999999', `title ${LATE}`], ['+61', `title ${LATE}`], ['+60', NOW], ['+0', NOW]] as const) {
     const repo = teamRepo(CONF, LOG), out = mkdtempSync(join(tmpdir(), 'sqts-ran-'));
     try {
       const env = { ...process.env, LC_ALL: 'C', HOME: out, SQUAD_HEAVY_DIR: join(out, 'heavy'), RAN: join(out, 'ran'), V: v };
-      const r = spawnSync('bash', [driver(`${STUBS}v_notify() { echo "$1"; }; set +e; NOW_T=$(date +%s); date() { case "$*" in +%s) echo "$NOW_T" ;; *) command date "$@" ;; esac; }; [ -n "$V" ] || V=$NOW_T\n${decide}\n`)], { cwd: repo, encoding: 'utf8', env });
-      assert.equal(r.stdout.trim().split('\n').join(' '), want, `${v || 'now'}: ${r.stderr}`);
+      const r = spawnSync('bash', [driver(`${STUBS}v_notify() { echo "$1"; }; tell_lead() { echo told; }; set +e; NOW_T=$(date +%s); date() { case "$*" in +%s) echo "$NOW_T" ;; *) command date "$@" ;; esac; }; case "$V" in +*) V=$((NOW_T + V)) ;; esac\n${decide}\n`)], { cwd: repo, encoding: 'utf8', env });
+      assert.equal(r.stdout.trim().split('\n').join(' '), want, `${v}: ${r.stderr}`);
     } finally { rmSync(repo, { recursive: true, force: true }); rmSync(out, { recursive: true, force: true }); }
+  }
+});
+
+test('squad-ts decides the same (065)', (c) => {
+  const now = 1_800_000_000; c.mock.timers.enable({ apis: ['Date'], now: now * 1000 });
+  for (const [v, holds] of [[X, false], ['08', false], [`0${now}`, false], ['999999999999', false], [`${now + 61}`, false], [`${now + 60}`, true], [`${now}`, true]] as const) {
+    const repo = teamRepo(CONF, `${LOG}2026-11-01 10:00:01 dev-a T-9 DISPATCH round=1\n`), dir = join(repo, '.team'), parsed = parseConf(CONF);
+    try {
+      assert.ok(parsed.ok); const t = { teamDir: dir, conf: parsed.team };
+      for (const d of ['seats', 'observer/.watchdog']) mkdirSync(join(dir, d), { recursive: true });
+      const beat = join(dir, 'seats/dev-a.heartbeat'), held = join(dir, 'observer/.watchdog/held-k');
+      writeFileSync(beat, `${v}\n`); assert.equal(seatBusy(t, repo, 'dev-a') === 'its heavy run', holds, `${v}: heartbeat`); rmSync(beat);
+      writeFileSync(join(dir, 'seats/dev-a.background'), `1 ${v}\n`); assert.equal(seatBusy(t, repo, 'dev-a') !== '', holds, `${v}: background`);
+      writeFileSync(join(dir, 'observer/.lead-clear'), `going 1 ${v} x\n`); assert.equal(leadHeld(t), holds, `${v}: lead`);
+      writeFileSync(held, `1 ${v}\n`); ownerAlert(t, 'k', 'title', 'body'); assert.equal(readFileSync(held, 'utf8') === `1 ${v}\n`, holds, `${v}: alert`);
+      assert.equal(reminderDue({ at: '0', nr: '99', last: v, what: 'x' }, 0, now, 4), !holds, `${v}: reminder`);
+      assert.equal(observeDue({ last: v, prevMarks: '1', lastWork: '0' }, 1, 2, now, 20) !== '', !holds, `${v}: observer`);
+    } finally { rmSync(repo, { recursive: true, force: true }); }
   }
 });
 

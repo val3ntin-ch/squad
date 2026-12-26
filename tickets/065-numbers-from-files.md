@@ -14,13 +14,15 @@ octal error in 20, also behind `|| true`: the watch stops.
 
 ## Scope
 - In: `digits <variable...>` makes 0 of what is no plain number, before each `$(( ))` with a text from such a file; `num_in` uses it.
+- In, both programs: `past <variable...>` (`pastTime`) also makes 0 of a time more than 60 s ahead of the clock: it kept a seat busy, held the lead or
+  silenced an alert until that time came.
 - In, both programs: a file name, a heading or a queue entry with such a number does not count when squad looks for the next number,
   and no feedback id repeats. `squad queue <seat> first` stops when the name in front is not one that squad writes.
   `squad state --seats` shows no time for one with a zero in front (bash read it as octal).
 - Out: other changes in squad-ts (JavaScript runs no text of a file). The test lane's folder (`~/.cache/squad/heavy`): squad gives a Codex seat its
   worktree, the team's folder and the git folder, and Codex's sandbox refuses a write to the lane's (tried with codex-cli 0.180.0 on macOS).
-  What else a seat can write into the team's folder: a false time can hold a seat busy or silence a reminder, but so
-  can a true time that is written again and again. A check of the number does not change that; who may write the folder does.
+  What else a seat can write into the team's folder: a true time that is written again and again can hold a seat busy
+  or silence a reminder. A check of the number does not change that; who may write the folder does.
 
 ## Done when
 - [x] `ts/test/numbers.test.ts`: 19 places get such a text and nothing runs, then `08` and no error comes; with `digits` switched off each of

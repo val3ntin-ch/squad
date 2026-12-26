@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { cksum, hookInput, hookQuestion, hookTool, jqCompact } from '../core/hook.ts';
 import { openTasks } from '../core/project.ts';
-import { limitText } from '../core/seat.ts';
+import { pastTime, limitText } from '../core/seat.ts';
 import { ownerAlert, ownerAlertEnd } from './alert.ts';
 import { entries } from './busy.ts';
 import { readLines } from './ledger.ts';
@@ -77,7 +77,7 @@ export function seatHook(t: Team, event: string, stdin: string, self: readonly s
   let w = `${sd}/${seat}.owner-wait`;
   const wl = (cat(w) ?? '').split('\n')[0] ?? '';
   const [wat0 = '', wn = '', , ws = ''] = wl.trim().split(/[ \t]+/);
-  const wat = /^[0-9]+$/.test(wat0) ? Number(wat0) : 0;
+  const wat = pastTime(wat0, nowS());
   // the call the event is for: its tool and a checksum of its input (a question: of its questions)
   const n0 = j === undefined ? '-' : hookTool(j);
   const sum = String(cksum(j === undefined ? new Uint8Array() : new TextEncoder().encode(`${jqCompact(hookInput(j), true)}\n`)));

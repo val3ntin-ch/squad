@@ -1,5 +1,6 @@
 // owner_alert: a condition that still holds (ticket 025). The caller calls ownerAlert at every tick while it holds and
 // ownerAlertEnd when it ends; the owner is told at once, then every OWNER_REPEAT_MINUTES, OWNER_REPEATS times at most.
+import { pastTime } from '../core/seat.ts';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { Team } from './seat.ts';
 import { notify } from './herdr.ts';
@@ -46,9 +47,8 @@ function due(f: string): number | undefined {
   let row: string;
   try { row = readFileSync(bytes(f)).toString('latin1').split('\n')[0]!; } catch { return 0; }
   const [a = '', b = ''] = row.trim().split(/[ \t]+/);
-  const num = (x: string): number => /^(0|[1-9][0-9]{0,17})$/.test(x) ? Number(x) : 0; // as bash's digits
-  const n = num(a), age = nowS() - num(b); // a time ahead would silence it for ever
-  return n <= OWNER_REPEATS && (age < -60 || age >= OWNER_REPEAT_MINUTES * 60) ? n : undefined;
+  const n = /^(0|[1-9][0-9]{0,17})$/.test(a) ? Number(a) : 0; // as bash's digits
+  return n <= OWNER_REPEATS && nowS() - pastTime(b, nowS()) >= OWNER_REPEAT_MINUTES * 60 ? n : undefined;
 }
 
 export { ownerAlertEnd } from './seat.ts';

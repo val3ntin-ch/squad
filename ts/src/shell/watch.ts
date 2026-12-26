@@ -1,4 +1,5 @@
 // The watch's ticks (ticket 048d2), as bash's src/watch.sh runs them. The core decides; this shell reads and acts.
+import { pastTime } from '../core/seat.ts';
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { intentEnd, intentLostText, NOTICE_RESENDS, noticeActed, noticeAgainText, openIntents } from '../core/watch.ts';
 import { vNotify } from './alert.ts';
@@ -87,14 +88,14 @@ function noticesTick1(t: Team, d: string): void {
     const [at0 = '', nr0 = '', seat = '', status = ''] = head;
     const task = head.slice(4).join(' ');
     const line = rows[1]!;
-    const at = Number(at0); const nr = Number(nr0);
+    const at = pastTime(at0, now); const nr = Number(nr0);
     if (noticeActed(readLines(t.teamDir), { nr, seat, status, task }, lead)) {
       // squad done can replace the notice meanwhile (a newer report): that one stays, with its marks
       let cur: string | undefined; try { cur = readFileSync(bytes(f)).toString('latin1'); } catch { /* gone */ }
       if (cur === text) for (const x of [b, `.sent-${b}`, `.owner-${b}`, `.unsent-${b}`]) rmSync(bytes(`${d}/${x}`), { force: true });
       continue;
     }
-    let sent = numIn(`${d}/.sent-${b}`); if (!(sent > 0)) sent = at;
+    let sent = pastTime(String(numIn(`${d}/.sent-${b}`)), now); if (!(sent > 0)) sent = at;
     const owner = `${d}/.owner-${b}`;
     if (existsSync(bytes(`${d}/.unsent-${b}`))) { // its first send was held or failed: it goes out as soon as the lead is free
       if (tellLead(t, line)) {

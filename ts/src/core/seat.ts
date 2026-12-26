@@ -151,13 +151,15 @@ function readVars(line: string, n: number): string[] {
 }
 const firstLine = (s: string): string => s.split('\n')[0]!;
 const DIGITS = /^[0-9]+$/;
+// bash's past: the time of something that was. No plain number, or a time ahead of the clock (it would never be over): 0
+export const pastTime = (x: string | undefined, now: number): number => (/^(0|[1-9][0-9]{0,17})$/.test(x ?? '') && Number(x) <= now + 60 ? Number(x) : 0);
 
 // The seat's hook reported a usage limit that is not over. record: seats/<seat>.limit ("<epoch> <the resets text, or ->");
 // read fails on a missing file and on a line with no newline.
 export function limitNow(record: string | undefined, now: number, clock: LocalClock): boolean {
   if (record === undefined || !record.includes('\n')) return false;
   const [at = '', t = ''] = readVars(firstLine(record), 2);
-  return DIGITS.test(at) && Number(at) <= now + 60 && now < limitEnd(Number(at), t, clock); // a time ahead: the clock was wrong
+  return pastTime(at, now) > 0 && now < limitEnd(Number(at), t, clock);
 }
 
 // wait_end's decision: the claimed record is removed (with its .free) only when its first line is the caller's line.
@@ -197,13 +199,12 @@ const LATER = /^(DONE|PASS|FAIL|APPROVE|CHANGES|BLOCKED|CONTRACT|SEEN|WAIT_OWNER
 export function ownerWaitOpen(w: OwnerWait): { open: boolean; step: WaitStep } {
   if (w.files.ownerWait === undefined) return { open: false, step: { kind: 'none' } };
   const [rat = '', , nr = ''] = readVars(firstLine(w.files.ownerWait), 4);
-  const at = DIGITS.test(rat) ? rat : '0';
-  const age = w.now - Number(at);
+  const at = String(pastTime(rat, w.now)), age = w.now - Number(at);
   let step: WaitStep;
   // the screen refutes the record: a free prompt, seen twice in a row, while herdr does not show the seat at work
   if (age >= OWNER_WAIT_SCREEN && w.status !== 'working' && (w.kind === 'claude' || w.kind === 'codex') && lookReady(w.kind, w.look)) {
     const [fat = '', ft = ''] = w.files.free === undefined ? [] : readVars(firstLine(w.files.free), 2);
-    if (fat !== at || !DIGITS.test(ft)) step = { kind: 'mark', free: `${at} ${w.now}\n` };
+    if (fat !== at || pastTime(ft, w.now) === 0) step = { kind: 'mark', free: `${at} ${w.now}\n` };
     else if (w.now - Number(ft) >= OWNER_WAIT_AGAIN) return { open: false, step: { kind: 'end' } };
     else step = { kind: 'none' };
   } else step = { kind: 'unmark' };
