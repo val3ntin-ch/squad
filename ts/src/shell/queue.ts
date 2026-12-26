@@ -13,7 +13,7 @@ import { die, Die } from './die.ts';
 import { agentList, isAgentList } from './herdr.ts';
 import { logEvent, readLines, transact } from './ledger.ts';
 import { procRuns } from './proc.ts';
-import { entries, QUEUE_MAX, queueAhead, queueLockHeld, queuePending, seatBusy } from './busy.ts';
+import { entries, QUEUE_MAX, queueAhead, queueLockHeld, queueOlder, queuePending, seatBusy } from './busy.ts';
 import { SEAT_NOW, nowS, seatMayTypeIO, seatSend, sleep, type Team } from './seat.ts';
 import { sq } from './self.ts';
 
@@ -160,8 +160,9 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   const withdrawn = (): string => withdrawnWhy(t, task, asked !== '' ? Number(asked) : since, seat, contract);
   // 061: a waiting task has no time limit: it ends when it is sent or withdrawn, or when its seat was gone for a whole QUEUE_WAIT
   // dispatches of the same moment all saw a free place: near the limit each counts again, once all have their file
-  if (queueAhead(t, seat, mine) >= QUEUE_MAX / 2) await wait(1);
-  if (queueAhead(t, seat, mine) >= QUEUE_MAX) {
+  const came = own.slice(1);
+  if (queueOlder(t, seat, came) >= QUEUE_MAX / 2) await wait(1);
+  if (queueOlder(t, seat, came) >= QUEUE_MAX) {
     log('DISPATCH_LOST', `${QUEUE_MAX} requests wait already: not sent`);
     leadLine(t, `[squad] ${task} was not queued for ${seat}: ${QUEUE_MAX} requests wait there already. When it is still needed, send it again later: ${sq()} dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`);
     end(0);
@@ -183,7 +184,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     t0 = t1;
     if (st === 'limit') remind += dt; // a usage limit ends by itself, and the lead knows of it
     // a longer step is a sleep of the machine, in which nobody could see the seat
-    if (dt > 300) freeAt = 0; else if (st === 'off') gone += dt;
+    if (dt > 300 + Math.trunc(POLL())) freeAt = 0; else if (st === 'off') gone += dt;
     if (st !== 'off') gone = 0;
     try { statSync(B(t.teamDir)); } catch { end(0); } // the team is gone: nothing to send to
     if (!place()) { // without its place it would wait for itself, and every later waiter behind it
@@ -207,13 +208,13 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     let note = '', after = TELL_AFTER(); // 061: squad cannot tell what is wrong, so the lead looks
     if (n === 0 && st === 'working' && quiet && !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) { // a shell it left, or what herdr shows
       note = 'which has no open task but counts as busy. Read its pane: a background command that it left can hold it (ask it to stop that command), or it works on a task that it reported BLOCKED.';
-    } else if (n > 0 && (st === 'idle' || st === 'done')) { // an earlier waiter hangs, or another process got its number: the next one says so; a later one, or while a delivery runs, only after a whole wait
-      const p = queueLockHeld(t, seat) ? linked() ?? '' : undefined;
-      if (n > 1 || p !== undefined) after = QUEUE_WAIT();
+    } else if (n > 0 && (st === 'idle' || st === 'done')) { // an earlier waiter hangs, or another process got its number: the next one says so, and after each whole wait the one behind it; while a delivery runs only so
+      const p = queueLockHeld(t, seat) ? linked() : undefined;
+      if (p !== undefined) after = n * QUEUE_WAIT(); else if (n > 1) after = (n - 1) * QUEUE_WAIT();
       note = p !== undefined ? `which is free, but process ${p} sends an earlier request and does not end: look at what it started (pgrep -P ${p}) and end that.` : `which is free, but an earlier request does not move: ${sq()} queue ${seat} first ${task} puts this one in front.`;
     }
     if (note !== '') {
-      if (note !== noted) { noted = note; freeAt = 0; told = false; }
+      if (`${after} ${note}` !== noted) { noted = `${after} ${note}`; freeAt = 0; told = false; }
       freeAt ||= t0;
       if (!told && t0 - freeAt >= after) told = tellLead(t, `[squad] ${task} waits for ${seat}, ${note}`);
     } else if (!mute || heldBy !== '') { // no answer of herdr is no other state
