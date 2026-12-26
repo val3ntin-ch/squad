@@ -404,8 +404,10 @@ test('a free seat whose first request does not move: the next one tells the lead
   try {
     mkdirSync(join(t.repo, '.team/seats/dev-a.pending'), { recursive: true }); writeFileSync(join(t.repo, `.team/seats/dev-a.pending/21000000000000000000-${other.pid}-T-6`), '');
     assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '3', SQUAD_QUEUE_TELL: '6' }).code, 0);
+    writeFileSync(join(t.root, 'onein3'), ''); // herdr fails now and then: that is no other state
     spawnSync('sleep', ['4']); assert.equal(said(t), '', 'the first one still has time to go');
     until(() => said(t) !== '', 20); assert.match(said(t), /T-7 still waits for dev-a after \d+ min \(dev-a is free, but an earlier request does not move: .*squad.* queue dev-a first T-7 puts this one in front\)/);
+    rmSync(join(t.root, 'onein3')); rmSync(join(t.root, 'failnow'), { force: true });
     assert.equal(run(['queue', 'dev-a', 'first', 'T-7']).code, 0); sentAfter(t, log);
   } finally { other.kill('SIGKILL'); }
 }));

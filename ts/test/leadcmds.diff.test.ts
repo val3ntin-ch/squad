@@ -34,6 +34,7 @@ test('seen, wait-owner, notify: squad-ts does what bash does', () => {
     'notify: a seat that waits for the lane with no open task is told (061)': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', conf: `${CONF}seat tester claude tester\n`, log: open, env: { MOCK_AGENTS: BUSY },
       setup: (repo) => { const q = join(repo, '..', `${basename(repo)}-bin/heavy/queue`); mkdirSync(q, { recursive: true }); writeFileSync(join(q, `000000000001-${process.pid}-tester@${basename(repo)}`), `060 ${nowS()}\n`); } },
     'notify: a seat that works on a task it reported BLOCKED is told (061)': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', log: () => `${open()}${day(10)} dev-b T-2 BLOCKED\n`, env: { MOCK_AGENTS: BUSY.replace('"dev-b","agent_status":"idle"', '"dev-b","agent_status":"working"') } },
+    'notify: a seat at a dialog, on a task it reported BLOCKED, is named for later (061)': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', log: () => `${open()}${day(10)} dev-b T-2 BLOCKED\n`, env: { MOCK_AGENTS: BUSY.replace('"dev-b","agent_status":"idle"', '"dev-b","agent_status":"blocked"') } },
     'notify: herdr does not answer (061)': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', log: () => `${open()}${day(10)} dev-b T-2 BLOCKED\n`, env: { MOCK_DOWN: '1' } },
     'notify: herdr answers with no list of agents (061)': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', log: () => `${open()}${day(10)} dev-b T-2 BLOCKED\n`, env: { MOCK_AGENTS: 'starting' } },
     'notify: a dev (061)': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'dev-a', log: open, env: { MOCK_AGENTS: BUSY } },
@@ -48,6 +49,8 @@ test('seen, wait-owner, notify: squad-ts does what bash does', () => {
     const down = run('bash', cases[`notify: ${how} (061)`]!, CONF);
     assert.match(down.out, /dev-b \(.*Send the rule again/); assert.doesNotMatch(down.out, /no open task and no run/); // squad cannot tell that it is not at work
   }
+  const dialog = run('bash', cases['notify: a seat at a dialog, on a task it reported BLOCKED, is named for later (061)']!, CONF);
+  assert.match(dialog.out, /nothing may be typed into the pane now\):.* dev-b \(dialog\)\. Send the rule again/); assert.doesNotMatch(dialog.out, /no open task and no run:.*dev-b/);
   const dev = run('bash', cases['notify: a dev (061)']!, CONF);
   assert.equal(dev.code, 1); assert.doesNotMatch(dev.herdr, /agent prompt/); assert.deepEqual(dev.events, []);
   const lane = run('bash', cases['notify: a seat that waits for the lane with no open task is told (061)']!, CONF);
