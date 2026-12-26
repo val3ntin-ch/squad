@@ -3,7 +3,7 @@
 # Change a file in src/, run ./build.sh, commit both.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
-modules="base config herdr git ledger task seat agents gates dispatch heavy candidate plan watch read release main"
+modules="base config herdr git ledger task seat agents gates dispatch queue answer heavy candidate plan watch read release main"
 
 for m in $modules; do [ -f "src/$m.sh" ] || { echo "build.sh: src/$m.sh is missing" >&2; exit 1; }; done
 for f in src/*; do

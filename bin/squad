@@ -2736,7 +2736,7 @@ done_checks() { # <index> <task>: a dev's DONE needs, for each done_check of tea
   [ "$n" = 0 ] || die "DONE refused: $n check(s) of team.conf (done_check) have no passed run of $seat for $task on its commit ${full:0:7}. Commit, run each one as written (the whole command, no --sample), then report DONE again:$missing"
 }
 
-# ==== dispatch: a task to a seat, the queue, the answer of a seat =====================================
+# ==== dispatch: a task to a seat =====================================================================
 
 # ---- squad dispatch: clear a seat, give it a task, confirm it started ---------
 # squad dispatch <seat> <task> [--escalate] [--reassign] [--contract | text...]
@@ -2958,6 +2958,8 @@ cmd_dispatch() {
     fi
   fi
 }
+
+# ==== queue: the dispatches that wait for a seat =====================================================
 
 DISPATCH_QUEUE_WAIT=${SQUAD_DISPATCH_QUEUE_WAIT:-7200}
 # A seat's queue: a pending file per waiting dispatch (a candidate first, then first come, first served) and one delivery
@@ -3247,19 +3249,21 @@ report_lost_requests() { # a queued request whose waiter is gone (a restart): th
   done
 }
 
+# ==== answer: a rule for the seats at work, and what a seat reports ==================================
+
 # ---- squad notify: tell the seats at work that a rule changed ---------------
 # squad notify "<file and section>" "<the new rule in one sentence>"
 cmd_notify() {
   find_repo; load_conf
   [ $# -ge 2 ] || die "usage: squad notify \"<file and section>\" \"<the new rule in one sentence>\""
-  local where=$1 rule=$2 seat open ag i n=0 skipped="" left="" rc
+  local where=$1 rule=$2 seat open ag n=0 skipped="" left="" rc
   open=$(open_tasks | awk '{ printf " %s ", $1 }'); ag=$(herdr_team agent list 2>/dev/null | jq -ce 'select(.result.agents | type == "array")' 2>/dev/null) || ag=""
-  for ((i = 0; i < $(seat_count); i++)); do   # a seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED); a pane that takes no text now, or no answer of herdr: squad cannot tell, and tries it
-    seat=${S_NAME[$i]}; [ "$seat" != "$LEAD" ] || continue
+  while read -r seat; do   # also a seat that left team.conf with a task open. A seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED); a pane that takes no text now, or no answer of herdr: squad cannot tell, and tries it
+    [ "$seat" != "$LEAD" ] || continue
     case "$open" in *" $seat "*) ;; *) if [ -n "$ag" ] && [ "$(seat_state "$ag" "$seat" 2>/dev/null)" != working ] && { ! seat_busy "$seat" || [ "$BUSY_WHY" = "background work of its open task" ]; } && { [ "$(seat_state "$ag" "$seat" 2>/dev/null)" = off ] || seat_may_type message "$seat" "$ag"; }; then left="$left $seat"; continue; fi ;; esac
     rc=0; seat_send message "$seat" "[squad] Rule changed at $(date +%H:%M) in $where: $rule (Finish your current step, then follow it.)" || rc=$?
     case "$rc" in 0) n=$((n + 1)) ;; 2) skipped="$skipped $seat ($SEAT_NOW)" ;; *) skipped="$skipped $seat (herdr refused the message)" ;; esac   # 2: nothing is typed into a seat that shows a dialog or its limit
-  done
+  done < <({ printf '%s\n' "${S_NAME[@]}"; tr ' ' '\n' <<<"$open"; } | awk 'NF && !s[$0]++')
   log_event "$LEAD" - RULE "$where: $rule"
   say "told $n seat(s) at work."
   [ -z "$left" ] || say "not told, no open task and no run:$left"
