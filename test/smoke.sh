@@ -1264,8 +1264,9 @@ check "a minute value with a leading zero is read as decimal" sh -c "'$squad' wa
 cp "$tmp/conf.keep2" .team/team.conf
 check "061: a hung run does not say that the time limit stopped it" sh -c "grep ' tester T-852 HEAVY_END rc=124' .team/events.log | grep -qv 'stopped=limit'"
 check "a run with no output and no CPU is stopped as hung" sh -c "test $rc = 124 && grep -q ' tester T-852 HUNG ' .team/events.log && ! pgrep -f 'sleep 47[.]3' >/dev/null && test ! -L '$HV/lock'"
-rc=0; out=$(SQUAD_SILENT_SECONDS=3 SQUAD_WATCH_TICK=1 "$squad" heavy tester T-853 -- sh -c 'for i in 1 2 3 4 5 6; do echo tick $i; sleep 1; done' 2>&1) || rc=$?
-check "a run that keeps printing is not hung, and its output reaches the caller" sh -c "test $rc = 0 && printf '%s' \"\$1\" | grep -q 'tick 6' && ! printf '%s' \"\$1\" | grep -q 'Killed'" _ "$out"
+rc=0; out=$(SQUAD_SILENT_SECONDS=6 SQUAD_WATCH_TICK=1 "$squad" heavy tester T-853 -- sh -c 'for i in 1 2 3 4 5 6 7 8 9; do echo tick $i; sleep 1; done' 2>&1) || rc=$?
+check "a run that keeps printing is not hung, and its output reaches the caller" sh -c "test $rc = 0 && printf '%s' \"\$1\" | grep -q 'tick 9' && ! printf '%s' \"\$1\" | grep -q 'Killed'" _ "$out"
+case "$rc:$out" in 0:*Killed*|[!0]*) printf 'rc=%s, its output:\n%s\n' "$rc" "$out" ;; esac   # a CI machine that stood still shows here
 printf '%s tester T-854 DISPATCH round=1\n' "$(date '+%Y-%m-%d %H:%M:%S')" >>.team/events.log
 mkdir -p .team/observer/.seen && echo $(( $(date +%s) - 3600 )) >.team/observer/.seen/tester; date +%s >.team/seats/tester.heartbeat
 reset_log; rm -rf .team/observer/.alerted

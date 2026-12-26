@@ -104,6 +104,7 @@ test('squad done: squad-ts does what bash does', () => {
   const rows = (...r: string[]) => () => ({ 'tasks/T-1.md': BRIEF.replace(/## Dev check[\s\S]*/, ''), 'reports/T-1-dev.md': report(r[0]!, r[1]!) });
   const done = { args: ['done', 'dev-a', 'T-1', 'DONE'], env: env() };
   for (const [name, runs] of stops) cases[`DONE after a stopped run: ${name} (061)`] = { ...done, log: () => open() + stopped(runs, 'dev-a', 'T-1'), files: rows('pass', 'pass') };
+  cases['DONE after a stopped run: only another row is open (061)'] = { ...done, log: () => open() + stopped([STOP], 'dev-a', 'T-1'), files: rows('pass', 'unavailable') };
   cases['DONE after a stopped run: a row says so (061)'] = { ...done, log: () => open() + stopped([STOP], 'dev-a', 'T-1'), files: rows('pass', 'inconclusive') };
   cases['DONE after a stopped run: a new round (061)'] = { ...done, log: () => `${open()}${stopped([STOP], 'dev-a', 'T-1')}${at(3)} dev-a T-1 DISPATCH round=2\n`, files: rows('pass', 'pass') };
   cases["a candidate's PASS after a stopped run: its receipt decides (061)"] = { args: ['done', 'tester', 'CANDIDATE-1', 'PASS'], log: () => clog() + stopped([STOP], 'tester', 'CANDIDATE-1'), env: env(), files: () => cand() };
@@ -120,7 +121,7 @@ test('squad done: squad-ts does what bash does', () => {
   if (!process.env.ONLY || process.env.ONLY === '(061)') { // beyond parity: a heading that names the task is read, and a refusal names the heading
     const ok = run('bash', cases['DONE, the heading of the rows names the task (061)']!, CONF), no = run('bash', cases['DONE, no heading above the rows (061)']!, CONF);
     assert.equal(ok.code, 0, ok.err);
-    const accepted: [string, boolean][] = [...stops.map(([n, , ok]): [string, boolean] => [`DONE after a stopped run: ${n} (061)`, ok]), ['DONE after a stopped run: a row says so (061)', true], ['DONE after a stopped run: a new round (061)', false], ["a candidate's PASS after a stopped run: its receipt decides (061)", true]];
+    const accepted: [string, boolean][] = [...stops.map(([n, , ok]): [string, boolean] => [`DONE after a stopped run: ${n} (061)`, ok]), ['DONE after a stopped run: a row says so (061)', true], ['DONE after a stopped run: only another row is open (061)', false], ['DONE after a stopped run: a new round (061)', false], ["a candidate's PASS after a stopped run: its receipt decides (061)", true]];
     for (const [n, ok] of accepted) { const o = run('bash', cases[n]!, CONF); assert.equal(o.code === 0, ok, `${n}: ${o.err}`); if (!ok) assert.match(o.err, /was stopped before it ended, no run of dev-a for T-1 passed after it, .*'squad heavy dev-a T-1'/, n); }
     const pass = run('bash', cases["a tester's PASS, its last run was stopped (061)"]!, CONF), other = run('bash', cases["a tester's PASS, a run of another seat was stopped (061)"]!, CONF);
     assert.notEqual(pass.code, 0); assert.match(pass.events.join('\n'), /tester T-1 PASS_REFUSED .*was stopped before it ended/); assert.equal(other.code, 0, other.err);
