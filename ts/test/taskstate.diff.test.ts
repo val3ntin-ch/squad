@@ -70,6 +70,14 @@ test(`${LOGS} generated logs: task_state with a seat answers as bash`, () => {
   }
 });
 
+test('a task moved back before the move was sent: its first seat holds it when that request is lost, and not after a failed send, which cleared it (061)', () => {
+  for (const [ends, holders] of [[['DISPATCH_LOST x'], 'holders dev-a'], [['DISPATCH round=1', 'DISPATCH_FAILED x'], 'holders'], [['DISPATCH round=1', 'DISPATCH_NOT_STARTED x'], 'holders']] as const) {
+    const log = ['dev-a T-1 DISPATCH round=1', 'lead T-1 REASSIGNED dev-a -> dev-b', 'dev-b T-1 DISPATCH_QUEUED x', 'lead T-1 REASSIGNED dev-b -> dev-a', ...ends.map((e) => `dev-a T-1 ${e}`)].map((e) => `2026-12-01 10:00:00 ${e}\n`).join('');
+    compare(log, [['T-1', 'dev-a', 0, 0]], ends.join(', '));
+    assert.ok(answers(DRIVE, CONF, log, ['T-1 dev-a 0 0'])[0]!.split('\n').includes(holders), ends.join(', '));
+  }
+});
+
 test('a dispatch that waits when its task is merged is not sent; one asked for after the merge is', () => {
   const log = '2026-12-01 10:00:00 lead T-1 APPROVE head=a\n2026-12-01 10:01:00 dev-a T-1 DISPATCH_QUEUED id=1 intent=queued\n2026-12-01 10:02:00 lead T-1 MERGE abc candidate=CANDIDATE-1\n';
   const team = parseConf(CONF);

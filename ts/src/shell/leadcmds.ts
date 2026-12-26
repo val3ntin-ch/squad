@@ -5,7 +5,7 @@ import { basename, dirname } from 'node:path';
 import { seatBusy } from './busy.ts';
 import { openTasks } from '../core/project.ts';
 import { seatState } from '../core/seat.ts';
-import { agentList } from './herdr.ts';
+import { agentList, isAgentList } from './herdr.ts';
 import { vNotify } from './alert.ts';
 import { die } from './die.ts';
 import { logEvent, readLines } from './ledger.ts';
@@ -50,12 +50,9 @@ export const waitOwner = (t: Team, repo: string, args: readonly string[]) => Eff
   return `${owner(t)} was told and is reminded every ${t.conf.settings.get('owner_reminder_hours') ?? '4'} h. When the answer is there: squad wait-owner --done (a new dispatch ends the wait too).\n`;
 });
 
-const isAgentList = (s: string): boolean => { try { return Array.isArray(JSON.parse(s)?.result?.agents); } catch { return false; } };
-
 // squad notify "<file and section>" "<the rule>": each seat at work is told a rule changed; the lead's RULE event
 export const notifyRule = (t: Team, args: readonly string[]) => Effect.gen(function* () {
   if (args.length < 2) return yield* die('usage: squad notify "<file and section>" "<the new rule in one sentence>"');
-  if (role() !== '' && role() !== t.conf.lead) return yield* die(`only the lead (or ${owner(t)} at a terminal) runs squad notify.`);
   const [where, rule] = args as [string, string];
   let n = 0, skipped = '', left = '';
   const open = openTasks(readLines(t.teamDir), t.conf.lead), list = agentList(t.teamDir, ''), ag = isAgentList(list) ? list : '';

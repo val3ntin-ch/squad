@@ -156,8 +156,8 @@ function idleTeam(t: Team, on: string): void {
   writeFileSync(join(t.root, 'bin/herdr'), `#!/bin/sh
 R='${t.root}'
 if [ "$1 $2" = "agent list" ]; then
-  # down: no answer. onein3: two answers, then a failure (the line to the lead takes a look of its own)
-  if [ -e "$R/down" ] || [ -e "$R/failnow" ]; then rm -f "$R/failnow"; echo x >>"$R/failed"; exit 1; fi
+  # down: no answer. garbled: an answer that is no list. onein3: two answers, then a failure (the line to the lead takes a look of its own)
+  if [ -e "$R/down" ] || [ -e "$R/failnow" ]; then rm -f "$R/failnow"; echo x >>"$R/failed"; [ ! -e "$R/garbled" ] || { echo starting; exit 0; }; exit 1; fi
   echo x >>"$R/looks"
   [ ! -e "$R/onein3" ] || [ $(($(wc -l <"$R/looks") % 2)) = 1 ] || : >"$R/failnow"
 fi
@@ -425,16 +425,44 @@ test('a free seat whose first request does not move: the next one tells the lead
   } finally { other.kill('SIGKILL'); }
 }));
 
-test('the machine sleeps while the seat is not listed: the sleep does not count, and the task goes out (061)', () => both((t, run, log) => {
-  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), '');
+function jumpingClock(t: Team): { slept: string; env: Record<string, string> } {
   const slept = join(t.root, 'slept'); // the clock of both programs jumps by what stands in this file
   writeFileSync(join(t.root, 'bin/date'), `#!/bin/sh\n[ "$*" = +%s ] && [ -e '${slept}' ] || exec /bin/date "$@"\necho $(($(/bin/date +%s) + $(cat '${slept}')))\n`, { mode: 0o755 });
   writeFileSync(join(t.root, 'clock.mjs'), `import { readFileSync } from 'node:fs'; const now = Date.now; Date.now = () => { let d = 0; try { d = Number(readFileSync('${slept}', 'utf8')); } catch { } return now() + d * 1000; };\n`);
-  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '20', NODE_OPTIONS: `--import=${join(t.root, 'clock.mjs')}` }).code, 0);
+  return { slept, env: { NODE_OPTIONS: `--import=${join(t.root, 'clock.mjs')}` } };
+}
+test('the machine sleeps while the seat is not listed: the sleep does not count, and the task goes out (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), '');
+  const { slept, env } = jumpingClock(t);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '20', ...env }).code, 0);
   writeFileSync(join(t.root, 'absent'), ''); spawnSync('sleep', ['3']);
   writeFileSync(slept, '28800\n'); spawnSync('sleep', ['4']); assert.doesNotMatch(log(), / T-7 DISPATCH_LOST/);
   rmSync(join(t.root, 'absent')); until(() => /T-7 still waits for dev-a after 48\d min/.test(said(t))); assert.match(said(t), /after 48\d min/, 'the clock did jump');
   free(t); sentAfter(t, log);
+}));
+
+for (const stuck of [false, true]) test(`the machine sleeps while the 2 minutes run (${stuck ? 'the first request does not move' : 'a busy seat with no open task'}): they start again (061)`, () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); const { slept, env } = jumpingClock(t), other = spawn('sleep', ['90'], { stdio: 'ignore' });
+  try {
+    if (stuck) { mkdirSync(join(t.repo, '.team/seats/dev-a.pending'), { recursive: true }); writeFileSync(join(t.repo, `.team/seats/dev-a.pending/21000000000000000000-${other.pid}-T-6`), ''); }
+    else writeFileSync(join(t.root, 'working'), '');
+    assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: stuck ? '3' : '90000', SQUAD_QUEUE_TELL: '10', ...env }).code, 0);
+    spawnSync('sleep', ['3']); writeFileSync(slept, '28800\n'); spawnSync('sleep', ['4']); assert.equal(said(t), '', 'not at once after the sleep');
+    until(() => said(t) !== '', 30); assert.match(said(t), stuck ? /an earlier request does not move/ : /which has no open task but counts as busy/);
+    withdraw(t, log);
+  } finally { other.kill('SIGKILL'); }
+}));
+
+test('20 requests wait for one seat: one more is refused, and it moves no task; a waiter that is gone does not count (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); const other = spawn('sleep', ['90'], { stdio: 'ignore' }), dir = join(t.repo, '.team/seats/dev-a.pending');
+  try {
+    mkdirSync(dir, { recursive: true }); const file = (n: number, pid: number): string => join(dir, `2${String(n).padStart(19, '0')}-${pid}-T-${100 + n}`);
+    for (let n = 1; n <= 19; n++) writeFileSync(file(n, other.pid!), ''); writeFileSync(file(20, 99999999), '');
+    assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '60' }).code, 0, 'the 20th'); until(() => readdirSync(dir).length === 21);
+    appendFileSync(join(t.repo, '.team/events.log'), `${D} dev-b T-8 DISPATCH round=1\n`);
+    const no = run(['dispatch', 'dev-a', 'T-8', 'do T-8', '--reassign'], FAST); assert.equal(no.code, 1); assert.match(no.err, /20 requests wait for dev-a already/);
+    assert.doesNotMatch(log(), / T-8 (REASSIGNED|DISPATCH_QUEUED)/); withdraw(t, log);
+  } finally { other.kill('SIGKILL'); }
 }));
 
 test('a free seat whose task is just being sent by another dispatch: it is sent after that one (061)', () => both((t, run, log) => {
@@ -467,12 +495,13 @@ test('a reminder that could not be sent names what is true when it goes out (061
   withdraw(t, log);
 }));
 
-test('a herdr that fails now and then does not put off the line about a busy seat with no open task (061)', () => both((t, run, log) => {
-  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), '');
-  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '60', SQUAD_QUEUE_TELL: '4' }).code, 0);
+for (const garbled of [false, true]) test(`a herdr that ${garbled ? 'answers with no list' : 'fails'} now and then does not put off the line about a busy seat with no open task (061)`, () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); if (garbled) writeFileSync(join(t.root, 'garbled'), ''); writeFileSync(join(t.root, 'working'), '');
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '60', SQUAD_QUEUE_TELL: '12' }).code, 0);
   writeFileSync(join(t.root, 'onein3'), '');
-  until(() => /T-7 waits for dev-a, which has no open task/.test(said(t)), 20);
-  assert.ok(count(join(t.root, 'failed')) >= 2); assert.match(said(t), /T-7 waits for dev-a, which has no open task but counts as busy/);
+  until(() => count(join(t.root, 'failed')) >= 2); assert.equal(said(t), '', 'not before its time');
+  until(() => /T-7 waits for dev-a, which has no open task/.test(said(t)), 30);
+  assert.match(said(t), /T-7 waits for dev-a, which has no open task but counts as busy/);
   rmSync(join(t.root, 'onein3')); rmSync(join(t.root, 'failnow'), { force: true });
   withdraw(t, log);
 }));

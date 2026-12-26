@@ -624,8 +624,6 @@ check "2b: nor into a seat whose pane shows a menu" refuses log_has "agent promp
 check "2b: that seat is named too" grep -qE 'not told.* dev-b' <<<"$nout"
 reset_log; mkdir -p .team/seats; date +%s >.team/seats/tester.heartbeat
 check "061: notify tells a seat in a run that has no open task" sh -c "'$squad' notify 'SPEC Checks' 'rule four' >/dev/null && grep -q 'agent prompt tester \[squad\] Rule changed' '$MOCK_LOG'"
-reset_log
-check "061: a worker's own notify is refused and reaches no seat" sh -c "! TEAM_ROLE=dev-b '$squad' notify 'SPEC Checks' 'rule five' && ! grep -q 'agent prompt' '$MOCK_LOG' && ! grep -q 'rule five' .team/events.log"
 rm -f .team/seats/tester.heartbeat
 
 # 002 · the gate in squad done

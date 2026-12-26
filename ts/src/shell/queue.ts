@@ -10,10 +10,10 @@ import { openTasks, taskState } from '../core/project.ts';
 import { seatState } from '../core/seat.ts';
 import { allToOs, toOs } from './bytes.ts';
 import { die, Die } from './die.ts';
-import { agentList } from './herdr.ts';
+import { agentList, isAgentList } from './herdr.ts';
 import { logEvent, readLines, transact } from './ledger.ts';
 import { procRuns } from './proc.ts';
-import { entries, queueLockHeld, queuePending, seatBusy } from './busy.ts';
+import { entries, queueLockHeld, queuePending, seatBusy, waiting } from './busy.ts';
 import { SEAT_NOW, nowS, seatMayTypeIO, seatSend, sleep, type Team } from './seat.ts';
 import { sq } from './self.ts';
 
@@ -72,6 +72,7 @@ export const dispatchQueue = (t: Team, repo: string, q: QueueAsk, self: readonly
   const contract = requestKind(q.args);
   mkdirSync(B(`${t.teamDir}/seats/${q.seat}.pending`), { recursive: true });
   const since = eventsCount(t.teamDir); // before the QUEUED line: a DISPATCH right after it still counts
+  if (waiting(t, q.seat) >= 20) return yield* die(`20 requests wait for ${q.seat} already, so ${q.task} was not queued: each is a process that waits with no time limit. ${sq()} queue ${q.seat} lists them; withdraw what is not needed (${sq()} done ${t.conf.lead} <ID> WITHDRAWN).`);
   const from = q.asked !== '' ? q.asked : String(since);
   const ask: Ask = { seat: q.seat, task: q.task, since: Number(from), contract, reassign: q.reassign, intent: q.intent };
   const d = yield* transact(t.teamDir, t.conf, (log) => accept(log, t.conf, ask, { send: false, why: q.why }, procRuns));
@@ -176,7 +177,9 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     const t1 = nowS(), dt = t1 - t0;
     t0 = t1;
     if (st === 'limit') remind += dt; // a usage limit ends by itself, and the lead knows of it
-    if (st !== 'off') gone = 0; else if (dt <= 300) gone += dt; // a longer step is a sleep of the machine, in which nobody could see the seat
+    // a longer step is a sleep of the machine, in which nobody could see the seat
+    if (dt > 300) freeAt = stuck = 0; else if (st === 'off') gone += dt;
+    if (st !== 'off') gone = 0;
     try { statSync(B(t.teamDir)); } catch { end(0); } // the team is gone: nothing to send to
     if (!place()) { // without its place it would wait for itself, and every later waiter behind it
       log('DISPATCH_LOST', 'its place in the queue was removed or renamed: not sent');
@@ -186,16 +189,17 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     let why = withdrawn();
     if (why !== '') { log('DISPATCH_DROPPED', why); end(0); }
     if (sent()) { log('DISPATCH_DROPPED', 'already sent or done'); end(0); }
-    const ag = agentList(t.teamDir, 'unreadable');
+    const list = agentList(t.teamDir, '');
+    mute = !isAgentList(list);
+    const ag = mute ? 'unreadable' : list;
     st = seatState(ag, seat) ?? 'off';
-    mute = ag === 'unreadable';
     heldBy = seatBusy(t, repo, seat);
     if (heldBy !== '') st = 'working'; // its own heavy run, the heavy queue, or background work (ticket 024)
     if (st === 'off' && gone >= QUEUE_WAIT()) break; // after this look: the seat can be back since the last one
     // 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
     if (st === 'working' && (heldBy === '' || heldBy.startsWith('background')) && !queuePending(t, seat, mine) && !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) {
-      freeAt ||= nowS();
-      if (!told && nowS() - freeAt >= TELL_AFTER()) {
+      freeAt ||= t0;
+      if (!told && t0 - freeAt >= TELL_AFTER()) {
         told = tellLead(t, `[squad] ${task} waits for ${seat}, which has no open task but counts as busy. Read its pane: a background command that it left can hold it (ask it to stop that command), or it works on a task that it reported BLOCKED.`);
       }
     } else if (heldBy !== '' && !heldBy.startsWith('background')) freeAt = 0; // its run, or its place in the lane: the lead knows the rest already
