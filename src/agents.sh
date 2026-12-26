@@ -57,18 +57,18 @@ cmd_timed() { # <seconds> -- <command...>: run it, stop it (its whole process gr
   shift; [ "${1:-}" = -- ] && shift
   [ $# -gt 0 ] || die "usage: squad timed <seconds> -- <command...>"
   command -v perl >/dev/null 2>&1 || die "squad timed needs perl (it gives the command its own process group, so all of it can be stopped)."
-  TM_FLAG=$(mktemp); rm -f "$TM_FLAG"
+  TM_FLAG=$(mktemp); rm -f "$TM_FLAG"   # a folder as the mark: mkdir follows no link, and a seat can write here
   # globals: the trap runs after this function's locals are gone
-  trap '[ -z "$TM_P" ] || ! group_alive "$TM_P" || stop_group "$TM_P"; [ -z "$TM_W" ] || kill_tree "$TM_W" KILL; [ -z "$TM_FLAG" ] || rm -f "$TM_FLAG"' EXIT
+  trap '[ -z "$TM_P" ] || ! group_alive "$TM_P" || stop_group "$TM_P"; [ -z "$TM_W" ] || kill_tree "$TM_W" KILL; [ -z "$TM_FLAG" ] || rmdir "$TM_FLAG" 2>/dev/null || true' EXIT
   trap 'exit 130' INT TERM HUP
   ( run_in_group "$(pwd -P)" "$@" ) & TM_P=$!
-  ( sleep "$secs"; : >"$TM_FLAG"; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5; kill -KILL -- "-$TM_P" 2>/dev/null || true ) & TM_W=$!
+  ( sleep "$secs"; mkdir "$TM_FLAG" 2>/dev/null || true; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5; kill -KILL -- "-$TM_P" 2>/dev/null || true ) & TM_W=$!
   disown "$TM_W" 2>/dev/null || true   # no "Killed" notice when it is stopped
   wait "$TM_P" || rc=$?
   if group_alive "$TM_P"; then stop_group "$TM_P"; fi   # a child that ignored TERM ends too
   kill_tree "$TM_W" KILL; TM_W=""
   if [ -e "$TM_FLAG" ]; then say "squad timed: stopped after $secs s"; rc=124; fi
-  rm -f "$TM_FLAG"; TM_P=""
+  rmdir "$TM_FLAG" 2>/dev/null || true; TM_P=""
   return "$rc"
 }
 

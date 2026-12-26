@@ -428,6 +428,10 @@ check "--limit gives a candidate step its own time limit" sh -c "'$squad' heavy 
 check "--limit is refused for a dev" refuses "$squad" heavy dev-a T-6 --limit 30 -- true
 check "squad timed stops a command that hangs (exit 124)" sh -c "start=\$(date +%s); '$squad' timed 1 -- sleep 30 >/dev/null 2>&1; rc=\$?; test \$rc = 124 && test \$(( \$(date +%s) - start )) -lt 15"
 check "squad timed passes a command's own exit code" sh -c "'$squad' timed 10 -- sh -c 'exit 7'; test \$? = 7"
+mkdir -p "$tmp/tl"; echo mine >"$tmp/tl/owner"; printf '#!/bin/sh\n: >"%s"; echo "%s"\n' "$tmp/tl/flag" "$tmp/tl/flag" >"$tmp/tl/mktemp"; chmod +x "$tmp/tl/mktemp"
+rct=0; tl0=$(date +%s); PATH="$tmp/tl:$PATH" "$squad" timed 1 -- sh -c "ln -s '$tmp/tl/owner' '$tmp/tl/flag'; sleep 30" >/dev/null 2>&1 || rct=$?
+tl0=$(($(date +%s) - tl0))
+check "061: squad timed stops the run in time and does not write through a link at the place of its mark" test "$rct $(cat "$tmp/tl/owner") $((tl0 < 15))" = "124 mine 1"
 # a stopped wrapper frees the lock only after its command is gone
 "$squad" heavy dev-a T-6 -- sh -c "sleep 31.4159" >/dev/null 2>&1 & hp=$!
 sleep 1.5; kill -TERM "$hp"; wait "$hp" 2>/dev/null || true
