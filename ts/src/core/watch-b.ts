@@ -185,7 +185,7 @@ export function readyTasks(log: readonly Line[], lead: string, devs: readonly st
       cur = built = K; held = new Map(all.filter(([k]) => tasks.includes(k)));
       for (const k of held.keys()) took.add(k);
       ok = new Map(all.filter(([k]) => !tasks.includes(k) && (from || took.has(k)))); // left out on purpose, but not when --from fixed the list, nor a task that a candidate took before
-    } else if (built !== '' && K === built && E === 'DISPATCH') { const was = cur; undo.set(K, { seat: S, back: () => { cur = was; } }); cur = K; }
+    } else if (built !== '' && K === built && E === 'DISPATCH') { const was = cur; undo.set(K, { seat: S, back: () => { if (built === K) cur = was; } }); cur = K; }
     else if (cur !== '' && K === cur && /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/.test(E)) {
       cur = ''; end = D;
       if (E === 'CANDIDATE_MERGED') { built = ''; held = new Map(); }

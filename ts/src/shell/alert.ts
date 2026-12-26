@@ -1,6 +1,7 @@
 // owner_alert: a condition that still holds (ticket 025). The caller calls ownerAlert at every tick while it holds and
 // ownerAlertEnd when it ends; the owner is told at once, then every OWNER_REPEAT_MINUTES, OWNER_REPEATS times at most.
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { putFile } from './files.ts';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import type { Team } from './seat.ts';
 import { notify } from './herdr.ts';
 import { transactSync } from './ledger.ts';
@@ -36,8 +37,7 @@ export function ownerAlert(t: Team, key: string, title: string, body: string): v
     const now = nowS();
     vNotify(t, title, n > 0 ? `${body} (reminder ${n} of ${OWNER_REPEATS})` : body);
     if (why === '' && !mine()) return;
-    const tmp = `${d}/.tmp.${process.pid}.held-${key}`;
-    rmSync(bytes(tmp), { force: true }); writeFileSync(bytes(tmp), `${n + 1} ${now}\n`, { flag: 'wx' }); renameSync(bytes(tmp), bytes(f));
+    putFile(f, `${n + 1} ${now}\n`);
   } finally { if (mine()) rmSync(bytes(claim), { force: true }); }
 }
 

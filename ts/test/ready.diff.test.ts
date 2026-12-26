@@ -30,7 +30,7 @@ function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; h
     if (c.ready) { mkdirSync(join(repo, '.team/observer'), { recursive: true }); writeFileSync(f, c.ready(`${log.slice(0, 19)} T-1`)); }
     if (c.dir) mkdirSync(f, { recursive: true });
     if (c.pipe) { mkdirSync(join(f, '..'), { recursive: true }); spawnSync('mkfifo', [f]); }
-    if (c.link) { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(`${f}.other`, ''); symlinkSync('.ready.other', f); }
+    if (c.link) { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(`${f}.other`, '1 0\nSECRET\n'); symlinkSync('.ready.other', f); }
     const env = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), OWNER: join(root, 'owner'), ...(c.deaf ? { MOCK_FAIL_PROMPT: 'lead' } : {}) };
     // exec keeps the process number, so the link has the name of the temp file that the tick will write
     const TRAP = ['-c', 'mkdir -p .team/observer; ln -s "$OWNER" ".team/observer/.tmp.$$..ready"; exec "$@"', 'x'];
@@ -95,6 +95,9 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'a link of a seat stands where the temp file goes: the file behind it is not written': { log: ok(60), told: 'T-1', trap: true, file: (k) => `1 AT\n${k}\n` },
     'sent back to its dev, which did not start: it still waits': { log: ok(60) + `${ago(20)} dev-a T-1 DISPATCH round=2\n${ago(19)} dev-a T-1 DISPATCH_NOT_STARTED no running turn\n`, told: 'T-1' },
     'sent back to its dev, which started; a later send fails: silent': { log: ok(60) + `${ago(20)} dev-a T-1 DISPATCH round=2\n${ago(18)} dev-a T-1 DONE report=x\n${ago(17)} dev-a T-1 DISPATCH_FAILED not at its prompt\n`, told: '' },
+    'a link to a file stands there and the lead cannot be reached: nothing of that file is written': { log: ok(60), told: 'T-1', link: true, deaf: true, file: () => '' },
+    'a newer candidate is built before the send of an older one fails: the newer one is in test, silent': { log: ok(90) + built(60, 1, 'T-1') + `${ago(50)} tester CANDIDATE-1 FAIL\n${ago(40)} tester CANDIDATE-1 DISPATCH round=2\n` + built(30, 2, 'T-1') + `${ago(29)} tester CANDIDATE-1 DISPATCH_NOT_STARTED no running turn\n`, told: '' },
+    'the same, and the newer one fails: its task waits': { log: ok(90) + built(60, 1, 'T-1') + `${ago(40)} tester CANDIDATE-1 DISPATCH round=1\n` + built(30, 2, 'T-1') + `${ago(29)} tester CANDIDATE-1 DISPATCH_NOT_STARTED no running turn\n${ago(11)} tester CANDIDATE-2 FAIL\n`, told: 'T-1' },
     'a failed candidate is sent again and does not start: its task waits': { log: ok(90) + built(60, 1, 'T-1') + `${ago(40)} tester CANDIDATE-1 FAIL\n${ago(30)} tester CANDIDATE-1 DISPATCH round=2\n${ago(29)} tester CANDIDATE-1 DISPATCH_FAILED could not send\n`, told: 'T-1' },
     'an approval whose task is no task id: it is not put into a command for the lead': { log: ok(60) + ok(50, 'T-2;touch${IFS}ran') + ok(50, '$(touch${IFS}ran)'), told: 'T-1' },
     'told three times: no more': { log: ok(600), told: '', ready: (k) => `3 ${now - 9000}\n${k}\n` },

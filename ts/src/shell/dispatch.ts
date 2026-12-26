@@ -1,10 +1,11 @@
 // squad dispatch <seat> <task> [--escalate] [--reassign] [text...]: the lead's one command for every hand-out. Clear the
 // seat, give it the task, confirm it started (bash's cmd_dispatch, in the same order, with the same lines and messages).
+import { putFile } from './files.ts';
 import { Attempts } from '../core/attempt.ts';
 import { Effect } from 'effect';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { arg, type Line } from '../core/codec.ts';
 import { dispatchFree, line as dispatchLine, accept, type Ask } from '../core/dispatch.ts';
@@ -252,8 +253,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
 
 // bash's put: the file by a rename, in one step; a failure is ignored, as in dispatch_line
 function put(f: string, text: string): void {
-  const tmp = `${f.slice(0, f.lastIndexOf('/'))}/.tmp.${process.pid}.${f.slice(f.lastIndexOf('/') + 1)}`;
-  try { rmSync(B(tmp), { force: true }); writeFileSync(B(tmp), B(`${text}\n`), { flag: 'wx' }); renameSync(B(tmp), B(f)); } catch { rmSync(B(tmp), { force: true }); }
+  try { putFile(f, `${text}\n`); } catch { rmSync(B(`${f.slice(0, f.lastIndexOf('/'))}/.tmp.${process.pid}.${f.slice(f.lastIndexOf('/') + 1)}`), { force: true }); }
 }
 
 // $(cd reports && echo <task>-review-*.md): the review files, or the pattern itself when there is none
