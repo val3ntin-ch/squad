@@ -53,7 +53,7 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
   } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
-const SUBS = ['herdr', 'git', 'done', 'heavy', 'dispatch', 'queue', 'candidate', 'merge', 'notify', 'consult', 'decisions', 'report', 'wait-owner', 'seen'];
+const SUBS = ['herdr', 'git', 'done', 'heavy', 'dispatch', 'queue', 'merge', 'notify', 'consult', 'decisions', 'report', 'wait-owner', 'seen'];
 // the rule lines of each program, as 'squad permissions' writes them; other: a timed run of another command
 const codexRules = (subs: readonly string[]): Record<string, string> => ({ '.codex/rules/default.rules': [`"${SQ}"`, `"${process.execPath}", "${TS}"`].flatMap((prog) => subs.map((s) =>
   `prefix_rule(pattern=[${prog}, ${s === 'push' ? `"timed", "90", "--", ${prog}, "git", "push"` : s === 'other' ? '"timed", "5", "--", "ls"' : `"${s}"`}], decision="allow")\n`)).join('') });
