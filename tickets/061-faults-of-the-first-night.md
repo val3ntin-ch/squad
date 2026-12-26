@@ -46,6 +46,8 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
      does not count as gone. After each wait of 2 hours the lead gets a reminder for the first task of the queue, with what holds the seat: the lead decides, not a timer. The time at a usage limit does not count. When the seat is free and the first request does not move, the next one tells the lead how to put it in front.
      Until 26 Dec 2026 the rule was a limit with exceptions (a run, an open task, one more wait for six other states): each of ten reviews found one more state in which
      a task was lost. A copy that went to another seat is removed at once. A task that was queued before the update keeps the old limit.
+     Known limits (final review): a step of more than 5 minutes between two looks counts as a sleep, a shorter one as time; a run or background work of the seat hides its
+     usage limit, so the reminder comes early; a sleep that starts in the seconds in which a seat ends its turn can give the lead one wrong line after it. None of them loses a task.
   6. `squad notify` reaches seats with queued or running tests, and a seat in a turn on a task it reported BLOCKED, and names the seats it left out. Only the lead, or the owner at a terminal, runs it.
   7. The report heading accepts `Acceptance (...)`, and the refusal names the expected heading.
   8. `untested=2` becomes `untested_rows=2`.
