@@ -97,6 +97,9 @@ test('the watch look at the seats: squad-ts does what bash does', () => {
     'a dev with no task for 6 min: the lead is told': () => ({ files: { 'observer/.idle/dev-a': `${ago(6)}\n` } }),
     'no task for 31 min, open rows wait for the owner: the owner is told': () => ({ tasks: TASKS, files: { 'observer/.idle/dev-a': `${ago(31)}\n`, 'observer/.idle/dev-a.told': '' } }),
     'no task for 31 min, no open rows': () => ({ tasks: '| ID | Title | Owner | Status | Depends on |\n| T-1 | a | x | **merged** 1 Dec | |\n', files: { 'observer/.idle/dev-a': `${ago(31)}\n`, 'observer/.idle/dev-a.told': '' } }),
+    'a dev with an open task, idle since a time ahead of the clock: its stall clock starts now (065)': () => ({ log: open, files: { 'observer/.seen/dev-a': `${ago(-60)}\n` } }),
+    'a dev with no task since a time ahead of the clock: the clock starts now (065)': () => ({ files: { 'observer/.idle/dev-a': `${ago(-60)}\n` } }),
+    'a floor that is no plain number counts for nothing (065)': () => ({ env: { MOCK_AGENTS: agents(ALL('idle'), { lead: 'aaa-1' }) }, files: { 'seats/lead.sessions': 'aaa-1\n', 'seats/lead.floor': '08\n' } }),
     'idle_minutes 0: off': () => ({ conf: `${CONF}idle_minutes 0\n`, files: { 'observer/.idle/dev-a': `${ago(31)}\n` } }),
     "herdr's conversation ids are kept for resume": () => ({ env: { MOCK_AGENTS: agents(ALL('idle'), { lead: 'aaa-1', 'dev-a': 'bbb-2' }) }, files: { 'seats/dev-a.sessions': 'old-0\n', 'seats/lead.sessions': 'aaa-1\n', 'seats/lead.floor': '1\n' } }),
     'a state that did not change keeps its time': () => ({ files: { 'seats/dev-a.state': `idle ${ago(50)}\n` } }),
@@ -113,6 +116,8 @@ test('the watch look at the seats: squad-ts does what bash does', () => {
     assert.deepEqual(t.events, b.events, `${name}: events`);
     if (name.includes('open rows wait')) assert.match(t.events.join('\n'), /, 2 wait for .* \(T-4 T-8\)/, 'a stopped task waits for the owner');
     assert.deepEqual(t.kept, b.kept, `${name}: files kept`);
+    if (name.includes('ahead of the clock')) assert.ok(b.kept.some((x) => /^\.(seen|idle)\/dev-a: NOW/.test(x)), `${name}: ${b.kept.join('|')}`);
+    if (name.startsWith('a floor')) assert.ok(b.kept.some((x) => x.startsWith('seats/lead.session: aaa-1')), `${name}: ${b.kept.join('|')}`);
     told += (b.herdr.match(/agent prompt lead |notification show /g) ?? []).length;
     logged += b.events.length;
   }

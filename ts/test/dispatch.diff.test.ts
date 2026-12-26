@@ -92,3 +92,26 @@ test(`${LOGS} generated logs: dispatch_free and task_warn answer as bash`, () =>
     compare(log, tasks, seed, `seed ${seed}`);
   }
 });
+
+// 061: a moved task is open at the first seat again only when the move itself fails
+test('the open tasks around a move to another seat (061)', () => {
+  const D = '2026-12-01 10:00:00', START = ['dev-a T-1 DISPATCH round=1', 'lead T-1 REASSIGNED dev-a -> dev-b'], SENT = [...START, 'dev-b T-1 DISPATCH round=1'];
+  const table: [string, string[], string][] = [
+    ['moved', SENT, 'dev-b T-1\n'],
+    ['moved, not sent yet', START, ''],
+    ...['DISPATCH_FAILED x', 'DISPATCH_NOT_STARTED x'].map((e): [string, string[], string] => [`sent, then ${e}`, [...SENT, `dev-b T-1 ${e}`], 'dev-a T-1\n']),
+    ['its request is lost', [...START, 'dev-b T-1 DISPATCH_QUEUED x', 'dev-b T-1 DISPATCH_LOST x'], 'dev-a T-1\n'],
+    ['a second request is lost while the first one works', [...SENT, 'dev-b T-1 DISPATCH_LOST x'], 'dev-b T-1\n'],
+    ['the first seat has another task by then', [...START, 'dev-a T-2 DISPATCH round=1', 'dev-b T-1 DISPATCH_LOST x'], 'dev-a T-2\n'],
+    ['the first seat had another task and ended it', [...START, 'dev-a T-2 DISPATCH round=1', 'dev-a T-2 DONE', 'dev-b T-1 DISPATCH_LOST x'], ''],
+    ...['dev-b T-1 DONE', 'dev-b T-1 BLOCKED', 'dev-a T-1 DONE', 'dev-a T-1 BLOCKED', 'lead T-1 MERGE abc', 'lead T-1 WITHDRAWN'].map((e): [string, string[], string] => [`${e}, then a late failure`, [...START, e, 'dev-b T-1 DISPATCH_LOST x'], '']),
+    ['moved twice, the second move fails', [...SENT, 'lead T-1 REASSIGNED dev-b -> tester', 'tester T-1 DISPATCH_LOST x'], 'dev-b T-1\n'],
+    ['another task of the new seat fails', [...START, 'dev-b T-3 DISPATCH_LOST x'], ''],
+    ['a line of a dev is no move', ['dev-a T-1 DISPATCH round=1', 'dev-b T-1 REASSIGNED dev-a -> dev-b'], 'dev-a T-1\n'],
+  ];
+  for (const [name, events, want] of table) {
+    const log = `${events.map((e) => `${D} ${e}`).join('\n')}\n`;
+    assert.equal(answers(DRIVE, CONF, log, ['open'])[0], want, `bash: ${name}`);
+    assert.equal([...openTasks(parseLog(log), team.lead)].map(([s, t]) => `${s} ${t}\n`).sort().join(''), want, name);
+  }
+});

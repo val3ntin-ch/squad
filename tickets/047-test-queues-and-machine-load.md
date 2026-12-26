@@ -51,7 +51,7 @@ the load are not the team's alone.
       lead are told.
 - [x] 047a (S-71): a task that moves to another dev (`REASSIGNED`) drops its copy in the first dev's queue.
 - [x] 047a (S-70): background work of a task that the lead withdrew does not keep the seat busy; a dispatch that
-      gives up logs what kept the seat busy.
+      gives up logs what kept the seat busy. (Since ticket 061 a waiting dispatch does not give up: the lead's reminder says why.)
 - [x] 047a (Q18): while `squad up` starts the seats, the watch logs no seat as gone or dead; after it, it does.
 - [ ] 047b: a run stopped at its limit has `stopped=limit` in `HEAVY_END`, and its message names
       `--sample` and a test filter.

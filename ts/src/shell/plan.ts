@@ -63,7 +63,7 @@ function consultStart(t: Team, repo: string, args: readonly string[], template: 
   const dir = `${t.teamDir}/consult`;
   mkdirSync(B(dir), { recursive: true });
   // the number is reserved by an exclusive create: two consults started together never share one
-  const ns = names(dir).map((x) => /^([0-9]+)\.md$/.exec(x)?.[1]).filter((x): x is string => x !== undefined).map(Number);
+  const ns = names(dir).map((x) => /^0*([0-9]{1,15})\.md$/.exec(x)?.[1]).filter((x): x is string => x !== undefined).map(Number);
   let n = (ns.length ? Math.max(...ns) : 0) + 1;
   for (;;) {
     try { writeFileSync(B(`${dir}/${n}.md`), `# Consult ${n} (running)\n`, { flag: 'wx' }); break; } catch (e) {
@@ -196,7 +196,7 @@ export const plan = (t: Team, repo: string, args: readonly string[], self: reado
   if (!seatMayTypeIO(t, 'message', planner)) return yield* fail(`the planner seat (${planner}) ${seatWhy()}: nothing was sent. Read its pane, then run squad plan again.`);
   const draft = (): string => subst(readOr(`${squadHome()}/templates/PLAN.md`) ?? '', [['{{GOAL}}', goal]]);
   if (feature === 'new') {
-    const ns = names(`${teamDir}/plan`).map((x) => /^F-([0-9]*)\.md$/.exec(x)?.[1]).filter((x): x is string => x !== undefined).map((x) => Number(x || 0));
+    const ns = names(`${teamDir}/plan`).map((x) => /^F-0*([0-9]{1,15})\.md$/.exec(x)?.[1]).filter((x): x is string => x !== undefined).map(Number);
     for (let n = (ns.length ? Math.max(...ns) : 0) + 1; feature === 'new'; n++) { // the number is taken by the file itself: two plans at once never write the same one
       try { writeFileSync(B(planOf(`F-${n}`)), '', { flag: 'wx' }); feature = `F-${n}`; } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return yield* fail(`could not write in ${teamDir}/plan.`); }
     }

@@ -2,7 +2,7 @@
 // reported, herdr's conversation ids are kept for resume, the states are marked; then the screen is printed.
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, appendFileSync, lstatSync } from 'node:fs';
 import { openTasks } from '../core/project.ts';
-import { agentsRead, seatState } from '../core/seat.ts';
+import { agentsRead, num, seatState } from '../core/seat.ts';
 import { bar, DASH, openRows, seatMarkChar, signInError, tasksLines, troubleHint, type Trouble } from '../core/look.ts';
 import { vNotify } from './alert.ts';
 import { heavyDir, linkHeld, seatBusy } from './busy.ts';
@@ -12,7 +12,7 @@ import { readLines, transactSync } from './ledger.ts';
 import { tellLead } from './queue.ts';
 import { nowS, seatNowIO, type Team } from './seat.ts';
 import { usageClaude, usageCodex } from './usage.ts';
-import { hm, numIn, put } from './watch.ts';
+import { hm, put, timeIn } from './watch.ts';
 import { sq } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -61,7 +61,7 @@ function recordSessions(t: Team, json: string): void {
 function beforeFloor(f: string, id: string): boolean {
   const ln = (cat(`${f}.sessions`) ?? '').split('\n').indexOf(id) + 1;
   const fl = cat(`${f}.floor`) ?? '0';
-  return ln > 0 && /^[0-9]+$/.test(fl) && ln <= Number(fl);
+  return ln > 0 && ln <= num(fl);
 }
 
 interface Ctx { t: Team; repo: string; json: string; read: ReturnType<typeof agentsRead>; now: number; owner: string }
@@ -78,7 +78,7 @@ function seatTrouble(c: Ctx, name: string, task: string, text: string, is: strin
   if (task === '') { rm(f); return ''; }
   if (seatBusy(c.t, c.repo, name) !== '') { rm(f); return ''; } // its heavy run, the heavy queue, or background work
   mkdirSync(B(`${c.t.teamDir}/observer/.seen`), { recursive: true });
-  let since = numIn(f);
+  let since = timeIn(f, c.now);
   if (!(since > 0)) { since = c.now; writeFileSync(B(f), `${c.now}\n`); } // the hook can remove the clock at any moment
   return c.now - since >= Number(setting(c.t, 'stall_minutes', '15')) * 60 ? 'stalled' : '';
 }
@@ -113,7 +113,7 @@ function idleDevCheck(c: Ctx, name: string, state: string, task: string, is: str
   // the work is done: the reminder would only cost the lead a turn; the idle time counts from the next open row
   if (open === 0 && isFile(`${c.t.teamDir}/READY.md`)) { rm(f, a, `${a}.owner`); return; }
   mkdirSync(B(d), { recursive: true });
-  const since = numIn(f) || c.now;
+  const since = timeIn(f, c.now) || c.now;
   if (since === c.now) writeFileSync(B(f), `${c.now}\n`);
   const m = Math.trunc((c.now - since) / 60);
   if (c.now - since >= Number(setting(c.t, 'idle_minutes', '5')) * 60 && !isFile(a)

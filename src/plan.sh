@@ -20,7 +20,7 @@ cmd_consult() {
   command -v codex >/dev/null 2>&1 || die "codex is not installed: squad consult needs it (or remove the consult step from the lead role)."
   mkdir -p "$dir"
   # reserve the number: an exclusive create, so two consults started together never share one
-  n=$(( $(ls "$dir" 2>/dev/null | sed -n 's/^\([0-9][0-9]*\)\.md$/\1/p' | sort -n | tail -1 || true) + 1 ))
+  n=$(( $(ls "$dir" 2>/dev/null | sed -n 's/^0*\([0-9]\{1,15\}\)\.md$/\1/p' | sort -n | tail -1 || true) + 1 ))
   until ( set -C; printf '# Consult %s (running)\n' "$n" >"$dir/$n.md" ) 2>/dev/null; do n=$((n + 1)); done
   out="$dir/$n.md"; log="$dir/$n.log"
   for f in "$@"; do files="$files
@@ -187,7 +187,7 @@ cmd_plan() {
       [ -n "$planner" ] || die "this team has no planner seat: run 'squad update-conf' (it adds one), then 'squad up'."
       seat_may_type message "$planner" || die "the planner seat ($planner) $(seat_why): nothing was sent. Read its pane, then run squad plan again."
       if [ "$feature" = new ]; then
-        local n; n=$(( $(ls "$TEAM_DIR/plan" 2>/dev/null | sed -n 's/^F-\([0-9]*\)\.md$/\1/p' | sort -n | tail -1 || true) + 1 ))
+        local n; n=$(( $(ls "$TEAM_DIR/plan" 2>/dev/null | sed -n 's/^F-0*\([0-9]\{1,15\}\)\.md$/\1/p' | sort -n | tail -1 || true) + 1 ))
         # the number is taken by the file itself (set -C): two plans at once never write the same one
         until ( set -C; : >"$(plan_file "F-$n")" ) 2>/dev/null; do
           [ -e "$(plan_file "F-$n")" ] || die "could not write in $TEAM_DIR/plan."
@@ -263,7 +263,8 @@ cmd_feedback() {
   mutex "$TEAM_DIR/.feedback.lock"   # create, number and append under one lock
   [ -f "$TEAM_DIR/FEEDBACK.md" ] || cp "$TEMPLATES/FEEDBACK.md" "$TEAM_DIR/FEEDBACK.md"
   # the highest F-number + 1: a pasted note with its own headings, or a deleted entry, never repeats an id
-  n=$(( $(sed -n 's/^## F-\([0-9][0-9]*\) · .*/\1/p' "$TEAM_DIR/FEEDBACK.md" | sort -n | tail -1 || true) + 1 ))
+  n=$(( $(sed -n 's/^## F-0*\([0-9]\{1,15\}\) · .*/\1/p' "$TEAM_DIR/FEEDBACK.md" | sort -n | tail -1 || true) + 1 ))
+  while grep -q "^## F-$n · " "$TEAM_DIR/FEEDBACK.md"; do n=$((n + 1)); done   # after a number too long to count from
   printf '\n## F-%s · %s\n\n%s\n\n- Status: open\n' "$n" "$(date '+%Y-%m-%d %H:%M')" "$text" >>"$TEAM_DIR/FEEDBACK.md"
   rm -f "$TEAM_DIR/.feedback.lock"
   log_event owner - FEEDBACK "F-$n $(printf '%s' "$text" | head -1 | cut -c1-80)"

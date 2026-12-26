@@ -44,7 +44,7 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
     if (c.codex !== undefined) { mkdirSync(join(root, 'codex/sessions'), { recursive: true }); writeFileSync(join(root, 'codex/sessions/rollout-x-sess-1.jsonl'), c.codex); }
     writeFileSync(join(root, 'claude/projects/p/sess-1/subagents/a.jsonl'), call('sub', 900000)); // a subagent's context is not the lead's
     for (const [n, text] of Object.entries(c.files ?? {})) {
-      const f = join(repo, '.team', n); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text.replace(/@(\d+)/, (_, ago) => String(now - Number(ago))));
+      const f = join(repo, '.team', n); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text.replace(/@(-?\d+)/, (_, ago) => String(now - Number(ago))));
       const at = now - (c.age?.[n] ?? 2 * DAY); utimesSync(f, at, at);
     }
     if (c.lock) { mkdirSync(join(repo, '.team/observer'), { recursive: true }); symlinkSync(String(process.pid), join(repo, '.team/observer/.lead-clear.tick')); }
@@ -119,6 +119,7 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'an old handoff does not count': { want: 'nothing', left: 'asked', log: merged, session: big, files: wrote, age: { [M]: 60, 'HANDOFF.md': 600 } },
     'asked 25 min ago, no handoff: waits': { want: 'nothing', left: 'asked', log: merged, session: big, files: mark('asked', 1500) },
     'asked over 30 min ago, no handoff: asked again': { want: 'ask', log: merged, session: big, files: mark('asked', 1900) },
+    'asked at a time ahead of the clock, no handoff: asked again (065)': { want: 'ask', log: merged, session: big, files: mark('asked', -3600) },
     'asked, but another conversation runs now': { want: 'nothing', left: '', log: merged, now: 'sess-7', session: big, files: wrote, age: later },
     'the handoff is written: the clear, then the line': { want: 'clear', log: merged, session: big, files: wrote, age: later },
     'written at an earlier look, nothing since: the clear': { want: 'clear', log: merged, session: big, files: { ...mark('written'), 'HANDOFF.md': 'x\n' } },
@@ -160,6 +161,7 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'another message had a call before the line, and the line did not start a turn: sent again': { want: 'line', log: merged, now: 'sess-2', session: small, files: mark('line', 60, 'b') },
     'another message had a call before the line, and the line started a turn: done': { want: 'done', log: merged, now: 'sess-2', session: small, files: mark('line', 60, 'a') },
     'the line started a turn: done, nothing sent again': { want: 'done', log: merged, now: 'sess-2', session: small, files: mark('line', 60, '') },
+    'the line started a turn, the token count of the mark is damaged: done, with 0 (065)': { want: 'done', log: merged, now: 'sess-2', session: small, files: { [M]: 'line 08 @60 sess-1 \n' } },
     'the lead works on the line: done': { want: 'done', log: merged, now: 'sess-2', files: mark('line', 60, ''), env: { MOCK_AGENTS: agents('working') } },
   };
   for (const [name, { want, left, ...c }] of Object.entries(cases).filter(([n]) => n.includes(process.env.ONLY ?? ''))) { // ONLY: a part of the case names, to run fewer
@@ -182,7 +184,7 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     if (want === 'sent') assert.deepEqual(b.events, [], name);
     if (want === 'line') { assert.doesNotMatch(b.sent, /\/clear/, name); assert.match(b.sent, /was cleared/, name); }
     if (want === 'done') assert.equal(b.sent, '', name);
-    if (want === 'clear' || want === 'line' || want === 'done') { assert.deepEqual(b.events, ['lead - SEAT_CLEARED tokens=250600'], name); assert.deepEqual(b.files, ['.lead-cleared: 1'], name); }
+    if (want === 'clear' || want === 'line' || want === 'done') { assert.deepEqual(b.events, [`lead - SEAT_CLEARED tokens=${name.includes('is damaged') ? 0 : 250600}`], name); assert.deepEqual(b.files, ['.lead-cleared: 1'], name); }
   }
 });
 
