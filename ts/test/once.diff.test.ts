@@ -109,6 +109,14 @@ test('a candidate has at most 2 tasks with the setting', () => {
   const no = build(true);
   assert.equal(no.code, 1); assert.match(no.err, /a candidate has at most 2 tasks/); assert.equal(no.built, false);
   const yes = build(false); assert.equal(yes.code, 0, yes.err); assert.equal(yes.built, true);
+  // each program writes the setting into the record: the check of the PASS follows it
+  const record = (once: boolean) => both((t, run) => {
+    if (once) conf(t, 'test_once on');
+    writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.md'), `# CANDIDATE-2\n${table(['a'])}`); writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.checks'), 'true\n');
+    const r = run('lead', 'candidate', 'CANDIDATE-2', 'T-1', 'T-2');
+    return { ...r, record: readFileSync(join(t.repo, '.team/candidates/CANDIDATE-2'), 'latin1') };
+  });
+  assert.match(record(true).record, /^once=on$/m); assert.doesNotMatch(record(false).record, /^once=/m);
 });
 
 test('a candidate from before the setting, with more tasks: the ones that did not fail still go on', () => {
