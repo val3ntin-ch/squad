@@ -161,6 +161,7 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'another message had a call before the line, and the line did not start a turn: sent again': { want: 'line', log: merged, now: 'sess-2', session: small, files: mark('line', 60, 'b') },
     'another message had a call before the line, and the line started a turn: done': { want: 'done', log: merged, now: 'sess-2', session: small, files: mark('line', 60, 'a') },
     'the line started a turn: done, nothing sent again': { want: 'done', log: merged, now: 'sess-2', session: small, files: mark('line', 60, '') },
+    'the line started a turn, the token count of the mark is damaged: done, with 0 (065)': { want: 'done', log: merged, now: 'sess-2', session: small, files: { [M]: 'line 08 @60 sess-1 \n' } },
     'the lead works on the line: done': { want: 'done', log: merged, now: 'sess-2', files: mark('line', 60, ''), env: { MOCK_AGENTS: agents('working') } },
   };
   for (const [name, { want, left, ...c }] of Object.entries(cases).filter(([n]) => n.includes(process.env.ONLY ?? ''))) { // ONLY: a part of the case names, to run fewer
@@ -183,7 +184,7 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     if (want === 'sent') assert.deepEqual(b.events, [], name);
     if (want === 'line') { assert.doesNotMatch(b.sent, /\/clear/, name); assert.match(b.sent, /was cleared/, name); }
     if (want === 'done') assert.equal(b.sent, '', name);
-    if (want === 'clear' || want === 'line' || want === 'done') { assert.deepEqual(b.events, ['lead - SEAT_CLEARED tokens=250600'], name); assert.deepEqual(b.files, ['.lead-cleared: 1'], name); }
+    if (want === 'clear' || want === 'line' || want === 'done') { assert.deepEqual(b.events, [`lead - SEAT_CLEARED tokens=${name.includes('is damaged') ? 0 : 250600}`], name); assert.deepEqual(b.files, ['.lead-cleared: 1'], name); }
   }
 });
 
