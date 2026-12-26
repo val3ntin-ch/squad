@@ -13,7 +13,7 @@ import { die, Die } from './die.ts';
 import { agentList, isAgentList } from './herdr.ts';
 import { logEvent, readLines, transact } from './ledger.ts';
 import { procRuns } from './proc.ts';
-import { entries, queueLockHeld, queuePending, seatBusy, waiting } from './busy.ts';
+import { entries, QUEUE_MAX, queueAhead, queueLockHeld, queuePending, seatBusy } from './busy.ts';
 import { SEAT_NOW, nowS, seatMayTypeIO, seatSend, sleep, type Team } from './seat.ts';
 import { sq } from './self.ts';
 
@@ -72,7 +72,7 @@ export const dispatchQueue = (t: Team, repo: string, q: QueueAsk, self: readonly
   const contract = requestKind(q.args);
   mkdirSync(B(`${t.teamDir}/seats/${q.seat}.pending`), { recursive: true });
   const since = eventsCount(t.teamDir); // before the QUEUED line: a DISPATCH right after it still counts
-  if (waiting(t, q.seat) >= 20) return yield* die(`20 requests wait for ${q.seat} already, so ${q.task} was not queued: each is a process that waits with no time limit. ${sq()} queue ${q.seat} lists them; withdraw what is not needed (${sq()} done ${t.conf.lead} <ID> WITHDRAWN).`);
+  if (queueAhead(t, q.seat) >= QUEUE_MAX) return yield* die(`${QUEUE_MAX} requests wait for ${q.seat} already, so ${q.task} was not queued: each is a process that waits with no time limit. ${sq()} queue ${q.seat} lists them; withdraw what is not needed (${sq()} done ${t.conf.lead} <ID> WITHDRAWN).`);
   const from = q.asked !== '' ? q.asked : String(since);
   const ask: Ask = { seat: q.seat, task: q.task, since: Number(from), contract, reassign: q.reassign, intent: q.intent };
   const d = yield* transact(t.teamDir, t.conf, (log) => accept(log, t.conf, ask, { send: false, why: q.why }, procRuns));
@@ -159,15 +159,20 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   const sent = (): boolean => (contract === 1 && isFile(`${t.teamDir}/reports/${task}-contract.md`)) || queuedSent(readLines(t.teamDir), seat, task, since, contract);
   const withdrawn = (): string => withdrawnWhy(t, task, asked !== '' ? Number(asked) : since, seat, contract);
   // 061: a waiting task has no time limit: it ends when it is sent or withdrawn, or when its seat was gone for a whole QUEUE_WAIT
-  let st = '', heldBy = '', mute = false, t0 = nowS(), freeAt = 0, told = false, gone = 0, stuck = 0, remind = t0 + QUEUE_WAIT();
+  // dispatches of the same moment all saw a free place: near the limit each counts again, once all have their file
+  if (queueAhead(t, seat, mine) >= QUEUE_MAX / 2) await wait(1);
+  if (queueAhead(t, seat, mine) >= QUEUE_MAX) {
+    log('DISPATCH_LOST', `${QUEUE_MAX} requests wait already: not sent`);
+    leadLine(t, `[squad] ${task} was not queued for ${seat}: ${QUEUE_MAX} requests wait there already. When it is still needed, send it again later: ${sq()} dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`);
+    end(0);
+  }
+  let st = '', heldBy = '', mute = false, n = 0, noted = '', t0 = nowS(), freeAt = 0, told = false, gone = 0, remind = t0 + QUEUE_WAIT();
   const q0 = t0;
-  // not sent at this look: after each QUEUE_WAIT the lead gets a reminder for the first task of the queue; one that cannot be sent is tried at the next look
+  // not sent at this look: the first task of the queue gets the lead a reminder after each QUEUE_WAIT; one that cannot be sent is tried at the next look
   const pause = (): Promise<void> => {
-    const first = !queuePending(t, seat, mine);
-    // a free seat whose first request does not move (its waiter hangs, or another process got its number): only a later waiter can say so
-    if (!first && (st === 'idle' || st === 'done')) stuck ||= t0; else if (first || heldBy !== '' || !mute) stuck = 0; // no answer of herdr is no other state
-    if (t0 >= remind && st !== 'off' && (first || (stuck !== 0 && t0 - stuck >= TELL_AFTER()))) {
-      const why = stuck !== 0 ? `${seat} is free, but an earlier request does not move: ${sq()} queue ${seat} first ${task} puts this one in front` : heldBy !== '' ? heldBy : st === 'working' && openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : `its state: ${st}`;
+    if (n !== 0) remind = t0 + QUEUE_WAIT();
+    else if (t0 >= remind && st !== 'off') {
+      const why = heldBy !== '' ? heldBy : st === 'working' && openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : `its state: ${st}`;
       // tellLead, here and below: a line kept for later could be false when the lead reads it
       if (tellLead(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${why}). It stays in the queue.`)) remind = t0 + QUEUE_WAIT();
     }
@@ -178,7 +183,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     t0 = t1;
     if (st === 'limit') remind += dt; // a usage limit ends by itself, and the lead knows of it
     // a longer step is a sleep of the machine, in which nobody could see the seat
-    if (dt > 300) freeAt = stuck = 0; else if (st === 'off') gone += dt;
+    if (dt > 300) freeAt = 0; else if (st === 'off') gone += dt;
     if (st !== 'off') gone = 0;
     try { statSync(B(t.teamDir)); } catch { end(0); } // the team is gone: nothing to send to
     if (!place()) { // without its place it would wait for itself, and every later waiter behind it
@@ -196,15 +201,23 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     heldBy = seatBusy(t, repo, seat);
     if (heldBy !== '') st = 'working'; // its own heavy run, the heavy queue, or background work (ticket 024)
     if (st === 'off' && gone >= QUEUE_WAIT()) break; // after this look: the seat can be back since the last one
-    // 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
-    if (st === 'working' && (heldBy === '' || heldBy.startsWith('background')) && !queuePending(t, seat, mine) && !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) {
-      freeAt ||= t0;
-      if (!told && t0 - freeAt >= TELL_AFTER()) {
-        told = tellLead(t, `[squad] ${task} waits for ${seat}, which has no open task but counts as busy. Read its pane: a background command that it left can hold it (ask it to stop that command), or it works on a task that it reported BLOCKED.`);
-      }
-    } else if (heldBy !== '' && !heldBy.startsWith('background')) freeAt = 0; // its run, or its place in the lane: the lead knows the rest already
-    else if (!mute || heldBy !== '') { freeAt = 0; told = false; } // no answer of herdr is no other state
     if ((st === 'idle' || st === 'done') && !seatMayTypeIO(t, 'command', seat, ag)) st = SEAT_NOW; // a question, its limit
+    n = queueAhead(t, seat, mine);
+    const quiet = heldBy === '' || heldBy.startsWith('background');
+    let note = ''; // 061: squad cannot tell what is wrong, so the lead looks
+    if (n === 0 && st === 'working' && quiet && !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) { // a shell it left, or what herdr shows
+      note = 'which has no open task but counts as busy. Read its pane: a background command that it left can hold it (ask it to stop that command), or it works on a task that it reported BLOCKED.';
+    } else if (n === 1 && (st === 'idle' || st === 'done') && !queueLockHeld(t, seat)) { // the first waiter hangs, or another process got its number: only the next one can say so
+      note = `which is free, but an earlier request does not move: ${sq()} queue ${seat} first ${task} puts this one in front.`;
+    }
+    if (note !== '') {
+      if (note !== noted) { noted = note; freeAt = 0; told = false; }
+      freeAt ||= t0;
+      if (!told && t0 - freeAt >= TELL_AFTER()) told = tellLead(t, `[squad] ${task} waits for ${seat}, ${note}`);
+    } else if (!mute || heldBy !== '') { // no answer of herdr is no other state
+      freeAt = 0;
+      if (quiet) told = false; // its run, or its place in the lane: the lead knows the rest already
+    }
     if ((st === 'idle' || st === 'done') && !queuePending(t, seat, mine) && !queueLockHeld(t, seat) && link(me, lockd)) {
       if (!place() || queuePending(t, seat, mine)) { rmSync(B(lockd), { force: true }); continue; } // moved before the lock was mine
       st = seatState(agentList(t.teamDir), seat) ?? 'off';
