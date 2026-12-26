@@ -7,12 +7,13 @@ import { acceptanceRows } from './guards.ts';
 const records = (text: string): string[] => { const r = text.split('\n'); if (r[r.length - 1] === '') r.pop(); return r; };
 const lower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
-// report_rows: "<number> <result>" from the report's acceptance table (all: from each one); the result is one word
+// report_rows: "<number> <result>" from the report's acceptance table (all: every such row below an acceptance heading); the result is one word
 export function reportRows(report: string, all = false): [string, string][] {
   const out: [string, string][] = [];
   let on = false, table = false;
   for (const rec of records(report)) {
-    if (/^#+ .*[Aa]cceptance/.test(rec) || /^\**[Aa]cceptance\**:? *$/.test(rec)) { on = true; if (all) table = false; continue; }
+    if (/^#+ .*[Aa]cceptance/.test(rec) || /^\**[Aa]cceptance\**:? *$/.test(rec)) { on = true; continue; }
+    if (all && rec.startsWith('#')) on = false;
     if (on && /^\| *[0-9]+ *\|/.test(rec)) {
       const a = rec.split('|');
       const n = (a[1] ?? '').replace(/ /g, '');
@@ -22,7 +23,7 @@ export function reportRows(report: string, all = false): [string, string][] {
       out.push([n, r]);
       continue;
     }
-    if (on && table && !rec.startsWith('|')) { if (!all) break; on = table = false; }
+    if (on && table && !rec.startsWith('|') && !all) break;
     if (on && rec.startsWith('|')) table = true;
   }
   return out;

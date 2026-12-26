@@ -60,7 +60,7 @@ export function onceCheck(c: string, record: string, teamDir: string, read: (pat
   for (const rt of recordTasks(record)) {
     const task = rt.split(':')[0]!, r = `${teamDir}/reports/${task}-test.md`, b = `${teamDir}/tasks/${task}.md`, text = read(r);
     if (text === undefined) return `${task} is tested in ${c}, and its report is missing: write ${r}.`;
-    const re = new RegExp(`^.*Tested: *(?:candidate/)?${c} *(?:@|at) *([0-9a-f]{7,40})(?:[^0-9a-f].*)?$`);
+    const re = new RegExp(`^[\\s\\S]*Tested: *(?:candidate/)?${c} *(?:@|at) *([0-9a-f]{7,40})(?:[^0-9a-f][\\s\\S]*)?$`); // sed's . matches a CR too
     // the newest line and what is below it: an older run in the same file proves nothing
     const named = text.replace(/[*`]/g, '').split('\n').map((l) => re.exec(l)?.[1]), at = named.findLastIndex((x) => x !== undefined);
     if (at < 0 || !sha.startsWith(named[at]!)) return `${r} does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: ${c} @ ${sha.slice(0, 12)}'.`;

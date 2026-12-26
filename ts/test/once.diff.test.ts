@@ -48,6 +48,9 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     'a brief without rows': { brief: '# T-2\n', report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass'])}`, why: /T-2\.md has no acceptance rows/ },
     'a second table below, with a failed row': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n## Acceptance of the contract rows\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
     'the same with no line between': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}## Acceptance\n\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
+    'one more row below an empty line, failed': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
+    'a table of numbers under another heading is no result': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n## Evidence\n| 1 | 3.2 px |\n`, why: '' },
+    'CRLF, with text after the commit': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)} (retest)\r\n${table(['pass', 'pass']).replaceAll('\n', '\r\n')}`, why: '' },
     'without the setting no report is asked': { once: false, why: '' },
     'built before the setting came on: no report is asked': { once: false, now: true, why: '' },
     'built with the setting, which is off now: its reports are asked': { now: false, why: /T-2 is tested in CANDIDATE-1, and its report is missing/ },
@@ -71,14 +74,17 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
 });
 
 test('the lead\'s APPROVE needs the reviewer\'s verdict and no PASS of the tester', () => {
-  const approve = (once: boolean, events: (head: string) => string[]) => both((t, run) => {
-    conf(t, `seat rev-gpt codex reviewer dev-a${once ? '\ntest_once on' : ''}`);
+  const approve = (once: boolean, events: (head: string) => string[], reviewer = true) => both((t, run) => {
+    conf(t, `${reviewer ? 'seat rev-gpt codex reviewer dev-a' : ''}${once ? '\ntest_once on' : ''}`);
     const head = sh(t.repo, t.env, 'git', 'rev-parse', 'task/T-1');
     appendFileSync(join(t.repo, '.team/events.log'), ['dev-a T-1 DISPATCH round=1', 'dev-a T-1 DONE', ...events(head)].map((e) => `${D} ${e}\n`).join(''));
-    return run('lead', 'done', 'lead', 'T-1', 'APPROVE');
+    return { ...run('lead', 'done', 'lead', 'T-1', 'APPROVE'), illegal: (log(t).match(/ T-1 ILLEGAL_TRANSITION .*/g) ?? []) };
   });
   const review = (h: string): string => `rev-gpt T-1 APPROVE head=${h}`;
-  assert.equal(approve(true, (h) => [review(h)]).code, 0);
+  const whole = approve(true, (h) => ['rev-gpt T-1 DISPATCH round=1', review(h)]);
+  assert.equal(whole.code, 0); assert.deepEqual(whole.illegal, [], 'the task table allows the way without a PASS');
+  assert.equal(approve(true, () => [], false).code, 0, 'no reviewer seat: the review of the lead');
+  assert.match(approve(true, () => ['tester T-1 FAIL'], false).err, /the dev's DONE after the tester's FAIL/);
   assert.match(approve(false, (h) => [review(h)]).err, /APPROVE refused: the tester's PASS of/);
   assert.match(approve(true, () => []).err, /APPROVE refused: a reviewer's verdict of .*: dispatch the reviewer on it again\.$/m);
   assert.match(approve(true, () => [review('1234567')]).err, /APPROVE refused: a reviewer's verdict of/);

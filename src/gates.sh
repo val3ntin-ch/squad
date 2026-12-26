@@ -83,8 +83,9 @@ acceptance_rows() { # <brief> -> the row numbers of its acceptance table
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; gsub(/ /, "", n); print n }' "$1"
 }
 
-report_rows() { # <report> [all] -> "<number> <result>" from its acceptance table (all: from each one); result is one word
-  awk -v all="${2:-}" '/^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance\**:? *$/ { on = 1; if (all != "") seen_table = 0; next }
+report_rows() { # <report> [all] -> "<number> <result>" from its acceptance table (all: every such row below an acceptance heading); result is one word
+  awk -v all="${2:-}" '/^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance\**:? *$/ { on = 1; next }
+       all != "" && /^#/ { on = 0 }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; r = tolower(a[3]); gsub(/ /, "", n); gsub(/[*`_]/, "", r); gsub(/^ +| +$/, "", r)
          if (r ~ /^(not met|not-met|fail|failed)( |$)/) r = "fail"
          else if (r ~ /^(met|pass|passed)( |$)/) r = "pass"
@@ -93,7 +94,7 @@ report_rows() { # <report> [all] -> "<number> <result>" from its acceptance tabl
          else if (r ~ /^inconclusive( |$)/) r = "inconclusive"
          else r = "unknown"
          print n, r; next }
-       on && seen_table && !/^\|/ { if (all == "") exit; on = seen_table = 0 }
+       on && seen_table && !/^\|/ && all == "" { exit }
        on && /^\|/ { seen_table = 1 }' "$1"
 }
 
