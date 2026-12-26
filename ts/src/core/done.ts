@@ -76,10 +76,11 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
 // sample for a sample. squad does not judge what a run proves; a candidate has its receipt (candidateCheck)
 export function lastRunStopped(log: readonly Line[], seat: string, task: string): boolean {
   if (task.startsWith('CANDIDATE-')) return false;
-  let kind = '', stopped = '';
+  let kind = '', stopped = '', was = '';
   for (const l of log) {
     if (l.intent || !l.date.includes(' ') || l.seat !== seat || l.task !== task) continue;
-    if (l.event === 'DISPATCH') stopped = '';
+    if (l.event === 'DISPATCH') { was = stopped; stopped = ''; }
+    else if (/^DISPATCH_(FAILED|NOT_STARTED)$/.test(l.event)) { stopped ||= was; was = ''; } // that round did not start
     else if (l.event === 'HEAVY_START') { // squad's own fields, not those of the command after them
       const f = l.fields.slice(l.argStart - 1), end = f.findIndex((x) => !/^(sha|limit|waited|sample|in|step)=/.test(x)), own = end < 0 ? f : f.slice(0, end);
       kind = own.some((x) => x.startsWith('sample=')) ? 'sample' : 'whole';

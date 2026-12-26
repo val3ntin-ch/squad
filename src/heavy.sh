@@ -160,7 +160,7 @@ cmd_heavy() {
   fi
   [ -z "$crec" ] || [ -z "$bsnap" ] || [ "$(plan_hash "$bsnap")" != "$(sed -n 's/^checks=//p' "$crec")" ] || fixed=" $task was built with this list, so a changed list is refused too: build a new candidate with a corrected list."
   for hid in ${batchv[@]+"${batchv[@]}"} "$*"; do
-    ! reads_exit "$hid" || { [ -z "$bsnap" ] || rm -f "$bsnap"; die "the command reads the exit code of a test (\$? or PIPESTATUS), so it can end with another code and a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; to see a log after a failure: l=\$(mktemp); <test> >\"\$l\" 2>&1 || { tail -40 \"\$l\"; exit 1; }. A run that may fail: <test> || true.$fixed The command: $hid"; }
+    ! reads_exit "$hid" || { [ -z "$bsnap" ] || rm -f "$bsnap"; die "the command reads the exit code of a test (\$? or PIPESTATUS), so it can end with another code and a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; to see a log after a failure: l=\$(mktemp); <test> >\"\$l\" 2>&1 || { tail -40 \"\$l\"; exit 1; }.$fixed The command: $hid"; }
   done
   local wt sha dirty minutes run_dir="" shard="" a
   local -a cmdv=()

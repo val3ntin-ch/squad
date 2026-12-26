@@ -105,7 +105,8 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
   # a run that was stopped (rc=124) proves nothing: a later whole run has to pass (a sample clears a sample), or a row of
   # the report says so. squad does not judge what a run proves; a candidate has its receipt (candidate_check).
-  if [ -z "$open" ] && case "$task" in CANDIDATE-*) false ;; esac && [ -n "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { stopped = "" }
+  if [ -z "$open" ] && case "$task" in CANDIDATE-*) false ;; esac && [ -n "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { was = stopped; stopped = "" }
+      E ~ /^DISPATCH_(FAILED|NOT_STARTED)$/ { if (stopped == "") stopped = was; was = "" }   # that round did not start
       E == "HEAVY_START" { kind = "whole"; for (j = A; $j ~ /^(sha|limit|waited|sample|in|step)=/; j++) if ($j ~ /^sample=/) kind = "sample" }   # not those of the command after them
       E == "HEAVY_END" { x = arg("rc"); if (x == "124" && stopped != "whole") stopped = kind; if (x == "0" && (kind == "whole" || stopped == "sample")) stopped = "" }
       END { print stopped }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
