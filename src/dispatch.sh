@@ -335,18 +335,20 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
     # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
     q0=$t0
     goes_on() { # 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
-      local why ahead ag seen=1
+      local why ahead ag seen=1 open
       [ "$st" != limit ] || { last=""; return 0; }   # its usage limit began at the end of the wait: it ends by itself
       # now: the last look is one poll old
       if ag=$(herdr_team agent list 2>/dev/null); then shown=$(seat_state "$ag" "$seat" 2>/dev/null) || shown=off; case "$shown" in idle|done) ;; *) st=$shown ;; esac
       else seen=""; again=1; fi
+      open=$(open_tasks | awk -v s="$seat" '$1 == s')
+      case "$st" in working|idle|done) ;; *) [ -z "$open" ] || again=1 ;; esac   # a dialog, or a restart of herdr: over soon, and then it works on
       held_by=""; ! seat_busy "$seat" || held_by=$BUSY_WHY
       why=$held_by
-      # at most one more wait: a task ahead of this one, waiting or being sent, a herdr that did not answer, a delivery that was put off
+      # at most one more wait: a task ahead of this one, waiting or being sent, a herdr that did not answer, a seat with an open task that shows a dialog or is not listed, a delivery that was put off
       ahead=0; [ "$t0" -ge $((end + DISPATCH_QUEUE_WAIT)) ] || { [ -z "$again" ] && ! queue_pending "$seat" "$mine" && ! queue_lock_held "$seat"; } || ahead=1
       case "$shown:$why" in idle:|done:) [ "$ahead" = 0 ] || return 0; [ -z "$last" ] || return 1; last=1; return 0 ;; esac   # free since the last look: one more look sends it
       if [ -z "$why" ]; then
-        [ "$seen:$shown" = 1:working ] && [ -n "$(open_tasks | awk -v s="$seat" '$1 == s')" ] || { [ "$ahead" = 1 ]; return; }
+        [ "$seen:$shown" = 1:working ] && [ -n "$open" ] || { [ "$ahead" = 1 ]; return; }
         why="it works on its open task"
       fi
       end=$((t0 + DISPATCH_QUEUE_WAIT)); last=""

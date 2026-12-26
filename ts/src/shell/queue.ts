@@ -176,15 +176,17 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
       // 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
       const ag = agentList(t.teamDir, 'unreadable'), seen = ag !== 'unreadable'; // now: the last look is one poll old
       if (seen) { shown = seatState(ag, seat) ?? 'off'; if (shown !== 'idle' && shown !== 'done') st = shown; } else again = true;
+      const open = openTasks(readLines(t.teamDir), t.conf.lead).has(seat);
+      if (open && !['working', 'idle', 'done'].includes(st)) again = true; // a dialog, or a restart of herdr: over soon, and then it works on
       heldBy = seatBusy(t, repo, seat);
       why = heldBy;
-      // at most one more wait: a task ahead of this one, waiting or being sent, a herdr that did not answer, a delivery that was put off
+      // at most one more wait: a task ahead of this one, waiting or being sent, a herdr that did not answer, a seat with an open task that shows a dialog or is not listed, a delivery that was put off
       const ahead = t0 < deadline + QUEUE_WAIT() && (again || queuePending(t, seat, mine) || queueLockHeld(t, seat));
       if (why === '' && (shown === 'idle' || shown === 'done')) { // free since the last look: one more look sends it
         if (!ahead && last) break;
         last ||= !ahead;
       } else {
-        if (why === '') why = seen && shown === 'working' && openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : '';
+        if (why === '') why = seen && shown === 'working' && open ? 'it works on its open task' : '';
         if (why === '' && !ahead) break;
       }
       if (why !== '') {
