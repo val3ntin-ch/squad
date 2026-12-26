@@ -103,7 +103,7 @@ function reports(c: Case): Reports {
   const rel = (p: string): string => (p.startsWith(`${TD}/`) ? p.slice(TD.length + 1) : '\0');
   const reviews = new Map<string, string>();
   for (const [p, t] of Object.entries(c.files)) if (typeof t === 'string' && /^seats\/[^/]*\.review$/.test(p)) reviews.set(p.slice(6, -7), t);
-  return { exists: (p) => rel(p) in c.files, isFile: (p) => isFile(c, rel(p)), reviews };
+  return { exists: (p) => rel(p) in c.files, isFile: (p) => isFile(c, rel(p)), testOnce: false, reviews };
 }
 
 // One bash run per conf and log: the queries, and the answers the core gives to them.
@@ -120,7 +120,7 @@ class Run {
 function guards(run: Run, lines: readonly Line[], conf: Conf, c: Case, role: string, event: string, task: string, head: string): void {
   const brief = file(c, `tasks/${task}.md`);
   run.add(`g ${role} ${event} ${task} ${u(head)}`, died(taskGuards(role, event, task, {
-    lines, team: team(conf), teamDir: TD, planMode: conf.planMode, ownerName: conf.owner, taskHead: head,
+    lines, team: team(conf), testOnce: false, teamDir: TD, planMode: conf.planMode, ownerName: conf.owner, taskHead: head,
     brief, planFile: isFile(c, 'PLAN.md'), approved: approved(c),
   })));
 }

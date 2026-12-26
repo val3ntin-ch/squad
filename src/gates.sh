@@ -2,17 +2,20 @@
 # ==== gates: the proof that a step needs ==============================================================
 
 # Guards of TASK_TABLE: each gets the task and dies when the event may not happen (tickets 038 and 042).
-evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdict name the task's commit (only for the seats the team has). test_once: no PASS, but a FAIL counts until the dev reports again
+evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdict name the task's commit (only for the seats the team has). test_once: no PASS, but a FAIL counts until the dev reports again or this commit passes
   has_role tester || has_role reviewer || return 0
-  local head i n tst=" " revs=" " miss
+  local head i n tst=" " revs=" " dvs=" " miss
   head=${TASK_HEAD:-}; [ -n "$head" ] || return 0   # no task branch: there is no commit to approve
-  n=$(seat_count); for ((i = 0; i < n; i++)); do case "${S_ROLE[$i]}" in tester) tst="$tst${S_NAME[$i]} " ;; reviewer) revs="$revs${S_NAME[$i]} " ;; esac; done
-  miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" -v once="$TEST_ONCE" "$LEDGER_AWK"'D !~ / / || (K "") != (t "") { next }
-    (E == "PASS" || E == "FAIL") && index(tst, " " S " ") { p = (E == "PASS" && arg("head") == h); f = (E == "FAIL") }
-    E == "DONE" { f = 0 }
+  n=$(seat_count); for ((i = 0; i < n; i++)); do case "${S_ROLE[$i]}" in tester) tst="$tst${S_NAME[$i]} " ;; reviewer) revs="$revs${S_NAME[$i]} " ;; dev) dvs="$dvs${S_NAME[$i]} " ;; esac; done
+  miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" -v devs="$dvs" -v once="$TEST_ONCE" "$LEDGER_AWK"'D !~ / / || (K "") != (t "") { next }
+    (E == "PASS" || E == "FAIL") && index(tst, " " S " ") { p = (E == "PASS" && arg("head") == h); if (E == "FAIL" || p) f = !p }
+    E == "DONE" && index(devs, " " S " ") { f = 0 }
     (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") && arg("head") == h { r = 1 }
-    END { if (once == "on") p = !f; if (tst != " " && !p) print "the tester\047s PASS"; if (revs != " " && !r) print "a reviewer\047s verdict" }' | paste -sd, - | sed 's/,/ and /')
-  [ -z "$miss" ] || die "APPROVE refused: $miss of ${head:0:7}, the commit of task/$1, is not on record. A PASS or a verdict counts for the commit its report names (\"Tested: task/$1 @ <sha>\", \"Reviewed: …\"); one with no commit (an older squad, or no such line) does not: dispatch the tester on it again, then the reviewer."
+    END { if (once == "on") p = !f; if (tst != " " && !p) print (once == "on" ? "the dev\047s DONE after the tester\047s FAIL" : "the tester\047s PASS"); if (revs != " " && !r) print "a reviewer\047s verdict" }' | paste -sd, - | sed 's/,/ and /')
+  [ -n "$miss" ] || return 0
+  local next="the tester on it again, then the reviewer"
+  [ "$TEST_ONCE" != on ] || case "$miss" in *FAIL*) next="the dev, then the reviewer on its new commit" ;; *) next="the reviewer on it again" ;; esac
+  die "APPROVE refused: $miss of ${head:0:7}, the commit of task/$1, is not on record. A PASS or a verdict counts for the commit its report names (\"Tested: task/$1 @ <sha>\", \"Reviewed: …\"); one with no commit (an older squad, or no such line) does not: dispatch $next."
 }
 rows_gate() { # a dev's DONE: its brief says what done means
   [ ! -f "$TEAM_DIR/tasks/$1.md" ] || [ -n "$(acceptance_rows "$TEAM_DIR/tasks/$1.md")" ] \
@@ -37,18 +40,23 @@ candidate_check() { # <CANDIDATE-n>: its record, the runner's receipt and today'
   return 0
 }
 
-once_check() { # <CANDIDATE-n>: with test_once each task of the candidate has a report for its commit, with every row of its brief passed; prints why not
-  local c=$1 rec="$TEAM_DIR/candidates/$1" sha t r named rows results n v
+once_check() { # <CANDIDATE-n>: with test_once each task of the candidate has a report for its commit, with every row passed; prints why not
+  local c=$1 rec="$TEAM_DIR/candidates/$1" sha t r at named rows results n v
   sha=$(sed -n 's/^sha=//p' "$rec" | head -1)
   while IFS= read -r t; do
     t=${t%%:*}; r="$TEAM_DIR/reports/$t-test.md"
     [ -f "$r" ] || { echo "$t is tested in $c, and its report is missing: write $r."; return 1; }
-    named=$(tr -d '*`' <"$r" | sed -nE "s/.*Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\3/p" | tail -1)
-    [ -n "$named" ] && [ "${sha#"$named"}" != "$sha" ] || { echo "$r does not say that it tested this candidate: write the line 'Tested: $c @ ${sha:0:12}' in it."; return 1; }
-    rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(report_rows "$r")
+    # the newest line and what is below it: an older run in the same file proves nothing
+    at=$(tr -d '*`' <"$r" | sed -nE "/Tested: *(candidate\/)?$c *(@|at) *[0-9a-f]{7,40}([^0-9a-f]|\$)/{
+=
+s/.*Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\3/p
+}" | tail -2)
+    named=${at#*$'\n'}
+    [ -n "$named" ] && [ "${sha#"$named"}" != "$sha" ] || { echo "$r does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: $c @ ${sha:0:12}'."; return 1; }
+    rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(tail -n "+${at%%$'\n'*}" "$r" | report_rows /dev/stdin)
     [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
-    for n in $rows; do
-      v=$(awk -v n="$n" '$1 == n { print $2; exit }' <<<"$results")
+    for n in $({ echo "$rows"; awk '{ print $1 }' <<<"$results"; } | sort -un); do   # the rows of the report too: the contract can add one
+      v=$(awk -v n="$n" '$1 == n { v = v (c++ ? ", " : "") $2 } END { print (c > 1 ? "listed " c " times (" v ")" : v) }' <<<"$results")
       [ "$v" = pass ] || { echo "row $n of $t is ${v:-without a result} in $r: a candidate passes only when every row of its tasks passes. A task whose row fails goes back: report FAIL with --task $t."; return 1; }
     done
   done < <(sed -n 's/^task=//p' "$rec")

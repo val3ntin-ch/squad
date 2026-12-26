@@ -119,7 +119,8 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
   # shellcheck disable=SC2086  # the task list is split into its IDs; each is checked by valid_task below
   set -- $tasks
   v=" "; for t in "$@"; do case "$v" in *" $t "*) die "$t is named twice." ;; esac; v="$v$t "; done
-  [ "$TEST_ONCE" != on ] || [ $# -le 2 ] || die "a candidate has at most 2 tasks when each task is tested once, in its candidate (test_once in team.conf): one that fails holds the others back for a run. Build $cand from two of them, the others go into the next one."
+  # not with --from: a candidate from before the setting can hold more, and a refusal would leave its failed task unsent
+  [ "$TEST_ONCE" != on ] || [ -n "$from" ] || [ $# -le 2 ] || die "a candidate has at most 2 tasks when each task is tested once, in its candidate (test_once in team.conf): one that fails holds the others back for a run. Build $cand from two of them, the others go into the next one."
   # one number is one commit (ticket 026): a number with a record, a receipt or a branch is used; checked before any git change
   if [ -e "$TEAM_DIR/candidates/$cand" ] || [ -e "$TEAM_DIR/receipts/$cand" ] || git -C "$REPO" rev-parse -q --verify "refs/heads/candidate/$cand" >/dev/null; then
     die "$cand is used already (one number is one commit): the next free number is CANDIDATE-$(candidate_next)."

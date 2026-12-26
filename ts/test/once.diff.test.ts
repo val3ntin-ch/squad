@@ -35,12 +35,16 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     'every row passed': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: '' },
     'the branch\'s name and the whole commit': { report: (s) => `Task: T-2  Tested: \`candidate/CANDIDATE-1 @ ${s}\`\n${table(['pass', 'pass'])}`, why: '' },
     'no report': { why: /T-2 is tested in CANDIDATE-1, and its report is missing/ },
-    'a report of another commit': { report: () => `Tested: CANDIDATE-1 @ 1234567\n${table(['pass', 'pass'])}`, why: /does not say that it tested this candidate/ },
+    'a report of another commit': { report: () => `Tested: CANDIDATE-1 @ 1234567\n${table(['pass', 'pass'])}`, why: /does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: CANDIDATE-1 @ / },
     'a report of another candidate': { report: (s) => `Tested: CANDIDATE-11 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: /does not say that it tested this candidate/ },
     'a report of the task alone': { report: (s) => `Tested: task/T-2 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: /does not say that it tested this candidate/ },
     'a row without a result': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass'])}`, why: /row 2 of T-2 is without a result/ },
     'a pending row': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pending'])}`, why: /row 2 of T-2 is pending/ },
     'a failed row': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['fail', 'pass'])}`, why: /row 1 of T-2 is fail .*report FAIL with --task T-2/ },
+    'a row twice, passed and failed': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| 1 | fail | x |\n`, why: /row 1 of T-2 is listed 2 times \(pass, fail\)/ },
+    'a failed row that the brief does not have (from the contract)': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass', 'fail'])}`, why: /row 3 of T-2 is fail/ },
+    'a retest written below, now failed': { report: (s) => `Tested: task/T-2 @ 1234567\n${table(['pass', 'pass'])}\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'fail'])}`, why: /row 2 of T-2 is fail/ },
+    'a retest written below, now passed': { report: (s) => `Tested: CANDIDATE-1 @ 1234567\n${table(['pass', 'fail'])}\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: '' },
     'a brief without rows': { brief: '# T-2\n', report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass'])}`, why: /T-2\.md has no acceptance rows/ },
     'without the setting no report is asked': { once: false, why: '' },
   };
@@ -72,10 +76,15 @@ test('the lead\'s APPROVE needs the reviewer\'s verdict and no PASS of the teste
   const review = (h: string): string => `rev-gpt T-1 APPROVE head=${h}`;
   assert.equal(approve(true, (h) => [review(h)]).code, 0);
   assert.match(approve(false, (h) => [review(h)]).err, /APPROVE refused: the tester's PASS of/);
-  assert.match(approve(true, () => []).err, /APPROVE refused: a reviewer's verdict of/);
+  assert.match(approve(true, () => []).err, /APPROVE refused: a reviewer's verdict of .*: dispatch the reviewer on it again\.$/m);
   assert.match(approve(true, () => [review('1234567')]).err, /APPROVE refused: a reviewer's verdict of/);
-  assert.match(approve(true, (h) => [review(h), 'tester T-1 FAIL']).err, /APPROVE refused: the tester's PASS of/);
+  assert.match(approve(true, (h) => [review(h), 'tester T-1 FAIL']).err, /APPROVE refused: the dev's DONE after the tester's FAIL of .*: dispatch the dev, then the reviewer on its new commit\.$/m);
   assert.equal(approve(true, (h) => ['tester T-1 FAIL', 'dev-a T-1 DONE', review(h)]).code, 0);
+  // only the dev's DONE or a PASS of this commit ends a FAIL
+  assert.match(approve(true, (h) => ['tester T-1 FAIL', 'tester T-1 PASS head=1234567', review(h)]).err, /the dev's DONE after the tester's FAIL/);
+  assert.match(approve(true, (h) => ['tester T-1 FAIL', 'tester T-1 PASS', review(h)]).err, /the dev's DONE after the tester's FAIL/);
+  assert.match(approve(true, (h) => ['tester T-1 FAIL', 'rev-gpt T-1 DONE', review(h)]).err, /the dev's DONE after the tester's FAIL/);
+  assert.equal(approve(true, (h) => ['tester T-1 FAIL', `tester T-1 PASS head=${h}`, review(h)]).code, 0);
 });
 
 test('a candidate has at most 2 tasks with the setting', () => {
@@ -90,4 +99,47 @@ test('a candidate has at most 2 tasks with the setting', () => {
   const no = build(true);
   assert.equal(no.code, 1); assert.match(no.err, /a candidate has at most 2 tasks/); assert.equal(no.built, false);
   const yes = build(false); assert.equal(yes.code, 0, yes.err); assert.equal(yes.built, true);
+});
+
+test('a candidate from before the setting, with more tasks: the ones that did not fail still go on', () => {
+  const r = both((t, run) => {
+    const ev = join(t.repo, '.team/events.log');
+    for (const k of ['T-3', 'T-4']) { sh(t.repo, t.env, 'git', 'branch', `task/${k}`, 'task/T-1'); appendFileSync(ev, `${D} lead ${k} APPROVE head=${sh(t.repo, t.env, 'git', 'rev-parse', `task/${k}`)}\n`); }
+    writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.md'), `# CANDIDATE-2\n${table(['a'])}`); writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.checks'), 'true\n');
+    assert.equal(run('lead', 'candidate', 'CANDIDATE-2', 'T-1', 'T-2', 'T-3', 'T-4').code, 0);
+    conf(t, 'test_once on');
+    return { ...run('lead', 'candidate', 'CANDIDATE-3', '--from', 'CANDIDATE-2', '--without', 'T-2'), back: / T-2 SENT_BACK from=CANDIDATE-2/.test(log(t)) };
+  });
+  assert.equal(r.code, 0, r.err); assert.equal(r.back, true);
+});
+
+test('a task that was sent back: no text names a test run of the task alone with the setting', () => {
+  const sent = (once: boolean) => both((t, run) => {
+    conf(t, `seat rev-gpt codex reviewer dev-a${once ? '\ntest_once on' : ''}`);
+    const dir = join(t.repo, '.team/reports'); mkdirSync(dir, { recursive: true });
+    for (const f of ['T-1-dev.md', 'T-1-contract.md', 'T-1-test.md']) writeFileSync(join(dir, f), table(['pass']));
+    writeFileSync(join(t.repo, '.team/tasks/T-1.md'), `# T-1\n${table(['a'])}`);
+    appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-1 SENT_BACK from=CANDIDATE-1\n`);
+    t.env.MOCK_AGENTS = JSON.stringify({ result: { agents: ['lead', 'dev-a', 'tester', 'rev-gpt'].map((name, i) => ({ name, agent_status: 'idle', pane_id: `w1:p${i + 1}`, workspace_id: 'w1' })) } });
+    const calls = (): string => readFileSync(t.env.MOCK_LOG!, 'latin1').replaceAll(t.root, 'ROOT');
+    writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.md'), `# CANDIDATE-2\n${table(['a'])}`); writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.checks'), 'true\n');
+    const refused = run('lead', 'candidate', 'CANDIDATE-2', 'T-1').err;
+    Object.assign(t.env, { MOCK_DYNAMIC: '1', SQUAD_MODEL_WAIT: '0', SQUAD_DISPATCH_WAIT: '1', SQUAD_QUEUE_POLL: '1' });
+    const dispatch = run('lead', 'dispatch', 'dev-a', 'T-1'), line = /T-1 was sent back: [^\n]*?update your report/.exec(calls())?.[0];
+    const done = run('dev-a', 'done', 'dev-a', 'T-1', 'DONE'), hint = /This task was sent back from [^\n]*?next candidate/.exec(calls())?.[0];
+    return { refused, codes: [dispatch.code, done.code], errs: [dispatch.err, done.err], line, hint };
+  });
+  const on = sent(true), off = sent(false);
+  assert.deepEqual(on.codes, [0, 0], on.errs.join('')); assert.deepEqual(off.codes, [0, 0], off.errs.join(''));
+  assert.match(on.refused, /T-1 was sent back from CANDIDATE-1, .*: dispatch the reviewer first/);
+  assert.match(off.refused, /: dispatch the tester, then the reviewer first/);
+  assert.match(on.line ?? '', /read the rows that failed in ROOT\/repo\/\.team\/reports\/T-1-test\.md/);
+  assert.match(off.line ?? '', /ask the lead what failed/);
+  assert.match(on.hint ?? '', /: dispatch rev-gpt on it before the next candidate/);
+  assert.match(off.hint ?? '', /: dispatch tester, then rev-gpt on it before the next candidate/);
+});
+
+test('a value of test_once that is not on or off is refused', () => {
+  const r = both((t, run) => { conf(t, 'test_once maybe'); return run('lead', 'candidate', 'CANDIDATE-2', 'T-1'); });
+  assert.notEqual(r.code, 0); assert.match(r.err, /'test_once' is on or off/);
 });

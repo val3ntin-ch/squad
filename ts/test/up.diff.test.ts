@@ -104,6 +104,7 @@ test("a team's life: squad-ts does what bash does", () => {
     'up: the setup fails inside a pipe': { steps: [['up'], ['up']], conf: SMALL.replace(/^setup.*$/m, 'setup test -e ../fixed | cat') },
     "up: the setup reads squad's folders": { steps: [['up']], conf: SMALL.replace(/^setup.*$/m, 'setup test -d "$REPO/.team" && test -d "$WT_ROOT/integration" && test -d "$TEAM_DIR" && test -d "$GIT_COMMON/objects" && test -n "$TEAM_BASE" && sh -c \'test -z "$REPO$GIT_COMMON"\'') },
     'up: the setup fails; the next up runs it again, in that worktree only': { steps: [['up'], ['FIXED'], ['up'], ['up']], conf: SMALL.replace(/^setup.*$/m, 'setup echo ran; test -e ../fixed') },
+    'up: test_once on writes its role files (064)': { steps: [['up']], conf: `${SMALL}test_once on\n` },
     'up: the watch pane is gone': { steps: [['up']], conf: SMALL, ws: true, panes: [...smallSeats, 'report'], agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])) },
     'up: the observe pane is gone': { steps: [['up']], conf: `${SMALL}seat observer claude observer -\n`, ws: true, panes: [...smallSeats, 'observer', 'watch', 'report'], agents: Object.fromEntries([...smallSeats, 'observer'].map((s) => [s, 'w1'])) },
     'up: a pane whose program runs': { steps: [['up']], conf: SMALL, ...FULL, agents: { lead: 'w1' }, env: { MOCK_BUSY_PANES: 'w1:p2' } },

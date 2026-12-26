@@ -102,7 +102,8 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     const twice = list.find((x, i) => list.indexOf(x) !== i);
     if (twice !== undefined) return yield* die(`${twice} is named twice.`);
     const once = conf.settings.get('test_once') === 'on';
-    if (once && list.length > 2) return yield* die(`a candidate has at most 2 tasks when each task is tested once, in its candidate (test_once in team.conf): one that fails holds the others back for a run. Build ${cand} from two of them, the others go into the next one.`);
+    // not with --from: a candidate from before the setting can hold more, and a refusal would leave its failed task unsent
+    if (once && from === '' && list.length > 2) return yield* die(`a candidate has at most 2 tasks when each task is tested once, in its candidate (test_once in team.conf): one that fails holds the others back for a run. Build ${cand} from two of them, the others go into the next one.`);
     const brief = `${teamDir}/tasks/${cand}.md`, checks = `${teamDir}/tasks/${cand}.checks`;
     let copyB: string | undefined, copyC: string | undefined; // the earlier candidate's texts: written only with the new one's record
     if (exists(`${teamDir}/candidates/${cand}`) || exists(`${teamDir}/receipts/${cand}`) || git(['-C', repo, 'rev-parse', '-q', '--verify', `refs/heads/candidate/${cand}`], true).ok) {

@@ -24,34 +24,36 @@ export interface GuardInput {
   readonly ownerName: string; // OWNER_NAME
   readonly taskHead: string; // TASK_HEAD: the commit of task/<task>, or ''
   readonly brief: string | undefined; // tasks/<task>.md when it is a regular file ('' when it cannot be read)
-  readonly testOnce?: boolean; // test_once on
+  readonly testOnce: boolean; // test_once on
   readonly planFile: boolean; // PLAN.md is a regular file
   readonly approved: (plan: string) => boolean; // plan_approved of "PLAN.md" or "plan/<F-n>.md" in TEAM_DIR
 }
 
 // The lead's APPROVE: the tester's PASS and a reviewer's verdict name the task's commit (only for the seats the team has).
-// test_once: no PASS, but a FAIL counts until the dev reports again
+// test_once: no PASS, but a FAIL counts until the dev reports again or this commit passes
 export function evidenceGate(lines: readonly Line[], team: Team, task: string, head: string, once = false): string {
   if (!hasRole(team, 'tester') && !hasRole(team, 'reviewer')) return '';
   if (head === '') return ''; // no task branch: there is no commit to approve
-  let tst = ' ', revs = ' ';
+  let tst = ' ', revs = ' ', devs = ' ';
   for (const s of team.seats) {
     if (s.role === 'tester') tst += `${s.name} `;
     else if (s.role === 'reviewer') revs += `${s.name} `;
+    else if (s.role === 'dev') devs += `${s.name} `;
   }
   let p = false, r = false, failed = false;
   for (const l of lines) {
     if (l.intent || !dated(l) || l.task !== task) continue;
-    if ((l.event === 'PASS' || l.event === 'FAIL') && tst.includes(` ${l.seat} `)) { p = l.event === 'PASS' && arg(l, 'head') === head; failed = l.event === 'FAIL'; }
-    if (l.event === 'DONE') failed = false;
+    if ((l.event === 'PASS' || l.event === 'FAIL') && tst.includes(` ${l.seat} `)) { p = l.event === 'PASS' && arg(l, 'head') === head; if (l.event === 'FAIL' || p) failed = !p; }
+    if (l.event === 'DONE' && devs.includes(` ${l.seat} `)) failed = false;
     if ((l.event === 'APPROVE' || l.event === 'CHANGES') && revs.includes(` ${l.seat} `) && arg(l, 'head') === head) r = true;
   }
   if (once) p = !failed;
   const miss: string[] = [];
-  if (tst !== ' ' && !p) miss.push("the tester's PASS");
+  if (tst !== ' ' && !p) miss.push(once ? "the dev's DONE after the tester's FAIL" : "the tester's PASS");
   if (revs !== ' ' && !r) miss.push("a reviewer's verdict");
   if (miss.length === 0) return '';
-  return `APPROVE refused: ${miss.join(' and ')} of ${head.slice(0, 7)}, the commit of task/${task}, is not on record. A PASS or a verdict counts for the commit its report names ("Tested: task/${task} @ <sha>", "Reviewed: ${ELLIPSIS}"); one with no commit (an older squad, or no such line) does not: dispatch the tester on it again, then the reviewer.`;
+  const next = !once ? 'the tester on it again, then the reviewer' : failed && tst !== ' ' ? 'the dev, then the reviewer on its new commit' : 'the reviewer on it again';
+  return `APPROVE refused: ${miss.join(' and ')} of ${head.slice(0, 7)}, the commit of task/${task}, is not on record. A PASS or a verdict counts for the commit its report names ("Tested: task/${task} @ <sha>", "Reviewed: ${ELLIPSIS}"); one with no commit (an older squad, or no such line) does not: dispatch ${next}.`;
 }
 
 // acceptance_rows: the row numbers of the brief's acceptance table
@@ -185,7 +187,7 @@ export function reviewerApproved(lines: readonly Line[], team: Team, task: strin
 export interface Reports {
   readonly exists: (path: string) => boolean; // [ -e <path> ]
   readonly isFile: (path: string) => boolean; // [ -f <path> ]
-  readonly testOnce?: boolean; // test_once on
+  readonly testOnce: boolean; // test_once on
   readonly reviews: ReadonlyMap<string, string>; // the regular files seats/<name>.review: <name> -> text
 }
 
