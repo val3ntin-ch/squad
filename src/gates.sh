@@ -53,6 +53,8 @@ s/.*Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\3/p
 }" | tail -2)
     named=${at#*$'\n'}
     [ -n "$named" ] && [ "${sha#"$named"}" != "$sha" ] || { echo "$r does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: $c @ ${sha:0:12}'."; return 1; }
+    v=$(tr -d ' *`\r' <"$r" | grep '^RESULT:' | tail -1 || true)
+    case "$v" in ""|RESULT:PASS*) ;; *) echo "the last RESULT line of $r is not PASS: a candidate passes only when each of its tasks does. A task that fails goes back: report FAIL with --task $t."; return 1 ;; esac
     rows=$(report_rows "$TEAM_DIR/tasks/$t.md" all 2>/dev/null | cut -d' ' -f1 || true); results=$(tail -n "+${at%%$'\n'*}" "$r" | report_rows /dev/stdin all)
     [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
     for n in $({ echo "$rows"; awk '{ print $1 }' <<<"$results"; } | sort -un); do   # the rows of the report too: the contract can add one
