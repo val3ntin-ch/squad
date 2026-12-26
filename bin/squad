@@ -3041,11 +3041,11 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
         END { exit !ok }' 
     }
     withdrawn() { request_withdrawn "$task" "${asked:-$since}" "$seat" "$contract"; }
-    st=""; shown=""; held_by=""; free_at=""; told=""; free_end=""; mute=""; again=""; t0=$(date +%s)
+    st=""; shown=""; held_by=""; free_at=""; told=""; free_end=""; mute=""; again=""; late=""; why=""; t0=$(date +%s)
     # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
     q0=$t0
     goes_on() { # 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
-      local why ahead ag seen=1 open
+      local ahead ag seen=1 open
       [ "$st" != limit ] || { free_end=""; return 0; }   # its usage limit began at the end of the wait: it ends by itself
       # now: the last look is one poll old
       if ag=$(herdr_team agent list 2>/dev/null); then shown=$(seat_state "$ag" "$seat" 2>/dev/null) || shown=off; case "$shown" in idle|done) ;; *) st=$shown ;; esac
@@ -3067,8 +3067,9 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       fi
       end=$((t0 + DISPATCH_QUEUE_WAIT))
       # tell_lead, here and below: a line kept for later could be false when the lead reads it
-      tell_lead "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min ($why). It stays in the queue." || true
+      late=1; still_waits
     }
+    still_waits() { ! tell_lead "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min ($why). It stays in the queue." || late=""; }
     while t1=$(date +%s); [ "$st" != limit ] || end=$((end + t1 - t0)); t0=$t1; do
       [ -d "$TEAM_DIR" ] || exit 0   # the team is gone (deleted, or a test's folder): nothing to send to
       if ! place; then   # without its place it would wait for itself, and every later waiter behind it
@@ -3083,6 +3084,11 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       st=$(seat_state "$ag" "$seat" 2>/dev/null) || st=off
       again=$mute; [ -n "$mute" ] || shown=$st
       held_by=""; ! seat_busy "$seat" || { st=working; held_by=$BUSY_WHY; }   # its own heavy run, the heavy queue, or background work (ticket 024)
+      # a reminder that could not be sent goes out at the first look at which it is true and the lead can be told
+      if [ -n "$late" ] && [ "$st" = working ]; then
+        why=$held_by; [ -n "$why" ] || [ -z "$(open_tasks | awk -v s="$seat" '$1 == s')" ] || why="it works on its open task"
+        [ -z "$why" ] || still_waits
+      fi
       # 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
       case "$st:$held_by" in
         working:|working:background*) if ! queue_pending "$seat" "$mine" && [ -z "$(open_tasks | awk -v s="$seat" '$1 == s')" ]; then
@@ -3203,9 +3209,9 @@ cmd_notify() {
   [ -z "${TEAM_ROLE:-}" ] || [ "$TEAM_ROLE" = "$LEAD" ] || die "only the lead (or $OWNER_NAME at a terminal) runs squad notify."
   local where=$1 rule=$2 seat open ag i n=0 skipped="" left="" rc
   open=$(open_tasks | awk '{ printf " %s ", $1 }'); ag=$(herdr_team agent list 2>/dev/null) || ag=""
-  for ((i = 0; i < $(seat_count); i++)); do   # a seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED)
+  for ((i = 0; i < $(seat_count); i++)); do   # a seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED); with no answer of herdr squad cannot tell, and tries each one
     seat=${S_NAME[$i]}; [ "$seat" != "$LEAD" ] || continue
-    case "$open" in *" $seat "*) ;; *) if [ "$(seat_state "$ag" "$seat" 2>/dev/null)" != working ] && { ! seat_busy "$seat" || [ "$BUSY_WHY" = "background work of its open task" ]; }; then left="$left $seat"; continue; fi ;; esac
+    case "$open" in *" $seat "*) ;; *) if [ -n "$ag" ] && [ "$(seat_state "$ag" "$seat" 2>/dev/null)" != working ] && { ! seat_busy "$seat" || [ "$BUSY_WHY" = "background work of its open task" ]; }; then left="$left $seat"; continue; fi ;; esac
     rc=0; seat_send message "$seat" "[squad] Rule changed at $(date +%H:%M) in $where: $rule (Finish your current step, then follow it.)" || rc=$?
     case "$rc" in 0) n=$((n + 1)) ;; 2) skipped="$skipped $seat ($SEAT_NOW)" ;; *) skipped="$skipped $seat (herdr refused the message)" ;; esac   # 2: nothing is typed into a seat that shows a dialog or its limit
   done

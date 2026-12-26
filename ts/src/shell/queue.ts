@@ -157,8 +157,9 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   const wait = (secs: number): Promise<void> => new Promise((r) => setTimeout(r, secs * 1000));
   const sent = (): boolean => (contract === 1 && isFile(`${t.teamDir}/reports/${task}-contract.md`)) || queuedSent(readLines(t.teamDir), seat, task, since, contract);
   const withdrawn = (): string => withdrawnWhy(t, task, asked !== '' ? Number(asked) : since, seat, contract);
-  let deadline = nowS() + QUEUE_WAIT(), st = '', shown = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false, freeEnd = 0, mute = false, again = false;
+  let deadline = nowS() + QUEUE_WAIT(), st = '', shown = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false, freeEnd = 0, mute = false, again = false, late = false;
   const q0 = t0;
+  const stillWaits = (why: string): boolean => tellLead(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${why}). It stays in the queue.`);
   for (;;) {
     const t1 = nowS();
     if (st === 'limit') deadline += t1 - t0; // the time at a usage limit does not count: it ends by itself
@@ -195,7 +196,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
       if (why !== '') {
         deadline = t0 + QUEUE_WAIT();
         // tellLead, here and below: a line kept for later could be false when the lead reads it
-        tellLead(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${why}). It stays in the queue.`);
+        late = !stillWaits(why);
       }
     }
     const ag = agentList(t.teamDir, 'unreadable');
@@ -205,6 +206,10 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     if (!mute) shown = st;
     heldBy = seatBusy(t, repo, seat);
     if (heldBy !== '') st = 'working'; // its own heavy run, the heavy queue, or background work (ticket 024)
+    if (late && st === 'working') { // a reminder that could not be sent goes out at the first look at which it is true and the lead can be told
+      const now = heldBy !== '' ? heldBy : openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : '';
+      if (now !== '') late = !stillWaits(now);
+    }
     // 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
     if (st === 'working' && (heldBy === '' || heldBy.startsWith('background')) && !queuePending(t, seat, mine) && !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) {
       freeAt ||= nowS();

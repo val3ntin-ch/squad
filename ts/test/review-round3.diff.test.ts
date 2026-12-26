@@ -474,6 +474,15 @@ for (const line of ['which has no open task', 'still waits']) test(`the lead can
   withdraw(t, log);
 }));
 
+test('the lead cannot be told when the wait ends: the reminder goes out soon after it can be, once, not a whole wait later (061)', () => both((t, run, log) => {
+  idleTeam(t, `    [ "$3" != lead ] || [ ! -e "$R/deaf" ] || exit 1\n${TELL_LEAD}`); writeFileSync(join(t.root, 'working'), ''); writeFileSync(join(t.root, 'deaf'), ''); openTask(t);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '15' }).code, 0);
+  spawnSync('sleep', ['18']); assert.equal(said(t), ''); // the second wait ends at 30
+  rmSync(join(t.root, 'deaf')); until(() => said(t) !== '', 6); assert.match(said(t), /^\[squad\] T-7 still waits for dev-a after 0 min \(it works on its open task\)/);
+  spawnSync('sleep', ['3']); assert.equal(said(t).split('still waits').length, 2, 'once');
+  withdraw(t, log);
+}));
+
 test('a seat is free at the end of the wait, and another dispatch takes the last look and ends with nothing sent: the task goes out (061)', () => both((t, run, log) => {
   idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); openTask(t);
   assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '12', SQUAD_QUEUE_POLL: '3' }).code, 0);
