@@ -39,7 +39,7 @@ export function doctor(o: Out, conf: Conf | undefined | '', self: readonly strin
   if (has('codex')) {
     const rules = cat(`${codexHome()}/rules/default.rules`) ?? '';
     const have = rules.split('\n'), missing = CODEX_SUBS.filter((s) => !have.includes(codexRule(self, s)));
-    o.say(missing.length === 0 ? 'ok       codex may run the squad commands of its seats without asking' : `note     Codex seats will ask before these squad commands: ${missing.join(', ')}; run: squad-ts permissions`);
+    o.say(missing.length === 0 ? 'ok       codex may run the squad commands of its seats without asking (squad plan and squad nightly ask)' : `note     Codex seats will ask before these squad commands: ${missing.join(', ')}; run: squad-ts permissions`);
     const c = `${codexHome()}/config.toml`;
     if ((cat(c) ?? '').split('\n').some((l) => /^check_for_update_on_startup *= *false/.test(l))) o.say('ok       codex update check off (no update dialog blocking seats)');
     else { o.say('note     codex may show an update dialog that blocks a seat on start; to avoid it add'); o.say(`         check_for_update_on_startup = false   to ${c}`); }
@@ -53,7 +53,7 @@ const strEsc = (s: string): string => s.replace(/[\\"]/g, '\\$&'); // the inside
 const ruleArgs = (self: readonly string[]): string => self.map((w) => `"${strEsc(w)}"`).join(', ');
 // the squad commands that a Codex seat runs, and the rule that lets it: permissions writes them, doctor looks for them
 const PUSH = 'timed 90 -- squad git push'; // the lead's push after a merge (061): this one command, for timed runs any
-const CODEX_SUBS = ['herdr', 'git', 'done', 'heavy', 'dispatch', 'queue', 'merge', 'notify', 'consult', 'decisions', 'report', 'wait-owner', 'seen', PUSH];
+const CODEX_SUBS = ['herdr', 'git', 'done', 'heavy', 'dispatch', 'queue', 'candidate', 'merge', 'notify', 'consult', 'decisions', 'report', 'wait-owner', 'seen', PUSH];
 const codexRule = (self: readonly string[], sub: string): string =>
   `prefix_rule(pattern=[${ruleArgs(self)}, ${sub === PUSH ? `"timed", "90", "--", ${ruleArgs(self)}, "git", "push"` : `"${sub}"`}], decision="allow")`;
 

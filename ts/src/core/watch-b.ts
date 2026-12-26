@@ -172,22 +172,24 @@ export function readyTasks(log: readonly Line[], lead: string, devs: readonly st
   let cur = '', built = '', end = '';
   type Ok = Map<string, { date: string; nr: number }>;
   let ok: Ok = new Map(), held: Ok = new Map();
+  const took = new Set<string>(); // by a candidate, since its approval
   for (const l of log) {
-    if (!l.date.includes(' ')) continue;
+    if (l.intent || !l.date.includes(' ')) continue;
     const { seat: S, task: K, event: E, date: D } = l;
     if (S === lead && E === 'CANDIDATE') {
       const tasks = l.raw.slice(l.raw.lastIndexOf(' tasks=') + 7).split(/[ \t]+/);
-      const was = held, all = [...held, ...ok], from = arg(l, 'from') !== '';
+      const all = [...held, ...ok], from = arg(l, 'from') !== '';
       cur = built = K; held = new Map(all.filter(([k]) => tasks.includes(k)));
-      ok = new Map(all.filter(([k]) => !tasks.includes(k) && (from || was.has(k)))); // left out on purpose, but not when --from fixed the list, nor a task of the candidate that this one replaces
+      for (const k of held.keys()) took.add(k);
+      ok = new Map(all.filter(([k]) => !tasks.includes(k) && (from || took.has(k)))); // left out on purpose, but not when --from fixed the list, nor a task that a candidate took before
     } else if (built !== '' && K === built && E === 'DISPATCH') cur = K;
     else if (cur !== '' && K === cur && /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/.test(E)) {
       cur = ''; end = D;
       if (E === 'CANDIDATE_MERGED') { built = ''; held = new Map(); }
       ok = new Map([...held, ...ok]);
     } else if (S === lead && E === 'APPROVE') { if (!ok.has(K)) ok.set(K, { date: D, nr: l.nr }); }
-    else if (E === 'CANDIDATE_FAIL') { if (K !== built) continue; const k = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('task='))?.slice(5) ?? ''; ok.delete(k); held.delete(k); }
-    else if (/^(MERGE|FAIL|SENT_BACK)$/.test(E) || (E === 'DISPATCH' && devs.includes(S)) || (S === lead && /^(CHANGES|WITHDRAWN)$/.test(E))) { ok.delete(K); held.delete(K); }
+    else if (E === 'CANDIDATE_FAIL') { if (K !== built) continue; const k = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('task='))?.slice(5) ?? ''; ok.delete(k); held.delete(k); took.delete(k); }
+    else if (/^(MERGE|FAIL|SENT_BACK)$/.test(E) || (E === 'DISPATCH' && devs.includes(S)) || (S === lead && /^(CHANGES|WITHDRAWN)$/.test(E))) { ok.delete(K); held.delete(K); took.delete(K); }
   }
   if (cur !== '' || ok.size === 0) return '';
   const all = [...ok].sort(([, a], [, b]) => a.nr - b.nr), since = all.map(([, v]) => v.date).reduce((a, b) => (b < a ? b : a));

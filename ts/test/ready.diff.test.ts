@@ -13,6 +13,7 @@ import { driver, teamRepo } from './bashlib.ts';
 const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
 const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFileSync(join(import.meta.dirname, '../../test/smoke.sh'), 'utf8'))![1]!;
 const TEAM = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude tester\nnotify_os off\n';
+const TWO = `${TEAM}seat dev-b codex dev\n`;
 const DRIVE = driver('ready_tick\n');
 const p2 = (n: number): string => String(n).padStart(2, '0');
 const ago = (min: number): string => { const d = new Date(Date.now() - min * 60_000); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
@@ -63,6 +64,10 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'withdrawn from the queue and sent again: in test, silent': { log: ok(60) + built(50, 1, 'T-1') + `${ago(40)} lead CANDIDATE-1 WITHDRAWN\n${ago(30)} tester CANDIDATE-1 DISPATCH round=1\n`, told: '' },
     'the tester gets the approved task: it still waits for a candidate': { log: ok(30) + `${ago(20)} tester T-1 DISPATCH round=1\n${ago(15)} tester T-1 PASS\n`, told: 'T-1' },
     'back with its dev after the approval: silent': { log: ok(30) + `${ago(20)} dev-a T-1 DISPATCH round=2\n`, told: '' },
+    'left out by the second candidate after the one that took it: it still waits': { log: ok(90) + ok(80, 'T-2') + built(70, 1, 'T-1') + built(60, 2, 'T-2') + `${ago(50)} tester CANDIDATE-2 FAIL\n` + built(40, 3, 'T-2') + `${ago(12)} lead T-2 MERGE a\n${ago(12)} lead CANDIDATE-3 CANDIDATE_MERGED a\n`, told: 'T-1' },
+    'two devs, back with the first: silent': { log: ok(30) + `${ago(20)} dev-a T-1 DISPATCH round=2\n`, told: '', conf: TWO },
+    'two devs, back with the second: silent': { log: ok(30) + `${ago(20)} dev-b T-1 DISPATCH round=2\n`, told: '', conf: TWO },
+    'a dispatch that is only announced: it still waits': { log: ok(30) + `${ago(20)} dev-a T-1 DISPATCH_QUEUED sending id=1-2 intent=dispatch\n${ago(19)} dev-a T-1 DISPATCH_FAILED id=1-2 intent=ended\n`, told: 'T-1' },
     'approved again: in the order of the approvals that count': { log: ok(40) + ok(35, 'T-2') + `${ago(30)} lead T-1 CHANGES report=y\n` + ok(25), told: 'T-2 T-1' },
     'one more approval a minute after the line: the 30 minutes hold': { log: ok(60) + ok(1, 'T-2'), told: '', ready: (k) => `1 ${now - 60}\n${k}\n` },
     'one more approval after three lines: told again': { log: ok(600) + ok(1, 'T-2'), told: 'T-1 T-2', ready: (k) => `3 ${now - 1860}\n${k}\n` },

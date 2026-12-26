@@ -344,7 +344,7 @@ TOML
 }
 
 # the squad commands that a Codex seat runs, one a line, and the rule that lets it: squad permissions writes them, squad doctor looks for them
-CODEX_SUBS="herdr git done heavy dispatch queue merge notify consult decisions report wait-owner seen push"
+CODEX_SUBS="herdr git done heavy dispatch queue candidate merge notify consult decisions report wait-owner seen push"
 codex_rule() { # <command> <program> -> sub (its name for the reader) and rule
   local pat="\"$1\""; sub=$1
   # the lead's push after a merge (061): this one command, for timed runs any
@@ -600,7 +600,7 @@ cmd_doctor() {
       grep -qxF "$rule" "$codex_rules" 2>/dev/null || missing="$missing${missing:+,} $sub"
     done
     if [ -z "$missing" ]; then
-      say "ok       codex may run the squad commands of its seats without asking"
+      say "ok       codex may run the squad commands of its seats without asking (squad plan and squad nightly ask)"
     else
       say "note     Codex seats will ask before these squad commands:$missing; run: squad permissions"
     fi
