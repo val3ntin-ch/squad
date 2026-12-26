@@ -15,7 +15,7 @@ octal error in 20, also behind `|| true`: the watch stops.
 ## Scope
 - In: `digits <variable...>` makes 0 of what is no plain number, before each `$(( ))` with a text from such a file; `num_in` uses it.
 - In, both programs: a file name, a heading or a queue entry with such a number does not count when squad looks for the next number,
-  and no feedback id repeats. `squad queue <seat> first` stops at a damaged name in front, since nothing can go before it.
+  and no feedback id repeats. `squad queue <seat> first` stops when the name in front is not one that squad writes.
   `squad state --seats` shows no time for one with a zero in front (bash read it as octal).
 - Out: other changes in squad-ts (JavaScript runs no text of a file). The test lane's folder (`~/.cache/squad/heavy`): squad gives a Codex seat its
   worktree, the team's folder and the git folder, and Codex's sandbox refuses a write to the lane's (tried with codex-cli 0.180.0 on macOS).

@@ -98,7 +98,7 @@ for (const who of ['bash', 'ts']) {
       }
       const q = join(dir, 'seats/dev-a.pending'), me = process.pid; // a waiter that lives
       let moves = 0;
-      for (const [front, want] of [['000000000089', '000000000088'], ['01765000001', '005000000000'], ['000000000000', ''], ['00' + MAX, ''], ['00,BASH_VERSINFO[$(touch$IFS$RUN)]', '']]) {
+      for (const [front, want] of [['000000000089', '000000000088'], ['01765000001', '005000000000'], ['000000000000', ''], ['0', ''], ['0,x', ''], ['', ''], ['00' + MAX, ''], ['00,BASH_VERSINFO[$(touch$IFS$RUN)]', '']]) {
         for (const f of [`${front}-${me}-T-1`, `01765000002-${me}-T-2`]) writeFileSync(join(q, f), `squad-request\0dev-a\0${f.slice(-3)}\0`);
         const r = run('queue', 'dev-a', 'first', 'T-2');
         // the order of the names is the order of the queue; before a damaged name nothing can go, and the command says so
