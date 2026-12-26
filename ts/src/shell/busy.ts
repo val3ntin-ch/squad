@@ -1,6 +1,6 @@
 // Is a seat busy with something herdr does not show (bash's seat_busy), and is its dispatch queue in use
 // (queue_lock_held, queue_pending)?
-import { pastTime } from '../core/seat.ts';
+import { num, pastTime } from '../core/seat.ts';
 import { lstatSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
 import { basename } from 'node:path';
 import { openTasks } from '../core/project.ts';
@@ -43,7 +43,7 @@ export function seatBusy(t: Team, repo: string, seat: string): string {
     if (f.split('-').slice(2).join('-') === me && alive(f.split('-')[1] ?? '')) return 'it waits in the heavy queue';
   }
   const [bg, at] = first2(`${t.teamDir}/seats/${seat}.background`);
-  if (!/^[1-9][0-9]*$/.test(bg) || now - pastTime(at, now) >= BUSY_HOOK_MINUTES * 60) return '';
+  if (num(bg) === 0 || now - pastTime(at, now) >= BUSY_HOOK_MINUTES * 60) return '';
   // only while its task is open: a process the seat keeps alive after its report does not hold its next dispatch
   return openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'background work of its open task' : '';
 }

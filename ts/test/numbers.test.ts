@@ -113,6 +113,7 @@ test('squad-ts decides the same (065)', (c) => {
       const beat = join(dir, 'seats/dev-a.heartbeat'), held = join(dir, 'observer/.watchdog/held-k');
       writeFileSync(beat, `${v}\n`); assert.equal(seatBusy(t, repo, 'dev-a') === 'its heavy run', holds, `${v}: heartbeat`); rmSync(beat);
       writeFileSync(join(dir, 'seats/dev-a.background'), `1 ${v}\n`); assert.equal(seatBusy(t, repo, 'dev-a') !== '', holds, `${v}: background`);
+      for (const n of ['1000000000000000000', '08', X]) { writeFileSync(join(dir, 'seats/dev-a.background'), `${n} ${now}\n`); assert.equal(seatBusy(t, repo, 'dev-a'), '', `${n}: the count of background commands`); }
       writeFileSync(join(dir, 'observer/.lead-clear'), `going 1 ${v} x\n`); assert.equal(leadHeld(t), holds, `${v}: lead`);
       writeFileSync(held, `1 ${v}\n`); ownerAlert(t, 'k', 'title', 'body'); assert.equal(readFileSync(held, 'utf8') === `1 ${v}\n`, holds, `${v}: alert`);
       for (const n of [X, '08']) { writeFileSync(held, `${n} 0\n`); ownerAlert(t, 'k', 'title', 'body'); assert.equal(readFileSync(held, 'utf8'), `1 ${now}\n`, `${n}: the count of an alert`); }
