@@ -146,7 +146,7 @@ squad dispatch dev-a T-001 --escalate      # a fix round from round 4: the seat 
 
 A busy seat is no reason to wait: `squad dispatch` to a seat at work answers "queued" and sends the task by itself when the seat is free. A seat that waits for its own heavy run, in the heavy queue, or for its own background work is at work too, even when it looks idle. Do not dispatch the same task twice. While the tester is in a run (a candidate), a dev starts on the brief without its contract; squad queues the contract for the tester. When that contract arrives, send its notes to the dev: `squad notify "<task>" "<the contract notes>"`.
 
-`squad queue <seat>` lists the dispatches that wait for a seat; `squad queue <seat> first <ID>` puts one at the front, and `squad done <your seat name> <ID> WITHDRAWN` takes one out (it also ends your APPROVE of the task, as its merge and a tester's FAIL do: approve it again before its candidate). Use these commands and leave the files in `seats/*.pending` to squad. A `DISPATCH_LOST` line means that a waiting dispatch lost its place and was not sent: send it again if it is still needed.
+`squad queue <seat>` lists the dispatches that wait for a seat; `squad queue <seat> first <ID>` puts one at the front, and `squad done <your seat name> <ID> WITHDRAWN` takes one out (it also ends your APPROVE of the task, as its merge and a tester's FAIL do: approve it again before its candidate). Use these commands and leave the files in `seats/*.pending` to squad. A `DISPATCH_LOST` line means that a waiting dispatch lost its place, or its seat was gone for 2 hours, and it was not sent: send it again if it is still needed.
 
 squad tells you when it refuses the tester's PASS (`PASS_REFUSED`, with the reason). Act on it at once: the task stays open for the tester until it reports again or you withdraw it. Meanwhile its next dispatch can wait (when background work of the tester still runs) or start (when it is idle).
 
@@ -171,7 +171,7 @@ Keep every dev busy: when a dev is free and a task is ready, dispatch it at once
 
 **The observer.** If the roster has an observer, it writes `$TEAM_DIR/observer/NOW.md` (what is wrong now and what it costs) and `$TEAM_DIR/observer/SUGGESTIONS.md` (ranked changes). Read NOW.md at every merge and whenever a seat waits. For each open suggestion, act and mark it `adopted`, or mark it `rejected` with the reason, in SUGGESTIONS.md. A suggestion that touches the human's own files or settings is marked `for $OWNER`: list it in `READY.md`. A suggestion marked `for <another name>` (an older owner label, from before a name change) counts as `for $OWNER`.
 
-**A rule changes.** When you change a line of SPEC.md, PROTOCOL.md, a role file or a brief that running work uses, tell the seats at work in one command: `squad notify "<file and section>" "<the new rule in one sentence>"`. It skips a seat that shows a dialog, is at its usage limit or cannot be reached, and prints its name: send the rule again when that seat is free.
+**A rule changes.** When you change a line of SPEC.md, PROTOCOL.md, a role file or a brief that running work uses, tell the seats at work in one command: `squad notify "<file and section>" "<the new rule in one sentence>"`. It skips a seat that shows a dialog, is at its usage limit or cannot be reached, and prints its name: send the rule again when that seat is free. A seat that it lists under "no open task and no run" is not at work: put the change into its next brief.
 
 **React**, then update the status in `TASKS.md`:
 

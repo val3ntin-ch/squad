@@ -138,16 +138,26 @@ export function taskState(lines: readonly Line[], team: Team, t: string, me?: As
 
 const ANSWERS = /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/;
 
-// open_tasks: seat -> task, for each seat whose last dispatch has no answer yet. As in bash's awk, an answer of a seat
-// with no open dispatch leaves the seat in the list with an empty task (reading open[S] creates it).
+// open_tasks: seat -> task, for each seat whose last dispatch has no answer yet
 export function openTasks(lines: readonly Line[], lead: string): Map<string, string> {
-  const open = new Map<string, string>();
+  const open = new Map<string, string>(), moved = new Map<string, { from: string; to: string }>();
   for (const l of lines) {
     if (l.intent) continue;
     const { seat: S, task: K, event: E } = l;
-    if (E === 'DISPATCH') open.set(S, K);
-    if (ANSWERS.test(E)) { if (!open.has(S)) open.set(S, ''); if (open.get(S) === K) open.delete(S); }
+    if (E === 'DISPATCH') { open.set(S, K); for (const [k, m] of moved) if (m.from === S) moved.delete(k); }
+    if (ANSWERS.test(E) && open.get(S) === K) open.delete(S);
     if (E === 'WITHDRAWN' && S === lead) for (const [s, t] of open) if (t === K) open.delete(s);
+    if (E === 'REASSIGNED' && S === lead) { // <from> -> <to>: moved to another seat
+      const from = field(l, l.argStart);
+      moved.delete(K);
+      if (open.get(from) === K) { open.delete(from); moved.set(K, { from, to: field(l, l.argStart + 2) }); }
+    }
+    if (E === 'MERGE' || E === 'WITHDRAWN') moved.delete(K);
+    const m = moved.get(K);
+    if (m === undefined) continue;
+    if ((E === 'DONE' || E === 'BLOCKED') && (S === m.from || S === m.to)) moved.delete(K);
+    // the move failed: the first seat has the task again, as in task_state
+    if (S === m.to && /^DISPATCH_(FAILED|NOT_STARTED|LOST)$/.test(E) && open.get(S) !== K) { open.set(m.from, K); moved.delete(K); }
   }
   return open;
 }

@@ -1,12 +1,15 @@
 // The lead's short commands (ticket 048e), as bash's: squad seen, squad wait-owner, squad notify.
 import { Effect } from 'effect';
 import { readFileSync, rmSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, dirname } from 'node:path';
+import { seatBusy } from './busy.ts';
 import { openTasks } from '../core/project.ts';
+import { seatState } from '../core/seat.ts';
+import { agentList } from './herdr.ts';
 import { vNotify } from './alert.ts';
 import { die } from './die.ts';
 import { logEvent, readLines } from './ledger.ts';
-import { nowS, SEAT_NOW, seatSend, type Team } from './seat.ts';
+import { nowS, SEAT_NOW, seatMayTypeIO, seatSend, type Team } from './seat.ts';
 import { put } from './watch.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -47,17 +50,23 @@ export const waitOwner = (t: Team, repo: string, args: readonly string[]) => Eff
   return `${owner(t)} was told and is reminded every ${t.conf.settings.get('owner_reminder_hours') ?? '4'} h. When the answer is there: squad wait-owner --done (a new dispatch ends the wait too).\n`;
 });
 
+const isAgentList = (s: string): boolean => { try { return Array.isArray(JSON.parse(s)?.result?.agents); } catch { return false; } };
+
 // squad notify "<file and section>" "<the rule>": each seat at work is told a rule changed; the lead's RULE event
 export const notifyRule = (t: Team, args: readonly string[]) => Effect.gen(function* () {
   if (args.length < 2) return yield* die('usage: squad notify "<file and section>" "<the new rule in one sentence>"');
+  if (role() !== '' && role() !== t.conf.lead) return yield* die(`only the lead (or ${owner(t)} at a terminal) runs squad notify.`);
   const [where, rule] = args as [string, string];
-  let n = 0, skipped = '';
-  for (const seat of openTasks(readLines(t.teamDir), t.conf.lead).keys()) {
-    if (seat === '') continue;
+  let n = 0, skipped = '', left = '';
+  const open = openTasks(readLines(t.teamDir), t.conf.lead), list = agentList(t.teamDir, ''), ag = isAgentList(list) ? list : '';
+  for (const { name: seat } of t.conf.seats) { // a seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED); a pane that takes no text now, or no answer of herdr: squad cannot tell, and tries it
+    if (seat === t.conf.lead) continue;
+    const busy = open.has(seat) ? '' : seatBusy(t, dirname(t.teamDir), seat);
+    if (!open.has(seat) && ag !== '' && seatState(ag, seat) !== 'working' && (busy === '' || busy.startsWith('background')) && seatMayTypeIO(t, 'message', seat, ag)) { left += ` ${seat}`; continue; }
     const rc = seatSend(t, 'message', seat, `[squad] Rule changed at ${hhmm()} in ${where}: ${rule} (Finish your current step, then follow it.)`);
     if (rc === 0) n++;
     else skipped += ` ${seat} (${rc === 2 ? SEAT_NOW : 'herdr refused the message'})`; // 2: nothing is typed into a seat that shows a dialog or its limit
   }
   yield* logEvent(t.teamDir, t.conf, t.conf.lead, '-', 'RULE', `${where}: ${rule}`);
-  return `told ${n} seat(s) at work.\n${skipped ? `not told (nothing may be typed into the pane now):${skipped}. Send the rule again when they are free: squad notify.\n` : ''}`;
+  return `told ${n} seat(s) at work.\n${left ? `not told, no open task and no run:${left}\n` : ''}${skipped ? `not told (nothing may be typed into the pane now):${skipped}. Send the rule again when they are free: squad notify.\n` : ''}`;
 });

@@ -622,6 +622,11 @@ check "2b: and prints which seats it skipped" grep -qE 'not told.* dev-b' <<<"$n
 reset_log; nout=$(MOCK_PANE_TEXT=$(printf 'Do you want to proceed?\n❯ 1. Yes\n  2. No') "$squad" notify 'SPEC Checks' 'rule three' 2>&1) || true
 check "2b: nor into a seat whose pane shows a menu" refuses log_has "agent prompt dev-b"
 check "2b: that seat is named too" grep -qE 'not told.* dev-b' <<<"$nout"
+reset_log; mkdir -p .team/seats; date +%s >.team/seats/tester.heartbeat
+check "061: notify tells a seat in a run that has no open task" sh -c "'$squad' notify 'SPEC Checks' 'rule four' >/dev/null && grep -q 'agent prompt tester \[squad\] Rule changed' '$MOCK_LOG'"
+reset_log
+check "061: a worker's own notify is refused and reaches no seat" sh -c "! TEAM_ROLE=dev-b '$squad' notify 'SPEC Checks' 'rule five' && ! grep -q 'agent prompt' '$MOCK_LOG' && ! grep -q 'rule five' .team/events.log"
+rm -f .team/seats/tester.heartbeat
 
 # 002 · the gate in squad done
 mkdir -p .team/tasks
@@ -1238,10 +1243,11 @@ check "and only once" test "$(grep -c -- '^seat rev-x .*-a never' .team/team.con
 printf '# preset: default\nseat lead claude lead -\nseat dev-a claude dev -\nseat rev-y codex reviewer dev-a --yolo\nseat obs claude observer - --permission-mode=plan\n' >.team/team.conf
 "$squad" update-conf >/dev/null
 check "a reviewer that bypasses approvals, or an observer with its own mode, is left alone" sh -c "grep -qx 'seat rev-y codex reviewer dev-a --yolo' .team/team.conf && grep -qx 'seat obs claude observer - --permission-mode=plan' .team/team.conf"
+gone0() { local k=0; printf '%s lead %s WITHDRAWN\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >>.team/events.log; while [ -n "$(ls .team/seats/dev-a.pending 2>/dev/null)" ] && [ "$k" -lt 40 ]; do k=$((k + 1)); sleep 0.5; done; rm -rf .team/seats/dev-a.pending; }   # <task>: the lead withdraws it, and its waiter ends
 cd "$tmp/proj4"; printf 'x\n' >.team/reports/T-850-contract.md; reset_log; rm -f "$tmp/state"
 # (the trial of 21 Nov 2026: such a seat got "/clear" typed into its dialog; now nothing is typed and the task waits in the queue)
 check "dispatch to a seat that shows a menu instead of its prompt types nothing: the task waits" sh -c "MOCK_DYNAMIC=1 MOCK_PANE_TEXT='Allow the playwright MCP server to run tool?  enter to submit | esc to cancel' SQUAD_DISPATCH_QUEUE_WAIT=1 SQUAD_QUEUE_POLL=1 '$squad' dispatch dev-a T-850 >/dev/null 2>&1; sleep 4; grep -q ' dev-a T-850 DISPATCH_QUEUED' .team/events.log && ! grep -q 'agent prompt dev-a' '$MOCK_LOG'"
-rm -rf .team/seats/dev-a.pending
+gone0 T-850
 reset_log; rm -f "$tmp/state"
 check "dispatch sends once the seat is at its prompt and sees the turn start" env MOCK_DYNAMIC=1 SQUAD_DISPATCH_WAIT=5 "$squad" dispatch dev-a T-850
 printf '%s dev-a T-851 DONE-FOR-SWITCH\n' "$(date '+%Y-%m-%d %H:%M:%S')" >>.team/events.log; reset_log; rm -f "$tmp/state"
@@ -1279,7 +1285,7 @@ cd "$tmp/proj4"; printf 'x\n' >.team/reports/T-860-contract.md; reset_log
 check "a numbered picker is a menu, not a ready prompt: nothing is typed and the task waits" sh -c "MOCK_PANE_TEXT='Select model
 ❯ 1. Default (recommended)
   2. Opus' SQUAD_DISPATCH_QUEUE_WAIT=1 SQUAD_QUEUE_POLL=1 '$squad' dispatch dev-a T-860 >/dev/null 2>&1; sleep 4; grep -q ' dev-a T-860 DISPATCH_QUEUED' .team/events.log && ! grep -q 'agent prompt dev-a' '$MOCK_LOG'"
-rm -rf .team/seats/dev-a.pending
+gone0 T-860
 reset_log
 rm -f "$tmp/state"
 reset_log
@@ -2061,8 +2067,10 @@ check "2a: the lead hears of it when the dialog is gone" sh -c "grep -q 'agent p
 # a queued dispatch that fails while the lead shows a dialog: its request is kept, and the watch tells the lead later
 agents_q='{"result":{"agents":[{"name":"dev-a","agent_status":"working"},{"name":"lead","agent_status":"blocked"}]}}'
 printf 'x\n' >.team/reports/T-932-contract.md
-reset_log; MOCK_AGENTS=$agents_q SQUAD_DISPATCH_QUEUE_WAIT=2 SQUAD_QUEUE_POLL=1 "$squad" dispatch dev-a T-932 >/dev/null 2>&1 || true
-k=0; until grep -q ' dev-a T-932 DISPATCH_LOST' .team/events.log || [ "$k" -ge 20 ]; do k=$((k + 1)); sleep 1; done; sleep 2
+later_q='{"result":{"agents":[{"name":"lead","agent_status":"blocked"}]}}'   # then dev-a is gone (061)
+reset_log; rm -f "$tmp/pinfo"; MOCK_AGENTS=$agents_q MOCK_AGENTS_LATER=$later_q SQUAD_DISPATCH_QUEUE_WAIT=2 SQUAD_QUEUE_POLL=1 "$squad" dispatch dev-a T-932 >/dev/null 2>&1 || true
+: >"$tmp/pinfo"
+k=0; until grep -q ' dev-a T-932 DISPATCH_LOST' .team/events.log || [ "$k" -ge 20 ]; do k=$((k + 1)); sleep 1; done; sleep 2; rm -f "$tmp/pinfo"
 check "2a: a queued dispatch that fails while the lead shows a dialog types nothing into the lead and keeps its request" sh -c "grep -q ' dev-a T-932 DISPATCH_LOST' .team/events.log && ! grep -q 'agent prompt lead' '$MOCK_LOG' && ls .team/seats/dev-a.pending/*-T-932 >/dev/null 2>&1"
 reset_log; tick "$agents_lf" "$rdy"
 check "2a: the watch tells the lead when the dialog is gone" grep -q 'agent prompt lead .*T-932 waited for dev-a' "$MOCK_LOG"
@@ -3450,7 +3458,8 @@ lead45() { local s=$1; shift; MOCK_PANE_ONLY=lead MOCK_PANE_TEXT=$s "$@"; }
 w45() { "$squad" watch --once >/dev/null 2>&1 || true; }
 end45() { local k=0 f p   # <task>: its queued dispatch ended, when there was one: its line, then its waiter (which keeps its file when the lead could not be told)
   grep -q " dev-a $1 DISPATCH_QUEUED" .team/events.log || return 0
-  until grep -qE " dev-a $1 DISPATCH(_FAILED)? " .team/events.log; do k=$((k + 1)); [ "$k" -lt 200 ] || return 1; sleep 0.2; done
+  until grep -qE " dev-a $1 DISPATCH(_FAILED|_DROPPED|_LOST)? " .team/events.log; do   # one that cannot go out waits with no limit (061): the lead withdraws it
+    k=$((k + 1)); [ "$k" != 50 ] || e45 lead "$1" WITHDRAWN; [ "$k" -lt 200 ] || return 1; sleep 0.2; done
   for f in .team/seats/dev-a.pending/*-"$1"; do [ -e "$f" ] || continue
     p=${f##*/}; p=${p#*-}; p=${p%%-*}; while kill -0 "$p" 2>/dev/null; do k=$((k + 1)); [ "$k" -lt 200 ] || return 1; sleep 0.2; done; rm -f "$f"; done
   rm -f .team/seats/dev-a.dispatching; }
@@ -3569,7 +3578,7 @@ reset_log; at45 dev-a
 o45=$(MOCK_AGENTS=$(ag45 idle idle) MOCK_PANE_TEXT=$free45 SQUAD_DISPATCH_QUEUE_WAIT=3 "$squad" dispatch dev-a T-452 2>&1 || true); sleep 5
 check "045: limit: a dispatch is queued with the state, and no key is typed" held45 T-452 limit
 check "045: limit: and the command says why" grep -q 'dev-a is at its usage limit: T-452 waits' <<<"$o45"
-check "045 (limit): the time at the limit does not count toward the wait in the queue" refuses grep -qE ' dev-a T-452 DISPATCH_(FAILED|LOST)' .team/events.log
+check "045 (limit): a task whose seat is at its limit stays in the queue" refuses grep -qE ' dev-a T-452 DISPATCH_(FAILED|LOST)' .team/events.log
 rm -f "$L45"; printf 'x\n' >.team/seats/dev-a.note; end45 T-452 || true
 check "045 (limit): and the task goes out when the limit is gone" log_has "agent prompt dev-a Task T-452 is yours"
 check "045: a dispatch removes the note of an older restart" test ! -e .team/seats/dev-a.note
@@ -3968,8 +3977,14 @@ e47 lead T-4751 WITHDRAWN
 check "047a (S-70): after the lead's WITHDRAWN the next dispatch goes out" ev47 ' dev-a T-4752 DISPATCH round'
 free47; echo idle >"$tmp/state"; echo "5 $(date +%s)" >.team/seats/dev-a.background
 SQUAD_DISPATCH_QUEUE_WAIT=2 d47 dev-a T-4753
-check "047a (S-70): a dispatch that gives up says what kept the seat busy" ev47 ' dev-a T-4753 DISPATCH_LOST still busy .*background work'
+told47() { local k; for k in $(seq 1 60); do ! grep -qs -- "$1" "$MOCK_LOG" .team/observer/.lead-lines/* || return 0; sleep 0.5; done; return 1; }   # the lead's pane, or a line kept for it
+check "061: a task stays at the end of its wait while background work of the open task holds the seat; the lead is told why" told47 'T-4753 still waits for dev-a .*background work of its open task'
+check "061: and it is not dropped" sh -c "! grep -q ' dev-a T-4753 DISPATCH_LOST' .team/events.log"
+e47 lead T-4753 WITHDRAWN; ev47 ' dev-a T-4753 DISPATCH_DROPPED' || true
 rm -f .team/seats/dev-a.background; e47 dev-a T-4752 PASS
+free47; echo working >"$tmp/state"; SQUAD_QUEUE_TELL=1 SQUAD_DISPATCH_QUEUE_WAIT=60 d47 dev-a T-4754
+check "061: a task waits for a seat that has no open task and counts as busy: the lead is told" told47 'T-4754 waits for dev-a, which has no open task but counts as busy'
+e47 lead T-4754 WITHDRAWN; ev47 ' dev-a T-4754 DISPATCH_DROPPED' || true; echo idle >"$tmp/state"
 # Q18: while 'squad up' starts the seats, a seat that does not run yet is not gone
 e47 dev-b T-4761 DISPATCH round=1; e47 dev-c T-4762 DISPATCH round=1
 a47='{"result":{"agents":[{"name":"lead","agent_status":"working","pane_id":"w2:p1"}]}}'
@@ -3997,9 +4012,9 @@ sleep 300 & old47=$!; printf 'squad-request 0\0dev-a\0T-4786\0' >".team/seats/de
 check "047a (review): a waiter of an older squad is not moved: it cannot follow, and the message says what to do" sh -c "! '$squad' queue dev-a first T-4786 >'$tmp/o47' 2>&1 && grep -q 'older squad' '$tmp/o47' && test -e .team/seats/dev-a.pending/1795000000000000000-$old47-T-4786"
 kill "$old47"; wait "$old47" 2>/dev/null || true; rm -f ".team/seats/dev-a.pending/1795000000000000000-$old47-T-4786"
 for t in T-4783 T-4784 T-4785; do "$squad" "done" lead $t WITHDRAWN >/dev/null 2>&1 || true; ev47 " dev-a $t DISPATCH_DROPPED" || true; done; free47
-q47 T-4790; MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=8 SQUAD_DISPATCH_QUEUE_WAIT=4 "$squad" dispatch dev-a T-4787 >/dev/null 2>&1 || true; sleep 2; "$squad" queue dev-a first T-4787 >/dev/null 2>&1 || true; "$squad" queue dev-a >"$tmp/o47"
-ev47 ' dev-a T-4787 DISPATCH_LOST' || true; for k in 1 2 3 4 5 6 7 8 9 10; do compgen -G '.team/seats/dev-a.pending/*-T-4787' >/dev/null || break; sleep 1; done; MOCK_DYNAMIC=1 "$squad" watch --once >/dev/null 2>&1 || true
-check "047a (review): a waiter that ends after a move takes its file along: no second message says it was lost" sh -c "head -1 '$tmp/o47' | grep -q T-4787 && test \$(grep -c ' dev-a T-4787 DISPATCH_LOST' .team/events.log) = 1 && ! ls .team/seats/dev-a.pending | grep -q T-4787"
+q47 T-4790; MOCK_DYNAMIC=1 SQUAD_QUEUE_POLL=8 "$squad" dispatch dev-a T-4787 >/dev/null 2>&1 || true; sleep 2; "$squad" queue dev-a first T-4787 >/dev/null 2>&1 || true; "$squad" queue dev-a >"$tmp/o47"
+e47 lead T-4787 WITHDRAWN; ev47 ' dev-a T-4787 DISPATCH_DROPPED' || true; for k in 1 2 3 4 5 6 7 8 9 10; do compgen -G '.team/seats/dev-a.pending/*-T-4787' >/dev/null || break; sleep 1; done; MOCK_DYNAMIC=1 "$squad" watch --once >/dev/null 2>&1 || true
+check "047a (review): a waiter that ends after a move takes its file along: no second message says it was lost" sh -c "head -1 '$tmp/o47' | grep -q T-4787 && test \$(grep -cE ' dev-a T-4787 DISPATCH_(LOST|DROPPED)' .team/events.log) = 1 && ! ls .team/seats/dev-a.pending | grep -q T-4787"
 "$squad" "done" lead T-4790 WITHDRAWN >/dev/null 2>&1 || true; ev47 ' dev-a T-4790 DISPATCH_DROPPED' || true
 sleep 300 & old47=$!; : >"$SQUAD_HEAVY_DIR/queue/000099999999-$old47-dev-z@other"
 "$squad" heavy dev-b T-4788 -- true >/dev/null 2>&1 & hv47=$!
@@ -4415,7 +4430,7 @@ new54() {
 #!/bin/sh
 R='$tmp/r54'; L='$L54'; D='$D54'
 case "\$1 \$2" in
-  "agent list") s=idle; [ ! -e "\$R/working" ] || s=working; echo '{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w1:p1"},{"name":"dev-a","agent_status":"'\$s'","pane_id":"w1:p2"},{"name":"tester","agent_status":"idle","pane_id":"w1:p3"}]}}' ;;
+  "agent list") s=idle; [ ! -e "\$R/working" ] || s=working; [ ! -e "\$R/gone" ] || s=off; echo '{"result":{"agents":[{"name":"lead","agent_status":"idle","pane_id":"w1:p1"},{"name":"dev-a","agent_status":"'\$s'","pane_id":"w1:p2"},{"name":"tester","agent_status":"idle","pane_id":"w1:p3"}]}}' ;;
   "agent read") printf 'Claude Code\n\342\235\257 \n' ;;
   "agent prompt") [ "\$3" != dev-a ] || echo "\$4" >>"\$R/typed"; [ ! -e "\$R/on" ] || . "\$R/on"; case "\$4" in 'do T-'*) : >"\$R/working" ;; esac; echo '{}' ;;
   *) echo '{}' ;;
@@ -4462,7 +4477,8 @@ quiet54() { local k; for ((k = 0; k < 150; k++)); do [ -n "$(ls "$r54/.team/seat
 two54() { # a second dispatch comes while the first one clears the seat
   : >"$tmp/r54/typed"; echo "case \"\$4\" in /clear) [ -e \"\$R/once\" ] || { : >\"\$R/once\"; '$squad' dispatch dev-a T-8 'do T-8' >\"\$R/second\" 2>&1; } ;; esac" >"$tmp/r54/on"
   s54 dispatch dev-a T-7 'do T-7' && grep -q 'dev-a is busy: T-8 waits' "$tmp/r54/second" && [ "$(tr '\n' ' ' <"$tmp/r54/typed")" = '/clear do T-7 ' ] && [ ! -L "$r54/.team/seats/dev-a.dispatching" ]; local rc=$?
-  quiet54 || rc=1; rm -f "$tmp/r54/on" "$tmp/r54/working"; return $rc
+  sleep 4; [ -n "$(ls "$r54/.team/seats/dev-a.pending" 2>/dev/null)" ] && ! grep -q ' T-8 DISPATCH_LOST' "$L54" || rc=1   # 061: past its 2 s it stays while the seat works on T-7
+  printf "$D54 %s\n" "dev-a T-7 DONE" "lead T-8 WITHDRAWN" >>"$L54"; quiet54 || rc=1; rm -f "$tmp/r54/on" "$tmp/r54/working"; return $rc
 }
 check "054: two dispatches to one seat at once: the second waits in the queue" two54
 lock54() { # one caller at a time clears the lock of a seat whose owner is gone; its claim names a process that runs
@@ -4488,12 +4504,13 @@ lost54() { # the same, for a request whose waiter is gone
   s54 watch --once || true; [ -z "$(ls "$d")" ] && ! grep -q ' T-7 DISPATCH_LOST' "$L54"
 }
 check "054: nor when its waiter is gone" lost54
-lapse54() { # a request for the task that the seat works on times out in the queue: the work goes on, in the background of an idle seat
-  quiet54 || true; grep -v " dev-a " "$L54" >"$tmp/r54/l"; cat "$tmp/r54/l" >"$L54"; : >"$tmp/r54/working"; echo "$D54 dev-a T-7 DISPATCH round=1" >>"$L54"; s54 dispatch dev-a T-7 'more'; local k rc=0
-  for ((k = 0; k < 100; k++)); do ! grep -q ' T-7 DISPATCH_[A-Z]* still busy after' "$L54" || break; sleep 0.2; done; quiet54 || rc=1
-  rm "$tmp/r54/working"; echo "1 $(date +%s)" >"$r54/.team/seats/dev-a.background"; : >"$tmp/r54/typed"
+lapse54() { # a request for the task that the seat works on times out in the queue (the seat is gone for a while): the work goes on, in the background of an idle seat
+  quiet54 || true; grep -v " dev-a " "$L54" >"$tmp/r54/l"; cat "$tmp/r54/l" >"$L54"; echo "$D54 dev-a T-7 DISPATCH round=1" >>"$L54"; : >"$tmp/r54/working"; s54 dispatch dev-a T-7 'more'; : >"$tmp/r54/gone"; local k rc=0
+  for ((k = 0; k < 100; k++)); do ! grep -q ' T-7 DISPATCH_LOST dev-a was gone for' "$L54" || break; sleep 0.2; done; grep -q ' T-7 DISPATCH_LOST dev-a was gone for' "$L54" && quiet54 || rc=1
+  rm "$tmp/r54/gone" "$tmp/r54/working"; echo "1 $(date +%s)" >"$r54/.team/seats/dev-a.background"; : >"$tmp/r54/typed"
   s54 dispatch dev-a T-6 'do T-6' && says54 'dev-a is busy: T-6 waits' || rc=1
-  for ((k = 0; k < 100; k++)); do ! grep -q ' T-6 DISPATCH_[A-Z]* still busy after' "$L54" || break; sleep 0.2; done; quiet54 || rc=1
+  sleep 4; [ -n "$(ls "$r54/.team/seats/dev-a.pending" 2>/dev/null)" ] && ! grep -q ' T-6 DISPATCH_LOST' "$L54" || rc=1   # 061: past its 2 s
+  echo "$D54 lead T-6 WITHDRAWN" >>"$L54"; quiet54 && grep -q ' T-6 DISPATCH_DROPPED' "$L54" || rc=1
   [ ! -s "$tmp/r54/typed" ] || rc=1; rm -f "$r54/.team/seats/dev-a.background" "$tmp/r54/working"; return $rc
 }
 check "054: a request that times out in the queue does not end the work of the seat" lapse54
