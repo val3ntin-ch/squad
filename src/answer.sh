@@ -80,8 +80,9 @@ cmd_done() {
   esac
   [ -z "$report" ] || [ -f "$report" ] || say "squad: note — $report does not exist yet; write the report first."
   local tag; tag=$(usage_tag)   # slow: not under the lock, where a send waits for it
+  local once=""; [ "$role:$status:$TEST_ONCE" != lead:APPROVE:on ] || once=" once=on"   # the candidate of this task has to test it
   local move=""; [ "$role:$status" != lead:WITHDRAWN ] || move=transact   # against the lines of a dispatch (dispatch_accept, dispatch_line)
-  $move log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$tag${DONE_UNTESTED:+ untested=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}"
+  $move log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$tag${DONE_UNTESTED:+ untested=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}$once"
   [ -z "$culprit" ] || log_event "$seat" "$task" CANDIDATE_FAIL "task=$culprit"
   [ "$seat" = "$LEAD" ] && return 0
   # ticket 033: a sent-back task's fix goes to the reviewer before the next candidate (squad candidate refuses it until then)

@@ -5,6 +5,7 @@ import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, lstatSync } from 'node:fs';
+import { arg } from '../core/codec.ts';
 import { acceptanceRows, approvalEnded, leadVerdict, reviewerApproved, sentBackFrom } from '../core/guards.ts';
 import { checkLines } from '../core/heavy.ts';
 import { allToOs } from './bytes.ts';
@@ -150,6 +151,9 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
       if (vh !== h.out) return yield* die(`${task} changed after the lead approved it: review the new commit first.`);
       heads.push([task, h.out]);
     }
+    // a task that was approved without a test of its own is tested here, also when the setting is off by now
+    const lines = readLines(teamDir);
+    const tested = once || list.some((task) => { const a = lines.findLast((l) => !l.intent && l.date.includes(' ') && l.seat === conf.lead && l.task === task && l.event === 'APPROVE'); return a !== undefined && arg(a, 'once') === 'on'; });
     if (norec) say(`${from} has no record of its tasks' commits (it is from an older squad): ${cand} is built from today's approved commits.`);
     // a kept task branched from a task left out carries that task's commits: the candidate would still hold its code
     for (const w of without.split(',').filter(Boolean)) {
@@ -184,7 +188,7 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     if (copyB !== undefined) writeFileSync(B(brief), B(copyB));
     if (copyC !== undefined) writeFileSync(B(checks), B(copyC));
     mkdirSync(B(`${teamDir}/candidates`), { recursive: true });
-    writeFileSync(B(`${teamDir}/candidates/${cand}`), B(`base=${base}\nsha=${sha}\nbrief=${hash(brief)}\nchecks=${hash(checks)}\n${once ? 'once=on\n' : ''}${heads.map(([task, h]) => `task=${task}:${h}\n`).join('')}`));
+    writeFileSync(B(`${teamDir}/candidates/${cand}`), B(`base=${base}\nsha=${sha}\nbrief=${hash(brief)}\nchecks=${hash(checks)}\n${tested ? 'once=on\n' : ''}${heads.map(([task, h]) => `task=${task}:${h}\n`).join('')}`));
     transactSync(teamDir, conf, () => ({ ok: true, events: [{ seat: conf.lead, task: cand, event: 'CANDIDATE', detail: `sha=${sha} base=${base}${from ? ` from=${from} without=${without}` : ''} tasks=${list.join(' ')}` }] }));
     say(`${cand} is ${sha.slice(0, 12)} (candidate/${cand})${from ? `, with ${list.join(' ')}` : ''}. The tester runs: squad heavy <tester> ${cand} --batch .team/tasks/${cand}.checks`);
     if (from !== '') sentBack(t, from, without, `it is not in ${cand}`, say); // the task left out is open for its dev again

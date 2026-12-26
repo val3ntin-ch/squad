@@ -44,7 +44,7 @@ export function evidenceGate(lines: readonly Line[], team: Team, task: string, h
   for (const l of lines) {
     if (l.intent || !dated(l) || l.task !== task) continue;
     if ((l.event === 'PASS' || l.event === 'FAIL') && tst.includes(` ${l.seat} `)) { p = l.event === 'PASS' && arg(l, 'head') === head; if (l.event === 'FAIL' || p) failed = !p; }
-    if (l.event === 'DONE' && devs.includes(` ${l.seat} `)) failed = false;
+    if (l.event === 'DONE' && devs.includes(` ${l.seat} `)) { if (failed && once) r = false; failed = false; } // the verdict from before the FAIL did not see it
     if ((l.event === 'APPROVE' || l.event === 'CHANGES') && revs.includes(` ${l.seat} `) && arg(l, 'head') === head) r = true;
   }
   if (once) p = !failed;
@@ -219,13 +219,15 @@ export function defaultTaskLine(role: string, task: string, round: number, seat:
       if (sb.includes(` ${task} SENT_BACK from=`)) {
         const from = ' SENT_BACK from=';
         sb = sb.slice(sb.indexOf(from) + from.length);
+        const rep = `${teamDir}/reports/${task}-test.md`, tested = files.testOnce && files.isFile(rep);
+        const rows = tested ? ` Read also the rows that are not pass in ${rep}, if it is about ${upToSpace(sb)}.` : ''; // the step can have failed for the other task
         const li = sb.indexOf(' log=');
         if (li >= 0 && sb.indexOf(',/', li + 5) >= 0) {
           const s = `${upToSpace(sb)} ${sb.slice(li + 5)}`;
-          return `${task} was sent back: its candidate ${upToSpace(s)} failed. Read the logs of the steps that failed, ${s.replaceAll(',/', ', /')}, fix what they show, update your report.`;
+          return `${task} was sent back: its candidate ${upToSpace(s)} failed. Read the logs of the steps that failed, ${s.replaceAll(',/', ', /')}, fix what they show, update your report.${rows}`;
         }
-        if (li >= 0) return `${task} was sent back: its candidate ${upToSpace(sb)} failed. Read the log of the step that failed, ${sb.slice(li + 5)}, fix what it shows, update your report.`;
-        if (files.testOnce && files.isFile(`${teamDir}/reports/${task}-test.md`)) return `${task} was sent back: its candidate ${upToSpace(sb)} failed. No failed step is on record: if ${teamDir}/reports/${task}-test.md is about ${upToSpace(sb)}, read its rows that are not pass; else, or when each row passed, ask the lead what failed. Fix it, update your report.`;
+        if (li >= 0) return `${task} was sent back: its candidate ${upToSpace(sb)} failed. Read the log of the step that failed, ${sb.slice(li + 5)}, fix what it shows, update your report.${rows}`;
+        if (tested) return `${task} was sent back: its candidate ${upToSpace(sb)} failed. No failed step is on record: if ${rep} is about ${upToSpace(sb)}, read its rows that are not pass; else, or when each row passed, ask the lead what failed. Fix it, update your report.`;
         return `${task} was sent back: its candidate ${upToSpace(sb)} failed. No failed step is on record: ask the lead what failed, fix it, update your report.`;
       }
       if (round > 1 || files.isFile(`${teamDir}/reports/${task}-test.md`)) {

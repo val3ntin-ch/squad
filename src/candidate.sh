@@ -158,6 +158,10 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
     [ "${v#* }" = "$h" ] || die "$t changed after the lead approved it: review the new commit first."
     heads+=("$t:$h")
   done
+  # a task that was approved without a test of its own is tested here, also when the setting is off by now
+  local once=$TEST_ONCE
+  [ "$once" = on ] || once=$(awk -v l="$LEAD" -v ts=" $* " "$LEDGER_AWK"'D ~ / / && S == l && E == "APPROVE" { o[K] = arg("once") }
+    END { for (k in o) if (o[k] == "on" && index(ts, " " k " ")) { print "on"; exit } }' "$TEAM_DIR/events.log")
   [ -z "$norec" ] || say "$from has no record of its tasks' commits (it is from an older squad): $cand is built from today's approved commits."
   # a kept task that was branched from a task left out carries that task's commits: the candidate would still hold its code
   for t in ${without//,/ }; do
@@ -189,7 +193,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
   sha=$(git -C "$tmp" rev-parse HEAD); git -C "$REPO" worktree remove --force "$tmp" >/dev/null 2>&1 || true
   git -C "$REPO" branch -f "candidate/$cand" "$sha" >/dev/null
   mkdir -p "$TEAM_DIR/candidates"
-  { echo "base=$base"; echo "sha=$sha"; echo "brief=$(plan_hash "$brief")"; echo "checks=$(plan_hash "$checks")"; [ "$TEST_ONCE" != on ] || echo once=on; printf 'task=%s\n' "${heads[@]}"; } >"$TEAM_DIR/candidates/$cand"
+  { echo "base=$base"; echo "sha=$sha"; echo "brief=$(plan_hash "$brief")"; echo "checks=$(plan_hash "$checks")"; [ "$once" != on ] || echo once=on; printf 'task=%s\n' "${heads[@]}"; } >"$TEAM_DIR/candidates/$cand"
   CAND_COPY_B=""; CAND_COPY_C=""   # the candidate is built: its brief and its check list stay
   log_event "$LEAD" "$cand" CANDIDATE "sha=$sha base=$base${from:+ from=$from without=$without} tasks=$*"
   say "$cand is ${sha:0:12} (candidate/$cand)${from:+, with $*}. The tester runs: squad heavy <tester> $cand --batch .team/tasks/$cand.checks"

@@ -379,6 +379,11 @@ test('a task sent back for a row of its candidate: with test_once its dev reads 
     const line = answers(DRIVE, conf, log, [`use ${dir}`, 'dl dev T-1 1 -'])[1]!;
     assert.match(line, want);
     assert.equal(ans(defaultTaskLine('dev', 'T-1', 1, '', parseLog(log), '@TD', files(once)), 0), line);
+    for (const l of [' log=/x/1.log', ' log=/x/1.log,/x/2.log']) { // the step can have failed for the other task
+      const lg = log.replace('\n', `${l}\n`), both = answers(DRIVE, conf, lg, [`use ${dir}`, 'dl dev T-1 1 -'])[1]!;
+      assert.match(both, once ? /\/x\/1\.log.*update your report\. Read also the rows that are not pass in @TD\/reports\/T-1-test\.md, if it is about CANDIDATE-1\./ : /\/x\/1\.log.*update your report\.(?! Read)/);
+      assert.equal(ans(defaultTaskLine('dev', 'T-1', 1, '', parseLog(lg), '@TD', files(once)), 0), both);
+    }
   }
 });
 

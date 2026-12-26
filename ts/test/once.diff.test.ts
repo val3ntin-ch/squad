@@ -93,6 +93,8 @@ test('the lead\'s APPROVE needs the reviewer\'s verdict and no PASS of the teste
   assert.match(approve(true, () => [review('1234567')]).err, /APPROVE refused: a reviewer's verdict of/);
   assert.match(approve(true, (h) => [review(h), 'tester T-1 FAIL']).err, /APPROVE refused: the dev's DONE after the tester's FAIL of .*: dispatch the dev, then the reviewer on its new commit\.$/m);
   assert.equal(approve(true, (h) => ['tester T-1 FAIL', 'dev-a T-1 DONE', review(h)]).code, 0);
+  assert.match(approve(true, (h) => [review(h), 'tester T-1 FAIL', 'dev-a T-1 DONE']).err, /APPROVE refused: a reviewer's verdict of .*: dispatch the reviewer on it again\.$/m, 'the verdict from before the FAIL did not see it');
+  assert.equal(approve(true, (h) => [review(h), 'tester T-1 FAIL', `tester T-1 PASS head=${h}`]).code, 0);
   // only the dev's DONE or a PASS of this commit ends a FAIL
   assert.match(approve(true, (h) => ['tester T-1 FAIL', 'tester T-1 PASS head=1234567', review(h)]).err, /the dev's DONE after the tester's FAIL/);
   assert.match(approve(true, (h) => ['tester T-1 FAIL', 'tester T-1 PASS', review(h)]).err, /the dev's DONE after the tester's FAIL/);
@@ -129,9 +131,24 @@ test('a candidate from before the setting, with more tasks: the ones that did no
     writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.md'), `# CANDIDATE-2\n${table(['a'])}`); writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.checks'), 'true\n');
     assert.equal(run('lead', 'candidate', 'CANDIDATE-2', 'T-1', 'T-2', 'T-3', 'T-4').code, 0);
     conf(t, 'test_once on');
-    return { ...run('lead', 'candidate', 'CANDIDATE-3', '--from', 'CANDIDATE-2', '--without', 'T-2'), back: / T-2 SENT_BACK from=CANDIDATE-2/.test(log(t)) };
+    const o = run('lead', 'candidate', 'CANDIDATE-3', '--from', 'CANDIDATE-2', '--without', 'T-2');
+    return { ...o, back: / T-2 SENT_BACK from=CANDIDATE-2/.test(log(t)), record: readFileSync(join(t.repo, '.team/candidates/CANDIDATE-3'), 'latin1') };
   });
-  assert.equal(r.code, 0, r.err); assert.equal(r.back, true);
+  assert.equal(r.code, 0, r.err); assert.equal(r.back, true); assert.match(r.record, /^once=on$/m, 'the rebuilt one asks for the reports too');
+});
+
+test('a task approved with the setting is tested in its candidate, also when the setting is off by then', () => {
+  const r = both((t, run) => {
+    const file = join(t.repo, '.team/team.conf'), before = readFileSync(file, 'utf8');
+    conf(t, 'test_once on'); const ok = run('lead', 'done', 'lead', 'T-1', 'APPROVE'); writeFileSync(file, before);
+    const record = (n: number, ...tasks: string[]): string => {
+      writeFileSync(join(t.repo, `.team/tasks/CANDIDATE-${n}.md`), `# CANDIDATE-${n}\n${table(['a'])}`); writeFileSync(join(t.repo, `.team/tasks/CANDIDATE-${n}.checks`), 'true\n');
+      const o = run('lead', 'candidate', `CANDIDATE-${n}`, ...tasks); assert.equal(o.code, 0, o.err);
+      return readFileSync(join(t.repo, `.team/candidates/CANDIDATE-${n}`), 'latin1');
+    };
+    return { ok, with: record(2, 'T-2', 'T-1'), without: record(3, 'T-2') };
+  });
+  assert.equal(r.ok.code, 0, r.ok.err); assert.match(r.with, /^once=on$/m); assert.doesNotMatch(r.without, /^once=/m);
 });
 
 test('a task that was sent back: no text names a test run of the task alone with the setting', () => {
