@@ -164,10 +164,14 @@ test('a task approved with the setting is tested in its candidate, also when the
     writeFileSync(join(t.repo, '.team/tasks/T-1.md'), `# T-1\n${table(['a'])}`);
     writeFileSync(join(t.repo, '.team/reports/CANDIDATE-4-test.md'), `RESULT: PASS\n${table(['pass'])}`);
     const pass = run('tester', 'done', 'tester', 'CANDIDATE-4', 'PASS');
-    return { ok, with: first, rebuilt, pass, without: record(3, 'T-2') };
+    const without = record(3, 'T-2');
+    // approved again with the setting off: the newest approval decides
+    appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-1 APPROVE head=${sh(t.repo, t.env, 'git', 'rev-parse', 'task/T-1')}\n`);
+    return { ok, with: first, rebuilt, pass, without, again: record(5, 'T-1') };
   });
   assert.equal(r.ok.code, 0, r.ok.err); assert.match(r.with, /^once=on$/m); assert.match(r.rebuilt, /^once=on$/m);
   assert.equal(r.pass.code, 1); assert.match(r.pass.err, /T-1 is tested in CANDIDATE-4, and its report is missing/); assert.doesNotMatch(r.without, /^once=/m);
+  assert.doesNotMatch(r.again, /^once=/m, 'the newest approval of T-1 was without the setting');
 });
 
 test('a task that was sent back: no text names a test run of the task alone with the setting', () => {
