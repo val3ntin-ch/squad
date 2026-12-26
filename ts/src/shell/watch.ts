@@ -1,5 +1,5 @@
 // The watch's ticks (ticket 048d2), as bash's src/watch.sh runs them. The core decides; this shell reads and acts.
-import { pastTime } from '../core/seat.ts';
+import { num, pastTime } from '../core/seat.ts';
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { intentEnd, intentLostText, NOTICE_RESENDS, noticeActed, noticeAgainText, openIntents } from '../core/watch.ts';
 import { vNotify } from './alert.ts';
@@ -51,9 +51,10 @@ export function leadLinesTick(t: Team): void {
   }
 }
 
-export const numIn = (f: string): number => { try { const x = readFileSync(bytes(f)).toString('latin1').split('\n')[0]!.replace(/^[ \t]+/, '').split(/[ \t]/)[0]!; return /^[0-9]+$/.test(x) ? Number(x) : 0; } catch { return 0; } };
+export const numIn = (f: string): number => { try { const x = readFileSync(bytes(f)).toString('latin1').split('\n')[0]!.replace(/^[ \t]+/, '').split(/[ \t]/)[0]!; return num(x); } catch { return 0; } };
+export const timeIn = (f: string, now: number): number => pastTime(String(numIn(f)), now); // the time that starts the file, or 0
 export const put = (f: string, text: string): void => { const i = f.lastIndexOf('/'); const tmp = `${f.slice(0, i)}/.tmp.${process.pid}.${f.slice(i + 1)}`; writeFileSync(bytes(tmp), Buffer.from(`${text}\n`, 'latin1')); renameSync(bytes(tmp), bytes(f)); };
-export const hm = (at: number): string => { const d = new Date(at * 1000); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+export const hm = (at: number): string => { if (at === 0) return '?'; const d = new Date(at * 1000); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 // notices_tick: one watch at a time (the lock is a link to its holder's pid, made in one step), else two would each send
 export function noticesTick(t: Team): void {
@@ -95,7 +96,7 @@ function noticesTick1(t: Team, d: string): void {
       if (cur === text) for (const x of [b, `.sent-${b}`, `.owner-${b}`, `.unsent-${b}`]) rmSync(bytes(`${d}/${x}`), { force: true });
       continue;
     }
-    let sent = pastTime(String(numIn(`${d}/.sent-${b}`)), now); if (!(sent > 0)) sent = at;
+    let sent = timeIn(`${d}/.sent-${b}`, now); if (!(sent > 0)) sent = at;
     const owner = `${d}/.owner-${b}`;
     if (existsSync(bytes(`${d}/.unsent-${b}`))) { // its first send was held or failed: it goes out as soon as the lead is free
       if (tellLead(t, line)) {
@@ -111,7 +112,7 @@ function noticesTick1(t: Team, d: string): void {
       }
     }
     if (now - at >= ownerAfter * 60 && !existsSync(bytes(owner))) { // the mark after the notification: a kill between tells twice, never not at all
-      vNotify(t, `squad: ${task} ${status} waits for the lead`, `${seat} reported ${status} on ${task} at ${hm(at)}; the lead has not acted on it for ${Math.floor((now - at) / 60)} min.`);
+      vNotify(t, `squad: ${task} ${status} waits for the lead`, `${seat} reported ${status} on ${task} at ${hm(at)}; the lead has not acted on it${at === 0 ? '' : ` for ${Math.floor((now - at) / 60)} min`}.`);
       writeFileSync(bytes(owner), '');
     }
   }

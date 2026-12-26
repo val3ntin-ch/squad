@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { cksum, hookInput, hookQuestion, hookTool, jqCompact } from '../core/hook.ts';
 import { openTasks } from '../core/project.ts';
-import { pastTime, limitText } from '../core/seat.ts';
+import { num, pastTime, limitText } from '../core/seat.ts';
 import { ownerAlert, ownerAlertEnd } from './alert.ts';
 import { entries } from './busy.ts';
 import { readLines } from './ledger.ts';
@@ -154,11 +154,11 @@ export function sessionId(teamDir: string, seat: string, stdin: string): void {
   const list = `${sd}/${seat}.sessions`;
   const lines = (): string[] => { const c = cat(list); return c === undefined || c === '' ? [] : c.split('\n'); };
   const ln = lines().indexOf(id) + 1;
-  const fl = cat(`${sd}/${seat}.floor`) ?? '0';
-  if (ln > 0 && /^[0-9]+$/.test(fl) && ln <= Number(fl)) {
+  const fl = num(cat(`${sd}/${seat}.floor`));
+  if (ln > 0 && ln <= fl) {
     writeFileSync(B(`${list}.tmp`), B([...lines().filter((x) => x !== id), id].map((x) => `${x}\n`).join('')));
     renameSync(B(`${list}.tmp`), B(list));
-    put(`${sd}/${seat}.floor`, String(Number(fl) - 1));
+    put(`${sd}/${seat}.floor`, String(fl - 1));
   }
   if (!lines().includes(id)) appendFileSync(B(list), B(`${id}\n`)); // every one, for 'squad tokens'
   if (source === 'clear') put(`${sd}/${seat}.floor`, String(lines().indexOf(id) + 1 - 1)); // a /clear is a blank page

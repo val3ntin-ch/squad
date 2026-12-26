@@ -99,6 +99,7 @@ test("a seat's hooks: squad-ts does what bash does", () => {
     'session-id: a new conversation': { hook: ['session-id', 'dev-a'], json: { session_id: 'aaa-2', source: 'startup' }, files: () => ({ 'seats/dev-a.sessions': 'aaa-1\n', 'seats/dev-a.background': '1 1\n' }) },
     'session-id: a clear sets the floor': { hook: ['session-id', 'dev-a'], json: { session_id: 'aaa-3', source: 'clear' }, files: () => ({ 'seats/dev-a.sessions': 'aaa-1\naaa-2\n' }) },
     'session-id: one from before the floor counts again': { hook: ['session-id', 'dev-a'], json: { session_id: 'aaa-1', source: 'resume' }, files: () => ({ 'seats/dev-a.sessions': 'aaa-1\naaa-2\n', 'seats/dev-a.floor': '2\n' }) },
+    'session-id: a floor that is no plain number counts for nothing (065)': { hook: ['session-id', 'dev-a'], json: { session_id: 'aaa-1', source: 'resume' }, files: () => ({ 'seats/dev-a.sessions': 'aaa-1\naaa-2\n', 'seats/dev-a.floor': '08\n' }) },
     'session-id: a compaction keeps its background': { hook: ['session-id', 'dev-a'], json: { session_id: 'aaa-1', source: 'compact' }, files: () => ({ 'seats/dev-a.background': '1 1\n' }) },
     'session-id: no id': { hook: ['session-id', 'dev-a'], json: { source: 'startup' } },
   };
@@ -112,6 +113,7 @@ test("a seat's hooks: squad-ts does what bash does", () => {
     assert.deepEqual(t.events, b.events, `${name}: events`);
     assert.deepEqual(t.kept, b.kept, `${name}: files kept`);
     if (name.includes('ahead of the clock')) assert.doesNotMatch(b.kept.join('\n'), /what it asks/, name);
+    if (name.includes('floor that is no')) assert.ok(b.kept.some((x) => x.startsWith('seats/dev-a.sessions: aaa-1\naaa-2')), name);
     effects += b.events.length + (b.herdr.match(/notification show /g) ?? []).length;
   }
   assert.ok(effects >= 8, `bash had ${effects} effects in these cases`); // the test is not empty

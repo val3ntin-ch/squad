@@ -151,8 +151,10 @@ function readVars(line: string, n: number): string[] {
 }
 const firstLine = (s: string): string => s.split('\n')[0]!;
 const DIGITS = /^[0-9]+$/;
+// bash's digits: a plain number (no zero in front, at most 18 digits), or 0
+export const num = (x: string | undefined): number => (/^(0|[1-9][0-9]{0,17})$/.test(x ?? '') ? Number(x) : 0);
 // bash's past: the time of something that was. No plain number, or a time ahead of the clock (it would never be over): 0
-export const pastTime = (x: string | undefined, now: number): number => (/^(0|[1-9][0-9]{0,17})$/.test(x ?? '') && Number(x) <= now + 60 ? Number(x) : 0);
+export const pastTime = (x: string | undefined, now: number): number => (num(x) <= now + 60 ? num(x) : 0);
 
 // The seat's hook reported a usage limit that is not over. record: seats/<seat>.limit ("<epoch> <the resets text, or ->");
 // read fails on a missing file and on a line with no newline.
@@ -231,7 +233,7 @@ export interface SeatInput {
   readonly clock: LocalClock;
 }
 
-const numIn = (s: string): number => { const [x = ''] = readVars(firstLine(s), 2); return DIGITS.test(x) ? Number(x) : 0; };
+const numIn = (s: string): number => { const [x = ''] = readVars(firstLine(s), 2); return num(x); };
 
 // The seat's state, one word; step: what owner_wait_open does to its files; dropLimit: remove seats/<seat>.limit.
 export function seatNow(s: SeatInput): { state: SeatState; step: WaitStep; dropLimit: boolean } {

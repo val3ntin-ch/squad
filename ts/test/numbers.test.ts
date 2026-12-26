@@ -102,6 +102,8 @@ test('a damaged time, or one ahead of the clock, keeps no seat busy, holds no le
 });
 
 test('squad-ts decides the same (065)', (c) => {
+  const bin = mkdtempSync(join(tmpdir(), 'sqts-bin-')), path = process.env.PATH; writeFileSync(join(bin, 'herdr'), '#!/bin/sh\necho {}\n', { mode: 0o755 }); process.env.PATH = `${bin}:${path}`; // no real herdr
+  c.after(() => { process.env.PATH = path; rmSync(bin, { recursive: true, force: true }); });
   const now = 1_800_000_000; c.mock.timers.enable({ apis: ['Date'], now: now * 1000 });
   for (const [v, holds] of [[X, false], ['08', false], [`0${now}`, false], ['999999999999', false], [`${now + 61}`, false], [`${now + 60}`, true], [`${now}`, true]] as const) {
     const repo = teamRepo(CONF, `${LOG}2026-11-01 10:00:01 dev-a T-9 DISPATCH round=1\n`), dir = join(repo, '.team'), parsed = parseConf(CONF);
@@ -113,6 +115,7 @@ test('squad-ts decides the same (065)', (c) => {
       writeFileSync(join(dir, 'seats/dev-a.background'), `1 ${v}\n`); assert.equal(seatBusy(t, repo, 'dev-a') !== '', holds, `${v}: background`);
       writeFileSync(join(dir, 'observer/.lead-clear'), `going 1 ${v} x\n`); assert.equal(leadHeld(t), holds, `${v}: lead`);
       writeFileSync(held, `1 ${v}\n`); ownerAlert(t, 'k', 'title', 'body'); assert.equal(readFileSync(held, 'utf8') === `1 ${v}\n`, holds, `${v}: alert`);
+      for (const n of [X, '08']) { writeFileSync(held, `${n} 0\n`); ownerAlert(t, 'k', 'title', 'body'); assert.equal(readFileSync(held, 'utf8'), `1 ${now}\n`, `${n}: the count of an alert`); }
       assert.equal(reminderDue({ at: '0', nr: '99', last: v, what: 'x' }, 0, now, 4), !holds, `${v}: reminder`);
     } finally { rmSync(repo, { recursive: true, force: true }); }
   }

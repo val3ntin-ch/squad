@@ -1,5 +1,5 @@
 // The watch's decisions for the owner's wait, the nightly run and the observer's passes (ticket 048d2), pure.
-import { pastTime } from './seat.ts';
+import { num, pastTime } from './seat.ts';
 import type { Line } from './codec.ts';
 import { QueuedAt } from './watch.ts';
 
@@ -17,10 +17,7 @@ function readWords(line: string, n: number): string[] {
 }
 
 // num_in: the number that starts the file's first line, or 0
-export const numIn = (text: string | undefined): number => {
-  const x = readWords((text ?? '').split('\n')[0]!, 2)[0]!;
-  return /^[0-9]+$/.test(x) ? Number(x) : 0;
-};
+export const numIn = (text: string | undefined): number => num(readWords((text ?? '').split('\n')[0]!, 2)[0]);
 
 export interface OwnerWait { readonly at: string; readonly nr: string; readonly last: string; readonly what: string }
 

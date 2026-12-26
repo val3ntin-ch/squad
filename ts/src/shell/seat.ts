@@ -62,8 +62,7 @@ export function ownerWaitOpenIO(t: Team, seat: string, agents: string): boolean 
   if (ownerWait === undefined) return false;
   const files: SeatFiles = { ownerWait };
   for (const [k, f] of [['free', `${w}.free`], ['background', `${t.teamDir}/seats/${seat}.background`]] as const) { const v = readOr(f); if (v !== undefined) files[k] = v; }
-  const at = /^[0-9]+$/.test(ownerWait.split('\n')[0]!.trim().split(/[ \t]+/)[0] ?? '') ? Number(ownerWait.split('\n')[0]!.trim().split(/[ \t]+/)[0]) : 0;
-  const now = nowS();
+  const now = nowS(), at = pastTime(ownerWait.split('\n')[0]!.trim().split(/[ \t]+/)[0], now);
   const status = seatState(agents, seat) ?? '';
   const kind = kindOf(t, seat);
   const look = now - at >= OWNER_WAIT_SCREEN && kind !== undefined && status !== 'working' ? screenLook(paneText(t.teamDir, seat)) : '';

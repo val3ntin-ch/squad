@@ -16,6 +16,7 @@ octal error in 20, also behind `|| true`: the watch stops.
 - In: `digits <variable...>` makes 0 of what is no plain number, before each `$(( ))` with a text from such a file; `num_in` uses it.
 - In, both programs: `past <variable...>` (`pastTime`) also makes 0 of a time more than 60 s ahead of the clock: it kept a seat busy, held the lead or
   silenced an alert until that time came.
+  `time_in <file>` (`timeIn`) reads each time that the watch keeps in a file. A message shows `?` for a time that is not known.
 - In, both programs: a file name, a heading or a queue entry with such a number does not count when squad looks for the next number,
   and no feedback id repeats. `squad queue <seat> first` stops when the name in front is not one that squad writes.
   `squad state --seats` shows no time for one with a zero in front (bash read it as octal).

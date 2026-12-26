@@ -504,7 +504,7 @@ session_id() {
 before_floor() { # <seat> <id>: the id is listed at or before the seat's floor
   local ln fl; ln=$(grep -nxF -- "$2" "$TEAM_DIR/seats/$1.sessions" 2>/dev/null | head -1 | cut -d: -f1) || true
   fl=$(cat "$TEAM_DIR/seats/$1.floor" 2>/dev/null) || fl=0
-  [ -n "$ln" ] && [[ "$fl" =~ ^[0-9]+$ ]] && [ "$ln" -le "$fl" ]
+  digits fl; [ -n "$ln" ] && [ "$ln" -le "$fl" ]
 }
 resume_floor() { # <seat> <line of the first session that counts>: sessions recorded before that line are never resumed
   put "$TEAM_DIR/seats/$1.floor" "$(( ${2:-1} - 1 ))"
