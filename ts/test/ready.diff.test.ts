@@ -113,6 +113,7 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'one of two tasks of a candidate goes to its dev and does not start: the order stays': { log: `${ago(60)} lead CANDIDATE-1 CANDIDATE sha=a base=b tasks=T-1 T-2\n${ago(40)} lead CANDIDATE-1 WITHDRAWN\n${ago(30)} dev-a T-1 DISPATCH round=2\n${ago(29)} dev-a T-1 DISPATCH_NOT_STARTED no running turn\n`, told: 'T-1 T-2' },
     'a candidate takes a task between its dispatch and its failed start: the order is the candidate\'s': { log: ok(90) + ok(80, 'T-2') + `${ago(70)} dev-a T-1 DISPATCH round=2\n` + built(60, 1, 'T-2 T-1') + `${ago(50)} dev-a T-1 DISPATCH_NOT_STARTED no running turn\n${ago(40)} tester CANDIDATE-1 FAIL\n`, told: 'T-2 T-1' },
     'its dispatch does not start, and the watch logged a finding about the seat before that: it waits again': { log: ok(90) + `${ago(30)} dev-a T-1 DISPATCH round=2\n${ago(29)} dev-a T-1 SEAT_STOPPED rate_limit\n${ago(28)} dev-a T-1 DISPATCH_NOT_STARTED no running turn\n`, told: 'T-1' },
+    'a line of a candidate with no tasks: its words are no tasks': { log: `${ago(60)} lead CANDIDATE-1 CANDIDATE sha=a base=b from=CANDIDATE-0\n${ago(50)} lead CANDIDATE-1 WITHDRAWN\n`, told: '' },
     'told three times: no more': { log: ok(600), told: '', ready: (k) => `3 ${now - 9000}\n${k}\n` },
   };
   for (const [name, c] of Object.entries(cases)) {

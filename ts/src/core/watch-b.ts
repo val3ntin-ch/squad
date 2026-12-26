@@ -180,7 +180,7 @@ export function readyTasks(log: readonly Line[], lead: string, devs: readonly st
     if (undo.get(K)?.seat === S && /^DISPATCH_(FAILED|NOT_STARTED)$/.test(E)) { undo.get(K)!.back(); undo.delete(K); continue; }
     const add = (k: string): void => { if (ID.test(k) && !ok.has(k)) { ok.set(k, D); pos.set(k, ++n); } };
     if (S === lead && E === 'CANDIDATE') {
-      cur = built = K; inc = l.raw.slice(l.raw.lastIndexOf(' tasks=') + 7).split(/[ \t]+/);
+      cur = built = K; const at = l.raw.lastIndexOf(' tasks='); inc = at < 0 ? [] : l.raw.slice(at + 7).split(/[ \t]+/);
       for (const k of inc) { took.add(k); add(k); }
       if (arg(l, 'from') === '') for (const k of [...ok.keys()]) if (!took.has(k)) ok.delete(k); // left out on purpose, but not when --from fixed the list, nor a task that a candidate took before
     } else if (built !== '' && K === built && E === 'DISPATCH') { const was = cur; undo.set(K, { seat: S, back: () => { if (built === K) cur = was; } }); cur = K; }

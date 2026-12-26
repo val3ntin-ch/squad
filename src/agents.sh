@@ -50,9 +50,9 @@ cmd_start_seat() { # <seat>: start one seat in the running team (a seat added to
   fi
 }
 
-TM_P="" TM_W="" TM_HIT=""
+TM_P="" TM_W=""
 cmd_timed() { # <seconds> -- <command...>: run it, stop it (its whole process group) after the seconds
-  local secs=${1:-} rc=0
+  local secs=${1:-} rc=0 mark hit=""
   [[ "$secs" =~ ^[1-9][0-9]{0,4}$ ]] || die "usage: squad timed <seconds> -- <command...>"
   shift; [ "${1:-}" = -- ] && shift
   [ $# -gt 0 ] || die "usage: squad timed <seconds> -- <command...>"
@@ -60,14 +60,16 @@ cmd_timed() { # <seconds> -- <command...>: run it, stop it (its whole process gr
   # globals: the trap runs after this function's locals are gone
   trap '[ -z "$TM_P" ] || ! group_alive "$TM_P" || stop_group "$TM_P"; [ -z "$TM_W" ] || kill_tree "$TM_W" KILL' EXIT
   trap 'exit 130' INT TERM HUP
-  trap 'TM_HIT=1' USR1   # from the timer below: a file as the mark could be changed by a seat, and a clock can step
-  ( run_in_group "$(pwd -P)" "$@" ) & TM_P=$!
-  ( sleep "$secs"; kill -USR1 $$ 2>/dev/null || true; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5; kill -KILL -- "-$TM_P" 2>/dev/null || true ) & TM_W=$!
+  mark=$(mktemp); exec 8>"$mark" 9<"$mark"; rm -f "$mark"   # the timer's mark has no name: nothing that is put at its place is written to
+  ( run_in_group "$(pwd -P)" "$@" ) 8>&- 9<&- & TM_P=$!
+  ( sleep "$secs"; echo x >&8; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5; kill -KILL -- "-$TM_P" 2>/dev/null || true ) & TM_W=$!
+  exec 8>&-
   disown "$TM_W" 2>/dev/null || true   # no "Killed" notice when it is stopped
   wait "$TM_P" || rc=$?
-  if [ -n "$TM_HIT" ]; then wait "$TM_P" 2>/dev/null || true; say "squad timed: stopped after $secs s"; rc=124; fi
   if group_alive "$TM_P"; then stop_group "$TM_P"; fi   # a child that ignored TERM ends too
   kill_tree "$TM_W" KILL; TM_W=""
+  read -r hit <&9 || true; exec 9<&-   # after the group is gone: the time can end while its last child does
+  if [ -n "$hit" ]; then say "squad timed: stopped after $secs s"; rc=124; fi
   TM_P=""
   return "$rc"
 }

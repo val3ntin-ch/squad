@@ -428,9 +428,10 @@ check "--limit gives a candidate step its own time limit" sh -c "'$squad' heavy 
 check "--limit is refused for a dev" refuses "$squad" heavy dev-a T-6 --limit 30 -- true
 check "squad timed stops a command that hangs (exit 124)" sh -c "start=\$(date +%s); '$squad' timed 1 -- sleep 30 >/dev/null 2>&1; rc=\$?; test \$rc = 124 && test \$(( \$(date +%s) - start )) -lt 15"
 check "squad timed passes a command's own exit code" sh -c "'$squad' timed 10 -- sh -c 'exit 7'; test \$? = 7"
-mkdir "$tmp/tl"; printf '#!/bin/sh\necho x >"%s"; exec /usr/bin/mktemp "$@"\n' "$tmp/tl.called" >"$tmp/tl/mktemp"; chmod +x "$tmp/tl/mktemp"
-check "061: squad timed keeps no file that a seat could change, and says 124" sh -c "PATH='$tmp/tl':\"\$PATH\" '$squad' timed 1 -- sleep 30 >/dev/null 2>&1; test \$? = 124 && test ! -e '$tmp/tl.called'"
+mkdir -p "$tmp/tl"; echo mine >"$tmp/tl/owner"; printf '#!/bin/sh\n: >"%s"; echo "%s"\n' "$tmp/tl/flag" "$tmp/tl/flag" >"$tmp/tl/mktemp"; chmod +x "$tmp/tl/mktemp"
+check "061: squad timed writes to no link at the place of its mark, and says 124" sh -c "PATH='$tmp/tl':\"\$PATH\" '$squad' timed 1 -- sh -c \"ln -s '$tmp/tl/owner' '$tmp/tl/flag'; sleep 30\" >/dev/null 2>&1; test \$? = 124 && test \"\$(cat '$tmp/tl/owner')\" = mine && test -L '$tmp/tl/flag'"
 check "061: squad timed ends a command that ignores TERM, and says 124" sh -c "start=\$(date +%s); o=\$('$squad' timed 1 -- sh -c 'trap : TERM; while :; do sleep 1; done' 2>&1); test \$? = 124 && test \$(( \$(date +%s) - start )) -lt 20 && printf '%s' \"\$o\" | grep -q 'stopped after 1 s'"
+check "061: the time ends while a child of the command that ended is stopped: 124" sh -c "'$squad' timed 1 -- sh -c 'trap \"\" TERM; sleep 30 & exit 0' >/dev/null 2>&1; test \$? = 124"
 # a stopped wrapper frees the lock only after its command is gone
 "$squad" heavy dev-a T-6 -- sh -c "sleep 31.4159" >/dev/null 2>&1 & hp=$!
 sleep 1.5; kill -TERM "$hp"; wait "$hp" 2>/dev/null || true

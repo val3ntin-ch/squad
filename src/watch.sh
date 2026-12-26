@@ -544,7 +544,7 @@ ready_tick() { # ticket 061: a merge that nobody starts
     (K in us) && us[K] == S && E ~ /^DISPATCH_(FAILED|NOT_STARTED)$/ { delete us[K]   # that dispatch did not start: as before it
       if (K == built) cur = uc; else { if (K in uo) ok[K] = uo[K]; if (K in ut) took[K] }
       next }
-    S == l && E == "CANDIDATE" { cur = built = K; split("", inc); names = $0; sub(/^.* tasks=/, "", names); m = split(names, a, " ")
+    S == l && E == "CANDIDATE" { cur = built = K; split("", inc); names = $0; if (!sub(/^.* tasks=/, "", names)) names = ""; m = split(names, a, " ")
       for (i = 1; i <= m; i++) if (a[i] ~ ID) { inc[a[i]]; took[a[i]]; add(a[i]) }
       # left out on purpose, but not when --from fixed the list, nor a task that a candidate took before
       if (arg("from") == "") for (k in ok) if (!(k in took)) delete ok[k]
