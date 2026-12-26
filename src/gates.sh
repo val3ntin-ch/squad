@@ -105,8 +105,8 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
   [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence, in a table under the heading \"## Acceptance\"."
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
   # a run that was stopped (rc=124) proves nothing: a later one has to pass, or a row of the report says so.
-  # squad does not judge what a run proves; a candidate has its receipt (candidate_check).
-  if [ -z "$open" ] && case "$task" in CANDIDATE-*) false ;; esac && [ -n "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'
+  # squad does not judge what a run proves; a candidate's PASS has its receipt (candidate_check).
+  if [ -z "$open" ] && case "$task:$status" in CANDIDATE-*:PASS) false ;; esac && [ -n "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'
       D ~ / / && S == s && K == t && E == "HEAVY_END" { x = arg("rc"); if (x == "124") stopped = 1; if (x == "0") stopped = "" }
       END { print stopped }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
     die "$status refused: a run for $task was stopped before it ended, no run of ${S_NAME[$i]} for $task passed after it, and every row says pass. Run it again with 'squad heavy ${S_NAME[$i]} $task', whole or in parts that each fit the time limit, or give the row that it should prove the result inconclusive."

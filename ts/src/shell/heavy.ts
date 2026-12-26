@@ -180,7 +180,7 @@ export class Heavy {
         const cpu = treeCpu(this.cpid, this.cpid);
         if (cpu !== prev) { prev = cpu; last = nowS(); }
       }
-      if (silent > 0 && nowS() - last >= silent) {
+      if (silent > 0 && nowS() - last >= silent && !existsSync(B(`${this.dir}/stopped.${process.pid}`))) { // not when the limit stops it already
         err(`squad heavy: no output and no CPU time for ${Math.trunc(silent / 60)} min ${silent % 60} s: stopped as hung (heavy_silent_minutes).\n`);
         writeFileSync(B(`${this.dir}/stopped.${process.pid}`), '');
         this.event(seat, task, 'HUNG', `no output and no CPU for ${silent}s`);

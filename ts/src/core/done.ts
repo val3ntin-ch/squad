@@ -61,8 +61,8 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   }
   if (missing) return { why: `${status} refused: the report has no row for acceptance row(s)${missing}. Add each row with its result and evidence, in a table under the heading "## Acceptance".` };
   if (failed) return { why: `${status} refused: acceptance row(s)${failed} failed. Fix them, or report BLOCKED (dev) / FAIL (tester).` };
-  // a run that was stopped (rc=124) proves nothing: a later run has to pass whole, or a row of the report says so
-  if (stopped && !open) return { why: `${status} refused: a run for ${task} was stopped before it ended, no run of ${stopped} for ${task} passed after it, and every row says pass. Run it again with 'squad heavy ${stopped} ${task}', whole or in parts that each fit the time limit, or give the row that it should prove the result inconclusive.` };
+  // a run that was stopped (rc=124) proves nothing: a later one has to pass, or a row of the report says so
+  if (stopped && !open && !(task.startsWith('CANDIDATE-') && status === 'PASS')) return { why: `${status} refused: a run for ${task} was stopped before it ended, no run of ${stopped} for ${task} passed after it, and every row says pass. Run it again with 'squad heavy ${stopped} ${task}', whole or in parts that each fit the time limit, or give the row that it should prove the result inconclusive.` };
   const devCheck = role === 'dev' ? devCheckCmd(brief) : '';
   if (readsExit(devCheck)) return { why: `${status} refused: the dev check of ${briefPath} reads the exit code of a test ($? or PIPESTATUS), so a failed test would count as passed. Ask the lead to write it without that: ${devCheck}` };
   if (task.startsWith('CANDIDATE-') && status === 'PASS') {
@@ -75,9 +75,8 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
 }
 
 // a heavy run of the seat for the task was stopped, and none passed after it. squad does not judge what a run proves; a
-// candidate has its receipt (candidateCheck)
+// candidate's PASS has its receipt (candidateCheck)
 export function lastRunStopped(log: readonly Line[], seat: string, task: string): boolean {
-  if (task.startsWith('CANDIDATE-')) return false;
   const ends = log.filter((l) => !l.intent && l.date.includes(' ') && l.seat === seat && l.task === task && l.event === 'HEAVY_END').map((l) => arg(l, 'rc'));
   return ends.lastIndexOf('124') > ends.lastIndexOf('0');
 }

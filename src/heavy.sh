@@ -369,7 +369,7 @@ heavy_watch() { # <seat> <task> <log>
       cpu=$(tree_cpu "$HV_PGID" "$HV_CPID" || echo "?")
       [ "$cpu" = "$prev" ] || { prev=$cpu; last=$(date +%s); }
     fi
-    if [ "$silent" -gt 0 ] && [ $(( $(date +%s) - last )) -ge "$silent" ]; then
+    if [ "$silent" -gt 0 ] && [ $(( $(date +%s) - last )) -ge "$silent" ] && [ ! -e "$HEAVY_DIR/stopped.$$" ]; then   # not when the limit stops it already
       echo "squad heavy: no output and no CPU time for $(( silent / 60 )) min $(( silent % 60 )) s: stopped as hung (heavy_silent_minutes)." >&2
       : >"$HEAVY_DIR/stopped.$$"
       log_event "$seat" "$task" HUNG "no output and no CPU for ${silent}s"
