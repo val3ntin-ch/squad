@@ -252,10 +252,10 @@ queue_pending() { # <seat> [<my pending file>]: another dispatch waits for this 
 }
 QUEUE_MAX=20   # requests that may wait for one seat: each is a process with no time limit
 queue_ahead() { # <seat> [<my pending file>] -> how many dispatches wait for this seat (ahead of mine, when given)
-  local f n=0
+  local f n=0 me=${2:-}; me=${me##*/}; me=${me#*-}   # <pid>-<task>: 'squad queue' renames only what stands before it
   for f in "$TEAM_DIR/seats/$1.pending"/*; do
-    [ "$f" != "${2:-}" ] || break
-    if kill -0 "$(basename "$f" | cut -d- -f2)" 2>/dev/null; then n=$((n + 1)); fi
+    f=${f##*/}; [ "${f#*-}" != "$me" ] || break
+    if kill -0 "$(cut -d- -f2 <<<"$f")" 2>/dev/null; then n=$((n + 1)); fi
   done
   echo "$n"
 }
@@ -379,17 +379,19 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       held_by=""; ! seat_busy "$seat" || { st=working; held_by=$BUSY_WHY; }   # its own heavy run, the heavy queue, or background work (ticket 024)
       [ "$st" != off ] || [ "$gone" -lt "$DISPATCH_QUEUE_WAIT" ] || break   # after this look: the seat can be back since the last one
       case "$st" in idle|done) seat_may_type command "$seat" "$ag" || st=$SEAT_NOW ;; esac   # a question (in a narrow pane herdr shows the seat idle for the whole dialog), its usage limit
-      n=$(queue_ahead "$seat" "$mine"); note=""
+      n=$(queue_ahead "$seat" "$mine"); note=""; after=${SQUAD_QUEUE_TELL:-120}
       case "$n:$st:$held_by" in   # 061: squad cannot tell what is wrong, so the lead looks
         0:working:|0:working:background*)   # a shell it left, or what herdr shows
           [ -n "$(open_tasks | awk -v s="$seat" '$1 == s')" ] || note="which has no open task but counts as busy. Read its pane: a background command that it left can hold it (ask it to stop that command), or it works on a task that it reported BLOCKED." ;;
-        1:idle:|1:done:)   # the first waiter hangs, or another process got its number: only the next one can say so
-          queue_lock_held "$seat" || note="which is free, but an earlier request does not move: squad queue $seat first $task puts this one in front." ;;
+        [1-9]*:idle:|[1-9]*:done:)   # an earlier waiter hangs, or another process got its number: the next one says so; a later one, or while a delivery runs, only after a whole wait
+          note="which is free, but an earlier request does not move: squad queue $seat first $task puts this one in front."
+          if queue_lock_held "$seat"; then p=$(readlink "$lockd"); after=$DISPATCH_QUEUE_WAIT; note="which is free, but process $p sends an earlier request and does not end: look at what it started (pgrep -P $p) and end that."
+          elif [ "$n" -gt 1 ]; then after=$DISPATCH_QUEUE_WAIT; fi ;;
       esac
       if [ -n "$note" ]; then
         [ "$note" = "$noted" ] || { noted=$note; free_at=""; told=""; }
         free_at=${free_at:-$t0}
-        if [ -z "$told" ] && [ $((t0 - free_at)) -ge "${SQUAD_QUEUE_TELL:-120}" ]; then ! tell_lead "[squad] $task waits for $seat, $note" || told=1; fi
+        if [ -z "$told" ] && [ $((t0 - free_at)) -ge "$after" ]; then ! tell_lead "[squad] $task waits for $seat, $note" || told=1; fi
       elif [ "$mute:$held_by" != 1: ]; then   # no answer of herdr is no other state
         free_at=""
         case "$held_by" in ""|background*) told="" ;; esac   # its run, or its place in the lane: the lead knows the rest already
