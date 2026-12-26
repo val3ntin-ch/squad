@@ -57,7 +57,7 @@ acceptance_rows() { # <brief> -> the row numbers of its acceptance table
 }
 
 report_rows() { # <report> -> "<number> <result>" from its acceptance table; result is one word
-  awk '/^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance\**:? *$/ { on = 1; next }
+  awk '/^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/ { on = 1; next }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; r = tolower(a[3]); gsub(/ /, "", n); gsub(/[*`_]/, "", r); gsub(/^ +| +$/, "", r)
          if (r ~ /^(not met|not-met|fail|failed)( |$)/) r = "fail"
          else if (r ~ /^(met|pass|passed)( |$)/) r = "pass"
@@ -101,8 +101,17 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
       *) open="$open $n($r)" ;;
     esac
   done
-  [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence."
+  [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence, in a table under the heading \"## Acceptance\"."
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
+  # a run that was stopped (rc=124) proves nothing: a later whole run has to pass (a sample clears a sample), or a row of
+  # the report says so. squad does not judge what a run proves; a candidate has its receipt (candidate_check).
+  if [ -z "$open" ] && case "$task" in CANDIDATE-*) false ;; esac && [ -n "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { was = stopped; stopped = "" }
+      E ~ /^DISPATCH_(FAILED|NOT_STARTED)$/ { if (stopped == "") stopped = was; was = "" }   # that round did not start
+      E == "HEAVY_START" { kind = "whole"; for (j = A; $j ~ /^(sha|limit|waited|sample|in|step)=/; j++) if ($j ~ /^sample=/) kind = "sample" }   # not those of the command after them
+      E == "HEAVY_END" { x = arg("rc"); if (x == "124" && stopped != "whole") stopped = kind; if (x == "0" && (kind == "whole" || stopped == "sample")) stopped = "" }
+      END { print stopped }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
+    die "$status refused: a run for $task was stopped before it ended, no run for $task passed after it (a --sample counts only after a stopped --sample), and every row says pass. Run it again with 'squad heavy ${S_NAME[$i]} $task', whole or in parts that each fit the time limit, or give the row that it should prove the result inconclusive."
+  fi
   if [ "${S_ROLE[$i]}" = dev ]; then
     cmd=$(dev_check_cmd "$brief")
     if [ -n "$cmd" ] && [ "$cmd" != "-" ]; then

@@ -39,6 +39,10 @@ test('squad done: squad-ts does what bash does', () => {
     'DONE, herdr cannot be reached': { args: ['done', 'dev-a', 'T-1', 'DONE'], role: 'dev-a', log: open, env: env('idle', { MOCK_FAIL_PROMPT: 'lead' }) },
     'DONE, the brief has no rows': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': '# T-1\nno table\n', 'reports/T-1-dev.md': 'x\n' }) },
     'DONE, no report': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF }) },
+    'DONE, the heading of the rows names the task (061)': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF.replace(/## Dev check[\s\S]*/, ''), 'reports/T-1-dev.md': report('pass', 'pass').replace('## Acceptance', '**Acceptance (T-1):**') }) },
+    'DONE, no heading above the rows (061)': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('pass', 'pass').replace('## Acceptance', 'Results') }) },
+    "a tester's PASS, its last run was stopped (061)": { args: ['done', 'tester', 'T-1', 'PASS'], env: env(), log: () => `${day(40)} tester T-1 DISPATCH round=1\n${day(9)} tester T-1 HEAVY_START sha=? limit=20m npm test\n${day(8)} tester T-1 HEAVY_END rc=124 20m stopped=limit\n`, files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-test.md': `RESULT: PASS\n${report('pass', 'pass')}` }) },
+    "a tester's PASS, a run of another seat was stopped (061)": { args: ['done', 'tester', 'T-1', 'PASS'], env: env(), log: () => `${day(40)} tester T-1 DISPATCH round=1\n${day(9)} dev-a T-1 HEAVY_START sha=? limit=20m npm test\n${day(8)} dev-a T-1 HEAVY_END rc=124 20m stopped=limit\n`, files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-test.md': `RESULT: PASS\n${report('pass', 'pass')}` }) },
     'DONE, a row missing': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': '## Acceptance\n| 1 | pass | x |\n' }) },
     'DONE, a row failed': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('**PASS**', 'not met') }) },
     'DONE, a row with no valid result': { args: ['done', 'dev-a', 'T-1', 'DONE'], log: open, env: env(), files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-dev.md': report('pass', 'maybe') }) },
@@ -86,8 +90,40 @@ test('squad done: squad-ts does what bash does', () => {
     "a candidate's FAIL naming another task": { args: ['done', 'tester', 'CANDIDATE-1', 'FAIL', '--task', 'T-9'], log: clog, env: env(), files: () => cand() },
     '--task on a DONE': { args: ['done', 'dev-a', 'T-1', 'DONE', '--task', 'T-2'], log: open, env: env() },
   };
+  // a stopped run (rc=124) and the runs after it: "<squad's own fields>: <command>", and its end; then whether DONE is accepted
+  const STOP: [string, string] = ['', '124'], stops: [string, [string, string][], boolean][] = [
+    ['no run after it', [STOP], false],
+    ['a whole run passed', [STOP, ['', '0']], true],
+    ['a whole run failed', [STOP, ['', '1']], false],
+    ['a sample passed', [STOP, ['sample=1/5 ', '0']], false],
+    ['a sample was stopped and passed', [['sample=1/5 ', '124'], ['sample=1/5 ', '0']], true],
+    ['a sample was stopped, a whole run passed', [['sample=1/5 ', '124'], ['', '0']], true],
+    ['a whole run, then a sample was stopped, and the sample passed', [STOP, ['sample=1/5 ', '124'], ['sample=1/5 ', '0']], false],
+    ['a sample that had waited passed', [STOP, ['waited=60s sample=1/5 in=.runs/dev-a ', '0']], false],
+    ['a sample was stopped, one that had waited passed', [['sample=1/5 ', '124'], ['waited=60s sample=1/5 in=.runs/dev-a ', '0']], true],
+    ['a step of a batch passed', [STOP, ['step=1/2 ', '0'], ['step=2/2 ', '1']], true],
+    ['the run that passed has such words in its own command', [STOP, ['env sample=1/5 ', '0']], true],
+  ];
+  const at = (n: number): string => day(39 - n), stopped = (runs: [string, string][], who: string, task: string): string =>
+    runs.map(([own, rc], i) => `${at(2 * i)} ${who} ${task} HEAVY_START sha=? limit=20m ${own}npm test -- true\n${at(2 * i + 1)} ${who} ${task} HEAVY_END rc=${rc} 3m${/step=\S+/.exec(own)?.[0].replace(/^/, ' ') ?? ''}\n`).join('');
+  const rows = (...r: string[]) => () => ({ 'tasks/T-1.md': BRIEF.replace(/## Dev check[\s\S]*/, ''), 'reports/T-1-dev.md': report(r[0]!, r[1]!) });
+  const done = { args: ['done', 'dev-a', 'T-1', 'DONE'], env: env() };
+  for (const [name, runs] of stops) cases[`DONE after a stopped run: ${name} (061)`] = { ...done, log: () => open() + stopped(runs, 'dev-a', 'T-1'), files: rows('pass', 'pass') };
+  cases['DONE after a stopped run: a row says so (061)'] = { ...done, log: () => open() + stopped([STOP], 'dev-a', 'T-1'), files: rows('pass', 'inconclusive') };
+  cases['DONE after a stopped run: a new round (061)'] = { ...done, log: () => `${open()}${stopped([STOP], 'dev-a', 'T-1')}${at(3)} dev-a T-1 DISPATCH round=2\n`, files: rows('pass', 'pass') };
+  cases['DONE after a stopped run: a new round that did not start (061)'] = { ...done, log: () => `${open()}${stopped([STOP], 'dev-a', 'T-1')}${at(3)} dev-a T-1 DISPATCH round=2\n${at(4)} dev-a T-1 DISPATCH_NOT_STARTED no running turn\n`, files: rows('pass', 'pass') };
+  cases["a candidate's PASS after a stopped run: its receipt decides (061)"] = { args: ['done', 'tester', 'CANDIDATE-1', 'PASS'], log: () => clog() + stopped([STOP], 'tester', 'CANDIDATE-1'), env: env(), files: () => cand() };
   const { effects, refused } = compare(cases, CONF, assert);
-  assert.ok(effects >= 15 && refused >= 15, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty
+  if (!process.env.ONLY || process.env.ONLY === '(061)') { // beyond parity: a heading that names the task is read, and a refusal names the heading
+    const ok = run('bash', cases['DONE, the heading of the rows names the task (061)']!, CONF), no = run('bash', cases['DONE, no heading above the rows (061)']!, CONF);
+    assert.equal(ok.code, 0, ok.err);
+    const accepted: [string, boolean][] = [...stops.map(([n, , ok]): [string, boolean] => [`DONE after a stopped run: ${n} (061)`, ok]), ['DONE after a stopped run: a row says so (061)', true], ['DONE after a stopped run: a new round (061)', true], ['DONE after a stopped run: a new round that did not start (061)', false], ["a candidate's PASS after a stopped run: its receipt decides (061)", true]];
+    for (const [n, ok] of accepted) { const o = run('bash', cases[n]!, CONF); assert.equal(o.code === 0, ok, `${n}: ${o.err}`); if (!ok) assert.match(o.err, /was stopped before it ended, no run for T-1 passed after it .*'squad heavy dev-a T-1'/, n); }
+    const pass = run('bash', cases["a tester's PASS, its last run was stopped (061)"]!, CONF), other = run('bash', cases["a tester's PASS, a run of another seat was stopped (061)"]!, CONF);
+    assert.notEqual(pass.code, 0); assert.match(pass.events.join('\n'), /tester T-1 PASS_REFUSED .*was stopped before it ended/); assert.equal(other.code, 0, other.err);
+    assert.notEqual(no.code, 0); assert.match(no.err, /under the heading "## Acceptance"/);
+  }
+  if (!process.env.ONLY) assert.ok(effects >= 15 && refused >= 15, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty
 });
 
 test('a report while the lead is being cleared is held, with the reason', () => {

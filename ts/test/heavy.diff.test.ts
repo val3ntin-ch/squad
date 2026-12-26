@@ -11,13 +11,16 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { heavyOrder, pollSeconds, quietSeconds, wokeSeconds } from '../src/core/heavy.ts';
+import { heavyOrder, pollSeconds, quietSeconds, readsExit, wokeSeconds } from '../src/core/heavy.ts';
 import { driver, teamRepo } from './bashlib.ts';
 
 const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
 const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude tester\nflake_rerun 1\n';
 const nowS = (): number => Math.floor(Date.now() / 1000);
 const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
+
+// the exit code of the run for the forms that the rule accepts (061)
+const CODES: Record<string, number> = { 'a log after a failure, and its exit': 3 };
 
 let t0 = 0;
 const norm = (s: string, live: string[]): string => {
@@ -88,6 +91,12 @@ test('squad heavy: squad-ts does what bash does', () => {
     'status: held, two waiting': { args: () => ['--status'], setup: (r) => { lock(r.heavy, `dev-b@x:1:${nowS() - 60}:1200`); mkdirSync(join(r.heavy, 'queue')); writeFileSync(join(r.heavy, 'queue/000000000002-1-lead@x'), ''); writeFileSync(join(r.heavy, 'queue/0000000000001-1-tester@x'), ''); } },
     'status: the runs in the order they start, and those with no turn (060)': { args: () => ['--status'], live: () => [sleeper(30)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); for (const [n, waited, quiet] of [['000000000001', 5, 0], ['000000000002', 1000, 0], ['0000000000003', 5, 0], ['0000000000004', 5, 300]] as const) { const f = join(r.heavy, `queue/${n}-${r.live[0]}-w${Number(n)}@x`); writeFileSync(f, `060 ${nowS() - waited}\n`); utimesSync(f, nowS() - quiet, nowS() - quiet); } } },
     'a poll of half a second, as sleep takes it': { args: () => ['lead', 'T-1', '--', 'echo', 'ran'], env: { SQUAD_HEAVY_POLL: '.5' }, live: () => [sleeper(8)], setup: (r) => lock(r.heavy, `dev-b@x:${r.live[0]}:${nowS()}:1200`) },
+    'an exit code hidden by echo: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false >x.log 2>&1; echo EXIT=$?'] },
+    'an exit with the code of the test: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 3); rc=$?; echo rc=$rc; exit $rc'] },
+    'a batch with an exit code: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), 'true\nfalse; echo rc=$?\n') },
+    'a log after a failure, and its exit: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 1) >x.log 2>&1 || { tail -40 x.log; exit 3; }'] },
+    'an exit code hidden by a last true: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "exit=$? (report only)"; true'] },
+    'the time limit is named (061)': { args: () => ['lead', 'T-1', '--', 'sleep', '30'], env: { SQUAD_HEAVY_LIMIT_SECONDS: '2' } },
     'usage: nothing': { args: () => [] },
     'usage: a seat only': { args: () => ['lead'] },
     'usage: an unknown option': { args: () => ['lead', 'T-1', '--bogus', '--', 'true'] },
@@ -144,6 +153,32 @@ test('squad heavy: squad-ts does what bash does', () => {
         writeFileSync(join(r.repo, '.team/candidates/CANDIDATE-1'), `sha=${sha}\nchecks=${createHash('sha256').update(checks).digest('hex')}\n`);
       },
     },
+    'a candidate built with a list that hides an exit code: refused (061)': {
+      args: (r) => ['tester', 'CANDIDATE-1', '--batch', join(r.repo, '.team/tasks/CANDIDATE-1.checks')],
+      setup: (r) => {
+        const sha = gitc(worktree(r.repo, 'tester'), 'rev-parse', 'HEAD').stdout.trim(), checks = 'false; echo $?\n';
+        mkdirSync(join(r.repo, '.team/tasks')); mkdirSync(join(r.repo, '.team/candidates'));
+        writeFileSync(join(r.repo, '.team/tasks/CANDIDATE-1.checks'), checks);
+        writeFileSync(join(r.repo, '.team/candidates/CANDIDATE-1'), `sha=${sha}\nchecks=${createHash('sha256').update(checks).digest('hex')}\n`);
+      },
+    },
+    "a candidate's run that is not its check list and reads an exit code: refused (061)": {
+      args: () => ['tester', 'CANDIDATE-1', '--', 'bash', '-c', 'false; echo $?'],
+      setup: (r) => {
+        worktree(r.repo, 'tester');
+        mkdirSync(join(r.repo, '.team/candidates')); writeFileSync(join(r.repo, 'other'), 'false; echo $?\n');
+        writeFileSync(join(r.repo, '.team/candidates/CANDIDATE-1'), `sha=x\nchecks=${createHash('sha256').update('true\n').digest('hex')}\n`);
+      },
+    },
+    "a candidate's run with another list that reads an exit code: refused (061)": {
+      args: (r) => ['tester', 'CANDIDATE-1', '--batch', join(r.repo, 'other')],
+      setup: (r) => {
+        worktree(r.repo, 'tester');
+        mkdirSync(join(r.repo, '.team/candidates')); writeFileSync(join(r.repo, 'other'), 'false; echo $?\n');
+        writeFileSync(join(r.repo, '.team/candidates/CANDIDATE-1'), `sha=x\nchecks=${createHash('sha256').update('true\n').digest('hex')}\n`);
+      },
+    },
+    'a batch for a seat that is not in the team (061)': { args: (r) => ['nobody', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), 'true\n') },
     "a candidate's run with another check list": {
       args: (r) => ['tester', 'CANDIDATE-1', '--batch', join(r.repo, 'other')],
       setup: (r) => { worktree(r.repo, 'tester'); mkdirSync(join(r.repo, '.team/candidates')); writeFileSync(join(r.repo, '.team/candidates/CANDIDATE-1'), 'sha=x\nchecks=y\n'); writeFileSync(join(r.repo, 'other'), 'true\n'); },
@@ -162,6 +197,14 @@ test('squad heavy: squad-ts does what bash does', () => {
     assert.deepEqual(t.files, b.files, `${name}: files`);
     if (name.includes('no receipt')) { assert.match(t.err, /no receipt for CANDIDATE-1/, t.err); assert.notEqual(t.code, 0); }
     if (name.startsWith('status: the runs in the order')) { assert.match(b.out, /^queue: w2@x w3@x w1@x\nno turn, it no longer polls: w4@x$/m, name); continue; }
+    if (name.endsWith(': refused (061)')) { assert.equal(b.code, 1, name); assert.match(b.err, /would count as passed/, name); assert.deepEqual(b.events, [], name); assert.doesNotMatch(JSON.stringify(b.files), /checks\.(PID|[0-9])/, `${name}: no copy of the list stays`); }
+    const code = CODES[name.replace(/: runs \(061\)$/, '')];
+    if (code !== undefined) { assert.equal(b.code, code, name); assert.ok(b.events.some((e) => e.includes(` HEAVY_END rc=${code} `)), `${name}: it ran (${b.err})`); }
+    if (name.startsWith('a candidate built with a list')) assert.match(b.err, /CANDIDATE-1 was built with this list, so a changed list is refused too: build a new candidate with a corrected list\. The command: /, name);
+    else if (name.endsWith(': refused (061)')) assert.doesNotMatch(b.err, /was built with this list/, name);
+    if (name === 'a batch for a seat that is not in the team (061)') { assert.match(b.err, /no seat named 'nobody'/); assert.doesNotMatch(JSON.stringify(b.files), /checks\.(PID|[0-9])/, 'no copy of the list stays'); }
+    if (name === 'hung: no output, no CPU') { assert.ok(b.events.some((e) => / HUNG /.test(e)), b.events.join(' | ')); assert.ok(b.events.some((e) => / HEAVY_END rc=124 /.test(e) && !e.includes('stopped=limit')), b.events.join(' | ')); }
+    if (name === 'the time limit is named (061)') assert.ok(b.events.some((e) => / HEAVY_END rc=124 .* stopped=limit$/.test(e)), `${name}: ${b.events.join(' | ')}`);
     if (name.endsWith('(060)')) { // beyond parity: what the lane really did; the tester must wait only for a due, live, new-squad dev
       const waited = b.events.some((e) => e.includes('HEAVY_WAIT')), started = b.events.some((e) => e.includes('HEAVY_START')), ended = b.events.some((e) => e.includes('HEAVY_END rc=0'));
       assert.equal(b.code, 0, name);
@@ -347,4 +390,14 @@ test('a squad-ts run that has waited 15 minutes starts before a tester that wait
     child?.kill('SIGKILL');
     for (const d of [repo, heavy, `${repo}-team`]) rmSync(d, { recursive: true, force: true });
   }
+});
+
+test('a command that reads the exit code of its test is refused in each form (061)', () => {
+  const refused = ['false; echo $?', 'false; echo ${?}', 'false | tail -3; echo ${PIPESTATUS[0]}', 'false | tail -3; echo $pipestatus', 'false; echo $?; exit $?', '{ false; echo rc=$?; } >log 2>&1; exit $?', 'if false; then echo ok; else echo rc=$?; fi; exit $?', 'false\necho $?\n\nexit $?', 'false; echo a; test_rc=$?; rc=$test_rc; exit $rc', 'false; rc=$?; exit $rc', 'false; exit $?', 'cd app || exit $?; false; echo done', 'rc=$(false; echo $?)', 'true; echo $?', 'false; echo "$? true"', 'false; echo $?; untrue', 'false; echo $?; exit 01', 'false; echo $?; exit 1', 'false; echo $?;\u00a0true', 'false; echo $?; exit\n0', 'false; echo $?; true', 'false; echo $?; exit 0', 'false; echo $? || true', '(false; echo $?; true)', "bash -c 'false; echo $?; true'", 'false; echo "exit $? (true)"', 'false; echo $? # ; true'];
+  const runs = ['false; echo done', 'false || true', 'false; true', 'false && echo ok', 'false >log 2>&1 || { tail -40 log; exit 1; }', 'grep "x?" $HOME/log', 'l=$(mktemp); false >"$l" 2>&1 || { tail -40 "$l"; exit 1; }'];
+  const all = [...refused, ...runs], want = all.map((_, i) => i < refused.length);
+  assert.deepEqual(all.filter((c, i) => readsExit(c) !== want[i]), []);
+  const fn = /^reads_exit\(\) \{[^]*?^\}/m.exec(readFileSync(join(import.meta.dirname, '../../src/heavy.sh'), 'latin1'))![0];
+  const b = spawnSync('bash', ['-c', `${fn}\nfor c in "$@"; do if reads_exit "$c"; then echo true; else echo false; fi; done`, 'x', ...all], { encoding: 'latin1', env: { ...process.env, LC_ALL: 'C' } });
+  assert.deepEqual(all.filter((_, i) => b.stdout.split('\n')[i] !== String(want[i])), [], b.stderr);
 });

@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, lstatSync } from 'node:fs';
 import { acceptanceRows, approvalEnded, leadVerdict, reviewerApproved, sentBackFrom } from '../core/guards.ts';
-import { checkLines } from '../core/heavy.ts';
+import { checkLines, readsExit } from '../core/heavy.ts';
 import { allToOs } from './bytes.ts';
 import { Die } from './die.ts';
 import { readLines, transactSync } from './ledger.ts';
@@ -113,7 +113,10 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
       rec = `${teamDir}/candidates/${from}`;
     }
     if (acceptanceRows(copyB ?? readOr(brief) ?? '').length === 0) return yield* die(`write the candidate's brief first, with its acceptance rows: ${brief}`);
-    if (checkLines(copyC ?? readOr(checks) ?? '').length === 0) return yield* die(`write the candidate's check list first: ${checks} (one command a line).`);
+    const checkList = checkLines(copyC ?? readOr(checks) ?? '');
+    if (checkList.length === 0) return yield* die(`write the candidate's check list first: ${checks} (one command a line).`);
+    const hidden = checkList.find((x) => readsExit(x)); // refused here, before the candidate exists: 'squad heavy --batch' runs the list only as it is now
+    if (hidden !== undefined) return yield* die(`a check of ${checks} reads the exit code of a test ($? or PIPESTATUS), so it can end with another code and a failed test would count as passed. Leave that out${copyC === undefined ? '' : ` (the list comes from ${from}.checks: write a list for ${cand}: ${checks})`}. The check: ${hidden}`);
     const I = `${repo}-team/integration`, teamBase = conf.settings.get('base') || 'team/integration';
     const b = git(['-C', I, 'rev-parse', teamBase]);
     if (!b.ok) return yield* die(`no branch ${teamBase}.`);

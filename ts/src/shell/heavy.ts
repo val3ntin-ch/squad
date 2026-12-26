@@ -10,7 +10,7 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSyn
 import { constants as osConstants } from 'node:os';
 import { basename, dirname } from 'node:path';
 import { cksum } from '../core/hook.ts';
-import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyOrder, heavyStatus, pollSeconds, quietSeconds, shardOf, wokeSeconds, type Waiter } from '../core/heavy.ts';
+import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyOrder, heavyStatus, pollSeconds, quietSeconds, readsExit, shardOf, wokeSeconds, type Waiter } from '../core/heavy.ts';
 import { entries, heavyDir, heavyMe } from './busy.ts';
 import { transactSync, stamp } from './ledger.ts';
 import { mutex } from './mutex.ts';
@@ -219,7 +219,10 @@ export class Heavy {
       cmd = cmd.slice(1);
       if (cmd.length === 0) die('squad heavy: no command after --');
     }
-    const s = t.conf.seats.find((x) => x.name === seat) ?? die(`no seat named '${seat}' in this team.`);
+    const s = t.conf.seats.find((x) => x.name === seat) ?? (bsnap !== '' && rm(bsnap), die(`no seat named '${seat}' in this team.`));
+    const crec = s.role === 'tester' && task.startsWith('CANDIDATE-') && isFile(`${t.teamDir}/candidates/${task}`) ? `${t.teamDir}/candidates/${task}` : '';
+    const built = crec !== '' && bsnap !== '' && readFileSync(B(crec)).toString('latin1').split('\n').includes(`checks=${sha256(bsnap)}`);
+    for (const hid of [...batchv, cmd.join(' ')]) if (readsExit(hid)) { if (bsnap !== '') rm(bsnap); die(`the command reads the exit code of a test ($? or PIPESTATUS), so it can end with another code and a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; to see a log after a failure: l=$(mktemp); <test> >"$l" 2>&1 || { tail -40 "$l"; exit 1; }.${!built ? '' : ` ${task} was built with this list, so a changed list is refused too: build a new candidate with a corrected list.`} The command: ${hid}`); }
     const wtRoot = `${this.repo}-team`;
     const wt = ['lead', 'reviewer', 'observer', 'planner', 'critic'].includes(s.role) ? `${wtRoot}/integration` : `${wtRoot}/${s.name}`;
     let minutes = Number(this.setting('heavy_timeout', '20'));
@@ -231,8 +234,6 @@ export class Heavy {
       const dirty = (git(['-C', wt, 'status', '--porcelain']).stdout ?? '').split('\n').filter((l) => l !== '' && !/ \.agents-verify-off$/.test(l));
       if (dirty.length) { err(`${dirty.slice(0, 10).join('\n')}\n`); die(`commit first: ${seat}'s worktree has uncommitted changes (above). A WIP commit is fine; a diagnostic variant is a commit or a separate test file, never an edit inside the run.`); }
     }
-    let crec = '';
-    if (s.role === 'tester' && task.startsWith('CANDIDATE-') && isFile(`${t.teamDir}/candidates/${task}`)) crec = `${t.teamDir}/candidates/${task}`;
     let cbuild = '', cchecks = '', csha = '', runDir = '';
     if (crec !== '') {
       const rec = readFileSync(B(crec)).toString('latin1');
@@ -318,11 +319,12 @@ export class Heavy {
       wsecs = '';
       rm(`${dir}/stopped.${process.pid}`);
       let rc = await this.step(seat, task, cur, runDir, shard, limit, minutes, silent);
+      const stopped = rc === 124 && nowS() - start >= limit ? ' stopped=limit' : '';
       if (this.cancelled) await new Promise<never>(() => {}); // as bash's trap: no HEAVY_END, no receipt
       if (ldir !== '') copyFileSync(B(this.log), B(`${ldir}/step-${step + 1}.log`)); // no rename: the heavy folder can be on another file system
       rm(this.log);
       this.log = '';
-      this.event(seat, task, 'HEAVY_END', `rc=${rc} ${Math.trunc((nowS() - start + 30) / 60)}m${batch ? ` step=${step + 1}/${nsteps}` : ''}`);
+      this.event(seat, task, 'HEAVY_END', `rc=${rc} ${Math.trunc((nowS() - start + 30) / 60)}m${batch ? ` step=${step + 1}/${nsteps}` : ''}${stopped}`);
       if (crec !== '' && (head(wt) !== full || wtChanges(wt) !== '')) changed = true;
       if (batch !== '' && flake && retried === 0 && rc !== 0 && rc !== 124) {
         retried = rc;

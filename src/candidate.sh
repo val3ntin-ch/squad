@@ -128,6 +128,8 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
   fi
   [ -n "$(acceptance_rows "$brief" 2>/dev/null)" ] || die "write the candidate's brief first, with its acceptance rows: $brief"
   grep -qvE '^[[:space:]]*(#|$)' "$checks" 2>/dev/null || die "write the candidate's check list first: $checks (one command a line)."
+  local check   # refused here, before the candidate exists: 'squad heavy --batch' runs the list only as it is now
+  while IFS= read -r check; do ! reads_exit "$check" || die "a check of $checks reads the exit code of a test (\$? or PIPESTATUS), so it can end with another code and a failed test would count as passed. Leave that out${CAND_COPY_C:+ (the list comes from $from.checks: write a list for $cand: $checks)}. The check: $check"; done < <(check_lines "$checks")
   base=$(git -C "$I" rev-parse "$TEAM_BASE") || die "no branch $TEAM_BASE."
   local -a heads=()
   for t in "$@"; do

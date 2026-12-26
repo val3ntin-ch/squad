@@ -83,3 +83,6 @@ export const shardOf = (crc: number, percent: number): string => {
 // ps -o time= -> seconds ("[[dd-]hh:]mm:ss[.cc]")
 export const cpuSeconds = (times: string): number =>
   times.split('\n').filter((l) => l.trim() !== '').reduce((sum, l) => sum + l.trim().split(/[:-]/).reduce((s, t) => s * 60 + Number(t), 0), 0);
+
+// reads_exit: a command that reads the exit code of its test ($?, PIPESTATUS) can end with another one
+export const readsExit = (cmd: string): boolean => /\$\{?\?|PIPESTATUS|pipestatus/.test(cmd);
