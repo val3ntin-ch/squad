@@ -44,7 +44,7 @@ export type Gate = { readonly why: string } | { readonly note: string; readonly 
 
 // done_gate, after a candidate's own checks: the report has a row for every acceptance row of the brief, none failed;
 // a candidate's PASS needs every row passed. devCheck: the dev's check to run ('' none)
-export function doneGate(task: string, status: string, role: string, briefPath: string, brief: string | undefined, reportPath: string, report: string | undefined, stopped = false): Gate {
+export function doneGate(task: string, status: string, role: string, briefPath: string, brief: string | undefined, reportPath: string, report: string | undefined, stopped = ''): Gate {
   if (brief === undefined) return { note: `no brief ${briefPath}: gate skipped`, untested: '', devCheck: '' };
   const rows = acceptanceRows(brief);
   if (rows.length === 0) return { note: 'the brief has no acceptance rows: gate skipped', untested: '', devCheck: '' };
@@ -61,7 +61,7 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   if (missing) return { why: `${status} refused: the report has no row for acceptance row(s)${missing}. Add each row with its result and evidence, in a table under the heading "## Acceptance".` };
   if (failed) return { why: `${status} refused: acceptance row(s)${failed} failed. Fix them, or report BLOCKED (dev) / FAIL (tester).` };
   // a run that was stopped (rc=124) proves nothing: a later run has to pass whole, or a row of the report says so
-  if (stopped && !open) return { why: `${status} refused: a run for ${task} was stopped before it ended, no run passed after it that proves as much, and every row says pass. Run it again, whole or in parts that each fit the time limit (a --sample clears only a stopped --sample; a run that ends in true or exit 0 is only a report and clears nothing), or give the row that it should prove the result inconclusive.` };
+  if (stopped && !open) return { why: `${status} refused: a run for ${task} was stopped before it ended, no run for ${task} passed after it (a --sample counts only after a stopped --sample), and every row says pass. Run it again with 'squad heavy ${stopped} ${task}', whole or in parts that each fit the time limit, or give the row that it should prove the result inconclusive.` };
   const devCheck = role === 'dev' ? devCheckCmd(brief) : '';
   if (task.startsWith('CANDIDATE-') && status === 'PASS') {
     if (results.some(([, r]) => r !== 'pass')) return { why: 'PASS refused: the report has a row that is not pass (a candidate passes only when every row passes).' };
@@ -72,8 +72,8 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   return open ? { note: `not verified: rows${open}`, untested: open.replace(/\([a-z]*\)/g, '').replace(/^ /, '').replace(/ /g, ','), devCheck } : { note: '', untested: '', devCheck };
 }
 
-// a heavy run of the seat for the task, since its last dispatch, was stopped, and no later one proves as much: a whole run, or a
-// sample for a sample. A run that is only a report counts for neither; a candidate has its receipt (candidateCheck)
+// a heavy run of the seat for the task, since its last dispatch, was stopped, and none passed after it: a whole run, or a
+// sample for a sample. squad does not judge what a run proves; a candidate has its receipt (candidateCheck)
 export function lastRunStopped(log: readonly Line[], seat: string, task: string): boolean {
   if (task.startsWith('CANDIDATE-')) return false;
   let kind = '', stopped = '';
@@ -81,9 +81,9 @@ export function lastRunStopped(log: readonly Line[], seat: string, task: string)
     if (l.intent || !l.date.includes(' ') || l.seat !== seat || l.task !== task) continue;
     if (l.event === 'DISPATCH') stopped = '';
     else if (l.event === 'HEAVY_START') { // squad's own fields, not those of the command after them
-      const f = l.fields.slice(l.argStart - 1), end = f.findIndex((x) => !/^(sha|limit|waited|sample|in|step|report)=/.test(x)), own = end < 0 ? f : f.slice(0, end);
-      kind = own.some((x) => x.startsWith('report=')) ? 'report' : own.some((x) => x.startsWith('sample=')) ? 'sample' : 'whole';
-    } else if (l.event === 'HEAVY_END' && kind !== 'report') {
+      const f = l.fields.slice(l.argStart - 1), end = f.findIndex((x) => !/^(sha|limit|waited|sample|in|step)=/.test(x)), own = end < 0 ? f : f.slice(0, end);
+      kind = own.some((x) => x.startsWith('sample=')) ? 'sample' : 'whole';
+    } else if (l.event === 'HEAVY_END') {
       const rc = arg(l, 'rc');
       if (rc === '124' && stopped !== 'whole') stopped = kind;
       if (rc === '0' && (kind === 'whole' || stopped === 'sample')) stopped = '';
@@ -104,7 +104,7 @@ export function checkRan(log: readonly Line[], seat: string, task: string, full:
         let x = l.raw.slice(l.raw.indexOf(' HEAVY_START ') + 13);
         x = x.replace(/^sha=[^ ]* limit=[^ ]*/, '').replace(/^ waited=[^ ]*/, '');
         const part = /^ sample=[^ ]*/.test(x); x = x.replace(/^ sample=[^ ]*/, '').replace(/^ in=[^ ]*/, '');
-        const st = /^ step=[^ ]*/.test(x); x = x.replace(/^ step=[^ ]*/, '').replace(/^ report=1/, '').replace(/^ /, '');
+        const st = /^ step=[^ ]*/.test(x); x = x.replace(/^ step=[^ ]*/, '').replace(/^ /, '');
         ok = !part && (x === check || (st && (x === `bash -o pipefail -c ${check}` || x === `bash -c ${check}`)));
       }
     }

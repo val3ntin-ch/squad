@@ -104,12 +104,12 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
   [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence, in a table under the heading \"## Acceptance\"."
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
   # a run that was stopped (rc=124) proves nothing: a later whole run has to pass (a sample clears a sample), or a row of
-  # the report says so. A run that is only a report counts for neither; a candidate has its receipt (candidate_check).
+  # the report says so. squad does not judge what a run proves; a candidate has its receipt (candidate_check).
   if [ -z "$open" ] && case "$task" in CANDIDATE-*) false ;; esac && [ -n "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { stopped = "" }
-      E == "HEAVY_START" { kind = "whole"; for (j = A; $j ~ /^(sha|limit|waited|sample|in|step|report)=/; j++) { if ($j ~ /^sample=/) kind = "sample"; if ($j ~ /^report=/) kind = "report" } }   # not those of the command after them
-      E == "HEAVY_END" && kind != "report" { x = arg("rc"); if (x == "124" && stopped != "whole") stopped = kind; if (x == "0" && (kind == "whole" || stopped == "sample")) stopped = "" }
+      E == "HEAVY_START" { kind = "whole"; for (j = A; $j ~ /^(sha|limit|waited|sample|in|step)=/; j++) if ($j ~ /^sample=/) kind = "sample" }   # not those of the command after them
+      E == "HEAVY_END" { x = arg("rc"); if (x == "124" && stopped != "whole") stopped = kind; if (x == "0" && (kind == "whole" || stopped == "sample")) stopped = "" }
       END { print stopped }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
-    die "$status refused: a run for $task was stopped before it ended, no run passed after it that proves as much, and every row says pass. Run it again, whole or in parts that each fit the time limit (a --sample clears only a stopped --sample; a run that ends in true or exit 0 is only a report and clears nothing), or give the row that it should prove the result inconclusive."
+    die "$status refused: a run for $task was stopped before it ended, no run for $task passed after it (a --sample counts only after a stopped --sample), and every row says pass. Run it again with 'squad heavy ${S_NAME[$i]} $task', whole or in parts that each fit the time limit, or give the row that it should prove the result inconclusive."
   fi
   if [ "${S_ROLE[$i]}" = dev ]; then
     cmd=$(dev_check_cmd "$brief")
@@ -145,7 +145,7 @@ done_checks() { # <index> <task>: a dev's DONE needs, for each done_check of tea
       E == "HEAVY_START" { ok = 0
         if ($A == sha) { x = substr($0, index($0, " HEAVY_START ") + 13); c = ENVIRON["DONE_CHECK"]
           sub(/^sha=[^ ]* limit=[^ ]*/, "", x); sub(/^ waited=[^ ]*/, "", x); part = sub(/^ sample=[^ ]*/, "", x)
-          sub(/^ in=[^ ]*/, "", x); st = sub(/^ step=[^ ]*/, "", x); sub(/^ report=1/, "", x); sub(/^ /, "", x)
+          sub(/^ in=[^ ]*/, "", x); st = sub(/^ step=[^ ]*/, "", x); sub(/^ /, "", x)
           ok = !part && (x == c || (st && (x == "bash -o pipefail -c " c || x == "bash -c " c))) } }
       E == "HEAVY_END" { if (ok && $A == "rc=0") pass = 1; ok = 0 }
       END { exit !pass }' "$TEAM_DIR/events.log" 2>/dev/null && continue

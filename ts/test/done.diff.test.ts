@@ -99,11 +99,8 @@ test('squad done: squad-ts does what bash does', () => {
     ['a sample was stopped and passed', [['sample=1/5 ', '124'], ['sample=1/5 ', '0']], true],
     ['a sample was stopped, a whole run passed', [['sample=1/5 ', '124'], ['', '0']], true],
     ['a whole run, then a sample was stopped, and the sample passed', [STOP, ['sample=1/5 ', '124'], ['sample=1/5 ', '0']], false],
-    ['a report passed', [STOP, ['in=a report=1 ', '0']], false],
-    ['a batch of reports passed', [STOP, ['step=1/2 report=1 ', '0'], ['step=2/2 report=1 ', '0']], false],
-    ['a batch passed, its last step is a report', [STOP, ['step=1/2 ', '0'], ['step=2/2 report=1 ', '0']], true],
-    ['only a report was stopped', [['report=1 ', '124']], true],
-    ['the run that passed has such words in its own command', [STOP, ['env sample=1/5 report=1 ', '0']], true],
+    ['a step of a batch passed', [STOP, ['step=1/2 ', '0'], ['step=2/2 ', '1']], true],
+    ['the run that passed has such words in its own command', [STOP, ['env sample=1/5 ', '0']], true],
   ];
   const at = (n: number): string => day(39 - n), stopped = (runs: [string, string][], who: string, task: string): string =>
     runs.map(([own, rc], i) => `${at(2 * i)} ${who} ${task} HEAVY_START sha=? limit=20m ${own}npm test -- true\n${at(2 * i + 1)} ${who} ${task} HEAVY_END rc=${rc} 3m${/step=\S+/.exec(own)?.[0].replace(/^/, ' ') ?? ''}\n`).join('');
@@ -118,7 +115,7 @@ test('squad done: squad-ts does what bash does', () => {
     const ok = run('bash', cases['DONE, the heading of the rows names the task (061)']!, CONF), no = run('bash', cases['DONE, no heading above the rows (061)']!, CONF);
     assert.equal(ok.code, 0, ok.err);
     const accepted: [string, boolean][] = [...stops.map(([n, , ok]): [string, boolean] => [`DONE after a stopped run: ${n} (061)`, ok]), ['DONE after a stopped run: a row says so (061)', true], ['DONE after a stopped run: a new round (061)', true], ["a candidate's PASS after a stopped run: its receipt decides (061)", true]];
-    for (const [n, ok] of accepted) { const o = run('bash', cases[n]!, CONF); assert.equal(o.code === 0, ok, `${n}: ${o.err}`); if (!ok) assert.match(o.err, /was stopped before it ended, no run passed after it that proves as much/, n); }
+    for (const [n, ok] of accepted) { const o = run('bash', cases[n]!, CONF); assert.equal(o.code === 0, ok, `${n}: ${o.err}`); if (!ok) assert.match(o.err, /was stopped before it ended, no run for T-1 passed after it .*'squad heavy dev-a T-1'/, n); }
     const pass = run('bash', cases["a tester's PASS, its last run was stopped (061)"]!, CONF), other = run('bash', cases["a tester's PASS, a run of another seat was stopped (061)"]!, CONF);
     assert.notEqual(pass.code, 0); assert.match(pass.events.join('\n'), /tester T-1 PASS_REFUSED .*was stopped before it ended/); assert.equal(other.code, 0, other.err);
     assert.notEqual(no.code, 0); assert.match(no.err, /under the heading "## Acceptance"/);

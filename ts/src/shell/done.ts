@@ -124,7 +124,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
       });
       if (why !== '') return yield* refuse(`PASS refused: ${why}`);
     }
-    const gate = doneGate(task, status, role, brief, isFile(brief) ? readOr(brief) ?? '' : undefined, report, isFile(report) ? readOr(report) ?? '' : undefined, lastRunStopped(readLines(teamDir), seat, task));
+    const gate = doneGate(task, status, role, brief, isFile(brief) ? readOr(brief) ?? '' : undefined, report, isFile(report) ? readOr(report) ?? '' : undefined, lastRunStopped(readLines(teamDir), seat, task) ? seat : '');
     if ('why' in gate) return yield* refuse(gate.why);
     if (gate.devCheck !== '' && gate.devCheck !== '-') { // the brief's Dev check, in the seat's worktree
       const log = `${teamDir}/reports/${task}-devcheck.log`;
