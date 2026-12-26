@@ -21,6 +21,7 @@ const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 
 // the exit code of the run for the forms that the rule accepts (061)
 const CODES: Record<string, number> = {
+  'the code of an echo in a second name, and an exit with the code of the test': 3, 'the code of an echo, and a last true': 0,
   'exit $? after the test': 3, 'exit with PIPESTATUS after a pipe': 3, 'an exit $? in a guard behind the test': 0, 'a $( ) that passes on the code of the test': 3,
   'a group with its output in a file, then && without spaces': 1, 'a group with its output in a file, then ; without spaces': 1,
 };
@@ -146,6 +147,10 @@ test('squad heavy: squad-ts does what bash does', () => {
     'a group that hides it, with a tee behind: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '{ false; echo rc=$?; } 2>&1 | tee x.log'] },
     'a group that hides it, with all its output in a file: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '{ false; echo rc=$?; } &>x.log'] },
     'a batch step that is one bash -c with a $( ) that hides it: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), "bash -o pipefail -c 'rc=$(false; echo $?)'\n") },
+    'the code of an echo in a second name, and an exit with the code of the test: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 3); rc=$?; echo "$rc"; log_rc=$?; exit "$rc"'] },
+    'the code of an echo, and a last true: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo a; rc=$?; true'] },
+    'the code of an echo in a second name, and an exit with that name: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; rc=$?; echo "$rc"; log_rc=$?; exit "$log_rc"'] },
+    'the code of an echo, copied to another name: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo a; rc=$?; code=$rc; exit $code'] },
     'exit $? after the test: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 3); exit $?'] },
     'exit with PIPESTATUS after a pipe: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 3) | tail -1; exit ${PIPESTATUS[0]}'] },
     'an exit $? in a guard behind the test: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'true || exit $?; echo ok'] },

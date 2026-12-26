@@ -105,7 +105,7 @@ function outcome(statement: string, pipefail: boolean): 'succeeds' | 'before' | 
 }
 export function hidesExit(cmd: string, pipefail = false): boolean {
   // one spelling of a read: $?, or $?P for PIPESTATUS
-  let c = cmd.replaceAll('${?', '$?').replaceAll('${PIPESTATUS', '$?P').replaceAll('$PIPESTATUS', '$?P').replaceAll('PIPESTATUS', '$?P');
+  let c = cmd.replace(/(exit[ \t-\r]+)"(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)"/g, '$1$2').replaceAll('${?', '$?').replaceAll('${PIPESTATUS', '$?P').replaceAll('$PIPESTATUS', '$?P').replaceAll('PIPESTATUS', '$?P');
   if (!c.includes('$?')) return false;
   const pf = pipefail || cmd.includes('pipefail');
   const read = (s: string): string => (s.includes('$?P') ? '$?P' : s.includes('$?') ? '$?' : '');
@@ -123,9 +123,12 @@ export function hidesExit(cmd: string, pipefail = false): boolean {
   for (let m; (m = /^(.*\|\|[ \t-\r]*exit[ \t-\r]+)_?\$\?(([^P].*)?)$/s.exec(c)) !== null;) c = `${m[1]!}1${m[2]!}`;
   if (!c.includes('$?')) return false;
   const all = c.split(/[;\n]/);
+  // a code in a name counts only when the command can end with that name: not with a last true or 0, or with another code of its own
+  const end = /(?:^|[;\n])[ \t-\r]*(?:true|exit[ \t-\r]+(?:0|\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?))[ \t-\r;]*$/.exec(c);
+  const ends = end === null || (end[1] !== undefined && !c.includes(`${end[1]}=$?`) && !c.includes(`${end[1]}=_$?`)) ? undefined : (end[1] ?? '');
   for (let i = 1; i < all.length; i++) {
     const m = TAKES_IT.exec(all[i]!);
-    if (m !== null && outcome(all[i - 1]!, pf || m[2] === 'P') === 'succeeds') return true;
+    if (m !== null && (ends === undefined || m[1]!.startsWith('exit') || m[1] === `${ends}=`) && outcome(all[i - 1]!, pf || m[2] === 'P') === 'succeeds') return true;
   }
   if (/\$\?.*([;&|{\n]|then|else)[ \t-\r]*exit[ \t-\r]+(_([^$]|$)|\$[^?]|["1-9])/s.test(c)) return false;
   for (let cased = false; all.length > 0;) {

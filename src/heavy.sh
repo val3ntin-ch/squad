@@ -46,9 +46,11 @@ only_succeeds() { # <statement> <pipefail or empty>: 0 yes, 1 it may fail, 2 it 
 }
 reads_exit() { case "$1" in *'$?P'*) printf '$?P' ;; *'$?'*) printf '$?' ;; esac; }   # <text> -> its read of an exit code
 hides_exit() { # <command> [pipefail: it runs with it]
-  local c=$1 pf=${2:-} re out="" t a b cased="" r prev rd='$?' rp='$?P'
+  local c=$1 pf=${2:-} re out="" t a b cased="" ends=- r prev rd='$?' rp='$?P'
   case "$c" in *pipefail*) pf=1 ;; esac
   # one spelling of a read: $?, or $?P for PIPESTATUS
+  re=$'^(.*exit[[:space:]]+)"(\\$[{]?[A-Za-z_][A-Za-z0-9_]*[}]?)"(.*)$'
+  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}${BASH_REMATCH[2]}${BASH_REMATCH[3]}"; done
   t='${?'; c=${c//"$t"/$rd}; t='${PIPESTATUS'; c=${c//"$t"/$rp}; t='$PIPESTATUS'; c=${c//"$t"/$rp}; c=${c//PIPESTATUS/$rp}
   case "$c" in *'$?'*) ;; *) return 1 ;; esac
   # a ; or | or exit inside a $( ) or a quoted text is no command; that it reads the code is kept. The text of a -c is a command
@@ -69,11 +71,14 @@ hides_exit() { # <command> [pipefail: it runs with it]
   while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}1${BASH_REMATCH[2]}"; done
   case "$c" in *'$?'*) ;; *) return 1 ;; esac
   c=${c//$'\n'/;}
+  # a code in a name counts only when the command can end with that name: not with a last true or 0, or with another code of its own
+  re='(^|;)[[:space:]]*(true|exit[[:space:]]+(0|\$[{]?([A-Za-z_][A-Za-z0-9_]*)[}]?))[[:space:];]*$'
+  if [[ "$c" =~ $re ]]; then ends=${BASH_REMATCH[4]}; case "$c" in *"$ends="'$?'*|*"$ends="_'$?'*) ;; *) [ -z "$ends" ] || ends=- ;; esac; fi
   re='^[[:space:]]*(exit[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=)_?\$\?(P?)'
   t=$c; prev=${t%%;*}
   while [ "$prev" != "$t" ]; do
     t=${t#*;}; b=${t%%;*}
-    if [[ "$b" =~ $re ]] && only_succeeds "$prev" "$pf${BASH_REMATCH[2]}"; then return 0; fi
+    if [[ "$b" =~ $re ]] && case "$ends:${BASH_REMATCH[1]}" in -:*|*:exit*|"$ends:$ends=") true ;; *) false ;; esac && only_succeeds "$prev" "$pf${BASH_REMATCH[2]}"; then return 0; fi
     [ "$b" != "$t" ] || break
     prev=$b
   done
