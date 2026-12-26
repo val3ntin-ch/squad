@@ -100,6 +100,9 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'the same, and the newer one fails: its task waits': { log: ok(90) + built(60, 1, 'T-1') + `${ago(40)} tester CANDIDATE-1 DISPATCH round=1\n` + built(30, 2, 'T-1') + `${ago(29)} tester CANDIDATE-1 DISPATCH_NOT_STARTED no running turn\n${ago(11)} tester CANDIDATE-2 FAIL\n`, told: 'T-1' },
     'a failed candidate is sent again and does not start: its task waits': { log: ok(90) + built(60, 1, 'T-1') + `${ago(40)} tester CANDIDATE-1 FAIL\n${ago(30)} tester CANDIDATE-1 DISPATCH round=2\n${ago(29)} tester CANDIDATE-1 DISPATCH_FAILED could not send\n`, told: 'T-1' },
     'an approval whose task is no task id: it is not put into a command for the lead': { log: ok(60) + ok(50, 'T-2;touch${IFS}ran') + ok(50, '$(touch${IFS}ran)'), told: 'T-1' },
+    'its candidate failed on it, and the next one takes it as it is and is withdrawn: it waits again': { log: ok(90) + ok(80, 'T-2') + built(60, 1, 'T-1 T-2') + `${ago(50)} tester CANDIDATE-1 FAIL\n${ago(50)} tester CANDIDATE-1 CANDIDATE_FAIL task=T-1\n` + built(40, 2, 'T-1').replace(' tasks=', ' from=CANDIDATE-1 without=T-2 tasks=') + `${ago(39)} lead T-2 WITHDRAWN\n${ago(11)} lead CANDIDATE-2 WITHDRAWN\n`, told: 'T-1' },
+    'its candidate fails while a send of it to its dev waits, and the send does not start: it waits again': { log: ok(90) + built(60, 1, 'T-1') + `${ago(30)} dev-a T-1 DISPATCH round=2\n${ago(20)} tester CANDIDATE-1 FAIL\n${ago(19)} dev-a T-1 DISPATCH_NOT_STARTED no running turn\n`, told: 'T-1' },
+    'a candidate that passed and is not merged: silent': { log: ok(90) + built(60, 1, 'T-1') + `${ago(30)} tester CANDIDATE-1 PASS\n`, told: '' },
     'told three times: no more': { log: ok(600), told: '', ready: (k) => `3 ${now - 9000}\n${k}\n` },
   };
   for (const [name, c] of Object.entries(cases)) {

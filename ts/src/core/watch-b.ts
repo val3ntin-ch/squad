@@ -168,34 +168,33 @@ export function observeDue(f: ObserveFiles, marks: number, work: number, now: nu
 }
 
 // ready_tick's awk: the tasks that the lead approved after the last candidate was built, when no candidate is in test: "<since> <task...>", or ''
+const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/; // the lead gets it as a word of a command
 export function readyTasks(log: readonly Line[], lead: string, devs: readonly string[]): string {
   let cur = '', built = '', end = '';
-  type Ok = Map<string, { date: string; nr: number }>;
-  let ok: Ok = new Map(), held: Ok = new Map();
+  const ok = new Map<string, { date: string; nr: number }>(); // the approved tasks, also those of the candidate in test
+  let inc: string[] = []; // the tasks of the newest candidate
   const took = new Set<string>(); // by a candidate, since its approval
   const undo = new Map<string, { seat: string; back: () => void }>(); // a dispatch that did not start leaves all as before it
+  const drop = (k: string): void => { ok.delete(k); took.delete(k); };
   for (const l of log) {
     if (l.intent || !l.date.includes(' ')) continue;
     const { seat: S, task: K, event: E, date: D } = l;
     if (!E.startsWith('DISPATCH')) undo.delete(K);
     if (undo.get(K)?.seat === S && /^DISPATCH_(FAILED|NOT_STARTED)$/.test(E)) { undo.get(K)!.back(); undo.delete(K); continue; }
+    const add = (k: string): void => { if (ID.test(k) && !ok.has(k)) ok.set(k, { date: D, nr: l.nr }); };
     if (S === lead && E === 'CANDIDATE') {
-      const tasks = l.raw.slice(l.raw.lastIndexOf(' tasks=') + 7).split(/[ \t]+/);
-      const all = [...held, ...ok], from = arg(l, 'from') !== '';
-      cur = built = K; held = new Map(all.filter(([k]) => tasks.includes(k)));
-      for (const k of held.keys()) took.add(k);
-      ok = new Map(all.filter(([k]) => !tasks.includes(k) && (from || took.has(k)))); // left out on purpose, but not when --from fixed the list, nor a task that a candidate took before
+      cur = built = K; inc = l.raw.slice(l.raw.lastIndexOf(' tasks=') + 7).split(/[ \t]+/);
+      for (const k of inc) { took.add(k); add(k); }
+      if (arg(l, 'from') === '') for (const k of [...ok.keys()]) if (!took.has(k)) ok.delete(k); // left out on purpose, but not when --from fixed the list, nor a task that a candidate took before
     } else if (built !== '' && K === built && E === 'DISPATCH') { const was = cur; undo.set(K, { seat: S, back: () => { if (built === K) cur = was; } }); cur = K; }
     else if (cur !== '' && K === cur && /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/.test(E)) {
       cur = ''; end = D;
-      if (E === 'CANDIDATE_MERGED') { built = ''; held = new Map(); }
-      ok = new Map([...held, ...ok]);
-    } else if (S === lead && E === 'APPROVE' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(K)) { // the lead gets it as a word of a command
-      if (!ok.has(K)) ok.set(K, { date: D, nr: l.nr }); }
-    else if (E === 'CANDIDATE_FAIL') { if (K !== built) continue; const k = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('task='))?.slice(5) ?? ''; ok.delete(k); held.delete(k); took.delete(k); }
+      if (E === 'CANDIDATE_MERGED') { built = ''; for (const k of inc) ok.delete(k); }
+    } else if (S === lead && E === 'APPROVE' && ID.test(K)) add(K);
+    else if (E === 'CANDIDATE_FAIL') { if (K === built) drop(l.fields.slice(l.argStart - 1).find((f) => f.startsWith('task='))?.slice(5) ?? ''); }
     else if (/^(MERGE|FAIL|SENT_BACK)$/.test(E) || (E === 'DISPATCH' && devs.includes(S)) || (S === lead && /^(CHANGES|WITHDRAWN)$/.test(E))) {
-      if (E === 'DISPATCH') { const o = ok.get(K), h = held.get(K), t = took.has(K); undo.set(K, { seat: S, back: () => { if (o) ok.set(K, o); if (h) held.set(K, h); if (t) took.add(K); } }); }
-      ok.delete(K); held.delete(K); took.delete(K); }
+      if (E === 'DISPATCH') { const o = ok.get(K), t = took.has(K); undo.set(K, { seat: S, back: () => { if (o) ok.set(K, o); if (t) took.add(K); } }); }
+      drop(K); }
   }
   if (cur !== '' || ok.size === 0) return '';
   const all = [...ok].sort(([, a], [, b]) => a.nr - b.nr), since = all.map(([, v]) => v.date).reduce((a, b) => (b < a ? b : a));
