@@ -216,8 +216,8 @@ git config --unset push.followTags
 git -C "$tmp/origin.git" update-ref -d refs/heads/team/integration
 check "061: a timed push refuses an argument" refuses sh -c "cd '$tmp/proj-team/integration' && '$squad' timed 90 -- '$squad' git push --force"
 printf '#!/bin/sh\necho $$ >"%s"\nexec sleep 60\n' "$tmp/push.pid" >.git/hooks/pre-push; chmod +x .git/hooks/pre-push
-check "061: a push check that takes too long: 124" sh -c "cd '$tmp/proj-team/integration' && { '$squad' timed 3 -- '$squad' git push >/dev/null 2>&1; [ \$? = 124 ]; }"
-check "061: that push check is stopped, and nothing was pushed" sh -c "! kill -0 \"\$(cat '$tmp/push.pid')\" 2>/dev/null && [ -z \"\$(git -C '$tmp/origin.git' for-each-ref)\" ]"
+check "061: a push check that takes too long: 124" sh -c "cd '$tmp/proj-team/integration' && { '$squad' timed 10 -- '$squad' git push >/dev/null 2>&1; [ \$? = 124 ]; }"
+check "061: that push check is stopped, and nothing was pushed" sh -c "grep -qx '[0-9][0-9]*' '$tmp/push.pid' && ! kill -0 \"\$(cat '$tmp/push.pid')\" 2>/dev/null && [ -z \"\$(git -C '$tmp/origin.git' for-each-ref)\" ]"
 printf '#!/bin/sh\nexit 0\n' >.git/hooks/pre-push
 check "061: the push through the lane" sh -c "cd '$tmp/proj-team/integration' && '$squad' heavy lead PUSH -- '$squad' git push >/dev/null 2>&1 && git -C '$tmp/origin.git' rev-parse -q --verify refs/heads/team/integration"
 git -C "$tmp/origin.git" update-ref -d refs/heads/team/integration; rm .git/hooks/pre-push

@@ -18,7 +18,7 @@ const DRIVE = driver('ready_tick; ready_tick || true\n'); // two looks: the seco
 const p2 = (n: number): string => String(n).padStart(2, '0');
 const ago = (min: number): string => { const d = new Date(Date.now() - min * 60_000); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
 
-interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: (key: string) => string; last?: boolean; dir?: boolean }
+interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: (key: string) => string; last?: boolean; dir?: boolean; pipe?: boolean; link?: boolean }
 
 function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; herdr: string; file: string; kept: string[]; ran: boolean } {
   const repo = teamRepo(c.conf ?? TEAM, log), root = join(repo, '..', `${repo.split('/').pop()}-bin`), f = join(repo, '.team/observer/.ready'), kept = join(repo, '.team/observer/.lead-lines');
@@ -29,10 +29,12 @@ function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; h
     if (c.ownerWait) writeFileSync(join(repo, '.team/owner-wait'), '1 1 1\nthe logo\n');
     if (c.ready) { mkdirSync(join(repo, '.team/observer'), { recursive: true }); writeFileSync(f, c.ready(`${log.slice(0, 19)} T-1`)); }
     if (c.dir) mkdirSync(f, { recursive: true });
+    if (c.pipe) { mkdirSync(join(f, '..'), { recursive: true }); spawnSync('mkfifo', [f]); }
+    if (c.link) { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(`${f}.other`, ''); symlinkSync('.ready.other', f); }
     const env = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), ...(c.deaf ? { MOCK_FAIL_PROMPT: 'lead' } : {}) };
-    const r = cmd === 'bash' ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env }) : [1, 2].map(() => spawnSync('node', [TS, '_tick', 'ready'], { cwd: repo, encoding: 'latin1', env }))[1]!;
+    const r = cmd === 'bash' ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env, timeout: 30_000 }) : [1, 2].map(() => spawnSync('node', [TS, '_tick', 'ready'], { cwd: repo, encoding: 'latin1', env, timeout: 30_000 }))[1]!;
     const herdr = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')).replaceAll(repo.split('/').pop()!, 'REPO').replaceAll(`${process.execPath} ${TS}`, 'squad') : ''; // squad-ts names itself
-    return { code: r.status, herdr, file: existsSync(f) && !c.dir ? readFileSync(f, 'latin1').replace(/ [0-9]{10}$/m, ' AT') : '', kept: existsSync(kept) ? readdirSync(kept) : [], ran: existsSync(join(repo, 'ran')) };
+    return { code: r.status, herdr, file: existsSync(f) && !c.dir && !c.pipe ? readFileSync(f, 'latin1').replace(/ [0-9]{10}$/m, ' AT') : '', kept: existsSync(kept) ? readdirSync(kept) : [], ran: existsSync(join(repo, 'ran')) };
   } finally { rmSync(repo, { recursive: true, force: true }); rmSync(root, { recursive: true, force: true }); }
 }
 
@@ -84,6 +86,8 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'the tick file holds a number that bash reads as octal: the count starts again': { log: ok(60), told: 'T-1', ready: (k) => `1 0899999999\n${k}\n`, file: (k) => `1 AT\n${k}\n` },
     'the tick file holds a time ahead of the clock: the lead is told': { log: ok(60), told: 'T-1', ready: (k) => `0 9999999999\n${k}\n`, file: (k) => `1 AT\n${k}\n` },
     'the count cannot be stored: the lead is not told at each look': { log: ok(60), told: '', dir: true },
+    'a pipe stands where the count is kept: the tick ends': { log: ok(60), told: '', pipe: true },
+    'a link to a file stands there: the lead is told, and the count takes its place': { log: ok(60), told: 'T-1', link: true, file: (k) => `1 AT\n${k}\n` },
     'told three times: no more': { log: ok(600), told: '', ready: (k) => `3 ${now - 9000}\n${k}\n` },
   };
   for (const [name, c] of Object.entries(cases)) {

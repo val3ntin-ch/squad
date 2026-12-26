@@ -1,7 +1,7 @@
 // The watch's ticks for the owner's wait, the nightly run and the observer's passes (ticket 048d2), as src/watch.sh.
 import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { clearCmd, seatModelArg } from '../core/guards.ts';
 import { seatState } from '../core/seat.ts';
@@ -65,13 +65,13 @@ export function readyTick(t: Team): void {
   if (r === '') { rmSync(bytes(f), { force: true }); return; }
   const at = Math.floor(new Date(r.slice(0, 19).replace(' ', 'T')).getTime() / 1000);
   if (Number.isNaN(at) || now - at < 600) return;
+  if (statSync(bytes(f), { throwIfNoEntry: false })?.isFile() === false) return; // a read of a pipe never ends, and a folder cannot hold the count
   const [head = '', key = ''] = (read(f) ?? '').split('\n');
   let [, told = 0, last = 0] = (/^([0-3]) (0|[1-9][0-9]{0,9})$/.exec(head) ?? []).map(Number);
   if (last > now) told = last = 0; // a time ahead (the clock was wrong) would keep the lead waiting
   const n = key === r ? told : 0; // another list counts from 0, but the 30 minutes hold
   if (n >= 3 || now - last < 1800) return;
   // stored before it is sent: without a count the lead would get the line at each look
-  if (existsSync(bytes(f)) && !lstatSync(bytes(f)).isFile()) return;
   try { mkdirSync(bytes(`${t.teamDir}/observer`), { recursive: true }); put(`${f}.new`, `${n + 1} ${now}`, r); } catch { return; }
   // a line that is not sent is not kept: the next look reads the list again
   if (!tellLead(t, `[squad] approved and in no candidate: ${r.slice(20)} (since ${fmtHm(String(at))}), and no candidate is in test. Build one: ${sq()} candidate CANDIDATE-<n> ${r.slice(20)}`)) { rmSync(bytes(`${f}.new`), { force: true }); return; }
