@@ -115,7 +115,8 @@ test('the used share of a plan, the next candidate and the conversation to resum
   const t = { teamDir: dir, conf: parsed.team }, home = process.env.HOME;
   try {
     for (const v of ['-5', 'abc', '08', '42.7', '100', '0']) assert.equal(bar(v, '9999999999', 1_800_000_000), bash(repo, `bar '${v}' 9999999999`), v);
-    for (const [n, next] of [['08', '9'], ['99999999999999999999', '9'], ['999999999999999', '1000000000000000'], ['1000000000000000', '1000000000000001']] as const) {
+    assert.equal(bash(repo, 'candidate_next'), ''); assert.equal(candidateNext(t, repo), '');
+    for (const [n, next] of [['1000000000000001', '1'], ['08', '9'], ['99999999999999999999', '9'], ['999999999999999', '1000000000000000'], ['1000000000000000', '1000000000000002']] as const) {
       mkdirSync(join(dir, `receipts/CANDIDATE-${n}`), { recursive: true });
       assert.equal(bash(repo, 'candidate_next'), `${next}\n`, `bash: after ${n}`); assert.equal(candidateNext(t, repo), next, `after ${n}`);
     }
