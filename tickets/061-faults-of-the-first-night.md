@@ -64,7 +64,7 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
 - Out: a second test lane; refusing wrong moves of the state machine (039c); a change to the 15 minutes of ticket 060.
 
 ## Pull requests
-Three, so that a reviewer can read each one whole: the queue (items 1, 5, 6, 11), the results (3, 4, 7, 8), the reminder and the texts (2, 9, 12).
+Three, so that a reviewer can read each one whole: the queue (items 1, 5, 6, 11), the results (3, 4, 7, 8, 9), the reminder and the push (2, 12).
 
 ## Decided (design choices are delegated)
 Item 4: such a report is refused, not marked. A run that the limit stopped has not
@@ -72,7 +72,7 @@ proved the task, and a mark is read less often than a refusal.
 
 ## Done when
 - [ ] For each item, a test in `test/smoke.sh` or in `ts/test/` (those run `bin/squad` and `squad-ts` side by side) that fails without the fix.
-  Done for items 1, 5, 6 and 11 (the first pull request). A copy of a task that moved to another seat (item 5) was already removed on `main` (`REASSIGNED`, read at each look), and
+  Done for items 1, 5, 6 and 11 (the first pull request) and 3, 4, 7, 8 and 9 (the second). A copy of a task that moved to another seat (item 5) was already removed on `main` (`REASSIGNED`, read at each look), and
   item 10 came with ticket 060.
 - [ ] The reviews of the dual-review rule on the final diff: every finding fixed with a test or answered.
 - [ ] On a live team after the update, for one day: no item of the table seen again in its event log.

@@ -113,7 +113,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     'a command that does not exist': { args: () => ['lead', '--', 'no-such-command-x'] },
     'the time limit': { args: () => ['lead', '--', 'sleep', '30'], env: { SQUAD_HEAVY_LIMIT_SECONDS: '2' } },
     'hung: no output, no CPU': { args: () => ['lead', '--', 'sleep', '30'], env: { SQUAD_SILENT_SECONDS: '3' } },
-    'hung just before the limit, and it ends after it: not named as the limit (061)': { args: () => ['lead', '--', 'sh', '-c', 'trap "" TERM; sleep 30'], env: { SQUAD_SILENT_SECONDS: '3', SQUAD_HEAVY_LIMIT_SECONDS: '6', SQUAD_STOP_GRACE: '5' } },
+    'hung just before the limit, and it ends after it: not named as the limit (061)': { args: () => ['lead', '--', 'sh', '-c', 'trap "" TERM; sleep 30'], env: { SQUAD_SILENT_SECONDS: '3', SQUAD_HEAVY_LIMIT_SECONDS: '8', SQUAD_STOP_GRACE: '9' } },
     'the limit, and silent for too long while it ends: named as the limit (061)': { args: () => ['lead', '--', 'sh', '-c', 'trap "" TERM; sleep 40'], env: { SQUAD_SILENT_SECONDS: '7', SQUAD_HEAVY_LIMIT_SECONDS: '4', SQUAD_STOP_GRACE: '9' } },
     'a lock whose owner is gone': { args: () => ['lead', '--', 'true'], setup: (r) => lock(r.heavy, `dev-b@x:999999:${nowS() - 60}:1200`) },
     'a lock over its time': { args: () => ['lead', '--', 'true'], live: () => [sleeper(60)], setup: (r) => { lock(r.heavy, `dev-b@x:${r.live[0]}:${nowS() - 2000}:60`); writeFileSync(join(r.heavy, 'lock.pgid'), '999999 x\n'); } },
