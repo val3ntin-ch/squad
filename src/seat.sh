@@ -11,7 +11,7 @@ seat_busy() { # <seat> (true: BUSY_WHY says what keeps it busy)
   BUSY_WHY="its heavy run"
   me=$(heavy_me "$name"); now=$(date +%s)
   hb=$(cat "$TEAM_DIR/seats/$name.heartbeat" 2>/dev/null) || hb=0; digits hb
-  [ $((now - hb)) -lt 180 ] && return 0
+  [ "$hb" -le $((now + 60)) ] && [ $((now - hb)) -lt 180 ] && return 0   # a time ahead would keep it busy for ever
   ow=$(heavy_owner)
   case "$ow" in "$me:"*) p=$(printf '%s' "$ow" | cut -d: -f2); kill -0 "$p" 2>/dev/null && return 0 ;; esac
   BUSY_WHY="it waits in the heavy queue"
@@ -22,7 +22,7 @@ seat_busy() { # <seat> (true: BUSY_WHY says what keeps it busy)
   BUSY_WHY="background work of its open task"
   [ -f "$TEAM_DIR/seats/$name.background" ] || return 1
   read -r bg at <"$TEAM_DIR/seats/$name.background" || true
-  digits bg at; [ "$bg" -gt 0 ] && [ $((now - at)) -lt $((BUSY_HOOK_MINUTES * 60)) ] || return 1
+  digits bg at; [ "$bg" -gt 0 ] && [ "$at" -le $((now + 60)) ] && [ $((now - at)) -lt $((BUSY_HOOK_MINUTES * 60)) ] || return 1
   # only while its task is open: a process the seat keeps alive after its report (a dev server) does not hold its next dispatch
   [ -n "$(open_tasks | awk -v s="$name" '$1 == s')" ]
 }
@@ -225,10 +225,10 @@ seat_send() { # <purpose> <seat> <text> [herdr options...]: the only prompt that
   herdr_team agent prompt "${@:2}" >/dev/null || return 1
 }
 lead_held() { # the watch clears the lead's conversation now: a message would be lost with it (at most 3 minutes, when that watch is gone)
-  local phase="" at=0
+  local phase="" at=0 now; now=$(date +%s)
   [ -z "${LEAD_CLEARING:-}" ] || return 1
   { read -r phase _ at _ <"$TEAM_DIR/observer/.lead-clear"; } 2>/dev/null || true; digits at
-  case "$phase" in going|line) [ $(($(date +%s) - at)) -lt 180 ] ;; *) return 1 ;; esac
+  case "$phase" in going|line) [ "$at" -le $((now + 60)) ] && [ $((now - at)) -lt 180 ] ;; *) return 1 ;; esac
 }
 seat_press() { # <purpose> <seat> <key>: the only key that squad presses; returns as seat_send
   seat_may_type "$1" "$2" || return 2

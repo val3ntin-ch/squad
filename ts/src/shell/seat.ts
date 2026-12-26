@@ -106,7 +106,8 @@ export function whileClearing<A>(f: () => A): A { clearing = true; try { return 
 function leadHeld(t: Team): boolean {
   if (clearing) return false;
   const [phase, , at] = (readOr(`${t.teamDir}/observer/.lead-clear`) ?? '').split(' ');
-  return (phase === 'going' || phase === 'line') && nowS() - Number(at) < 180;
+  const age = nowS() - Number(at);
+  return (phase === 'going' || phase === 'line') && age >= -60 && age < 180;
 }
 
 // seat_send: the only prompt that squad types. 3: the caller's line says no; 2: SEAT_TABLE does not allow it now

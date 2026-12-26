@@ -48,7 +48,7 @@ export const queue = (t: Team, args: readonly string[]) => Effect.gen(function* 
     if (to !== front) { // 00<10 digits> sorts before a waiter's 0<time>; each move is one before the first file
       const k0 = front.split('-')[0]!;
       const moved = /^00[0-9]{10}$/.test(k0) && Number(k0) > 1;
-      if (!moved && !/^0?[1-9][0-9]*$/.test(k0)) return yield* fail(`the first file in the queue of ${seat} has a damaged name, so nothing can go before it: remove ${d}/${front}, then run this again.`);
+      if (!moved && !/^0?[1-9][0-9]*$/.test(k0)) return yield* fail(`the first file in ${d} has a damaged name, so nothing can go before it: look at the names (ls -b), remove that file, then run this again.`);
       const k = moved ? Number(k0) - 1 : 5000000000;
       renameSync(B(`${d}/${to}`), B(`${d}/${String(k).padStart(12, '0')}-${to.split('-')[1]}-${task}`));
     }

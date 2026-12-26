@@ -14,7 +14,7 @@ const LOG = '2026-11-01 10:00:00 dev-a T-1 DISPATCH round=1\n';
 const X = 'BASH_VERSINFO[$(touch$IFS$RAN)]'; // an array that is always set (set -u); $IFS: a space would split the field
 const Q = `'${X}'`;
 // no herdr: a seat is idle, a message arrives
-const STUBS = `herdr_team() { echo '{"result":{"agents":[],"workspaces":[]}}'; }; seat_state() { echo idle; }; seat_may_type() { :; }; seat_send() { :; }; tell_lead() { :; }; v_notify() { :; }; wait_ready() { :; }; pane_text() { :; }\nmkdir -p "$TEAM_DIR/seats" "$TEAM_DIR/observer/.watchdog" "$TEAM_DIR/observer/.notices" "$HEAVY_DIR/queue"\n`;
+const STUBS = `herdr_team() { echo '{"result":{"agents":[],"workspaces":[]}}'; }; seat_state() { echo idle; }; seat_may_type() { :; }; seat_send() { :; }; tell_lead() { :; }; v_notify() { :; }; wait_ready() { :; }; pane_text() { :; }; detached() { "$@" >/dev/null 2>&1; }\nmkdir -p "$TEAM_DIR/seats" "$TEAM_DIR/observer/.watchdog" "$TEAM_DIR/observer/.notices" "$HEAVY_DIR/queue"\n`;
 const cases: Record<string, string> = {
   'the heartbeat of a heavy run': `echo ${Q} >"$TEAM_DIR/seats/dev-a.heartbeat"; seat_busy dev-a`,
   'the time of the lead’s clear, before a message': `echo going 1 ${Q} x >"$TEAM_DIR/observer/.lead-clear"; lead_held`,
@@ -68,6 +68,26 @@ test('without digits each case fails: it reaches the line that calculates (065)'
   assert.deepEqual(casesWhere('08', (r) => !ARITHMETIC.test(r.stderr), 'digits() { :; }'), [], 'no error without digits');
 });
 
+// What squad decides then, for a damaged time and for one far ahead of the clock (written once, it would hold for ever); a true time decides the other way
+test('a damaged time, or one ahead of the clock, keeps no seat busy, holds no lead and silences no alert (065)', () => {
+  const decide = [
+    'echo "$V" >"$TEAM_DIR/seats/dev-a.heartbeat"; seat_busy dev-a && echo busy; rm -f "$TEAM_DIR/seats/dev-a.heartbeat"',
+    'log_event dev-a T-9 DISPATCH round=1; echo "1 $V" >"$TEAM_DIR/seats/dev-a.background"; seat_busy dev-a && echo background',
+    'echo "going 1 $V x" >"$TEAM_DIR/observer/.lead-clear"; lead_held && echo held',
+    'echo "$V -" >"$TEAM_DIR/seats/dev-a.limit"; limit_now dev-a && echo limit',
+    'echo "1 $V" >"$TEAM_DIR/observer/.watchdog/held-k"; owner_alert k title body',
+    '[ "$V" = "$(date +%s)" ] || { echo "$V 0" >"$TEAM_DIR/observer/.watchdog/held-c"; owner_alert c count body; }',
+  ].join('\n');
+  for (const [v, want] of [[X, 'title count'], ['08', 'title count'], ['999999999999', 'title'], ['', 'busy background held limit']]) {
+    const repo = teamRepo(CONF, LOG), out = mkdtempSync(join(tmpdir(), 'sqts-ran-'));
+    try {
+      const env = { ...process.env, LC_ALL: 'C', HOME: out, SQUAD_HEAVY_DIR: join(out, 'heavy'), RAN: join(out, 'ran'), V: v };
+      const r = spawnSync('bash', [driver(`${STUBS}v_notify() { echo "$1"; }; set +e; NOW_T=$(date +%s); date() { case "$*" in +%s) echo "$NOW_T" ;; *) command date "$@" ;; esac; }; [ -n "$V" ] || V=$NOW_T\n${decide}\n`)], { cwd: repo, encoding: 'utf8', env });
+      assert.equal(r.stdout.trim().split('\n').join(' '), want, `${v || 'now'}: ${r.stderr}`);
+    } finally { rmSync(repo, { recursive: true, force: true }); rmSync(out, { recursive: true, force: true }); }
+  }
+});
+
 // A name or a heading with a number: zeros in front do not count, and one of more than 15 digits is no number (both programs count exactly up to there)
 const MAX = '9223372036854775807';
 for (const who of ['bash', 'ts']) {
@@ -103,7 +123,7 @@ for (const who of ['bash', 'ts']) {
         const r = run('queue', 'dev-a', 'first', 'T-2');
         // the order of the names is the order of the queue; before a damaged name nothing can go, and the command says so
         assert.deepEqual(readdirSync(q).sort(), want === '' ? [`${front}-${me}-T-1`, `01765000002-${me}-T-2`] : [`${want}-${me}-T-2`, `${front}-${me}-T-1`], `${front}: ${r.stderr}`);
-        assert.equal(r.status, want === '' ? 1 : 0); if (want === '') assert.match(r.stderr, /has a damaged name, so nothing can go before it/);
+        assert.equal(r.status, want === '' ? 1 : 0); if (want === '') { assert.match(r.stderr, /has a damaged name, so nothing can go before it/); assert.ok(!r.stderr.includes(`${front}-${me}`), 'the name itself is not shown: it can hold a command'); }
         assert.equal(readFileSync(join(dir, 'events.log'), 'utf8').split(' T-2 QUEUE_FIRST ').length - 1, want === '' ? 2 : moves += 1, 'the log says only what happened');
         assert.ok(!existsSync(join(repo, 'ran')), 'nothing ran');
         for (const f of readdirSync(q)) rmSync(join(q, f));

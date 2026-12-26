@@ -46,9 +46,9 @@ function due(f: string): number | undefined {
   let row: string;
   try { row = readFileSync(bytes(f)).toString('latin1').split('\n')[0]!; } catch { return 0; }
   const [a = '', b = ''] = row.trim().split(/[ \t]+/);
-  if (a !== '' && !/^[0-9]+$/.test(a)) return undefined; // as bash: a test of a word that is no number fails
-  const n = Number(a || 0);
-  return n <= OWNER_REPEATS && nowS() - (/^[0-9]+$/.test(b) ? Number(b) : 0) >= OWNER_REPEAT_MINUTES * 60 ? n : undefined;
+  const num = (x: string): number => /^(0|[1-9][0-9]{0,17})$/.test(x) ? Number(x) : 0; // as bash's digits
+  const n = num(a), age = nowS() - num(b); // a time ahead would silence it for ever
+  return n <= OWNER_REPEATS && (age < -60 || age >= OWNER_REPEAT_MINUTES * 60) ? n : undefined;
 }
 
 export { ownerAlertEnd } from './seat.ts';

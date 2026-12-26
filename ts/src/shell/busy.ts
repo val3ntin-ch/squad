@@ -35,14 +35,15 @@ export const heavyMe = (seat: string, repo: string): string => `${seat}@${basena
 export function seatBusy(t: Team, repo: string, seat: string): string {
   const me = heavyMe(seat, repo), now = nowS();
   const [hb] = first2(`${t.teamDir}/seats/${seat}.heartbeat`);
-  if (now - (Number(hb) || 0) < 180) return 'its heavy run';
+  const age = now - (Number(hb) || 0);
+  if (age >= -60 && age < 180) return 'its heavy run'; // a time ahead would keep it busy for ever
   const ow = link(`${heavyDir()}/lock`) ?? '';
   if (ow.startsWith(`${me}:`) && alive(ow.split(':')[1] ?? '')) return 'its heavy run';
   for (const f of entries(`${heavyDir()}/queue`)) { // [0 for a tester]<arrival>-<pid>-<seat>@<repo>
     if (f.split('-').slice(2).join('-') === me && alive(f.split('-')[1] ?? '')) return 'it waits in the heavy queue';
   }
   const [bg, at] = first2(`${t.teamDir}/seats/${seat}.background`);
-  if (!/^[1-9][0-9]*$/.test(bg) || !/^[0-9]+$/.test(at) || now - Number(at) >= BUSY_HOOK_MINUTES * 60) return '';
+  if (!/^[1-9][0-9]*$/.test(bg) || !/^[0-9]+$/.test(at) || Number(at) > now + 60 || now - Number(at) >= BUSY_HOOK_MINUTES * 60) return '';
   // only while its task is open: a process the seat keeps alive after its report does not hold its next dispatch
   return openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'background work of its open task' : '';
 }

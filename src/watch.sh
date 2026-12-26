@@ -222,7 +222,7 @@ owner_alert() { # <key> <title> <body>
   local f="$TEAM_DIR/observer/.watchdog/held-$1" n=0 last=0 now; now=$(date +%s)
   mkdir -p "$TEAM_DIR/observer/.watchdog"
   if [ -f "$f" ]; then
-    read -r n last <"$f" || true; digits n last
+    read -r n last <"$f" || true; digits n last; [ "$last" -le $((now + 60)) ] || last=0   # a time ahead would silence it for ever
     [ "$n" -le "$OWNER_REPEATS" ] && [ $((now - last)) -ge $((OWNER_REPEAT_MINUTES * 60)) ] || return 0
   fi
   put "$f" "$((n + 1)) $now"
