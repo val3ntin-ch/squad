@@ -4,8 +4,9 @@
 //   asked: HANDOFF.md is asked for. written: it is there, and the lead did nothing after it. going: /clear is typed next,
 //   and squad's other messages to the lead wait (seatSend). line: the new conversation got its first line;
 //   <last call> is then the call before that line, often none.
+import { putFile } from './files.ts';
 import { Effect } from 'effect';
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { clearCmd } from '../core/guards.ts';
 import { openRows } from '../core/look.ts';
 import { inputEmpty } from '../core/seat.ts';
@@ -23,10 +24,7 @@ const mtime = (f: string): number => { try { return statSync(B(f)).mtimeMs; } ca
 const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); } catch { return false; } };
 const hasFiles = (d: string): boolean => { try { return readdirSync(B(d), { encoding: 'buffer' }).some((n) => n[0] !== 46 && isFile(`${d}/${n.toString('latin1')}`)); } catch { return false; } };
 const drop = (f: string): void => rmSync(B(f), { force: true });
-const put = (d: string, name: string, line: string): void => {
-  const tmp = `${d}/.tmp.${process.pid}.${name}`;
-  writeFileSync(B(tmp), B(`${line}\n`)); renameSync(B(tmp), B(`${d}/${name}`));
-};
+const put = (d: string, name: string, line: string): void => putFile(`${d}/${name}`, `${line}\n`);
 const merges = (t: Team): number => readLines(t.teamDir).filter((l) => !l.intent && l.date.includes(' ') && (l.event === 'MERGE' || l.event === 'CANDIDATE_MERGED')).length;
 const news = (t: Team): boolean => hasFiles(`${t.teamDir}/observer/.notices`) || hasFiles(`${t.teamDir}/observer/.lead-lines`);
 const session = (t: Team): string => { const id = read(`${t.teamDir}/seats/${t.conf.lead}.session`).split('\n')[0]!.trim(); return /^[A-Za-z0-9-]+$/.test(id) ? id : '-'; };

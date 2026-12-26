@@ -527,6 +527,51 @@ owner_wait_tick() {
   put "$f.reminded" "$now"
   v_notify "squad: $(basename "$REPO") still waits for you" "$what (since $(fmt_hm "$at"))"
 }
+
+READY_MINUTES=10   # approved work with no candidate in test: the lead is told after this long, then every 30 minutes, 3 times for one list
+ready_tick() { # ticket 061: a merge that nobody starts
+  local f="$TEAM_DIR/observer/.ready" r r1="" at n=0 last=0 key="" now; now=$(date +%s)
+  has_role tester && [ ! -f "$TEAM_DIR/owner-wait" ] || return 0
+  # a candidate takes the approved tasks or leaves them out on purpose; when it fails or is withdrawn, those it took wait again
+  r=$(awk -v l="$LEAD" -v devs=" $(dev_seats) " "$LEDGER_AWK"'
+    D !~ / / { next }
+    (K in us) && E !~ /^DISPATCH/ { delete us[K] }
+    (K in us) && us[K] == S && E ~ /^DISPATCH_(FAILED|NOT_STARTED)$/ { delete us[K]   # that dispatch did not start: as before it
+      if (K == built) cur = uc; else { if (K in uo) ok[K] = uo[K]; if (K in uh) held[K] = uh[K]; if (K in ut) took[K] }
+      next }
+    S == l && E == "CANDIDATE" { for (k in held) if (!(k in ok)) ok[k] = held[k]
+      cur = built = K; split("", held); names = $0; sub(/^.* tasks=/, "", names); m = split(names, a, " ")
+      for (i = 1; i <= m; i++) if (a[i] in ok) { held[a[i]] = ok[a[i]]; took[a[i]]; delete ok[a[i]] }
+      # left out on purpose, but not when --from fixed the list, nor a task that a candidate took before
+      if (arg("from") == "") for (k in ok) if (!(k in took)) delete ok[k]
+      next }
+    built != "" && K == built && E == "DISPATCH" { us[K] = S; uc = cur; cur = K; next }
+    cur != "" && K == cur && E ~ /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/ { cur = ""; end = D
+      if (E == "CANDIDATE_MERGED") { built = ""; split("", held) }
+      for (k in held) if (!(k in ok)) ok[k] = held[k]
+      next }
+    S == l && E == "APPROVE" && K ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ { if (!(K in ok)) { ok[K] = D; ord[++n] = K; pos[K] = n } next }
+    E == "CANDIDATE_FAIL" { if (K == built) { k = arg("task"); delete ok[k]; delete held[k]; delete took[k] } next }
+    E ~ /^(MERGE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && index(devs, " " S " ")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) {
+      if (E == "DISPATCH") { us[K] = S; delete uo[K]; delete uh[K]; delete ut[K]; if (K in ok) uo[K] = ok[K]; if (K in held) uh[K] = held[K]; if (K in took) ut[K] }
+      delete ok[K]; delete held[K]; delete took[K] }
+    END { if (cur != "") exit
+      for (i = 1; i <= n; i++) { k = ord[i]; if (!(k in ok) || pos[k] != i) continue; if (since == "" || ok[k] < since) since = ok[k]; t = t " " k }
+      if (t != "") print (end > since ? end : since) t }' "$TEAM_DIR/events.log" 2>/dev/null) || return 0
+  [ -n "$r" ] || { rm -f "$f"; return 0; }
+  at=$(day_epoch "${r:0:19}") || return 0
+  [ $((now - at)) -ge $((READY_MINUTES * 60)) ] || return 0
+  [ ! -f "$f" ] || [ -L "$f" ] || { IFS= read -r r1 && IFS= read -r key; } <"$f" || true
+  [[ "$r1" =~ ^([0-3])\ (0|[1-9][0-9]{0,9})$ ]] && { n=${BASH_REMATCH[1]}; last=${BASH_REMATCH[2]}; } || r1=""   # a seat can write this file, and $(( )) runs a command in it
+  [ "$last" -le "$now" ] || { n=0; last=0; }   # a time ahead (the clock was wrong) would keep the lead waiting
+  [ "$key" = "$r" ] || n=0   # another list counts from 0, but the 30 minutes hold
+  [ "$n" -lt 3 ] && [ $((now - last)) -ge 1800 ] || return 0
+  # stored before it is sent: without a count the lead would get the line at each look
+  { [ ! -e "$f" ] || [ -f "$f" ]; } && mkdir -p "$TEAM_DIR/observer" && put "$f" "$((n + 1)) $now" "$r" || return 0
+  # a line that is not sent is not kept and not counted: the next look reads the list again
+  tell_lead "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}" || { if [ -n "$r1" ]; then put "$f" "$r1" "$key"; else rm -f "$f"; fi; }
+}
+
 # ---- squad nightly: the night's full run on GitHub (ticket 029) ----------------
 # Each candidate runs the fast checks; the full suite runs once a night in GitHub Actions (the team's own workflow,
 # team.conf "nightly_workflow <file name>"). squad reads the newest scheduled run of that workflow through gh.
@@ -671,6 +716,7 @@ watchdog_tick() {
   notices_tick || true
   lead_lines_tick || true
   owner_wait_tick || true
+  ready_tick || true
   nightly_tick || true
   return 0
 }

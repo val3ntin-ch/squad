@@ -1,4 +1,5 @@
 // The watch's ticks (ticket 048d2), as bash's src/watch.sh runs them. The core decides; this shell reads and acts.
+import { putFile } from './files.ts';
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { intentEnd, intentLostText, NOTICE_RESENDS, noticeActed, noticeAgainText, openIntents } from '../core/watch.ts';
 import { vNotify } from './alert.ts';
@@ -51,7 +52,7 @@ export function leadLinesTick(t: Team): void {
 }
 
 export const numIn = (f: string): number => { try { const x = readFileSync(bytes(f)).toString('latin1').split('\n')[0]!.replace(/^[ \t]+/, '').split(/[ \t]/)[0]!; return /^[0-9]+$/.test(x) ? Number(x) : 0; } catch { return 0; } };
-export const put = (f: string, text: string): void => { const i = f.lastIndexOf('/'); const tmp = `${f.slice(0, i)}/.tmp.${process.pid}.${f.slice(i + 1)}`; writeFileSync(bytes(tmp), Buffer.from(`${text}\n`, 'latin1')); renameSync(bytes(tmp), bytes(f)); };
+export const put = (f: string, text: string): void => putFile(f, `${text}\n`);
 export const hm = (at: number): string => { const d = new Date(at * 1000); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 // notices_tick: one watch at a time (the lock is a link to its holder's pid, made in one step), else two would each send

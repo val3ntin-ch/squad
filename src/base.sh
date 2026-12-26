@@ -183,7 +183,7 @@ ago_min() { # <"YYYY-MM-DD HH:MM:SS"> -> minutes since, as "12m" or "3h05"
 
 # A state file is written whole (a hidden temp file, then mv), so a reader never sees half of it; a number is
 # read with a default, so a missing, empty or damaged file never stops the watch on an arithmetic error.
-put() { local f=$1 t; shift; t="$(dirname "$f")/.tmp.$$.$(basename "$f")"; printf '%s\n' "$@" >"$t" && mv "$t" "$f"; }   # <file> <line...>
+put() { local f=$1 t; shift; t="$(dirname "$f")/.tmp.$$.$(basename "$f")"; rm -f "$t" && ( set -C; printf '%s\n' "$@" >"$t" ) && mv "$t" "$f"; }   # <file> <line...>; set -C: a link that a seat put there is not followed
 num_in() { local x=""; { read -r x _ <"$1"; } 2>/dev/null || true; [[ "$x" =~ ^[0-9]+$ ]] || x=0; echo "$x"; }   # <file> -> the number that starts it, or 0
 sq_quote() { printf "'%s'" "$(printf '%s' "$SQUAD_HOME/bin/squad" | sed "s/'/'\\\\''/g")"; }   # this program as one word of a shell command
 squad_cmd() { case "$SQUAD_HOME" in *[!A-Za-z0-9_./@%+,:=-]*) sq_quote ;; *) printf '%s' "$SQUAD_HOME/bin/squad" ;; esac; }   # the same, quoted only when it needs it

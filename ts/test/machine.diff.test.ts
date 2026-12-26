@@ -53,6 +53,17 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
   } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
+const SUBS = ['herdr', 'git', 'done', 'heavy', 'dispatch', 'queue', 'merge', 'notify', 'consult', 'decisions', 'report', 'wait-owner', 'seen'];
+// the rule lines of each program, as 'squad permissions' writes them; other: a timed run of another command
+const codexRules = (subs: readonly string[]): Record<string, string> => ({ '.codex/rules/default.rules': [`"${SQ}"`, `"${process.execPath}", "${TS}"`].flatMap((prog) => subs.map((s) =>
+  `prefix_rule(pattern=[${prog}, ${s === 'push' ? `"timed", "90", "--", ${prog}, "git", "push"` : s === 'other' ? '"timed", "5", "--", "ls"' : `"${s}"`}], decision="allow")\n`)).join('') });
+const PUSH = 'timed 90 -- squad git push';
+const ASKS: Record<string, string> = {
+  'doctor with the Codex rules of an older squad (061)': [...SUBS.slice(4), PUSH].join(', '),
+  'doctor with the Codex rules without one command (061)': 'merge',
+  'doctor with a Codex rule for another timed command (061)': PUSH,
+};
+
 test('the machine setup: squad-ts does what bash does', () => {
   const cases: Record<string, Case> = {
     'doctor outside a repository, no codex': { steps: [['doctor']], repo: 'none' },
@@ -66,6 +77,9 @@ test('the machine setup: squad-ts does what bash does', () => {
     'ui-setup over an older block and the user settings': { steps: [['ui-setup']], repo: 'team', home: { '.config/herdr/config.toml': 'theme = "x"\n# squad sidebar (ticket 016): old\n[ui.sidebar.agents]\nrows = []\n[keys]\nquit = "q"\n' } },
     'ui-setup: the user has an own [ui]': { steps: [['ui-setup']], repo: 'team', home: { '.config/herdr/config.toml': '[ui]\nx = 1\n' } },
     // review of the typescript branch: the commands' order of checks, as bash's
+    'doctor with the Codex rules of an older squad (061)': { steps: [['doctor']], repo: 'team', tools: ['codex'], home: codexRules(SUBS.slice(0, 4)) },
+    'doctor with the Codex rules without one command (061)': { steps: [['doctor']], repo: 'team', tools: ['codex'], home: codexRules([...SUBS.filter((x) => x !== 'merge'), 'push']) },
+    'doctor with a Codex rule for another timed command (061)': { steps: [['doctor']], repo: 'team', tools: ['codex'], home: codexRules([...SUBS, 'other']) },
     'doctor with a team.conf that does not load': { steps: [['doctor']], repo: 'bad' },
     'down in a repository with no team': { steps: [['down']], repo: 'empty', env: { HERDR_ENV: '1' } },
     'down with a team.conf that does not load': { steps: [['down']], repo: 'bad', env: { HERDR_ENV: '1' } },
@@ -82,5 +96,6 @@ test('the machine setup: squad-ts does what bash does', () => {
     assert.equal(t.out, b.out, `${name}: stdout`);
     assert.equal(t.err, b.err, `${name}: stderr`);
     assert.deepEqual(t.files, b.files, `${name}: files`);
+    if (name.endsWith('(061)')) assert.equal(/will ask before these squad commands: (.*); PERMISSIONS/.exec(b.out)?.[1], ASKS[name], name);
   }
 });
