@@ -2681,7 +2681,7 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
           k = p[1]; last = ok; ok = ok && before && p[1] == p[2] }
         if (x == "124") stopped = 1; if (ok) stopped = "" }
       END { print stopped }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
-    die "$status refused: a run for $task was stopped before it ended, no run of ${S_NAME[$i]} for $task passed after it, and no row says inconclusive. Run it again with 'squad heavy ${S_NAME[$i]} $task', whole or in parts that each fit the time limit, or give the row that it should prove the result inconclusive."
+    die "$status refused: a run for $task was stopped before it ended, no run of ${S_NAME[$i]} for $task passed after it, and no row says inconclusive. Run it again with 'squad heavy ${S_NAME[$i]} $task', whole or in parts that each fit the time limit, or $([ "$status" = PASS ] && echo "report FAIL and name the run" || echo "give the row that it should prove the result inconclusive")."
   fi
   if [ "${S_ROLE[$i]}" = dev ]; then
     cmd=$(dev_check_cmd "$brief")
