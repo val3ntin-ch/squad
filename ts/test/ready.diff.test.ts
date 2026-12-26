@@ -18,7 +18,7 @@ const DRIVE = driver('ready_tick\n');
 const p2 = (n: number): string => String(n).padStart(2, '0');
 const ago = (min: number): string => { const d = new Date(Date.now() - min * 60_000); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
 
-interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: string }
+interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: (key: string) => string; last?: boolean }
 
 function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; herdr: string; file: string; kept: string[]; ran: boolean } {
   const repo = teamRepo(c.conf ?? TEAM, log), root = join(repo, '..', `${repo.split('/').pop()}-bin`), f = join(repo, '.team/observer/.ready'), kept = join(repo, '.team/observer/.lead-lines');
@@ -72,12 +72,15 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'one more approval a minute after the line: the 30 minutes hold': { log: ok(60) + ok(1, 'T-2'), told: '', ready: (k) => `1 ${now - 60}\n${k}\n` },
     'one more approval after three lines: told again': { log: ok(600) + ok(1, 'T-2'), told: 'T-1 T-2', ready: (k) => `3 ${now - 1860}\n${k}\n` },
     'told 20 min ago: not again yet': { log: ok(60), told: '', ready: (k) => `1 ${now - 1200}\n${k}\n` },
-    'told 31 min ago: again': { log: ok(60), told: 'T-1', ready: (k) => `1 ${now - 1860}\n${k}\n` },
-    'the lead cannot be reached: no line is kept and none is counted, so the next look reads the list again': { log: ok(60), told: 'T-1', deaf: true, file: '' },
-    'the lead cannot be reached for the second line: the first one stays counted': { log: ok(60), told: 'T-1', deaf: true, ready: (k) => `1 ${now - 1860}\n${k}\n`, file: `1 AT\n${ago(60)} T-1\n` },
-    'the tick file holds a command in place of a number: it does not run, the count starts again': { log: ok(60), told: 'T-1', ready: (k) => `1 BASH_VERSINFO[$(touch<TAB>ran)]\n${k}\n`.replace('<TAB>', '\t'), file: `1 AT\n${ago(60)} T-1\n` },
-    'the tick file holds a command in place of the count: it does not run': { log: ok(60), told: 'T-1', ready: (k) => `a[$(touch\${IFS}ran)] 0\n${k}\n`, file: `1 AT\n${ago(60)} T-1\n` },
-    'the tick file holds a number that bash reads as octal: the count starts again': { log: ok(60), told: 'T-1', ready: (k) => `1 0899999999\n${k}\n`, file: `1 AT\n${ago(60)} T-1\n` },
+    'told 31 min ago: again': { log: ok(60), told: 'T-1', ready: (k) => `1 ${now - 1860}\n${k}\n`, file: (k) => `2 AT\n${k}\n` },
+    'told twice, 31 min ago: a third time': { log: ok(90), told: 'T-1', ready: (k) => `2 ${now - 1860}\n${k}\n`, file: (k) => `3 AT\n${k}\n` },
+    'a candidate took the task after a line: the count ends': { log: ok(60) + built(5, 1, 'T-1'), told: '', ready: (k) => `2 ${now - 600}\n${k}\n`, file: () => '' },
+    'that candidate failed 11 min ago, and no count is left: told': { log: ok(60) + built(30, 1, 'T-1') + `${ago(11)} tester CANDIDATE-1 FAIL\n`, told: 'T-1', last: true, file: (k) => `1 AT\n${k}\n` },
+    'the lead cannot be reached: no line is kept and none is counted, so the next look reads the list again': { log: ok(60), told: 'T-1', deaf: true, file: () => '' },
+    'the lead cannot be reached for the second line: the first one stays counted': { log: ok(60), told: 'T-1', deaf: true, ready: (k) => `1 ${now - 1860}\n${k}\n`, file: (k) => `1 AT\n${k}\n` },
+    'the tick file holds a command in place of a number: it does not run, the count starts again': { log: ok(60), told: 'T-1', ready: (k) => `1 BASH_VERSINFO[$(touch<TAB>ran)]\n${k}\n`.replace('<TAB>', '\t'), file: (k) => `1 AT\n${k}\n` },
+    'the tick file holds a command in place of the count: it does not run': { log: ok(60), told: 'T-1', ready: (k) => `a[$(touch\${IFS}ran)] 0\n${k}\n`, file: (k) => `1 AT\n${k}\n` },
+    'the tick file holds a number that bash reads as octal: the count starts again': { log: ok(60), told: 'T-1', ready: (k) => `1 0899999999\n${k}\n`, file: (k) => `1 AT\n${k}\n` },
     'told three times: no more': { log: ok(600), told: '', ready: (k) => `3 ${now - 9000}\n${k}\n` },
   };
   for (const [name, c] of Object.entries(cases)) {
@@ -86,7 +89,7 @@ test('approved work that waits with no candidate in test is told to the lead, by
     const m = /agent prompt lead \[squad\] approved and in no candidate: (.*?) \(/.exec(b.herdr);
     assert.equal(m?.[1] ?? '', c.told, `${name}: what the lead was told (${b.herdr})`);
     assert.deepEqual([b.ran, b.kept], [false, []], `${name}: nothing ran from the tick's file and no line is kept`);
-    if (c.file !== undefined) assert.equal(b.file, c.file, `${name}: the tick's file`);
+    if (c.file !== undefined) assert.equal(b.file, c.file(`${(c.last ? c.log.trimEnd().split('\n').at(-1)! : c.log).slice(0, 19)} T-1`), `${name}: the tick's file`);
     assert.deepEqual(t, b, `${name}: squad-ts as bash`);
   }
 });
