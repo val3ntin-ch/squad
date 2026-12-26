@@ -184,7 +184,7 @@ ago_min() { # <"YYYY-MM-DD HH:MM:SS"> -> minutes since, as "12m" or "3h05"
 # A state file is written whole (a hidden temp file, then mv), so a reader never sees half of it; a number is
 # read with a default, so a missing, empty or damaged file never stops the watch on an arithmetic error.
 put() { local f=$1 t; shift; t="$(dirname "$f")/.tmp.$$.$(basename "$f")"; printf '%s\n' "$@" >"$t" && mv "$t" "$f"; }   # <file> <line...>
-# In $(( )) bash runs a command that stands in an array index, and the seats can write the team's folder and the test lane's.
+# In $(( )) bash runs a command that stands in an array index, and a sandboxed seat can write the team's folder.
 digits() { local _v; for _v; do [[ "${!_v:-}" =~ ^(0|[1-9][0-9]{0,17})$ ]] || printf -v "$_v" 0; done; }   # <variable...>: what is no plain number becomes 0; before each $(( )) with a text from a file
 num_in() { local x=""; { read -r x _ <"$1"; } 2>/dev/null || true; digits x; echo "$x"; }   # <file> -> the number that starts it, or 0
 sq_quote() { printf "'%s'" "$(printf '%s' "$SQUAD_HOME/bin/squad" | sed "s/'/'\\\\''/g")"; }   # this program as one word of a shell command

@@ -334,10 +334,10 @@ report_text() { # the live view: what each seat does now, what waits for the own
   ev_phase() { case "$1" in PASS) echo "TEST PASSED" ;; FAIL) echo "TEST FAILED" ;; MERGE) echo MERGED ;; APPROVE) echo APPROVED ;; CHANGES) echo "CHANGES ASKED" ;; BLOCKED) echo BLOCKED ;; *) echo x ;; esac; }
   head_() { printf '\n %s▍%s%s%s %s%s%s\n' "$2" "$R$B" "$1" "$R" "$D" "${3:-}" "$R"; }
   # the header band: the team in one line
-  local merged total own since lock needs=0
+  local merged total own lock needs=0
   merged=$(grep -cE '^\| *T-[^|]*\|[^|]*\|[^|]*\| *\**merged' "$TEAM_DIR/TASKS.md" 2>/dev/null || true)
   total=$(grep -cE '^\| *T-[0-9]' "$TEAM_DIR/TASKS.md" 2>/dev/null || true)
-  own=$(heavy_owner | cut -d: -f1,3); since=${own##*:}; digits since; lock="lock free"; [ -z "$own" ] || lock="lock: ${own%%@*} $(( ($(date +%s) - since) / 60 ))m"
+  own=$(heavy_owner | cut -d: -f1,3); lock="lock free"; [ -z "$own" ] || lock="lock: ${own%%@*} $(( ($(date +%s) - ${own##*:}) / 60 ))m"
   agents=$(herdr_team agent list 2>/dev/null) || agents=""
   jq -e '.result.agents | type == "array"' <<<"$agents" >/dev/null 2>&1 || agents='{"result":{"agents":[]}}'   # herdr away or an error: every seat shows off
   needs=$(jq --arg s " ${S_NAME[*]} " '[.result.agents[] | select(.agent_status == "blocked" and (.name as $n | $s | contains(" " + $n + " ")))] | length' <<<"$agents" 2>/dev/null || echo 0)
@@ -539,7 +539,7 @@ plan_state() { # -> "TASK|PHASE|WHEN|GOAL" of the newest plan (its own steps onl
 }
 
 ui_sync() { # tell herdr what each seat does; quiet, best effort, only what changed
-  local agents i name role pane kind tp task phase when title sig dir="$TEAM_DIR/observer/.ui" merged total ws rnd needs lock own since at
+  local agents i name role pane kind tp task phase when title sig dir="$TEAM_DIR/observer/.ui" merged total ws rnd needs lock own at
   mkdir -p "$dir"
   agents=$(herdr_team agent list 2>/dev/null) || return 0
   needs=$(jq --arg s " ${S_NAME[*]} " '[.result.agents[] | select(.agent_status == "blocked" and (.name as $n | $s | contains(" " + $n + " ")))] | length' <<<"$agents" 2>/dev/null || echo 0)   # squad's seats only
@@ -576,8 +576,8 @@ ui_sync() { # tell herdr what each seat does; quiet, best effort, only what chan
   # the team's header under its workspace: progress, the lock, and how many seats need the owner
   merged=$(grep -cE '^\| *T-[^|]*\|[^|]*\|[^|]*\| *\**merged' "$TEAM_DIR/TASKS.md" 2>/dev/null || true)
   total=$(grep -cE '^\| *T-[0-9]' "$TEAM_DIR/TASKS.md" 2>/dev/null || true)
-  own=$(heavy_owner | cut -d: -f1,3); since=${own##*:}; digits since; lock="free"
-  [ -z "$own" ] || lock="${own%%@*} $(( ($(date +%s) - since) / 60 ))m"
+  own=$(heavy_owner | cut -d: -f1,3); lock="free"
+  [ -z "$own" ] || lock="${own%%@*} $(( ($(date +%s) - ${own##*:}) / 60 ))m"
   ws=$(herdr_team workspace list 2>/dev/null | jq -r --arg l "$(basename "$REPO") team" '.result.workspaces[] | select(.label == $l) | .workspace_id' 2>/dev/null | head -1)
   sig="$ws|${merged:-0}/${total:-0}|$lock|$needs"
   if [ -n "$ws" ] && [ "$(cat "$dir/.team" 2>/dev/null)" != "$sig" ]; then
