@@ -56,7 +56,7 @@ export const notifyRule = (t: Team, args: readonly string[]) => Effect.gen(funct
   const [where, rule] = args as [string, string];
   let n = 0, skipped = '', left = '';
   const open = openTasks(readLines(t.teamDir), t.conf.lead), list = agentList(t.teamDir, ''), ag = isAgentList(list) ? list : '';
-  for (const { name: seat } of t.conf.seats) { // a seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED); a pane that takes no text now, or no answer of herdr: squad cannot tell, and tries it
+  for (const seat of new Set([...t.conf.seats.map((s) => s.name), ...open.keys()])) { // also a seat that left team.conf with a task open. A seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED); a pane that takes no text now, or no answer of herdr: squad cannot tell, and tries it
     if (seat === t.conf.lead) continue;
     const busy = open.has(seat) ? '' : seatBusy(t, dirname(t.teamDir), seat);
     if (!open.has(seat) && ag !== '' && seatState(ag, seat) !== 'working' && (busy === '' || busy.startsWith('background')) && (seatState(ag, seat) === 'off' || seatMayTypeIO(t, 'message', seat, ag))) { left += ` ${seat}`; continue; }
