@@ -6,14 +6,17 @@
 cmd_notify() {
   find_repo; load_conf
   [ $# -ge 2 ] || die "usage: squad notify \"<file and section>\" \"<the new rule in one sentence>\""
-  local where=$1 rule=$2 seat task n=0 skipped="" rc
-  while read -r seat task; do
-    [ -n "$seat" ] || continue
+  local where=$1 rule=$2 seat open ag n=0 skipped="" left="" rc
+  open=$(open_tasks | awk '{ printf " %s ", $1 }'); ag=$(herdr_team agent list 2>/dev/null | jq -ce 'select(.result.agents | type == "array")' 2>/dev/null) || ag=""
+  while read -r seat; do   # also a seat that left team.conf with a task open. A seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED); a pane that takes no text now, or no answer of herdr: squad cannot tell, and tries it
+    [ "$seat" != "$LEAD" ] || continue
+    case "$open" in *" $seat "*) ;; *) if [ -n "$ag" ] && [ "$(seat_state "$ag" "$seat" 2>/dev/null)" != working ] && { ! seat_busy "$seat" || [ "$BUSY_WHY" = "background work of its open task" ]; } && { [ "$(seat_state "$ag" "$seat" 2>/dev/null)" = off ] || seat_may_type message "$seat" "$ag"; }; then left="$left $seat"; continue; fi ;; esac
     rc=0; seat_send message "$seat" "[squad] Rule changed at $(date +%H:%M) in $where: $rule (Finish your current step, then follow it.)" || rc=$?
     case "$rc" in 0) n=$((n + 1)) ;; 2) skipped="$skipped $seat ($SEAT_NOW)" ;; *) skipped="$skipped $seat (herdr refused the message)" ;; esac   # 2: nothing is typed into a seat that shows a dialog or its limit
-  done < <(open_tasks)
+  done < <({ printf '%s\n' "${S_NAME[@]}"; tr ' ' '\n' <<<"$open"; } | awk 'NF && !s[$0]++')
   log_event "$LEAD" - RULE "$where: $rule"
   say "told $n seat(s) at work."
+  [ -z "$left" ] || say "not told, no open task and no run:$left"
   [ -z "$skipped" ] || say "not told (nothing may be typed into the pane now):$skipped. Send the rule again when they are free: squad notify."
 }
 
