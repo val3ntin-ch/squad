@@ -208,9 +208,13 @@ open_intents() { # -> "<id> <seat> <task>" for each intent with no end
 
 open_tasks() { # -> "seat task" for each seat whose last dispatch has no answer yet
   awk -v l="$LEAD" "$LEDGER_AWK"'
-         E == "DISPATCH" { open[S] = K }
+         E == "DISPATCH" { open[S] = K; for (k in from) if (from[k] == S) delete from[k] }
          E ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && (S in open) && open[S] == K { delete open[S] }
          E == "WITHDRAWN" && S == l { for (s in open) if (open[s] == K) delete open[s] }   # the lead ended it: no seat has it any more
-         E == "REASSIGNED" && S == l && ($A in open) && open[$A] == K { delete open[$A] }   # <from> -> <to>: moved to another seat
+         E == "REASSIGNED" && S == l { delete from[K]; if (($A in open) && open[$A] == K) { delete open[$A]; from[K] = $A; to[K] = $(A + 2) } }   # <from> -> <to>: moved to another seat
+         E == "MERGE" || E == "WITHDRAWN" { delete from[K] }
+         (K in from) && E ~ /^(DONE|BLOCKED)$/ && (S == from[K] || S == to[K]) { delete from[K] }
+         # the move failed: the first seat has the task again, as in task_state
+         (K in from) && S == to[K] && E ~ /^DISPATCH_(FAILED|NOT_STARTED|LOST)$/ && !((S in open) && open[S] == K) { open[from[K]] = K; delete from[K] }
        END { for (s in open) print s, open[s] }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }

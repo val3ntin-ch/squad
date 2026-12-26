@@ -158,12 +158,15 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   const sent = (): boolean => (contract === 1 && isFile(`${t.teamDir}/reports/${task}-contract.md`)) || queuedSent(readLines(t.teamDir), seat, task, since, contract);
   const withdrawn = (): string => withdrawnWhy(t, task, asked !== '' ? Number(asked) : since, seat, contract);
   // 061: a waiting task has no time limit: it ends when it is sent or withdrawn, or when its seat was gone for a whole QUEUE_WAIT
-  let st = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false, gone = 0, remind = t0 + QUEUE_WAIT();
+  let st = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false, gone = 0, stuck = 0, remind = t0 + QUEUE_WAIT();
   const q0 = t0;
   // not sent at this look: after each QUEUE_WAIT the lead gets a reminder for the first task of the queue; one that cannot be sent is tried at the next look
   const pause = (): Promise<void> => {
-    if (t0 >= remind && st !== 'off' && !queuePending(t, seat, mine)) {
-      const why = heldBy !== '' ? heldBy : st === 'working' && openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : `its state: ${st}`;
+    const first = !queuePending(t, seat, mine);
+    // a free seat whose first request does not move (its waiter hangs, or another process got its number): only a later waiter can say so
+    if (!first && (st === 'idle' || st === 'done')) stuck ||= t0; else stuck = 0;
+    if (t0 >= remind && st !== 'off' && (first || (stuck !== 0 && t0 - stuck >= TELL_AFTER()))) {
+      const why = stuck !== 0 ? `${seat} is free, but an earlier request does not move: ${sq()} queue ${seat} first ${task} puts this one in front` : heldBy !== '' ? heldBy : st === 'working' && openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : `its state: ${st}`;
       // tellLead, here and below: a line kept for later could be false when the lead reads it
       if (tellLead(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${why}). It stays in the queue.`)) remind = t0 + QUEUE_WAIT();
     }
@@ -183,12 +186,12 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     let why = withdrawn();
     if (why !== '') { log('DISPATCH_DROPPED', why); end(0); }
     if (sent()) { log('DISPATCH_DROPPED', 'already sent or done'); end(0); }
-    if (gone >= QUEUE_WAIT()) break;
     const ag = agentList(t.teamDir, 'unreadable');
     st = seatState(ag, seat) ?? 'off';
     const mute = ag === 'unreadable';
     heldBy = seatBusy(t, repo, seat);
     if (heldBy !== '') st = 'working'; // its own heavy run, the heavy queue, or background work (ticket 024)
+    if (st === 'off' && gone >= QUEUE_WAIT()) break; // after this look: the seat can be back since the last one
     // 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
     if (st === 'working' && (heldBy === '' || heldBy.startsWith('background')) && !queuePending(t, seat, mine) && !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) {
       freeAt ||= nowS();
@@ -221,7 +224,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   }
   const mins = Math.trunc(gone / 60);
   log('DISPATCH_LOST', `${seat} was gone for ${mins} min: not sent`);
-  if (!tellLead(t, `[squad] ${task} was not sent: ${seat} was not there for ${mins} min. When it is still needed and ${seat} runs again, send it again.`)) keep = true;
+  if (!tellLead(t, `[squad] ${task} was not sent: ${seat} was not there for ${mins} min. When it is still needed and ${seat} runs again, send it again: ${sq()} dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`)) keep = true;
   return end(0);
 }
 

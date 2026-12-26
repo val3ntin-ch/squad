@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { driver } from './bashlib.ts';
 import { queueLockHeld } from '../src/shell/busy.ts';
@@ -380,6 +380,36 @@ for (const state of ['absent', 'down']) {
   }));
 }
 
+test('a seat that is back before a whole wait is over, but after the last look that missed it: its task stays (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); openTask(t);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '8', SQUAD_QUEUE_POLL: '5' }).code, 0);
+  const looks = join(t.root, 'looks'), more = (k: number): void => { const n = count(looks); until(() => count(looks) >= n + k || / T-7 DISPATCH_LOST/.test(log())); };
+  more(1); writeFileSync(join(t.root, 'absent'), ''); more(2); rmSync(join(t.root, 'absent')); // two looks miss it: 5 s; the next one is at 10 s
+  more(2); assert.doesNotMatch(log(), / T-7 DISPATCH_LOST/);
+  withdraw(t, log);
+}));
+
+test('a contract whose seat was gone for a whole wait: the lead reads the command that sends the contract again (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); rmSync(join(t.repo, '.team/reports/T-7-contract.md'));
+  mkdirSync(join(t.repo, '.team/seats'), { recursive: true });
+  const beat = join(t.repo, '.team/seats/tester.heartbeat'), herdr = join(t.root, 'bin/herdr'); writeFileSync(beat, `${Math.floor(Date.now() / 1000)}\n`);
+  assert.equal(run(['dispatch', 'tester', 'T-7', '--contract'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '3' }).code, 0);
+  writeFileSync(join(t.root, 'new'), readFileSync(herdr, 'latin1').replaceAll('"name":"tester"', '"name":"other"'), { mode: 0o755 }); renameSync(join(t.root, 'new'), herdr); rmSync(beat);
+  until(() => /T-7 was not sent/.test(said(t))); assert.match(said(t), /T-7 was not sent: tester was not there for \d+ min\. .*send it again: .*squad.* dispatch tester T-7 --contract\./);
+  assert.match(log(), / tester T-7 DISPATCH_LOST tester was gone .* contract=1/);
+}));
+
+test('a free seat whose first request does not move: the next one tells the lead how to go first (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); const other = spawn('sleep', ['90'], { stdio: 'ignore' }); // its number is that of a waiter which is gone
+  try {
+    mkdirSync(join(t.repo, '.team/seats/dev-a.pending'), { recursive: true }); writeFileSync(join(t.repo, `.team/seats/dev-a.pending/21000000000000000000-${other.pid}-T-6`), '');
+    assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '3', SQUAD_QUEUE_TELL: '6' }).code, 0);
+    spawnSync('sleep', ['4']); assert.equal(said(t), '', 'the first one still has time to go');
+    until(() => said(t) !== '', 20); assert.match(said(t), /T-7 still waits for dev-a after \d+ min \(dev-a is free, but an earlier request does not move: .*squad.* queue dev-a first T-7 puts this one in front\)/);
+    assert.equal(run(['queue', 'dev-a', 'first', 'T-7']).code, 0); sentAfter(t, log);
+  } finally { other.kill('SIGKILL'); }
+}));
+
 test('the machine sleeps while the seat is not listed: the sleep does not count, and the task goes out (061)', () => both((t, run, log) => {
   idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), '');
   const slept = join(t.root, 'slept'); // the clock of both programs jumps by what stands in this file
@@ -438,6 +468,22 @@ test('its last task was moved to another seat and the seat still counts as busy:
   assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '6', SQUAD_QUEUE_TELL: '2' }).code, 0);
   until(() => said(t) !== '', 20); assert.match(said(t), /T-7 waits for dev-a, which has no open task but counts as busy/);
   assert.ok(!said(t).includes(WORKS)); withdraw(t, log);
+}));
+
+test('the move of its task to another seat failed: the task is open at the first seat again (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); openTask(t);
+  appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-5 REASSIGNED dev-a -> tester\n${D} tester T-5 DISPATCH round=1\n${D} tester T-5 DISPATCH_NOT_STARTED no turn\n`);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '4', SQUAD_QUEUE_TELL: '1' }).code, 0);
+  stays(t, log, WORKS); assert.equal(times(t, NO_TASK), 0); withdraw(t, log);
+}));
+
+test('the time at a usage limit does not count toward the reminder (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); mkdirSync(join(t.repo, '.team/seats'), { recursive: true });
+  const limit = join(t.repo, '.team/seats/dev-a.limit'); writeFileSync(limit, `${Math.floor(Date.now() / 1000)} -\n`);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '5' }).code, 0);
+  spawnSync('sleep', ['11']); assert.equal(said(t), '', 'the lead knows of the limit');
+  openTask(t); writeFileSync(join(t.root, 'working'), ''); rmSync(limit);
+  stays(t, log, WORKS); withdraw(t, log);
 }));
 
 test('a task that the lead withdraws just before its reminder is due: no line says that it still waits (061)', () => both((t, run, log) => {

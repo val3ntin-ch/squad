@@ -331,10 +331,14 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
     }
     withdrawn() { request_withdrawn "$task" "${asked:-$since}" "$seat" "$contract"; }
     # 061: a waiting task has no time limit: it ends when it is sent or withdrawn, or when its seat was gone for a whole DISPATCH_QUEUE_WAIT
-    st=""; held_by=""; mute=""; free_at=""; told=""; gone=0; t0=$(date +%s); q0=$t0; remind=$((t0 + DISPATCH_QUEUE_WAIT))
+    st=""; held_by=""; mute=""; free_at=""; told=""; gone=0; stuck=""; t0=$(date +%s); q0=$t0; remind=$((t0 + DISPATCH_QUEUE_WAIT))
     pause() { # not sent at this look: after each DISPATCH_QUEUE_WAIT the lead gets a reminder for the first task of the queue; one that cannot be sent is tried at the next look
-      local why=$held_by
-      if [ "$t0" -ge "$remind" ] && [ "$st" != off ] && ! queue_pending "$seat" "$mine"; then
+      local why=$held_by first=1
+      ! queue_pending "$seat" "$mine" || first=""
+      # a free seat whose first request does not move (its waiter hangs, or another process got its number): only a later waiter can say so
+      case "$first:$st" in :idle|:done) stuck=${stuck:-$t0} ;; *) stuck="" ;; esac
+      if [ "$t0" -ge "$remind" ] && [ "$st" != off ] && { [ -n "$first" ] || { [ -n "$stuck" ] && [ $((t0 - stuck)) -ge "${SQUAD_QUEUE_TELL:-120}" ]; }; }; then
+        [ -z "$stuck" ] || why="$seat is free, but an earlier request does not move: squad queue $seat first $task puts this one in front"
         [ -n "$why" ] || [ "$st" != working ] || [ -z "$(open_tasks | awk -v s="$seat" '$1 == s')" ] || why="it works on its open task"
         # tell_lead, here and below: a line kept for later could be false when the lead reads it
         ! tell_lead "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min (${why:-its state: $st}). It stays in the queue." || remind=$((t0 + DISPATCH_QUEUE_WAIT))
@@ -354,10 +358,10 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       fi
       if withdrawn; then log_event "$seat" "$task" DISPATCH_DROPPED "$WITHDRAWN_WHY$(contract_tag "$contract")"; exit 0; fi
       if sent; then log_event "$seat" "$task" DISPATCH_DROPPED "already sent or done$(contract_tag "$contract")"; exit 0; fi
-      [ "$gone" -lt "$DISPATCH_QUEUE_WAIT" ] || break
       mute=""; ag=$(herdr_team agent list 2>/dev/null) || { ag=unreadable; mute=1; }
       st=$(seat_state "$ag" "$seat" 2>/dev/null) || st=off
       held_by=""; ! seat_busy "$seat" || { st=working; held_by=$BUSY_WHY; }   # its own heavy run, the heavy queue, or background work (ticket 024)
+      [ "$st" != off ] || [ "$gone" -lt "$DISPATCH_QUEUE_WAIT" ] || break   # after this look: the seat can be back since the last one
       # 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
       case "$st:$held_by" in
         working:|working:background*) if ! queue_pending "$seat" "$mine" && [ -z "$(open_tasks | awk -v s="$seat" '$1 == s')" ]; then
@@ -391,7 +395,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       pause
     done
     log_event "$seat" "$task" DISPATCH_LOST "$seat was gone for $((gone / 60)) min: not sent$(contract_tag "$contract")"
-    tell_lead "[squad] $task was not sent: $seat was not there for $((gone / 60)) min. When it is still needed and $seat runs again, send it again." || keep=1
+    tell_lead "[squad] $task was not sent: $seat was not there for $((gone / 60)) min. When it is still needed and $seat runs again, send it again: squad dispatch $seat $task$([ "$contract" = 0 ] || printf ' --contract')." || keep=1
   ) >>"$log" 2>&1 </dev/null &
   disown $! 2>/dev/null || true
   case "$SEAT_NOW" in

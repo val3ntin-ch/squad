@@ -3578,7 +3578,7 @@ reset_log; at45 dev-a
 o45=$(MOCK_AGENTS=$(ag45 idle idle) MOCK_PANE_TEXT=$free45 SQUAD_DISPATCH_QUEUE_WAIT=3 "$squad" dispatch dev-a T-452 2>&1 || true); sleep 5
 check "045: limit: a dispatch is queued with the state, and no key is typed" held45 T-452 limit
 check "045: limit: and the command says why" grep -q 'dev-a is at its usage limit: T-452 waits' <<<"$o45"
-check "045 (limit): the time at the limit does not count toward the wait in the queue" refuses grep -qE ' dev-a T-452 DISPATCH_(FAILED|LOST)' .team/events.log
+check "045 (limit): a task whose seat is at its limit stays in the queue" refuses grep -qE ' dev-a T-452 DISPATCH_(FAILED|LOST)' .team/events.log
 rm -f "$L45"; printf 'x\n' >.team/seats/dev-a.note; end45 T-452 || true
 check "045 (limit): and the task goes out when the limit is gone" log_has "agent prompt dev-a Task T-452 is yours"
 check "045: a dispatch removes the note of an older restart" test ! -e .team/seats/dev-a.note
@@ -4478,7 +4478,7 @@ two54() { # a second dispatch comes while the first one clears the seat
   : >"$tmp/r54/typed"; echo "case \"\$4\" in /clear) [ -e \"\$R/once\" ] || { : >\"\$R/once\"; '$squad' dispatch dev-a T-8 'do T-8' >\"\$R/second\" 2>&1; } ;; esac" >"$tmp/r54/on"
   s54 dispatch dev-a T-7 'do T-7' && grep -q 'dev-a is busy: T-8 waits' "$tmp/r54/second" && [ "$(tr '\n' ' ' <"$tmp/r54/typed")" = '/clear do T-7 ' ] && [ ! -L "$r54/.team/seats/dev-a.dispatching" ]; local rc=$?
   sleep 4; [ -n "$(ls "$r54/.team/seats/dev-a.pending" 2>/dev/null)" ] && ! grep -q ' T-8 DISPATCH_LOST' "$L54" || rc=1   # 061: past its 2 s it stays while the seat works on T-7
-  echo "$D54 dev-a T-7 DONE" >>"$L54"; quiet54 || rc=1; rm -f "$tmp/r54/on" "$tmp/r54/working"; return $rc
+  printf "$D54 %s\n" "dev-a T-7 DONE" "lead T-8 WITHDRAWN" >>"$L54"; quiet54 || rc=1; rm -f "$tmp/r54/on" "$tmp/r54/working"; return $rc
 }
 check "054: two dispatches to one seat at once: the second waits in the queue" two54
 lock54() { # one caller at a time clears the lock of a seat whose owner is gone; its claim names a process that runs

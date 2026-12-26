@@ -43,7 +43,7 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
      names the time limit: `stopped=limit` (047b).
   5. A queued task has no time limit any more. It ends when it is sent or withdrawn, when its place in the queue is removed, or when its seat was
      gone (not listed by herdr, or no answer of herdr) for a whole wait of 2 hours: then `DISPATCH_LOST`, and the lead is told. A sleep of the machine
-     does not count as gone. After each wait of 2 hours the lead gets a reminder for the first task of the queue, with what holds the seat: the lead decides, not a timer.
+     does not count as gone. After each wait of 2 hours the lead gets a reminder for the first task of the queue, with what holds the seat: the lead decides, not a timer. The time at a usage limit does not count. When the seat is free and the first request does not move, the next one tells the lead how to put it in front.
      Until 26 Dec 2026 the rule was a limit with exceptions (a run, an open task, one more wait for six other states): each of ten reviews found one more state in which
      a task was lost. A copy that went to another seat is removed at once. A task that was queued before the update keeps the old limit.
   6. `squad notify` reaches seats with queued or running tests, and a seat in a turn on a task it reported BLOCKED, and names the seats it left out. Only the lead, or the owner at a terminal, runs it.
