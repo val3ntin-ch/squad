@@ -42,8 +42,11 @@ run_in_group() {
 heavy_me() { local r; r=$(basename "$REPO"); printf '%s@%s\n' "$1" "${r//:/_}"; }   # <seat> -> its name in the lock and the queue; ":" separates the fields of the lock
 heavy_owner() { readlink "$HEAVY_DIR/lock" 2>/dev/null || true; }
 
+lane_put() { rm -f "$HEAVY_DIR/$1"; ( set -C; printf '%s\n' "$2" >"$HEAVY_DIR/$1" ) 2>/dev/null; }   # <name> <line>: always a new file: the seats can put a link to a file of the owner here
+
 heavy_clear_stale() {
   local q="$HEAVY_DIR/queue" f pid val seat since
+  [ ! -L "$q" ] || { rm -f "$q"; mkdir -p "$q"; }   # a link: the files in it are not squad's
   for f in "$q"/*; do
     [ -f "$f" ] || continue
     pid=$(basename "$f" | cut -d- -f2)
@@ -65,10 +68,11 @@ heavy_clear_stale() {
       read -r pg pgstart <"$HEAVY_DIR/lock.pgid" 2>/dev/null || true
       # a leader that is gone leaves its group id reserved while members live; a living leader
       # with another start time is a reused pid
+      [[ "$pg" =~ ^[1-9][0-9]{0,9}$ ]] && [ "$pg" != 1 ] || pg=""   # 0 is the caller's own group, 1 every process of the user
       local st; st=$(proc_start "$pg")
       [ -z "$pg" ] || [ -z "$st" ] || [ "$st" = "$pgstart" ] || [ "$(ps -o lstart= -p "$pg" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//')" = "$pgstart" ] || pg=""   # an older squad wrote the local time
       # an owner that is still alive learns that its run was stopped: it never reports a pass
-      : >"$HEAVY_DIR/stopped.$pid"
+      lane_put "stopped.$pid" ""
       if [ -n "$pg" ] && group_alive "$pg"; then stop_group "$pg"; fi
       rm -f "$HEAVY_DIR/lock" "$HEAVY_DIR/lock.cmd" "$HEAVY_DIR/lock.pgid"
       log_event "$seat" - HEAVY_STALE "lock cleared: owner process gone or over time"
@@ -98,7 +102,7 @@ heavy_ticket() { # -> the next arrival number (a counter under a mutex: callers 
   local n
   mutex "$HEAVY_DIR/seq.lock"
   n=$(num_in "$HEAVY_DIR/seq"); n=$((n + 1))
-  echo "$n" >"$HEAVY_DIR/seq"
+  lane_put seq "$n"
   rm -f "$HEAVY_DIR/seq.lock"
   printf '%012d' "$n"
 }
@@ -205,6 +209,7 @@ cmd_heavy() {
 
   local q="$HEAVY_DIR/queue" waited=0 start rc wait0 wsecs=""
   wait0=$(date +%s)
+  [ ! -L "$q" ] || rm -f "$q"
   mkdir -p "$q" "$TEAM_DIR/heavy"
   HV_LOCK="$HEAVY_DIR/lock"
   # a run that has waited 15 minutes, then the tester's, then arrival order (PROTOCOL.md, heavy_next); the pid in the name lets the next caller clear a dead waiter
@@ -258,16 +263,18 @@ cmd_heavy() {
     mkdir -p "$ldir"; rm -f "$ldir"/step-*.log "$ldir/receipt"
   fi
   while :; do
-    printf '@%s (%s min): %s\n' "$sha" "$minutes" "${cmdv[*]}" >"$HEAVY_DIR/lock.cmd"
+    lane_put lock.cmd "@$sha ($minutes min): ${cmdv[*]}"
     start=$(date +%s)
     log_event "$seat" "$task" HEAVY_START "sha=$full limit=${minutes}m${wsecs:+ waited=${wsecs}s}${shard:+ sample=$shard}${snap_name:+ in=$snap_name}${batch:+ step=$((step + 1))/$nsteps} ${cmdv[*]}"
     wsecs=""   # the wait belongs to the first start of the run
     rm -f "$HEAVY_DIR/stopped.$$"
-    HV_LOG="$HEAVY_DIR/run.$$.log"; : >"$HV_LOG"; HV_POS=0
+    HV_LOG="$HEAVY_DIR/run.$$.log"; rm -f "$HV_LOG"; HV_POS=0
+    set -C   # a new file, or the run fails: see lane_put
     ( export SQUAD_SHARD="$shard"; run_in_group "$run_dir" "${cmdv[@]}" ) >"$HV_LOG" 2>&1 & HV_CPID=$!
+    set +C
     HV_PGID=$HV_CPID
-    printf '%s %s\n' "$HV_CPID" "$(proc_start "$HV_CPID")" >"$HEAVY_DIR/lock.pgid"
-    ( sleep "$limit"; : >"$HEAVY_DIR/stopped.$$"
+    lane_put lock.pgid "$HV_CPID $(proc_start "$HV_CPID")"
+    ( sleep "$limit"; lane_put "stopped.$$" "" || true
       echo "squad heavy: stopped after $minutes min (heavy_timeout${HEAVY_TIMEOUT_DEV:+ / heavy_timeout_dev} in team.conf, or --limit)" >&2
       stop_tree "$HV_CPID" ) &
     HV_WPID=$!
@@ -359,7 +366,7 @@ heavy_watch() { # <seat> <task> <log>
     fi
     if [ "$silent" -gt 0 ] && [ $(( $(date +%s) - last )) -ge "$silent" ]; then
       echo "squad heavy: no output and no CPU time for $(( silent / 60 )) min $(( silent % 60 )) s: stopped as hung (heavy_silent_minutes)." >&2
-      : >"$HEAVY_DIR/stopped.$$"
+      lane_put "stopped.$$" "" || true
       log_event "$seat" "$task" HUNG "no output and no CPU for ${silent}s"
       stop_group "$HV_PGID"; stop_tree "$HV_CPID"
       break
@@ -371,7 +378,7 @@ heavy_watch() { # <seat> <task> <log>
 run_limited() { # <seconds> <dir> <command...>: in its own group, recorded for the stale cleanup, stopped at the limit
   local secs=$1 dir=$2 p k=0; shift 2
   ( run_in_group "$dir" "$@" ) & p=$!
-  printf '%s %s\n' "$p" "$(proc_start "$p")" >"$HEAVY_DIR/lock.pgid"
+  lane_put lock.pgid "$p $(proc_start "$p")"
   while kill -0 "$p" 2>/dev/null; do
     if [ "$k" -ge "$secs" ]; then stop_group "$p"; stop_tree "$p"; return 124; fi
     sleep 1; k=$((k + 1))

@@ -22,7 +22,7 @@ seat_busy() { # <seat> (true: BUSY_WHY says what keeps it busy)
   BUSY_WHY="background work of its open task"
   [ -f "$TEAM_DIR/seats/$name.background" ] || return 1
   read -r bg at <"$TEAM_DIR/seats/$name.background" || true
-  [[ "${bg:-}" =~ ^[1-9][0-9]*$ ]] && [[ "${at:-}" =~ ^[0-9]+$ ]] && [ $((now - at)) -lt $((BUSY_HOOK_MINUTES * 60)) ] || return 1
+  digits bg at; [ "$bg" -gt 0 ] && [ $((now - at)) -lt $((BUSY_HOOK_MINUTES * 60)) ] || return 1
   # only while its task is open: a process the seat keeps alive after its report (a dev server) does not hold its next dispatch
   [ -n "$(open_tasks | awk -v s="$name" '$1 == s')" ]
 }
@@ -104,7 +104,7 @@ owner_wait_open() { # <seat> [<agents json> [<its screen text> [<its look>]]]: i
   local w="$TEAM_DIR/seats/$1.owner-wait" at nr bat now i fat="" ft="" agents=${2:-} text wl=""
   [ -f "$w" ] || return 1
   { IFS= read -r wl <"$w"; } 2>/dev/null || true; read -r at _ nr _ <<<"$wl" || true
-  [[ "${at:-}" =~ ^[0-9]+$ ]] || at=0
+  digits at
   now=$(date +%s)
   # The screen refutes the record: Escape closes a dialog and no hook fires (Claude Code 2.1.323). The proof is positive
   # (wait_ready: the prompt line at the bottom, no menu on the screen), seen twice in a row; the first sighting is kept
@@ -114,8 +114,8 @@ owner_wait_open() { # <seat> [<agents json> [<its screen text> [<its look>]]]: i
      && [ "$(seat_state "$agents" "$1")" != working ] \
      && { if [ $# -ge 3 ]; then text=$3; else text=$(pane_text "$1"); fi; } \
      && case "${S_KIND[$i]}" in claude|codex) look_ready "${S_KIND[$i]}" "${4:-$(screen_look "$text")}" ;; *) false ;; esac; then
-    { read -r fat ft <"$w.free"; } 2>/dev/null || true
-    if [ "$fat" != "$at" ] || ! [[ "$ft" =~ ^[0-9]+$ ]]; then put "$w.free" "$at $now"
+    { read -r fat ft <"$w.free"; } 2>/dev/null || true; digits ft
+    if [ "$fat" != "$at" ] || [ "$ft" = 0 ]; then put "$w.free" "$at $now"
     elif [ $((now - ft)) -ge "$OWNER_WAIT_AGAIN" ]; then
       if wait_end "$w" "$wl"; then owner_alert_end "wait-$1"; return 1; fi
       [ -f "$w" ] || return 1   # another process ended it
@@ -169,7 +169,7 @@ limit_now() { # <seat>: its hook reported a usage limit (seats/<seat>.limit: "<e
   local at="" t=""
   { read -r at t <"$TEAM_DIR/seats/$1.limit"; } 2>/dev/null || return 1
   local now; now=$(date +%s)
-  [[ "$at" =~ ^[0-9]+$ ]] && [ "$at" -le $((now + 60)) ] && [ "$now" -lt "$(limit_end "$at" "$t")" ]   # a time ahead: the clock was wrong
+  digits at; [ "$at" -gt 0 ] && [ "$at" -le $((now + 60)) ] && [ "$now" -lt "$(limit_end "$at" "$t")" ]   # a time ahead: the clock was wrong
 }
 
 # ---- the seat states (ticket 045): one answer to "may squad type into this seat now?" ----------
@@ -267,8 +267,8 @@ seat_log_event() { # <seat> <task> <SEAT_EVENT> [detail...]: the only writer of 
 seat_list() { # squad state --seats: each seat's state as the watch last saw it, and for how long
   local i n st at s; n=$(seat_count)
   for ((i = 0; i < n; i++)); do
-    st=""; at=""; { read -r st at <"$TEAM_DIR/seats/${S_NAME[$i]}.state"; } 2>/dev/null || true
-    if ! [[ "$at" =~ ^[0-9]+$ ]]; then st=-; s=-
+    st=""; at=""; { read -r st at <"$TEAM_DIR/seats/${S_NAME[$i]}.state"; } 2>/dev/null || true; digits at
+    if [ "$at" = 0 ]; then st=-; s=-
     else
       s=$(( $(date +%s) - at ))
       if [ "$s" -lt 60 ]; then s="$s s"; elif [ "$s" -lt 3600 ]; then s="$((s / 60)) min"; else s="$((s / 3600)) h $((s % 3600 / 60)) min"; fi

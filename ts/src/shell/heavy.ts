@@ -6,7 +6,7 @@ import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { Die } from './die.ts';
 import { createHash } from 'node:crypto';
-import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, utimesSync } from 'node:fs';
+import { appendFileSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync, utimesSync } from 'node:fs';
 import { constants as osConstants } from 'node:os';
 import { basename, dirname } from 'node:path';
 import { cksum } from '../core/hook.ts';
@@ -24,6 +24,7 @@ const realL = (p: string): string => realpathSync(B(p), { encoding: 'buffer' }).
 const sleepMs = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const cat = (f: string): string | undefined => { try { return readFileSync(B(f)).toString('latin1').replace(/\n+$/, ''); } catch { return undefined; } };
 const isFile = (f: string): boolean => { try { return statSync(B(f)).isFile(); } catch { return false; } };
+const isLink = (f: string): boolean => { try { return lstatSync(B(f)).isSymbolicLink(); } catch { return false; } };
 const rm = (...fs: string[]): void => { for (const f of fs) rmSync(B(f), { force: true }); };
 const out = (s: string): void => { process.stdout.write(B(s)); };
 const err = (s: string): void => { process.stderr.write(B(s)); };
@@ -84,6 +85,9 @@ export class Heavy {
     return heavyStatus(owner(), cat(`${this.dir}/lock.cmd`) ?? '', order, w.map((x) => x.name).filter((n) => !order.includes(n)), hm);
   }
 
+  // lane_put: always a new file: the seats can put a link to a file of the owner here
+  private put(name: string, line: string): void { rm(`${this.dir}/${name}`); writeFileSync(B(`${this.dir}/${name}`), `${line}\n`, { flag: 'wx' }); }
+
   private waiters(): Waiter[] {
     const q = `${this.dir}/queue`;
     return entries(q).flatMap((name) => {
@@ -93,10 +97,12 @@ export class Heavy {
 
   // heavy_clear_stale: a waiter whose process is gone, and a lock whose owner is gone or over its time
   private async clearStale(): Promise<void> {
-    for (const f of entries(`${this.dir}/queue`)) if (isFile(`${this.dir}/queue/${f}`) && !alive(f.split('-')[1] ?? '')) rm(`${this.dir}/queue/${f}`);
+    const q = `${this.dir}/queue`;
+    if (isLink(q)) { rm(q); mkdirSync(B(q)); } // the files in it are not squad's
+    for (const f of entries(q)) if (isFile(`${this.dir}/queue/${f}`) && !alive(f.split('-')[1] ?? '')) rm(`${this.dir}/queue/${f}`);
     const v = owner();
     if (v === '') return;
-    const [seat = '', pid0 = '', since = '', lim0 = ''] = v.split(':'), pid = String(digits(pid0)); // a seat can write the lock: no path stands here
+    const [seat = '', pid0 = '', since = '', ...rest] = v.split(':'), lim0 = rest.join(':'), pid = String(digits(pid0)); // a seat can write the lock: no path stands here
     const lim = lim0 !== '' ? digits(lim0) : Number(this.setting('heavy_timeout', '20')) * 60;
     if (pid !== '0' && alive(pid) && nowS() - digits(since) <= lim + 300) return;
     const clean = `${this.dir}/clean`;
@@ -105,9 +111,10 @@ export class Heavy {
       if (owner() !== v) return; // another caller cleared it, and a new run may hold the lock now
       const rec = /^[ \t]*(\S*)[ \t]*(.*?)[ \t]*$/.exec((cat(`${this.dir}/lock.pgid`) ?? '').split('\n')[0]!)!; const pg0 = rec[1]!, pgstart = rec[2]!; // bash's read -r pg pgstart: the start keeps its spaces
       let pg = pg0;
+      if (!/^[1-9][0-9]{0,9}$/.test(pg) || pg === '1') pg = ''; // 0 is the caller's own group, 1 every process of the user
       const st = procStart(pg);
       if (pg !== '' && st !== '' && st !== pgstart && procStart(pg, {}) !== pgstart) pg = ''; // a living leader with another start: a reused pid (an older squad wrote the local time)
-      writeFileSync(B(`${this.dir}/stopped.${pid}`), ''); // an owner that still lives never reports a pass
+      this.put(`stopped.${pid}`, ''); // an owner that still lives never reports a pass
       if (pg !== '' && groupAlive(pg)) await stopGroup(Number(pg));
       rm(`${this.dir}/lock`, `${this.dir}/lock.cmd`, `${this.dir}/lock.pgid`);
       this.event(seat, '-', 'HEAVY_STALE', 'lock cleared: owner process gone or over time');
@@ -117,8 +124,8 @@ export class Heavy {
   private ticket(): string {
     const l = `${this.dir}/seq.lock`;
     const m = mutex(l); if (m !== '') die(m);
-    const n = digits((cat(`${this.dir}/seq`) ?? '').trim().split(/\s/)[0]!) + 1;
-    writeFileSync(B(`${this.dir}/seq`), `${n}\n`); rm(l);
+    const n = digits((cat(`${this.dir}/seq`) ?? '').split('\n')[0]!.trim().split(/[ \t]/)[0]!) + 1;
+    this.put('seq', String(n)); rm(l);
     return String(n).padStart(12, '0');
   }
 
@@ -147,21 +154,20 @@ export class Heavy {
 
   // one step: the command in its own process group, streamed, stopped at the limit or when hung; its exit code
   private async step(seat: string, task: string, cmdv: readonly string[], dir: string, shard: string, limit: number, minutes: number, silent: number): Promise<number> {
-    this.log = `${this.dir}/run.${process.pid}.log`; writeFileSync(B(this.log), ''); this.pos = 0;
-    const fd = openSync(B(this.log), 'a');
+    this.log = `${this.dir}/run.${process.pid}.log`; rm(this.log); this.pos = 0;
+    const fd = openSync(B(this.log), 'ax'); // a new file: see put
     const start = nowS();
     let rc: number;
     const child = spawnCommand(cmdv, { cwd: toOs(dir), detached: true, stdio: ['ignore', fd, fd], env: { ...process.env, SQUAD_SHARD: shard } });
-    closeSync(fd);
     const done = new Promise<number>((res) => {
-      child.on('error', (e: NodeJS.ErrnoException) => { const f = cannotRun(cmdv[0]!, e); appendFileSync(B(this.log), f.line); res(f.code); });
+      child.on('error', (e: NodeJS.ErrnoException) => { const f = cannotRun(cmdv[0]!, e); writeSync(fd, f.line); res(f.code); });
       child.on('exit', (code, sig) => res(code ?? 128 + (sig ? (sigNum(sig)) : 0)));
-    });
+    }).finally(() => closeSync(fd));
     this.cpid = child.pid ?? 0;
-    if (this.cpid !== 0) writeFileSync(B(`${this.dir}/lock.pgid`), `${this.cpid} ${procStart(String(this.cpid))}\n`);
+    if (this.cpid !== 0) this.put('lock.pgid', `${this.cpid} ${procStart(String(this.cpid))}`);
     const tdev = this.setting('heavy_timeout_dev', '');
     this.timer = setTimeout(() => {
-      writeFileSync(B(`${this.dir}/stopped.${process.pid}`), '');
+      this.put(`stopped.${process.pid}`, '');
       err(`squad heavy: stopped after ${minutes} min (heavy_timeout${tdev ? ' / heavy_timeout_dev' : ''} in team.conf, or --limit)\n`);
       if (this.cpid !== 0) void stopTree(this.cpid);
     }, limit * 1000);
@@ -183,7 +189,7 @@ export class Heavy {
       }
       if (silent > 0 && nowS() - last >= silent) {
         err(`squad heavy: no output and no CPU time for ${Math.trunc(silent / 60)} min ${silent % 60} s: stopped as hung (heavy_silent_minutes).\n`);
-        writeFileSync(B(`${this.dir}/stopped.${process.pid}`), '');
+        this.put(`stopped.${process.pid}`, '');
         this.event(seat, task, 'HUNG', `no output and no CPU for ${silent}s`);
         await stopGroup(this.cpid); await stopTree(this.cpid);
         break;
@@ -260,6 +266,7 @@ export class Heavy {
     let budget = limit * nsteps; if (batch !== '' && flake) budget *= 2;
     const q = `${dir}/queue`;
     const wait0 = nowS();
+    if (isLink(q)) rm(q);
     mkdirSync(B(q), { recursive: true }); mkdirSync(B(`${t.teamDir}/heavy`), { recursive: true });
     const rank = s.role === 'tester' ? '0' : '';
     const me = heavyMe(seat, this.repo);
@@ -315,7 +322,7 @@ export class Heavy {
     let cur = cmdv;
     for (;;) {
       if (this.cancelled) await new Promise<never>(() => {}); // the signal's exit ends the process
-      writeFileSync(B(`${dir}/lock.cmd`), `@${sha} (${minutes} min): ${cur.join(' ')}\n`);
+      this.put('lock.cmd', `@${sha} (${minutes} min): ${cur.join(' ')}`);
       const start = nowS();
       this.event(seat, task, 'HEAVY_START', `sha=${full} limit=${minutes}m${wsecs ? ` waited=${wsecs}s` : ''}${shard ? ` sample=${shard}` : ''}${snapName ? ` in=${snapName}` : ''}${batch ? ` step=${step + 1}/${nsteps}` : ''} ${cur.join(' ')}`);
       wsecs = '';
@@ -401,7 +408,7 @@ export class Heavy {
     let code: number | undefined;
     c.on('exit', (x, sig) => { code = x ?? 128 + (sig ? sigNum(sig) : 0); });
     c.on('error', (e: NodeJS.ErrnoException) => { const f = cannotRun(cmd[0]!, e); appendFileSync(B(logf), f.line); code = f.code; });
-    writeFileSync(B(`${this.dir}/lock.pgid`), `${c.pid} ${procStart(String(c.pid))}\n`);
+    this.put('lock.pgid', `${c.pid} ${procStart(String(c.pid))}`);
     for (let k = 0; code === undefined; k++) {
       if (k >= secs) { await stopGroup(c.pid!); await stopTree(c.pid!); this.cpid = 0; return 124; }
       await sleepMs(1000);

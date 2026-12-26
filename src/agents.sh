@@ -423,7 +423,7 @@ seat_hook() {
   args=$(hook_args)
   seat=$(hook_seat "$json" "$args") || return 0
   w="$TEAM_DIR/seats/$seat.owner-wait"
-  wat=""; wn=""; ws=""; { IFS= read -r wl <"$w"; } 2>/dev/null || true; read -r wat wn _ ws <<<"$wl" || true; [[ "$wat" =~ ^[0-9]+$ ]] || wat=0
+  wat=""; wn=""; ws=""; { IFS= read -r wl <"$w"; } 2>/dev/null || true; read -r wat wn _ ws <<<"$wl" || true; digits wat
   # the call the event is for: its tool and a checksum of its input (a question: of its questions; the answers come later)
   n=$(jq -r '.tool_name // "-" | gsub("[^A-Za-z0-9_.-]"; "_")' <<<"$json" 2>/dev/null || echo -)
   sum=$(jq -cS '.tool_input | (.questions? // .)' <<<"$json" 2>/dev/null | cksum | cut -d' ' -f1 || true)
@@ -493,7 +493,8 @@ session_id() {
   # a conversation from before the floor in use again (the owner wrote it into .session): it counts again
   local list=$TEAM_DIR/seats/$seat.sessions ln fl
   ln=$(grep -nxF -- "$id" "$list" 2>/dev/null | head -1 | cut -d: -f1); fl=$(cat "$TEAM_DIR/seats/$seat.floor" 2>/dev/null || echo 0)
-  if [ -n "$ln" ] && [[ "$fl" =~ ^[0-9]+$ ]] && [ "$ln" -le "$fl" ]; then
+  digits fl
+  if [ -n "$ln" ] && [ "$ln" -le "$fl" ]; then
     { grep -vxF -- "$id" "$list"; printf '%s\n' "$id"; } >"$list.tmp" && mv "$list.tmp" "$list"; put "$TEAM_DIR/seats/$seat.floor" "$((fl - 1))"
   fi
   grep -qxF -- "$id" "$TEAM_DIR/seats/$seat.sessions" 2>/dev/null || printf '%s\n' "$id" >>"$TEAM_DIR/seats/$seat.sessions"   # .sessions: every one, for 'squad tokens'
