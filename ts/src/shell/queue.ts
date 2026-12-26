@@ -204,16 +204,18 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     if ((st === 'idle' || st === 'done') && !seatMayTypeIO(t, 'command', seat, ag)) st = SEAT_NOW; // a question, its limit
     n = queueAhead(t, seat, mine);
     const quiet = heldBy === '' || heldBy.startsWith('background');
-    let note = ''; // 061: squad cannot tell what is wrong, so the lead looks
+    let note = '', after = TELL_AFTER(); // 061: squad cannot tell what is wrong, so the lead looks
     if (n === 0 && st === 'working' && quiet && !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) { // a shell it left, or what herdr shows
       note = 'which has no open task but counts as busy. Read its pane: a background command that it left can hold it (ask it to stop that command), or it works on a task that it reported BLOCKED.';
-    } else if (n === 1 && (st === 'idle' || st === 'done') && !queueLockHeld(t, seat)) { // the first waiter hangs, or another process got its number: only the next one can say so
-      note = `which is free, but an earlier request does not move: ${sq()} queue ${seat} first ${task} puts this one in front.`;
+    } else if (n > 0 && (st === 'idle' || st === 'done')) { // an earlier waiter hangs, or another process got its number: the next one says so; a later one, or while a delivery runs, only after a whole wait
+      const p = queueLockHeld(t, seat) ? linked() ?? '' : undefined;
+      if (n > 1 || p !== undefined) after = QUEUE_WAIT();
+      note = p !== undefined ? `which is free, but process ${p} sends an earlier request and does not end: look at what it started (pgrep -P ${p}) and end that.` : `which is free, but an earlier request does not move: ${sq()} queue ${seat} first ${task} puts this one in front.`;
     }
     if (note !== '') {
       if (note !== noted) { noted = note; freeAt = 0; told = false; }
       freeAt ||= t0;
-      if (!told && t0 - freeAt >= TELL_AFTER()) told = tellLead(t, `[squad] ${task} waits for ${seat}, ${note}`);
+      if (!told && t0 - freeAt >= after) told = tellLead(t, `[squad] ${task} waits for ${seat}, ${note}`);
     } else if (!mute || heldBy !== '') { // no answer of herdr is no other state
       freeAt = 0;
       if (quiet) told = false; // its run, or its place in the lane: the lead knows the rest already

@@ -72,10 +72,11 @@ export function queueLockHeld(t: Team, seat: string): boolean {
 export const QUEUE_MAX = 20; // requests that may wait for one seat: each is a process with no time limit
 // how many dispatches wait for this seat (ahead of mine, when given)
 export function queueAhead(t: Team, seat: string, mine?: string): number {
-  const d = `${t.teamDir}/seats/${seat}.pending`;
+  const own = (f: string): string => f.slice(f.indexOf('-') + 1); // <pid>-<task>: 'squad queue' renames only what stands before it
+  const me = mine === undefined ? undefined : own(mine.slice(mine.lastIndexOf('/') + 1));
   let n = 0;
-  for (const f of entries(d)) {
-    if (`${d}/${f}` === mine) break;
+  for (const f of entries(`${t.teamDir}/seats/${seat}.pending`)) {
+    if (own(f) === me) break;
     if (alive(f.split('-')[1] ?? '')) n++;
   }
   return n;

@@ -429,10 +429,23 @@ test('a free seat whose first request does not move, and two more wait: only the
   idleTeam(t, TELL_LEAD); const other = spawn('sleep', ['90'], { stdio: 'ignore' });
   try {
     mkdirSync(join(t.repo, '.team/seats/dev-a.pending'), { recursive: true }); writeFileSync(join(t.repo, `.team/seats/dev-a.pending/01000000000000000000-${other.pid}-T-6`), '');
-    for (const id of ['T-7', 'T-8']) assert.equal(run(['dispatch', 'dev-a', id, `do ${id}`], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '3', SQUAD_QUEUE_TELL: '1' }).code, 0);
+    for (const id of ['T-7', 'T-8']) assert.equal(run(['dispatch', 'dev-a', id, `do ${id}`], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '30', SQUAD_QUEUE_TELL: '1' }).code, 0);
     until(() => said(t) !== ''); spawnSync('sleep', ['5']);
     assert.match(said(t), /^\[squad\] T-7 waits for dev-a, which is free, but an earlier request does not move: [^\n]*\n$/, 'one line');
     withdraw(t, log, 'T-8'); withdraw(t, log);
+  } finally { other.kill('SIGKILL'); }
+}));
+
+for (const hangs of [false, true]) test(`a free seat and ${hangs ? 'a delivery that hangs' : 'two earlier requests that do not move'}: the lead is told after a whole wait (061)`, () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); const other = spawn('sleep', ['90'], { stdio: 'ignore' }), seats = join(t.repo, '.team/seats');
+  try {
+    mkdirSync(join(seats, 'dev-a.pending'), { recursive: true });
+    for (const id of hangs ? ['T-5'] : ['T-5', 'T-6']) writeFileSync(join(seats, `dev-a.pending/01000000000000000000-${other.pid}-${id}`), '');
+    if (hangs) symlinkSync(String(other.pid), join(seats, 'dev-a.dispatching'));
+    assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '10', SQUAD_QUEUE_TELL: '1' }).code, 0);
+    spawnSync('sleep', ['5']); assert.equal(said(t), '', 'not before a whole wait');
+    until(() => said(t) !== ''); assert.match(said(t), hangs ? new RegExp(`T-7 waits for dev-a, which is free, but process ${other.pid} sends an earlier request and does not end`) : /T-7 waits for dev-a, which is free, but an earlier request does not move/);
+    withdraw(t, log);
   } finally { other.kill('SIGKILL'); }
 }));
 
@@ -498,6 +511,18 @@ test('19 requests wait and three more come at the same moment: one of them waits
     const told = readFileSync(out, 'latin1') + said(t);
     for (const id of ids) if (id !== left[0]) assert.ok(told.includes(`so ${id} was not queued`) || (told.includes(`${id} was not queued for dev-a`) && log().includes(` dev-a ${id} DISPATCH_LOST 20 requests wait already`)), `${told}\n${log()}`);
     withdraw(t, log, left[0]);
+  } finally { other.kill('SIGKILL'); }
+}));
+
+test('the lead puts the 20th request in front while its waiter still starts: it stays (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); const other = spawn('sleep', ['90'], { stdio: 'ignore' }), dir = join(t.repo, '.team/seats/dev-a.pending');
+  try {
+    mkdirSync(dir, { recursive: true }); for (let n = 1; n <= 19; n++) writeFileSync(join(dir, `01${String(n).padStart(18, '0')}-${other.pid}-T-${100 + n}`), '');
+    writeFileSync(join(t.root, 'bin/sleep'), '#!/bin/sh\n[ "$1" != 1 ] || exec /bin/sleep 4\nexec /bin/sleep "$@"\n', { mode: 0o755 }); // bash: time enough for the move
+    assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '60' }).code, 0); until(() => readdirSync(dir).length === 20);
+    assert.equal(run(['queue', 'dev-a', 'first', 'T-7']).code, 0);
+    spawnSync('sleep', ['5']); assert.doesNotMatch(log(), / T-7 DISPATCH_LOST/); assert.equal(readdirSync(dir).length, 20);
+    withdraw(t, log);
   } finally { other.kill('SIGKILL'); }
 }));
 
