@@ -32,8 +32,9 @@ export const feedback = (t: Team, args: readonly string[]) => Effect.gen(functio
   try {
     if (!isFile(f)) copyFileSync(B(`${squadHome()}/templates/FEEDBACK.md`), B(f));
     // the highest F-number + 1: a pasted note with its own headings, or a deleted entry, never repeats an id
-    const ns = (readOr(f) ?? '').split('\n').map((l) => new RegExp(`^## F-([0-9]+) ${DOT} `).exec(l)?.[1]).filter((x): x is string => x !== undefined).map(Number);
+    const ns = (readOr(f) ?? '').split('\n').map((l) => new RegExp(`^## F-0*([0-9]{1,15}) ${DOT} `).exec(l)?.[1]).filter((x): x is string => x !== undefined).map(Number);
     n = (ns.length ? Math.max(...ns) : 0) + 1;
+    while ((readOr(f) ?? '').split('\n').some((l) => l.startsWith(`## F-${n} ${DOT} `))) n++; // after a number too long to count from
     appendFileSync(B(f), B(`\n## F-${n} ${DOT} ${stamp()}\n\n${text}\n\n- Status: open\n`));
   } finally { rmSync(B(lock), { force: true }); }
   const first = text.split('\n')[0]!;

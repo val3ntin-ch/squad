@@ -61,6 +61,9 @@ test('the notices tick: squad-ts does what bash does', () => {
       'after 30 min the owner is told once (no answer: NOTIFY_NOT_SHOWN)': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(31), 1, 'dev-a', 'DONE', 'T-1') } }),
       'the owner told, shown': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(31), 1, 'dev-a', 'DONE', 'T-1') }, env: { MOCK_NOTIFY: '{"result":{"reason":"shown"}}' } }),
       'sent recently: not again': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(20), 1, 'dev-a', 'DONE', 'T-1'), '.sent-T-1.dev-a': `${ago(5)}\n` } }),
+      'sent at a time ahead of the clock: sent again (065)': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(20), 1, 'dev-a', 'DONE', 'T-1'), '.sent-T-1.dev-a': `${ago(-60)}\n` } }),
+      'the time of the report itself is ahead of the clock (065)': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(-60), 1, 'dev-a', 'DONE', 'T-1') } }),
+      'the time of the report itself is damaged (065)': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(1), 1, 'dev-a', 'DONE', 'T-1').replace(/^[0-9]+/, '08') } }),
       'the owner knows, resends left': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(50), 1, 'dev-a', 'DONE', 'T-1'), '.sent-T-1.dev-a': `${ago(20)}\n`, '.owner-T-1.dev-a': '1\n' } }),
       'the owner knows, no resends left': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(90), 1, 'dev-a', 'DONE', 'T-1'), '.sent-T-1.dev-a': `${ago(20)}\n`, '.owner-T-1.dev-a': '3\n' } }),
       'an unsent notice goes out at once': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(1), 1, 'dev-a', 'DONE', 'T-1'), '.unsent-T-1.dev-a': '' } }),
@@ -91,6 +94,8 @@ test('the notices tick: squad-ts does what bash does', () => {
       assert.deepEqual(t.left, b.left, `${name}: files left`);
       assert.deepEqual(t.events, b.events, `${name}: events`);
       if (name.startsWith('a dispatch that waited since')) assert.match(b.herdr, /agent prompt lead /);
+      if (name.includes('ahead of the clock')) assert.match(b.herdr, /agent prompt lead .*Sent again/, name);
+      if (name.startsWith('the time of the report itself')) { assert.match(b.herdr, /Sent again: no event of yours for T-1 since \?\./, name); assert.match(b.herdr, /reported DONE on T-1 at \?; the lead has not acted on it\./, name); }
       if (name.startsWith('a dispatch that waited and failed')) assert.deepEqual(b.left, []);
       sent += (b.herdr.match(/agent prompt lead /g) ?? []).length;
       owner += (b.herdr.match(/notification show /g) ?? []).length;

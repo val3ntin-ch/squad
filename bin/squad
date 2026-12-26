@@ -164,7 +164,7 @@ mutex() { # <path>: a short critical section, ended with rm -f <path>
   done
 }
 
-fmt_hm() { date -r "$1" '+%H:%M' 2>/dev/null || date -d "@$1" '+%H:%M' 2>/dev/null || echo "?"; }
+fmt_hm() { [ "$1" != 0 ] || { echo "?"; return; }; date -r "$1" '+%H:%M' 2>/dev/null || date -d "@$1" '+%H:%M' 2>/dev/null || echo "?"; }
 
 day_epoch() { # <YYYY-MM-DD HH:MM:SS> -> that local time as an epoch
   date -j -f '%Y-%m-%d %H:%M:%S' "$1" +%s 2>/dev/null || date -d "$1" +%s 2>/dev/null
@@ -184,7 +184,11 @@ ago_min() { # <"YYYY-MM-DD HH:MM:SS"> -> minutes since, as "12m" or "3h05"
 # A state file is written whole (a hidden temp file, then mv), so a reader never sees half of it; a number is
 # read with a default, so a missing, empty or damaged file never stops the watch on an arithmetic error.
 put() { local f=$1 t; shift; t="$(dirname "$f")/.tmp.$$.$(basename "$f")"; printf '%s\n' "$@" >"$t" && mv "$t" "$f"; }   # <file> <line...>
-num_in() { local x=""; { read -r x _ <"$1"; } 2>/dev/null || true; [[ "$x" =~ ^[0-9]+$ ]] || x=0; echo "$x"; }   # <file> -> the number that starts it, or 0
+# In $(( )) bash runs a command that stands in an array index, and a sandboxed seat can write the team's folder.
+digits() { local _v; for _v; do [[ "${!_v:-}" =~ ^(0|[1-9][0-9]{0,17})$ ]] || printf -v "$_v" 0; done; }   # <variable...>: what is no plain number becomes 0; before each $(( )) with a text from a file
+past() { local _t _n; _n=$(($(date +%s) + 60)); digits "$@"; for _t; do [ "${!_t}" -le "$_n" ] || printf -v "$_t" 0; done; }   # <variable...>: digits, for the time of something that was: one ahead of the clock would never be over, so it is 0
+num_in() { local x=""; { read -r x _ <"$1"; } 2>/dev/null || true; digits x; echo "$x"; }   # <file> -> the number that starts it, or 0
+time_in() { local at; at=$(num_in "$1"); past at; echo "$at"; }   # <file> -> the time that starts it, or 0
 sq_quote() { printf "'%s'" "$(printf '%s' "$SQUAD_HOME/bin/squad" | sed "s/'/'\\\\''/g")"; }   # this program as one word of a shell command
 squad_cmd() { case "$SQUAD_HOME" in *[!A-Za-z0-9_./@%+,:=-]*) sq_quote ;; *) printf '%s' "$SQUAD_HOME/bin/squad" ;; esac; }   # the same, quoted only when it needs it
 str_esc() { sed 's/[\\"]/\\&/g'; }   # stdin as the inside of a "..." of TOML or of a Codex rule
@@ -1341,8 +1345,8 @@ seat_busy() { # <seat> (true: BUSY_WHY says what keeps it busy)
   local name=$1 me now hb ow f p bg at
   BUSY_WHY="its heavy run"
   me=$(heavy_me "$name"); now=$(date +%s)
-  hb=$(cat "$TEAM_DIR/seats/$name.heartbeat" 2>/dev/null || echo 0)
-  [ $((now - ${hb:-0})) -lt 180 ] && return 0
+  hb=$(cat "$TEAM_DIR/seats/$name.heartbeat" 2>/dev/null) || hb=0; past hb
+  [ $((now - hb)) -lt 180 ] && return 0
   ow=$(heavy_owner)
   case "$ow" in "$me:"*) p=$(printf '%s' "$ow" | cut -d: -f2); kill -0 "$p" 2>/dev/null && return 0 ;; esac
   BUSY_WHY="it waits in the heavy queue"
@@ -1353,7 +1357,7 @@ seat_busy() { # <seat> (true: BUSY_WHY says what keeps it busy)
   BUSY_WHY="background work of its open task"
   [ -f "$TEAM_DIR/seats/$name.background" ] || return 1
   read -r bg at <"$TEAM_DIR/seats/$name.background" || true
-  [[ "${bg:-}" =~ ^[1-9][0-9]*$ ]] && [[ "${at:-}" =~ ^[0-9]+$ ]] && [ $((now - at)) -lt $((BUSY_HOOK_MINUTES * 60)) ] || return 1
+  digits bg; past at; [ "$bg" -gt 0 ] && [ $((now - at)) -lt $((BUSY_HOOK_MINUTES * 60)) ] || return 1
   # only while its task is open: a process the seat keeps alive after its report (a dev server) does not hold its next dispatch
   [ -n "$(open_tasks | awk -v s="$name" '$1 == s')" ]
 }
@@ -1435,7 +1439,7 @@ owner_wait_open() { # <seat> [<agents json> [<its screen text> [<its look>]]]: i
   local w="$TEAM_DIR/seats/$1.owner-wait" at nr bat now i fat="" ft="" agents=${2:-} text wl=""
   [ -f "$w" ] || return 1
   { IFS= read -r wl <"$w"; } 2>/dev/null || true; read -r at _ nr _ <<<"$wl" || true
-  [[ "${at:-}" =~ ^[0-9]+$ ]] || at=0
+  past at
   now=$(date +%s)
   # The screen refutes the record: Escape closes a dialog and no hook fires (Claude Code 2.1.323). The proof is positive
   # (wait_ready: the prompt line at the bottom, no menu on the screen), seen twice in a row; the first sighting is kept
@@ -1445,8 +1449,8 @@ owner_wait_open() { # <seat> [<agents json> [<its screen text> [<its look>]]]: i
      && [ "$(seat_state "$agents" "$1")" != working ] \
      && { if [ $# -ge 3 ]; then text=$3; else text=$(pane_text "$1"); fi; } \
      && case "${S_KIND[$i]}" in claude|codex) look_ready "${S_KIND[$i]}" "${4:-$(screen_look "$text")}" ;; *) false ;; esac; then
-    { read -r fat ft <"$w.free"; } 2>/dev/null || true
-    if [ "$fat" != "$at" ] || ! [[ "$ft" =~ ^[0-9]+$ ]]; then put "$w.free" "$at $now"
+    { read -r fat ft <"$w.free"; } 2>/dev/null || true; past ft
+    if [ "$fat" != "$at" ] || [ "$ft" = 0 ]; then put "$w.free" "$at $now"
     elif [ $((now - ft)) -ge "$OWNER_WAIT_AGAIN" ]; then
       if wait_end "$w" "$wl"; then owner_alert_end "wait-$1"; return 1; fi
       [ -f "$w" ] || return 1   # another process ended it
@@ -1456,7 +1460,7 @@ owner_wait_open() { # <seat> [<agents json> [<its screen text> [<its look>]]]: i
   [ $((now - at)) -ge "$OWNER_WAIT_BOUND" ] || return 0
   # an old record: a later turn end of the seat (its Stop hook), or a later report of its own, says the dialog is over
   { read -r _ bat <"$TEAM_DIR/seats/$1.background"; } 2>/dev/null || true
-  if [[ "${bat:-}" =~ ^[0-9]+$ ]] && [ "$bat" -gt "$at" ]; then return 1; fi
+  past bat; if [ "$at" -gt 0 ] && [ "$bat" -gt "$at" ]; then return 1; fi   # at 0: when it opened is not known, so no other time is later
   [[ "${nr:-}" =~ ^[0-9]+$ ]] || return 0
   ! awk -v n="$nr" -v s="$1" "$LEDGER_AWK"'NR > n && D ~ / / && S == s && E ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|BLOCKED|CONTRACT|SEEN|WAIT_OWNER|MERGE|CANDIDATE|RULE|CONSULT)$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null
 }
@@ -1500,7 +1504,7 @@ limit_now() { # <seat>: its hook reported a usage limit (seats/<seat>.limit: "<e
   local at="" t=""
   { read -r at t <"$TEAM_DIR/seats/$1.limit"; } 2>/dev/null || return 1
   local now; now=$(date +%s)
-  [[ "$at" =~ ^[0-9]+$ ]] && [ "$at" -le $((now + 60)) ] && [ "$now" -lt "$(limit_end "$at" "$t")" ]   # a time ahead: the clock was wrong
+  past at; [ "$at" -gt 0 ] && [ "$now" -lt "$(limit_end "$at" "$t")" ]
 }
 
 # ---- the seat states (ticket 045): one answer to "may squad type into this seat now?" ----------
@@ -1558,7 +1562,7 @@ seat_send() { # <purpose> <seat> <text> [herdr options...]: the only prompt that
 lead_held() { # the watch clears the lead's conversation now: a message would be lost with it (at most 3 minutes, when that watch is gone)
   local phase="" at=0
   [ -z "${LEAD_CLEARING:-}" ] || return 1
-  { read -r phase _ at _ <"$TEAM_DIR/observer/.lead-clear"; } 2>/dev/null || true
+  { read -r phase _ at _ <"$TEAM_DIR/observer/.lead-clear"; } 2>/dev/null || true; past at
   case "$phase" in going|line) [ $(($(date +%s) - at)) -lt 180 ] ;; *) return 1 ;; esac
 }
 seat_press() { # <purpose> <seat> <key>: the only key that squad presses; returns as seat_send
@@ -1598,8 +1602,8 @@ seat_log_event() { # <seat> <task> <SEAT_EVENT> [detail...]: the only writer of 
 seat_list() { # squad state --seats: each seat's state as the watch last saw it, and for how long
   local i n st at s; n=$(seat_count)
   for ((i = 0; i < n; i++)); do
-    st=""; at=""; { read -r st at <"$TEAM_DIR/seats/${S_NAME[$i]}.state"; } 2>/dev/null || true
-    if ! [[ "$at" =~ ^[0-9]+$ ]]; then st=-; s=-
+    st=""; at=""; { read -r st at <"$TEAM_DIR/seats/${S_NAME[$i]}.state"; } 2>/dev/null || true; past at
+    if [ "$at" = 0 ]; then st=-; s=-
     else
       s=$(( $(date +%s) - at ))
       if [ "$s" -lt 60 ]; then s="$s s"; elif [ "$s" -lt 3600 ]; then s="$((s / 60)) min"; else s="$((s / 3600)) h $((s % 3600 / 60)) min"; fi
@@ -2091,7 +2095,7 @@ seat_hook() {
   args=$(hook_args)
   seat=$(hook_seat "$json" "$args") || return 0
   w="$TEAM_DIR/seats/$seat.owner-wait"
-  wat=""; wn=""; ws=""; { IFS= read -r wl <"$w"; } 2>/dev/null || true; read -r wat wn _ ws <<<"$wl" || true; [[ "$wat" =~ ^[0-9]+$ ]] || wat=0
+  wat=""; wn=""; ws=""; { IFS= read -r wl <"$w"; } 2>/dev/null || true; read -r wat wn _ ws <<<"$wl" || true; past wat
   # the call the event is for: its tool and a checksum of its input (a question: of its questions; the answers come later)
   n=$(jq -r '.tool_name // "-" | gsub("[^A-Za-z0-9_.-]"; "_")' <<<"$json" 2>/dev/null || echo -)
   sum=$(jq -cS '.tool_input | (.questions? // .)' <<<"$json" 2>/dev/null | cksum | cut -d' ' -f1 || true)
@@ -2161,7 +2165,8 @@ session_id() {
   # a conversation from before the floor in use again (the owner wrote it into .session): it counts again
   local list=$TEAM_DIR/seats/$seat.sessions ln fl
   ln=$(grep -nxF -- "$id" "$list" 2>/dev/null | head -1 | cut -d: -f1); fl=$(cat "$TEAM_DIR/seats/$seat.floor" 2>/dev/null || echo 0)
-  if [ -n "$ln" ] && [[ "$fl" =~ ^[0-9]+$ ]] && [ "$ln" -le "$fl" ]; then
+  digits fl
+  if [ -n "$ln" ] && [ "$ln" -le "$fl" ]; then
     { grep -vxF -- "$id" "$list"; printf '%s\n' "$id"; } >"$list.tmp" && mv "$list.tmp" "$list"; put "$TEAM_DIR/seats/$seat.floor" "$((fl - 1))"
   fi
   grep -qxF -- "$id" "$TEAM_DIR/seats/$seat.sessions" 2>/dev/null || printf '%s\n' "$id" >>"$TEAM_DIR/seats/$seat.sessions"   # .sessions: every one, for 'squad tokens'
@@ -2171,7 +2176,7 @@ session_id() {
 before_floor() { # <seat> <id>: the id is listed at or before the seat's floor
   local ln fl; ln=$(grep -nxF -- "$2" "$TEAM_DIR/seats/$1.sessions" 2>/dev/null | head -1 | cut -d: -f1) || true
   fl=$(cat "$TEAM_DIR/seats/$1.floor" 2>/dev/null) || fl=0
-  [ -n "$ln" ] && [[ "$fl" =~ ^[0-9]+$ ]] && [ "$ln" -le "$fl" ]
+  digits fl; [ -n "$ln" ] && [ "$ln" -le "$fl" ]
 }
 resume_floor() { # <seat> <line of the first session that counts>: sessions recorded before that line are never resumed
   put "$TEAM_DIR/seats/$1.floor" "$(( ${2:-1} - 1 ))"
@@ -2212,7 +2217,7 @@ seat_resume_id() { # <index> -> the conversation to resume, or nothing
         [[ "$id" =~ ^[A-Za-z0-9-]+$ ]] && [ "${seen#* "$id" }" = "$seen" ] || continue
         seen="$seen$id "
         for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$id".jsonl; do [ -f "$f" ] && files+=("$f"); done
-      done < <(awk -v f="$(cat "$seats.floor" 2>/dev/null || echo 0)" 'NR > f + 0' "$seats.sessions" 2>/dev/null)
+      done < <(awk -v f="$(num_in "$seats.floor")" 'NR > f + 0' "$seats.sessions" 2>/dev/null)
       [ "${#files[@]}" -gt 0 ] || return 0
       # shellcheck disable=SC2012  # ls -t: the portable sort by change time; the names are ids squad checked
       while IFS= read -r f; do
@@ -3114,7 +3119,10 @@ cmd_queue() { # squad queue <seat> [first <task>]: the dispatches that wait for 
   case "$(basename "$to")" in 1*) die "$task waits with an older squad's program, which cannot follow a move: withdraw it (squad done $LEAD $task WITHDRAWN) and dispatch it again." ;; esac
   p=$(basename "$to" | cut -d- -f2)
   if [ "$to" != "$front" ]; then   # 00<10 digits> sorts before a candidate (0<time>); each move is one before the first file
-    k=$(basename "$front" | cut -d- -f1); case "$k" in 00*) k=$((10#$k - 1)) ;; *) k=5000000000 ;; esac
+    k=$(basename "$front" | cut -d- -f1)
+    if [[ "$k" =~ ^00[0-9]{10}$ ]] && [ "$((10#$k))" -gt 1 ]; then k=$((10#$k - 1))
+    elif [[ "$k" =~ ^0?[1-9][0-9]*$ ]]; then k=5000000000
+    else die "the first file in $d has a damaged name, so nothing can go before it: look at the names (ls -b), remove that file, then run this again."; fi
     mv "$to" "$d/$(printf '%012d' "$k")-$p-$task"
   fi
   log_event "$LEAD" "$task" QUEUE_FIRST "$seat"
@@ -3736,8 +3744,12 @@ cmd_merge() { # squad merge CANDIDATE-<n>: the tested candidate becomes the inte
 }
 
 candidate_next() { # -> the first number above every candidate record, receipt and candidate branch
-  { ls "$TEAM_DIR/candidates" "$TEAM_DIR/receipts" 2>/dev/null || true; git -C "$REPO" for-each-ref --format='%(refname:short)' refs/heads/candidate/ 2>/dev/null || true; } \
-    | sed -n 's/^\(candidate\/\)\{0,1\}CANDIDATE-\([0-9][0-9]*\)$/\2/p' | sort -n | tail -1 | awk '{ print $1 + 1 }'
+  local all n
+  all=$({ ls "$TEAM_DIR/candidates" "$TEAM_DIR/receipts" 2>/dev/null || true; git -C "$REPO" for-each-ref --format='%(refname:short)' refs/heads/candidate/ 2>/dev/null || true; } | sed -n 's/^\(candidate\/\)\{0,1\}CANDIDATE-0*\([0-9]\{1,\}\)$/\2/p')
+  [ -n "$all" ] || return 0
+  n=$(sed -n '/^[0-9]\{1,15\}$/p' <<<"$all" | sort -n | tail -1)
+  n=$((${n:-0} + 1)); while grep -qx "$n" <<<"$all"; do n=$((n + 1)); done   # a longer number does not count, but it is taken
+  echo "$n"
 }
 
 failed_logs() { # <candidate> -> the log of each failed step of its run (the receipt's failed= lines): full paths, joined by a comma
@@ -3896,7 +3908,7 @@ cmd_consult() {
   command -v codex >/dev/null 2>&1 || die "codex is not installed: squad consult needs it (or remove the consult step from the lead role)."
   mkdir -p "$dir"
   # reserve the number: an exclusive create, so two consults started together never share one
-  n=$(( $(ls "$dir" 2>/dev/null | sed -n 's/^\([0-9][0-9]*\)\.md$/\1/p' | sort -n | tail -1 || true) + 1 ))
+  n=$(( $(ls "$dir" 2>/dev/null | sed -n 's/^0*\([0-9]\{1,15\}\)\.md$/\1/p' | sort -n | tail -1 || true) + 1 ))
   until ( set -C; printf '# Consult %s (running)\n' "$n" >"$dir/$n.md" ) 2>/dev/null; do n=$((n + 1)); done
   out="$dir/$n.md"; log="$dir/$n.log"
   for f in "$@"; do files="$files
@@ -4063,7 +4075,7 @@ cmd_plan() {
       [ -n "$planner" ] || die "this team has no planner seat: run 'squad update-conf' (it adds one), then 'squad up'."
       seat_may_type message "$planner" || die "the planner seat ($planner) $(seat_why): nothing was sent. Read its pane, then run squad plan again."
       if [ "$feature" = new ]; then
-        local n; n=$(( $(ls "$TEAM_DIR/plan" 2>/dev/null | sed -n 's/^F-\([0-9]*\)\.md$/\1/p' | sort -n | tail -1 || true) + 1 ))
+        local n; n=$(( $(ls "$TEAM_DIR/plan" 2>/dev/null | sed -n 's/^F-0*\([0-9]\{1,15\}\)\.md$/\1/p' | sort -n | tail -1 || true) + 1 ))
         # the number is taken by the file itself (set -C): two plans at once never write the same one
         until ( set -C; : >"$(plan_file "F-$n")" ) 2>/dev/null; do
           [ -e "$(plan_file "F-$n")" ] || die "could not write in $TEAM_DIR/plan."
@@ -4139,7 +4151,8 @@ cmd_feedback() {
   mutex "$TEAM_DIR/.feedback.lock"   # create, number and append under one lock
   [ -f "$TEAM_DIR/FEEDBACK.md" ] || cp "$TEMPLATES/FEEDBACK.md" "$TEAM_DIR/FEEDBACK.md"
   # the highest F-number + 1: a pasted note with its own headings, or a deleted entry, never repeats an id
-  n=$(( $(sed -n 's/^## F-\([0-9][0-9]*\) · .*/\1/p' "$TEAM_DIR/FEEDBACK.md" | sort -n | tail -1 || true) + 1 ))
+  n=$(( $(sed -n 's/^## F-0*\([0-9]\{1,15\}\) · .*/\1/p' "$TEAM_DIR/FEEDBACK.md" | sort -n | tail -1 || true) + 1 ))
+  while grep -q "^## F-$n · " "$TEAM_DIR/FEEDBACK.md"; do n=$((n + 1)); done   # after a number too long to count from
   printf '\n## F-%s · %s\n\n%s\n\n- Status: open\n' "$n" "$(date '+%Y-%m-%d %H:%M')" "$text" >>"$TEAM_DIR/FEEDBACK.md"
   rm -f "$TEAM_DIR/.feedback.lock"
   log_event owner - FEEDBACK "F-$n $(printf '%s' "$text" | head -1 | cut -c1-80)"
@@ -4202,7 +4215,7 @@ lead_clear_tick_1() {
   local f="$TEAM_DIR/observer/.lead-clear" i kind clear phase="" tokens=0 at=0 was="" key="" id now ctx call i2 rc wrote
   i=$(seat_index "$LEAD") || return 0
   kind=${S_KIND[$i]}; clear=$(clear_cmd "$kind"); [ "$kind" = claude ] || return 0   # Codex: not measured when its new session id shows
-  { read -r phase tokens at was key <"$f"; } 2>/dev/null || true
+  { read -r phase tokens at was key <"$f"; } 2>/dev/null || true; digits tokens; past at
   id=$(lead_session); now=$(date +%s)
   case "$phase" in going|line) lead_restart; return 0 ;; esac
   [ "$LEAD_CLEAR_TOKENS" -gt 0 ] || return 0
@@ -4295,7 +4308,7 @@ seat_trouble() { # <agents json> <index> <open task or ""> [<the seat's screen t
   if seat_busy "$name"; then rm -f "$f"; return 0; fi
   mkdir -p "$(dirname "$f")"
   # the clock's file can be gone or empty here (the seat's hook removes it at any moment): the clock then starts now
-  since=$(num_in "$f"); [ "$since" -gt 0 ] || { since=$now; echo "$now" >"$f"; }
+  since=$(time_in "$f"); [ "$since" -gt 0 ] || { since=$now; echo "$now" >"$f"; }
   [ $((now - since)) -ge $((STALL_MINUTES * 60)) ] && echo stalled
   return 0
 }
@@ -4346,7 +4359,7 @@ idle_dev_check() { # <index> <state> <open task> <its state (seat_now)>: a dev w
   # the work is done: the reminder would only cost the lead a turn; the idle time counts from the next open row
   if [ -f "$TEAM_DIR/READY.md" ] && [ "$(open_rows | cut -d' ' -f1)" = 0 ]; then rm -f "$f" "$a" "$a.owner"; return 0; fi
   mkdir -p "$(dirname "$f")"; now=$(date +%s)
-  since=$(num_in "$f")   # the other watch can remove it meanwhile
+  since=$(time_in "$f")   # the other watch can remove it meanwhile
   [ "$since" -gt 0 ] || { since=$now; echo "$now" >"$f"; }
   if [ $((now - since)) -ge $((IDLE_MINUTES * 60)) ] && [ ! -f "$a" ] \
      && tell_lead "[squad] $name has had no task for $(( (now - since) / 60 )) min: write its next brief and dispatch it (squad dispatch $name <ID>). (Notification: first finish what you were doing.)"; then
@@ -4373,8 +4386,8 @@ owner_alert() { # <key> <title> <body>
   local f="$TEAM_DIR/observer/.watchdog/held-$1" n=0 last=0 now; now=$(date +%s)
   mkdir -p "$TEAM_DIR/observer/.watchdog"
   if [ -f "$f" ]; then
-    read -r n last <"$f" || true
-    [ "${n:-0}" -le "$OWNER_REPEATS" ] && [ $((now - ${last:-0})) -ge $((OWNER_REPEAT_MINUTES * 60)) ] || return 0
+    read -r n last <"$f" || true; digits n; past last
+    [ "$n" -le "$OWNER_REPEATS" ] && [ $((now - last)) -ge $((OWNER_REPEAT_MINUTES * 60)) ] || return 0
   fi
   put "$f" "$((n + 1)) $now"
   if [ "$n" -gt 0 ]; then v_notify "$2" "$3 (reminder $n of $OWNER_REPEATS)"; else v_notify "$2" "$3"; fi
@@ -4395,18 +4408,18 @@ seat_question() { # <seat> -> the first line of what it asks, from its screen
 }
 
 seat_restart() { # <index> <open task> <why>: start the seat again with its full options (start_seat, as 'squad up' does); true when it runs again
-  local i=$1 task=$2 why=$3 name=${S_NAME[$1]} mk="$TEAM_DIR/observer/.watchdog" f now n ws pane round quit agents st last hold=""
+  local i=$1 task=$2 why=$3 name=${S_NAME[$1]} mk="$TEAM_DIR/observer/.watchdog" f now n ws pane round quit agents st last first hold=""
   ! up_runs || return 1   # 'squad up' runs: it starts the seats itself
   f="$mk/restart-$name"; now=$(date +%s)
   if [ ! -e "$f.stopped" ]; then
-    n=$(awk -v t=$((now - 3600)) '$1 > t' "$f" 2>/dev/null | wc -l | tr -d ' ')
+    n=$(awk -v t="$now" '$1 ~ /^[1-9][0-9]*$/ && $1 > t - 3600 && $1 <= t + 60' "$f" 2>/dev/null | wc -l | tr -d ' ')
     [ "$n" -lt "$RESTART_MAX" ] || { : >"$f.stopped"; seat_log_event "$name" "${task:--}" SEAT_RESTART_STOPPED "$n restarts in one hour: $why"; }
   fi
   if [ -e "$f.stopped" ]; then   # stopped: nothing more, also after the hour, until 'squad up' or the seat is seen healthy (seats_tick)
     owner_alert "restart-$name" "squad: $name does not stay up" "squad restarted it $RESTART_MAX times in one hour ($why) and stopped. Read its pane, then run squad up."
     return 1
   fi
-  last=$(tail -1 "$f" 2>/dev/null || true); [[ "$last" =~ ^[0-9]+$ ]] || last=0
+  last=$(tail -1 "$f" 2>/dev/null || true); past last
   [ $((now - last)) -ge $((RESTART_GAP_MINUTES * 60)) ] || return 1
   ws=$(herdr_team workspace list 2>/dev/null | jq -r --arg l "$(basename "$REPO") team" '.result.workspaces[] | select(.label == $l) | .workspace_id' 2>/dev/null | head -1) || ws=""
   pane=""; [ -z "$ws" ] || pane=$(herdr_team pane list --workspace "$ws" 2>/dev/null | jq -r --arg l "$name" '.result.panes[] | select(.label == $l) | .pane_id' 2>/dev/null | head -1) || pane=""
@@ -4431,7 +4444,8 @@ seat_restart() { # <index> <open task> <why>: start the seat again with its full
   esac
   if [ -n "$hold" ]; then   # nothing is typed; the next tick looks again, and the owner is told when it stays so
     [ -f "$mk/defer-$name" ] || put "$mk/defer-$name" "$now"
-    [ $((now - $(num_in "$mk/defer-$name"))) -lt $((RESTART_GAP_MINUTES * 60)) ] \
+    first=$(time_in "$mk/defer-$name")
+    [ $((now - first)) -lt $((RESTART_GAP_MINUTES * 60)) ] \
       || owner_alert "restart-$name" "squad: $name needs a restart" "squad does not start it again ($why) while $hold. Read its pane, then run squad up."
     return 1
   fi
@@ -4494,7 +4508,7 @@ seats_tick() { # <agents json>
     w="$TEAM_DIR/seats/$name.owner-wait"; wl=$(head -1 "$w" 2>/dev/null || true)
     if [ "$st" = blocked ] || { [ ! -f "$w" ] && { [ "$st" = idle ] || [ "$st" = "done" ]; } && has_menu "$(pane_text "$name")"; }; then
       [ -f "$mk/blocked-$name" ] || put "$mk/blocked-$name" "$now"
-      if [ -f "$w" ] || [ $((now - $(num_in "$mk/blocked-$name"))) -ge $((BLOCKED_MINUTES * 60)) ]; then
+      if [ -f "$w" ] || [ $((now - $(time_in "$mk/blocked-$name"))) -ge $((BLOCKED_MINUTES * 60)) ]; then
         q=$(sed -n '2p' "$w" 2>/dev/null || true); [ -n "$q" ] || q=$(seat_question "$name")
         owner_alert "wait-$name" "squad: $name waits for you${task:+ ($task)}" "${q:-It shows a prompt or a question.}"
       fi
@@ -4580,11 +4594,12 @@ D ~ / / { asked = NR
     if ((S, K, qc) in qat) asked = qat[S, K, qc]; delete qat[S, K, qc] } }
 '
 notices_tick_1() {
-  local d="$TEAM_DIR/observer/.notices" f b at nr seat status task line now sent; now=$(date +%s)
+  local d="$TEAM_DIR/observer/.notices" f b at nr raw seat status task line now sent; now=$(date +%s)
   for f in "$d"/*; do
     [ -f "$f" ] || continue
     b=${f##*/}
     { read -r at nr seat status task && IFS= read -r line; } <"$f" || continue
+    raw="$at $nr"; past at
     # the lead acted on the task after the notice: its own event for it (a verdict, a merge, 'squad seen', a candidate
     # that holds it), a new dispatch of it (not a contract request to another seat: squad sends those itself), or, for
     # a BLOCKED, a wait for the owner. A candidate's notice: the lead's event for it (CANDIDATE_MERGED, a new build of
@@ -4606,13 +4621,13 @@ notices_tick_1() {
          END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null; then
       rm -f "$f" "$d/.sent-$b" "$d/.owner-$b" "$d/.unsent-$b"; continue
     fi
-    sent=$(num_in "$d/.sent-$b"); [ "$sent" -gt 0 ] || sent=$at
+    sent=$(time_in "$d/.sent-$b"); [ "$sent" -gt 0 ] || sent=$at
     if [ -e "$d/.unsent-$b" ]; then   # its first send was held (the lead showed a dialog) or failed (squad done could not reach herdr): it goes out as soon as the lead is free
       # the lead's state is asked again for each line (tell_lead): a line just sent can make the lead open a dialog
       # squad done can replace the notice during the send (a newer report, with its own marker): then the marker stays
       if tell_lead "$line"; then
         put "$d/.sent-$b" "$now"
-        [ "$(cat "$f" 2>/dev/null)" != "$at $nr $seat $status $task"$'\n'"$line" ] || rm -f "$d/.unsent-$b"
+        [ "$(cat "$f" 2>/dev/null)" != "$raw $seat $status $task"$'\n'"$line" ] || rm -f "$d/.unsent-$b"
       fi
     elif [ $((now - sent)) -ge $((NOTICE_REDELIVER_MINUTES * 60)) ]; then
       # nothing is typed into a lead that shows a dialog (squad never answers one): the line goes out at a later tick
@@ -4624,7 +4639,7 @@ notices_tick_1() {
     fi
     if [ $((now - at)) -ge $((NOTICE_OWNER_MINUTES * 60)) ] && [ ! -e "$d/.owner-$b" ]; then
       : >"$d/.owner-$b"
-      v_notify "squad: $task $status waits for the lead" "$seat reported $status on $task at $(fmt_hm "$at"); the lead has not acted on it for $(( (now - at) / 60 )) min."
+      v_notify "squad: $task $status waits for the lead" "$seat reported $status on $task at $(fmt_hm "$at"); the lead has not acted on it$([ "$at" = 0 ] || echo " for $(( (now - at) / 60 )) min")."
     fi
   done
   return 0
@@ -4664,6 +4679,7 @@ owner_wait_tick() {
   local f="$TEAM_DIR/owner-wait" at nr last what now r; now=$(date +%s)
   [ -f "$f" ] || return 0
   { read -r at nr last && IFS= read -r what; } <"$f" || return 0
+  past at last
   # squad sends a deferred contract itself (dispatch): it is no answer. When that one failed in the queue, a later one is the lead's
   if [ -n "$(awk -v n="$nr" "$LEDGER_AWK$ASKED_AWK"'E == "CONTRACT_DEFERRED" { own[K] = 1 }
       E ~ /^DISPATCH_(FAILED|LOST|DROPPED)$/ && qc && (asked < NR || index($0, "contract=1")) { delete own[K] }
@@ -4671,7 +4687,7 @@ owner_wait_tick() {
       D ~ / / && asked > n && E == "DISPATCH" { print; exit }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
     rm -f "$f" "$f.reminded"; log_event "$LEAD" - WAIT_OWNER_DONE "a new dispatch"; return 0
   fi
-  r=$(num_in "$f.reminded"); [ "$r" -le "$last" ] || last=$r   # the newest reminder of this wait (one of an earlier wait is older than its start)
+  r=$(time_in "$f.reminded"); [ "$r" -le "$last" ] || last=$r   # the newest reminder of this wait (one of an earlier wait is older than its start)
   [ $((now - last)) -ge $((OWNER_REMINDER_HOURS * 3600)) ] || return 0
   [ -z "${SQUAD_TEST_REMIND_PAUSE:-}" ] || sleep "$SQUAD_TEST_REMIND_PAUSE"   # the test ends the wait here
   # the reminder's time has its own file: writing the wait again would bring back a wait that 'squad wait-owner --done' just ended
@@ -4743,7 +4759,7 @@ NIGHTLY_POLL=${SQUAD_NIGHTLY_POLL:-600}   # seconds between two questions of the
 nightly_tick() { # the watch: the same check, silent, once per NIGHTLY_POLL; a new run is handled once (cmd_nightly)
   local f="$TEAM_DIR/observer/.nightly-asked" now; now=$(date +%s)
   [ -n "$NIGHTLY_WORKFLOW" ] && command -v "${SQUAD_GH:-gh}" >/dev/null 2>&1 || return 0
-  [ $((now - $(num_in "$f"))) -ge "$NIGHTLY_POLL" ] || return 0
+  [ $((now - $(time_in "$f"))) -ge "$NIGHTLY_POLL" ] || return 0
   mkdir -p "$TEAM_DIR/observer"; put "$f" "$now"
   ( cmd_nightly ) >/dev/null 2>&1 || true
 }
@@ -4927,7 +4943,7 @@ observe_tick() {
   case "$state" in idle|"done") ;; *) return 0 ;; esac
   seat_may_type message "$name" || return 0   # nothing is typed into a seat that shows a dialog or its limit
   now=$(date +%s)
-  last=$(cat "$dir/.last-pass" 2>/dev/null || echo 0)
+  last=$(time_in "$dir/.last-pass")
   # no pass while no task is open (ticket 026); the timer starts again at the first event that opens work
   marks=$(grep -cE ' (MERGE|STALLED|SEAT_STALLED|SEAT_DEAD|SEAT_LOGIN|SEAT_BLOCKED|BLOCKED|RESTART|FAIL)( |$)' "$TEAM_DIR/events.log" 2>/dev/null || true)
   # (the marks too: the merge that closed the last task is no "new event" for the next pass)
@@ -4940,12 +4956,12 @@ observe_tick() {
   elif [ "${marks:-0}" != "$prev" ]; then due="new events"
   elif [ $((now - last)) -ge $((OBSERVE_MINUTES * 60)) ] && [ "$work" != "$(cat "$dir/.last-work" 2>/dev/null || echo -)" ]; then due="$OBSERVE_MINUTES min"; fi
   [ -n "$due" ] || return 0
-  pass=$(( $(cat "$dir/.pass" 2>/dev/null || echo 0) + 1 ))
+  pass=$(num_in "$dir/.pass"); pass=$((pass + 1))
   local lines; lines=$(grep -c '' "$TEAM_DIR/events.log" 2>/dev/null || true); lines=${lines:-0}   # before the pass: a line written meanwhile is new for the next one
   # ticket 041: each pass starts with an empty conversation (what the observer knows is in its files); before a change of
   # model, which reads the whole conversation again
   local clear from began; clear=$(clear_cmd "${S_KIND[$i]}")
-  if [ "$last" != 0 ] && [ "$clear" != - ]; then
+  if { [ "$last" != 0 ] || [ "$pass" -gt 1 ]; } && [ "$clear" != - ]; then   # also when the time of the last pass is not known
     seat_send command "$name" "$clear" 2>/dev/null || return 0
     sleep "${SQUAD_MODEL_WAIT:-2}"; wait_ready "$name" "${S_KIND[$i]}" 10 || return 0
   fi
@@ -4954,7 +4970,7 @@ observe_tick() {
   [ -e "$dir/.last-line" ] || from=$(awk "$LEDGER_AWK"'E == "OBSERVE" { n = NR } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
   # the last pass did not finish (no line in passes.log): its lines again. .last-line: the lines at the last pass, and those before its first
   began=$(awk '{ print $2; exit }' "$dir/.last-line" 2>/dev/null) || began=""
-  if [[ "$began" =~ ^[0-9]+$ ]] && ! pass_done "$dir/passes.log" $((pass - 1)); then from=$began; fi
+  if [[ "$began" =~ ^[0-9]+$ ]] && ! pass_done "$dir/passes.log" $((pass - 1)); then from=$began; digits from; fi
   from=$((from + 1))
   # back to the seat's own model after a deep pass
   if [ -f "$dir/.deep" ]; then
@@ -5446,7 +5462,7 @@ bar() {
   [ -n "$pct" ] && [ "$pct" != null ] || { printf '%s' "  —  "; return; }
   now=$(date +%s)
   if [ -n "$reset" ] && [ "$reset" != null ] && [ "${reset%.*}" -le "$now" ]; then pct=0; fi
-  pct=${pct%.*}
+  pct=${pct%.*}; digits pct
   cells=$(( (pct + 10) / 20 )); [ "$cells" -gt 5 ] && cells=5
   for ((i = 0; i < 5; i++)); do if [ "$i" -lt "$cells" ]; then out="${out}▓"; else out="${out}░"; fi; done
   printf '%s %3s%%' "$out" "$pct"

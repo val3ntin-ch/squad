@@ -513,8 +513,7 @@ below comes after parity, one at a time, each with a test that fails without it,
   The refusal itself is the same.
 - Known limits of 048b (seat rules): squad-ts reads a screen as bytes (the C locale); bash in a UTF-8 locale matches
   whole characters in `input_line`, so a stray byte before the prompt mark can give a different input line. An epoch
-  with a leading 0 in a seat's `.limit`, `.owner-wait`, `.free` or `.background` file is octal in bash and decimal in
-  squad-ts (hooks write `date +%s`, which has none). jq edge cases that herdr never sends (several JSON documents in
+  with a leading 0 in a seat's file is no time in both programs (ticket 065). jq edge cases that herdr never sends (several JSON documents in
   one answer, `nan`, a lone surrogate escape) end as "no status" in squad-ts.
 - Known limits of 048b (guards and texts): the usage tag reads one JSON value per line, as `usage_claude` and
   `usage_codex` print it, and writes numbers as jq 1.8 does; another jq version can write a number another way. Briefs

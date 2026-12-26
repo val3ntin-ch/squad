@@ -1,5 +1,7 @@
 // The watch's look at the seats (bash's watch_once), pure: the trouble words, the texts, the screen's lines.
 
+import { num } from './seat.ts';
+
 // a literal of this file as the bytes bash prints (UTF-8), held as latin1 as every string here
 const b = (s: string): string => String.fromCharCode(...new TextEncoder().encode(s));
 export const DASH = b('—');
@@ -82,7 +84,7 @@ export function tasksLines(tasks: string, color: boolean): string {
 export function bar(pct: string, reset: string, now: number): string {
   if (pct === '' || pct === 'null') return `  ${DASH}  `;
   if (reset !== '' && reset !== 'null' && Number(reset.replace(/\..*/, '')) <= now) pct = '0';
-  pct = pct.replace(/\.[^.]*$/, '');
+  pct = String(num(pct.replace(/\.[^.]*$/, '')));
   const cells = Math.min(5, Math.trunc((Number(pct) + 10) / 20));
   return `${b('▓').repeat(Math.max(0, cells))}${b('░').repeat(5 - Math.max(0, cells))} ${pct.padStart(3)}%`;
 }

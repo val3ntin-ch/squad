@@ -423,7 +423,7 @@ seat_hook() {
   args=$(hook_args)
   seat=$(hook_seat "$json" "$args") || return 0
   w="$TEAM_DIR/seats/$seat.owner-wait"
-  wat=""; wn=""; ws=""; { IFS= read -r wl <"$w"; } 2>/dev/null || true; read -r wat wn _ ws <<<"$wl" || true; [[ "$wat" =~ ^[0-9]+$ ]] || wat=0
+  wat=""; wn=""; ws=""; { IFS= read -r wl <"$w"; } 2>/dev/null || true; read -r wat wn _ ws <<<"$wl" || true; past wat
   # the call the event is for: its tool and a checksum of its input (a question: of its questions; the answers come later)
   n=$(jq -r '.tool_name // "-" | gsub("[^A-Za-z0-9_.-]"; "_")' <<<"$json" 2>/dev/null || echo -)
   sum=$(jq -cS '.tool_input | (.questions? // .)' <<<"$json" 2>/dev/null | cksum | cut -d' ' -f1 || true)
@@ -493,7 +493,8 @@ session_id() {
   # a conversation from before the floor in use again (the owner wrote it into .session): it counts again
   local list=$TEAM_DIR/seats/$seat.sessions ln fl
   ln=$(grep -nxF -- "$id" "$list" 2>/dev/null | head -1 | cut -d: -f1); fl=$(cat "$TEAM_DIR/seats/$seat.floor" 2>/dev/null || echo 0)
-  if [ -n "$ln" ] && [[ "$fl" =~ ^[0-9]+$ ]] && [ "$ln" -le "$fl" ]; then
+  digits fl
+  if [ -n "$ln" ] && [ "$ln" -le "$fl" ]; then
     { grep -vxF -- "$id" "$list"; printf '%s\n' "$id"; } >"$list.tmp" && mv "$list.tmp" "$list"; put "$TEAM_DIR/seats/$seat.floor" "$((fl - 1))"
   fi
   grep -qxF -- "$id" "$TEAM_DIR/seats/$seat.sessions" 2>/dev/null || printf '%s\n' "$id" >>"$TEAM_DIR/seats/$seat.sessions"   # .sessions: every one, for 'squad tokens'
@@ -503,7 +504,7 @@ session_id() {
 before_floor() { # <seat> <id>: the id is listed at or before the seat's floor
   local ln fl; ln=$(grep -nxF -- "$2" "$TEAM_DIR/seats/$1.sessions" 2>/dev/null | head -1 | cut -d: -f1) || true
   fl=$(cat "$TEAM_DIR/seats/$1.floor" 2>/dev/null) || fl=0
-  [ -n "$ln" ] && [[ "$fl" =~ ^[0-9]+$ ]] && [ "$ln" -le "$fl" ]
+  digits fl; [ -n "$ln" ] && [ "$ln" -le "$fl" ]
 }
 resume_floor() { # <seat> <line of the first session that counts>: sessions recorded before that line are never resumed
   put "$TEAM_DIR/seats/$1.floor" "$(( ${2:-1} - 1 ))"
@@ -544,7 +545,7 @@ seat_resume_id() { # <index> -> the conversation to resume, or nothing
         [[ "$id" =~ ^[A-Za-z0-9-]+$ ]] && [ "${seen#* "$id" }" = "$seen" ] || continue
         seen="$seen$id "
         for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$id".jsonl; do [ -f "$f" ] && files+=("$f"); done
-      done < <(awk -v f="$(cat "$seats.floor" 2>/dev/null || echo 0)" 'NR > f + 0' "$seats.sessions" 2>/dev/null)
+      done < <(awk -v f="$(num_in "$seats.floor")" 'NR > f + 0' "$seats.sessions" 2>/dev/null)
       [ "${#files[@]}" -gt 0 ] || return 0
       # shellcheck disable=SC2012  # ls -t: the portable sort by change time; the names are ids squad checked
       while IFS= read -r f; do
