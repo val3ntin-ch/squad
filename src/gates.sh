@@ -103,12 +103,11 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
   done
   [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence, in a table under the heading \"## Acceptance\"."
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
-  # a run that was stopped (rc=124) proves nothing: a later run has to pass whole (each step of a batch, no sample, no report), or a row of the report says so
+  # a run that was stopped (rc=124) proves nothing: a later run has to pass whole (each step of a batch, one of them more than a report; no sample, no report), or a row of the report says so
   if [ -z "$open" ] && [ "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { r = "" }
-      E == "HEAVY_START" { sm = ""; if ($0 ~ /[;&|{( \t-\r](true|exit[ \t-\r]+0)[]"\047)}; \t-\r]*$/) sm = 1   # only a report: its rc=0 says nothing
-        for (j = A; $j ~ /^(sha|limit|waited|sample|in|step)=/; j++) { if ($j ~ /^sample=/) sm = 1; if ($j ~ /^step=1\//) n = 0 } }   # not those of the command after them
-      E == "HEAVY_END" { x = arg("rc"); st = arg("step"); split(st, b, "/"); if (x == "0" && st != "" && b[1] == n + 1) n++
-        if (x == "124" || (x == "0" && (st == "" ? sm == "" : n == b[2]))) r = x }
+      E == "HEAVY_START" { part = ""; for (j = A; $j ~ /^(sha|limit|waited|sample|in|step|report)=/; j++) { if ($j ~ /^(sample|report)=/) part = 1; if ($j ~ /^step=1\//) n = real = 0 } }   # not those of the command after them
+      E == "HEAVY_END" { x = arg("rc"); st = arg("step"); split(st, b, "/"); if (x == "0" && st != "" && b[1] == n + 1) { n++; if (part == "") real = 1 }
+        if (x == "124" || (x == "0" && (st == "" ? part == "" : n == b[2] && real))) r = x }
       END { print r }' "$TEAM_DIR/events.log" 2>/dev/null)" = 124 ]; then
     die "$status refused: a run for $task was stopped before it ended, no whole run passed after it, and every row says pass. A --sample, a batch with a failed step and a run that is only a report (it ends in true or exit 0) do not count. Run it again, whole or in parts that each fit the time limit, or give the row that it should prove the result inconclusive."
   fi
@@ -146,7 +145,7 @@ done_checks() { # <index> <task>: a dev's DONE needs, for each done_check of tea
       E == "HEAVY_START" { ok = 0
         if ($A == sha) { x = substr($0, index($0, " HEAVY_START ") + 13); c = ENVIRON["DONE_CHECK"]
           sub(/^sha=[^ ]* limit=[^ ]*/, "", x); sub(/^ waited=[^ ]*/, "", x); part = sub(/^ sample=[^ ]*/, "", x)
-          sub(/^ in=[^ ]*/, "", x); st = sub(/^ step=[^ ]*/, "", x); sub(/^ /, "", x)
+          sub(/^ in=[^ ]*/, "", x); st = sub(/^ step=[^ ]*/, "", x); sub(/^ report=1/, "", x); sub(/^ /, "", x)
           ok = !part && (x == c || (st && (x == "bash -o pipefail -c " c || x == "bash -c " c))) } }
       E == "HEAVY_END" { if (ok && $A == "rc=0") pass = 1; ok = 0 }
       END { exit !pass }' "$TEAM_DIR/events.log" 2>/dev/null && continue

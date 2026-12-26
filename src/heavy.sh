@@ -27,12 +27,14 @@ stop_tree() { # <pid>: the run's process group (and any child that left it): TER
   wait "$1" 2>/dev/null || true
 }
 
-# A command that reads the exit code of its test can end with another one: refused, squad records the code itself.
-# A last "true" or "exit 0" says: only a report. It looks at the text, not at shell syntax: a rule that knew the honest forms had a hole in each review.
-reads_exit() { # <command>
+only_report() { # <command>: its last command is "true" or "exit 0", so its own exit code says nothing
   local report=$'(^|[;&|{(])[[:space:]]*(true|exit[[:space:]]+0)[]"\')};[:space:]]*$'
-  case "$1" in *'$?'*|*'${?'*|*PIPESTATUS*|*pipestatus*) ;; *) return 1 ;; esac
-  ! [[ "${1//$'\n'/;}" =~ $report ]]
+  [[ "${1//$'\n'/;}" =~ $report ]]
+}
+# A command that reads the exit code of its test can end with another one: refused, squad records the code itself.
+# It looks at the text, not at shell syntax: a rule that knew the honest forms had a hole in each review.
+reads_exit() { # <command>
+  case "$1" in *'$?'*|*'${?'*|*PIPESTATUS*|*pipestatus*) ! only_report "$1" ;; *) return 1 ;; esac
 }
 
 # run_in_group <dir> <command...> &: the command in its own process group (pgid = its pid),
@@ -162,7 +164,7 @@ cmd_heavy() {
   fi
   [ -z "$crec" ] || [ -z "$bsnap" ] || [ "$(plan_hash "$bsnap")" != "$(sed -n 's/^checks=//p' "$crec")" ] || fixed=" $task was built with this list, so a changed list is refused too: build a new candidate with a corrected list."
   for hid in ${batchv[@]+"${batchv[@]}"} "$*"; do
-    ! reads_exit "$hid" || { [ -z "$bsnap" ] || rm -f "$bsnap"; die "the command reads the exit code of a test (\$? or PIPESTATUS), so it can end with another code and a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; to see a log after a failure: <test> >log 2>&1 || { tail -40 log; exit 1; }. A last \"; true\" says that the run is only a report and may fail.$fixed The command: $hid"; }
+    ! reads_exit "$hid" || { [ -z "$bsnap" ] || rm -f "$bsnap"; die "the command reads the exit code of a test (\$? or PIPESTATUS), so it can end with another code and a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; to see a log after a failure: l=\$(mktemp); <test> >\"\$l\" 2>&1 || { tail -40 \"\$l\"; exit 1; }. A last \"; true\" says that the run is only a report and may fail.$fixed The command: $hid"; }
   done
   local wt sha dirty minutes run_dir="" shard="" a
   local -a cmdv=()
@@ -264,7 +266,7 @@ cmd_heavy() {
     [ -d "$run_dir" ] || run_dir=$snap
     snap_name=${snap#"$WT_ROOT"/}
   fi
-  local stopped="" step=0 worst=0 rcs="" changed=0 retried=0 flakes="" ldir="" failed=""
+  local stopped="" rep step=0 worst=0 rcs="" changed=0 retried=0 flakes="" ldir="" failed=""
   if [ -n "$crec" ]; then   # a candidate keeps each step's output beside its receipt (ticket 026); a new run starts clean
     ldir="$TEAM_DIR/receipts/$task"; [ -d "$ldir" ] || rm -f "$ldir"
     mkdir -p "$ldir"; rm -f "$ldir"/step-*.log "$ldir/receipt"
@@ -272,7 +274,8 @@ cmd_heavy() {
   while :; do
     printf '@%s (%s min): %s\n' "$sha" "$minutes" "${cmdv[*]}" >"$HEAVY_DIR/lock.cmd"
     start=$(date +%s)
-    log_event "$seat" "$task" HEAVY_START "sha=$full limit=${minutes}m${wsecs:+ waited=${wsecs}s}${shard:+ sample=$shard}${snap_name:+ in=$snap_name}${batch:+ step=$((step + 1))/$nsteps} ${cmdv[*]}"
+    rep=""; ! only_report "${batchv[$step]:-${cmdv[*]}}" || rep=1   # noted from the command itself: the log's line has lost its line breaks
+    log_event "$seat" "$task" HEAVY_START "sha=$full limit=${minutes}m${wsecs:+ waited=${wsecs}s}${shard:+ sample=$shard}${snap_name:+ in=$snap_name}${batch:+ step=$((step + 1))/$nsteps}${rep:+ report=1} ${cmdv[*]}"
     wsecs=""   # the wait belongs to the first start of the run
     rm -f "$HEAVY_DIR/stopped.$$"
     HV_LOG="$HEAVY_DIR/run.$$.log"; : >"$HV_LOG"; HV_POS=0

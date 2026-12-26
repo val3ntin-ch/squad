@@ -72,21 +72,20 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   return open ? { note: `not verified: rows${open}`, untested: open.replace(/\([a-z]*\)/g, '').replace(/^ /, '').replace(/ /g, ','), devCheck } : { note: '', untested: '', devCheck };
 }
 
-// a heavy run of the seat for the task, since its last dispatch, was stopped, and none passed whole after it (each step of a batch, no sample, no report)
+// a heavy run of the seat for the task, since its last dispatch, was stopped, and none passed whole after it (each step of a batch, one of them more than a report; no sample, no report)
 export function lastRunStopped(log: readonly Line[], seat: string, task: string): boolean {
-  let rc = '', part = false, passed = 0;
+  let rc = '', part = false, passed = 0, real = false;
   for (const l of log) {
     if (l.intent || !l.date.includes(' ') || l.seat !== seat || l.task !== task) continue;
     if (l.event === 'DISPATCH') rc = '';
     else if (l.event === 'HEAVY_START') { // squad's own fields, not those of the command after them
-      const f = l.fields.slice(l.argStart - 1), end = f.findIndex((x) => !/^(sha|limit|waited|sample|in|step)=/.test(x)), own = end < 0 ? f : f.slice(0, end);
-      part = own.some((x) => x.startsWith('sample=')) || /[;&|{( \t-\r](true|exit[ \t-\r]+0)[\]"')}; \t-\r]*$/.test(l.raw); // only a report: its rc=0 says nothing
-      if (own.some((x) => x.startsWith('step=1/'))) passed = 0;
+      const f = l.fields.slice(l.argStart - 1), end = f.findIndex((x) => !/^(sha|limit|waited|sample|in|step|report)=/.test(x)), own = end < 0 ? f : f.slice(0, end);
+      part = own.some((x) => /^(sample|report)=/.test(x)); if (own.some((x) => x.startsWith('step=1/'))) { passed = 0; real = false; }
     }
     else if (l.event === 'HEAVY_END') {
       const x = arg(l, 'rc'), step = arg(l, 'step'), [k, of] = step.split('/').map(Number);
-      if (x === '0' && step !== '' && k === passed + 1) passed++;
-      if (x === '124' || (x === '0' && (step === '' ? !part : passed === of))) rc = x;
+      if (x === '0' && step !== '' && k === passed + 1) { passed++; real ||= !part; }
+      if (x === '124' || (x === '0' && (step === '' ? !part : passed === of && real))) rc = x;
     }
   }
   return rc === '124';
@@ -104,7 +103,7 @@ export function checkRan(log: readonly Line[], seat: string, task: string, full:
         let x = l.raw.slice(l.raw.indexOf(' HEAVY_START ') + 13);
         x = x.replace(/^sha=[^ ]* limit=[^ ]*/, '').replace(/^ waited=[^ ]*/, '');
         const part = /^ sample=[^ ]*/.test(x); x = x.replace(/^ sample=[^ ]*/, '').replace(/^ in=[^ ]*/, '');
-        const st = /^ step=[^ ]*/.test(x); x = x.replace(/^ step=[^ ]*/, '').replace(/^ /, '');
+        const st = /^ step=[^ ]*/.test(x); x = x.replace(/^ step=[^ ]*/, '').replace(/^ report=1/, '').replace(/^ /, '');
         ok = !part && (x === check || (st && (x === `bash -o pipefail -c ${check}` || x === `bash -c ${check}`)));
       }
     }

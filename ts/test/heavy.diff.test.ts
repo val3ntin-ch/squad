@@ -96,6 +96,10 @@ test('squad heavy: squad-ts does what bash does', () => {
     'a batch with an exit code: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), 'true\nfalse; echo rc=$?\n') },
     'a log after a failure, and its exit: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 1) >x.log 2>&1 || { tail -40 x.log; exit 3; }'] },
     'an echo of $? in a run that is only a report: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "exit=$? (report only)"; true'] },
+    'only a report, over three lines (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false\necho $?\ntrue'] },
+    'only a report, a long one (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', `false ${'x'.repeat(9000)};\ttrue`] },
+    'only a report in the second step of a batch (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), 'echo true\nfalse || true\n') },
+    'no report, an argument is the word true (061)': { args: () => ['lead', 'T-1', '--', 'echo', '--coverage', 'true'] },
     'the time limit is named (061)': { args: () => ['lead', 'T-1', '--', 'sleep', '30'], env: { SQUAD_HEAVY_LIMIT_SECONDS: '2' } },
     'usage: nothing': { args: () => [] },
     'usage: a seat only': { args: () => ['lead'] },
@@ -204,6 +208,11 @@ test('squad heavy: squad-ts does what bash does', () => {
     else if (name.endsWith(': refused (061)')) assert.doesNotMatch(b.err, /was built with this list/, name);
     if (name === 'a batch for a seat that is not in the team (061)') { assert.match(b.err, /no seat named 'nobody'/); assert.doesNotMatch(JSON.stringify(b.files), /checks\.(PID|[0-9])/, 'no copy of the list stays'); }
     if (name === 'hung: no output, no CPU') { assert.ok(b.events.some((e) => / HUNG /.test(e)), b.events.join(' | ')); assert.ok(b.events.some((e) => / HEAVY_END rc=124 /.test(e) && !e.includes('stopped=limit')), b.events.join(' | ')); }
+    if (/^(only a|no) report/.test(name)) { // squad's own field in the log, which squad done reads
+      const starts = b.events.filter((e) => e.includes(' HEAVY_START ')).map((e) => / limit=20m( step=\d\/\d)?( report=1)? (bash|echo) /.exec(e)?.[2] === ' report=1');
+      assert.deepEqual(starts, name.startsWith('no') ? [false] : name.includes('batch') ? [false, true] : [true], `${name}: ${b.events.join(' | ').slice(0, 400)}`);
+      assert.equal(b.code, 0, name);
+    }
     if (name === 'the time limit is named (061)') assert.ok(b.events.some((e) => / HEAVY_END rc=124 .* stopped=limit$/.test(e)), `${name}: ${b.events.join(' | ')}`);
     if (name.endsWith('(060)')) { // beyond parity: what the lane really did; the tester must wait only for a due, live, new-squad dev
       const waited = b.events.some((e) => e.includes('HEAVY_WAIT')), started = b.events.some((e) => e.includes('HEAVY_START')), ended = b.events.some((e) => e.includes('HEAVY_END rc=0'));
@@ -394,10 +403,10 @@ test('a squad-ts run that has waited 15 minutes starts before a tester that wait
 
 test('a command that reads the exit code of its test is refused in each form; a last true or exit 0 says that it is a report (061)', () => {
   const refused = ['false; echo $?', 'false; echo ${?}', 'false | tail -3; echo ${PIPESTATUS[0]}', 'false | tail -3; echo $pipestatus', 'false; echo $?; exit $?', '{ false; echo rc=$?; } >log 2>&1; exit $?', 'if false; then echo ok; else echo rc=$?; fi; exit $?', 'false\necho $?\n\nexit $?', 'false; echo a; test_rc=$?; rc=$test_rc; exit $rc', 'false; rc=$?; exit $rc', 'false; exit $?', 'cd app || exit $?; false; echo done', 'rc=$(false; echo $?)', 'true; echo $?', 'false; echo "$? true"', 'false; echo $?; untrue', 'false; echo $?; exit 01', 'false; echo $?; exit 1', 'false; echo $?;\u00a0true'];
-  const runs = ['false; echo done', 'false && echo ok', 'false >log 2>&1 || { tail -40 log; exit 1; }', 'grep "x?" $HOME/log', 'false; echo $?; true', 'false; echo $?; exit 0', 'false; echo $? || true', '(false; echo $?; true)', "bash -c 'false; echo $?; true'", 'bash -c "false; echo \\$?; exit 0;"', 'false\necho $?\ntrue\n'];
+  const runs = ['false; echo done', 'false && echo ok', 'false >log 2>&1 || { tail -40 log; exit 1; }', 'grep "x?" $HOME/log', 'false; echo $?; true', 'false; echo $?; exit 0', 'false; echo $? || true', '(false; echo $?; true)', "bash -c 'false; echo $?; true'", 'bash -c "false; echo \\$?; exit 0;"', 'false\necho $?\ntrue\n', 'false; echo $?;\ttrue', 'false; echo $?; exit\t0\t', 'l=$(mktemp); false >"$l" 2>&1 || { tail -40 "$l"; exit 1; }'];
   const all = [...refused, ...runs], want = all.map((_, i) => i < refused.length);
   assert.deepEqual(all.filter((c, i) => readsExit(c) !== want[i]), []);
-  const fn = /^reads_exit\(\) \{[^]*?^\}/m.exec(readFileSync(join(import.meta.dirname, '../../src/heavy.sh'), 'latin1'))![0];
+  const fn = /^only_report\(\) \{[^]*?^reads_exit\(\) \{[^]*?^\}/m.exec(readFileSync(join(import.meta.dirname, '../../src/heavy.sh'), 'latin1'))![0];
   const b = spawnSync('bash', ['-c', `${fn}\nfor c in "$@"; do if reads_exit "$c"; then echo true; else echo false; fi; done`, 'x', ...all], { encoding: 'latin1', env: { ...process.env, LC_ALL: 'C' } });
   assert.deepEqual(all.filter((_, i) => b.stdout.split('\n')[i] !== String(want[i])), [], b.stderr);
 });

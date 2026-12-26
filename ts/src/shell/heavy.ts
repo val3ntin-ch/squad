@@ -10,7 +10,7 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSyn
 import { constants as osConstants } from 'node:os';
 import { basename, dirname } from 'node:path';
 import { cksum } from '../core/hook.ts';
-import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyOrder, heavyStatus, pollSeconds, quietSeconds, readsExit, shardOf, wokeSeconds, type Waiter } from '../core/heavy.ts';
+import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyOrder, heavyStatus, onlyReport, pollSeconds, quietSeconds, readsExit, shardOf, wokeSeconds, type Waiter } from '../core/heavy.ts';
 import { entries, heavyDir, heavyMe } from './busy.ts';
 import { transactSync, stamp } from './ledger.ts';
 import { mutex } from './mutex.ts';
@@ -222,7 +222,7 @@ export class Heavy {
     const s = t.conf.seats.find((x) => x.name === seat) ?? (bsnap !== '' && rm(bsnap), die(`no seat named '${seat}' in this team.`));
     const crec = s.role === 'tester' && task.startsWith('CANDIDATE-') && isFile(`${t.teamDir}/candidates/${task}`) ? `${t.teamDir}/candidates/${task}` : '';
     const built = crec !== '' && bsnap !== '' && readFileSync(B(crec)).toString('latin1').split('\n').includes(`checks=${sha256(bsnap)}`);
-    for (const hid of [...batchv, cmd.join(' ')]) if (readsExit(hid)) { if (bsnap !== '') rm(bsnap); die(`the command reads the exit code of a test ($? or PIPESTATUS), so it can end with another code and a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; to see a log after a failure: <test> >log 2>&1 || { tail -40 log; exit 1; }. A last "; true" says that the run is only a report and may fail.${!built ? '' : ` ${task} was built with this list, so a changed list is refused too: build a new candidate with a corrected list.`} The command: ${hid}`); }
+    for (const hid of [...batchv, cmd.join(' ')]) if (readsExit(hid)) { if (bsnap !== '') rm(bsnap); die(`the command reads the exit code of a test ($? or PIPESTATUS), so it can end with another code and a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; to see a log after a failure: l=$(mktemp); <test> >"$l" 2>&1 || { tail -40 "$l"; exit 1; }. A last "; true" says that the run is only a report and may fail.${!built ? '' : ` ${task} was built with this list, so a changed list is refused too: build a new candidate with a corrected list.`} The command: ${hid}`); }
     const wtRoot = `${this.repo}-team`;
     const wt = ['lead', 'reviewer', 'observer', 'planner', 'critic'].includes(s.role) ? `${wtRoot}/integration` : `${wtRoot}/${s.name}`;
     let minutes = Number(this.setting('heavy_timeout', '20'));
@@ -315,7 +315,7 @@ export class Heavy {
       if (this.cancelled) await new Promise<never>(() => {}); // the signal's exit ends the process
       writeFileSync(B(`${dir}/lock.cmd`), `@${sha} (${minutes} min): ${cur.join(' ')}\n`);
       const start = nowS();
-      this.event(seat, task, 'HEAVY_START', `sha=${full} limit=${minutes}m${wsecs ? ` waited=${wsecs}s` : ''}${shard ? ` sample=${shard}` : ''}${snapName ? ` in=${snapName}` : ''}${batch ? ` step=${step + 1}/${nsteps}` : ''} ${cur.join(' ')}`);
+      this.event(seat, task, 'HEAVY_START', `sha=${full} limit=${minutes}m${wsecs ? ` waited=${wsecs}s` : ''}${shard ? ` sample=${shard}` : ''}${snapName ? ` in=${snapName}` : ''}${batch ? ` step=${step + 1}/${nsteps}` : ''}${onlyReport(batchv[step] ?? cur.join(' ')) ? ' report=1' : ''} ${cur.join(' ')}`);
       wsecs = '';
       rm(`${dir}/stopped.${process.pid}`);
       let rc = await this.step(seat, task, cur, runDir, shard, limit, minutes, silent);

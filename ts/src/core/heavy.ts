@@ -84,7 +84,8 @@ export const shardOf = (crc: number, percent: number): string => {
 export const cpuSeconds = (times: string): number =>
   times.split('\n').filter((l) => l.trim() !== '').reduce((sum, l) => sum + l.trim().split(/[:-]/).reduce((s, t) => s * 60 + Number(t), 0), 0);
 
-// reads_exit: a command that reads the exit code of its test ($?, PIPESTATUS) can end with another one. A last "true" or "exit 0" says: only a report
+// only_report: its last command is "true" or "exit 0", so its own exit code says nothing
 // [ \t-\r]: bash's [[:space:]]; \s has the byte 0xA0 of a UTF-8 letter too
-export const readsExit = (cmd: string): boolean =>
-  /\$\{?\?|PIPESTATUS|pipestatus/.test(cmd) && !/(^|[;&|{(\n])[ \t-\r]*(true|exit[ \t-\r]+0)[\]"')}; \t-\r]*$/.test(cmd);
+export const onlyReport = (cmd: string): boolean => /(^|[;&|{(\n])[ \t-\r]*(true|exit[ \t-\r]+0)[\]"')}; \t-\r]*$/.test(cmd);
+// reads_exit: a command that reads the exit code of its test ($?, PIPESTATUS) can end with another one
+export const readsExit = (cmd: string): boolean => /\$\{?\?|PIPESTATUS|pipestatus/.test(cmd) && !onlyReport(cmd);
