@@ -156,7 +156,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   const wait = (secs: number): Promise<void> => new Promise((r) => setTimeout(r, secs * 1000));
   const sent = (): boolean => (contract === 1 && isFile(`${t.teamDir}/reports/${task}-contract.md`)) || queuedSent(readLines(t.teamDir), seat, task, since, contract);
   const withdrawn = (): string => withdrawnWhy(t, task, asked !== '' ? Number(asked) : since, seat, contract);
-  let deadline = nowS() + QUEUE_WAIT(), st = '', shown = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false, last = false, mute = false, again = false;
+  let deadline = nowS() + QUEUE_WAIT(), st = '', shown = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false, freeEnd = 0, mute = false, again = false;
   const q0 = t0;
   for (;;) {
     const t1 = nowS();
@@ -171,7 +171,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     let why = withdrawn();
     if (why !== '') { log('DISPATCH_DROPPED', why); end(0); }
     if (sent()) { log('DISPATCH_DROPPED', 'already sent or done'); end(0); }
-    if (t0 >= deadline && st === 'limit') last = false; // its usage limit began at the end of the wait: it ends by itself
+    if (t0 >= deadline && st === 'limit') freeEnd = 0; // its usage limit began at the end of the wait: it ends by itself
     else if (t0 >= deadline) {
       // 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
       const ag = agentList(t.teamDir, 'unreadable'), seen = ag !== 'unreadable'; // now: the last look is one poll old
@@ -182,16 +182,16 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
       why = heldBy;
       // at most one more wait: a task ahead of this one, waiting or being sent, a herdr that did not answer, a seat with an open task that shows a dialog or is not listed, a delivery that was put off
       const ahead = t0 < deadline + QUEUE_WAIT() && (again || queuePending(t, seat, mine) || queueLockHeld(t, seat));
-      if (why === '' && (shown === 'idle' || shown === 'done')) { // free since the last look: one more look sends it
-        if (!ahead && last) break;
-        last = !ahead;
+      if (why === '' && (shown === 'idle' || shown === 'done')) { // free now: a coming look sends it. At most one more wait from here, for a delivery that fails each time
+        freeEnd ||= t0 + QUEUE_WAIT();
+        if (t0 >= freeEnd) break;
       } else {
-        last = false;
+        freeEnd = 0;
         if (why === '') why = seen && shown === 'working' && open ? 'it works on its open task' : '';
         if (why === '' && !ahead) break;
       }
       if (why !== '') {
-        deadline = t0 + QUEUE_WAIT(); last = false;
+        deadline = t0 + QUEUE_WAIT();
         leadLine(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${why}). It stays in the queue.`);
       }
     }

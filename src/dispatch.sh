@@ -331,12 +331,12 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
         END { exit !ok }' 
     }
     withdrawn() { request_withdrawn "$task" "${asked:-$since}" "$seat" "$contract"; }
-    st=""; shown=""; held_by=""; free_at=""; told=""; last=""; mute=""; again=""; t0=$(date +%s)
+    st=""; shown=""; held_by=""; free_at=""; told=""; free_end=""; mute=""; again=""; t0=$(date +%s)
     # the time at a usage limit does not count: it can last longer than the wait, and ends by itself
     q0=$t0
     goes_on() { # 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
       local why ahead ag seen=1 open
-      [ "$st" != limit ] || { last=""; return 0; }   # its usage limit began at the end of the wait: it ends by itself
+      [ "$st" != limit ] || { free_end=""; return 0; }   # its usage limit began at the end of the wait: it ends by itself
       # now: the last look is one poll old
       if ag=$(herdr_team agent list 2>/dev/null); then shown=$(seat_state "$ag" "$seat" 2>/dev/null) || shown=off; case "$shown" in idle|done) ;; *) st=$shown ;; esac
       else seen=""; again=1; fi
@@ -346,12 +346,14 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       why=$held_by
       # at most one more wait: a task ahead of this one, waiting or being sent, a herdr that did not answer, a seat with an open task that shows a dialog or is not listed, a delivery that was put off
       ahead=0; [ "$t0" -ge $((end + DISPATCH_QUEUE_WAIT)) ] || { [ -z "$again" ] && ! queue_pending "$seat" "$mine" && ! queue_lock_held "$seat"; } || ahead=1
-      case "$shown:$why" in idle:|done:) [ "$ahead" = 0 ] || { last=""; return 0; }; [ -z "$last" ] || return 1; last=1; return 0 ;; esac   # free since the last look: one more look sends it
+      # free now: a coming look sends it. At most one more wait from here, for a delivery that fails each time
+      case "$shown:$why" in idle:|done:) free_end=${free_end:-$((t0 + DISPATCH_QUEUE_WAIT))}; [ "$t0" -lt "$free_end" ]; return ;; esac
+      free_end=""
       if [ -z "$why" ]; then
-        [ "$seen:$shown" = 1:working ] && [ -n "$open" ] || { last=""; [ "$ahead" = 1 ]; return; }
+        [ "$seen:$shown" = 1:working ] && [ -n "$open" ] || { [ "$ahead" = 1 ]; return; }
         why="it works on its open task"
       fi
-      end=$((t0 + DISPATCH_QUEUE_WAIT)); last=""
+      end=$((t0 + DISPATCH_QUEUE_WAIT))
       lead_line "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min ($why). It stays in the queue." || true
     }
     while t1=$(date +%s); [ "$st" != limit ] || end=$((end + t1 - t0)); t0=$t1; do

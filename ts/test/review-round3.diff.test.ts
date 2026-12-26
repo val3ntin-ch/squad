@@ -161,6 +161,9 @@ if [ "$1 $2" = "agent list" ]; then
   [ ! -e "$R/everyother" ] || : >"$R/failnow"
   [ ! -e "$R/lastlook" ] || : >"$R/lastdone"
   echo x >>"$R/looks"
+  # third: the third look fails (its first line is fail), or shows the seat at work, once
+  if [ -e "$R/third" ]; then echo x >>"$R/third"; if [ "$(wc -l <"$R/third")" -ge 4 ]; then
+    if grep -q fail "$R/third"; then rm -f "$R/third"; exit 1; fi; rm -f "$R/third"; echo '${agents('working')}'; exit 0; fi; fi
   # steal: from its second look on, another dispatch sends to the seat; it ends at the fifth
   if [ -e "$R/steal" ]; then echo x >>"$R/steal"; case "$(wc -l <"$R/steal")" in *2) ln -s ${process.pid} "$L" ;; *5) rm -f "$L" "$R/steal" ;; esac; fi
 fi
@@ -452,6 +455,15 @@ test('a seat is free for one look at the end of the wait, then shows a dialog fo
   until(() => count(looks) >= n + 5 || / T-7 DISPATCH_LOST/.test(log())); // two polls of two looks each: the next poll is past the one more wait
   assert.ok(existsSync(join(t.root, 'blocked'))); rmSync(join(t.root, 'blocked'));
   sentAfter(t, log);
+}));
+
+for (const third of ['fail', 'working']) test(`a seat is free at the end of the wait, and the look just before the delivery ${third === 'fail' ? 'fails' : 'shows it at work'} once: the task goes out at the next look (061)`, () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); openTask(t);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '12', SQUAD_QUEUE_POLL: '3' }).code, 0);
+  until(() => /T-7 still waits/.test(said(t))); spawnSync('sleep', ['1']);
+  const n = count(join(t.root, 'looks')); until(() => count(join(t.root, 'looks')) >= n + 3); // the next look is at the end of the new wait
+  writeFileSync(join(t.root, 'third'), `${third}\n`); free(t);
+  sentAfter(t, log); assert.ok(!existsSync(join(t.root, 'third')), 'the third look came'); assert.doesNotMatch(log(), / T-7 DISPATCH_LOST/);
 }));
 
 test('herdr stops answering just when a seat is free at the end of the wait: the task goes out when it answers again (061)', () => both((t, run, log) => {
