@@ -219,8 +219,9 @@ export class Heavy {
       cmd = cmd.slice(1);
       if (cmd.length === 0) die('squad heavy: no command after --');
     }
-    for (const hid of [...batchv, cmd.join(' ')]) if (hidesExit(hid, batchv.length > 0)) { if (bsnap !== '') rm(bsnap); die(`the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. A last "; true" says that the run is only a report and may fail. The command: ${hid}`); }
-    const s = t.conf.seats.find((x) => x.name === seat) ?? die(`no seat named '${seat}' in this team.`);
+    const s = t.conf.seats.find((x) => x.name === seat) ?? (bsnap !== '' && rm(bsnap), die(`no seat named '${seat}' in this team.`));
+    const crec = s.role === 'tester' && task.startsWith('CANDIDATE-') && isFile(`${t.teamDir}/candidates/${task}`) ? `${t.teamDir}/candidates/${task}` : '';
+    for (const hid of [...batchv, cmd.join(' ')]) if (hidesExit(hid, batchv.length > 0)) { if (bsnap !== '') rm(bsnap); die(`the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. A last "; true" says that the run is only a report and may fail.${crec === '' ? '' : ` ${task} was built with this list, so a changed list is refused too: build a new candidate with a corrected list.`} The command: ${hid}`); }
     const wtRoot = `${this.repo}-team`;
     const wt = ['lead', 'reviewer', 'observer', 'planner', 'critic'].includes(s.role) ? `${wtRoot}/integration` : `${wtRoot}/${s.name}`;
     let minutes = Number(this.setting('heavy_timeout', '20'));
@@ -232,8 +233,6 @@ export class Heavy {
       const dirty = (git(['-C', wt, 'status', '--porcelain']).stdout ?? '').split('\n').filter((l) => l !== '' && !/ \.agents-verify-off$/.test(l));
       if (dirty.length) { err(`${dirty.slice(0, 10).join('\n')}\n`); die(`commit first: ${seat}'s worktree has uncommitted changes (above). A WIP commit is fine; a diagnostic variant is a commit or a separate test file, never an edit inside the run.`); }
     }
-    let crec = '';
-    if (s.role === 'tester' && task.startsWith('CANDIDATE-') && isFile(`${t.teamDir}/candidates/${task}`)) crec = `${t.teamDir}/candidates/${task}`;
     let cbuild = '', cchecks = '', csha = '', runDir = '';
     if (crec !== '') {
       const rec = readFileSync(B(crec)).toString('latin1');

@@ -27,15 +27,36 @@ stop_tree() { # <pid>: the run's process group (and any child that left it): TER
   wait "$1" 2>/dev/null || true
 }
 
-# A command hides its result when it reads the exit code of a test ($?, PIPESTATUS) and its last command can only succeed:
-# the run then ends with 0 whatever the test did. An exit with that code decides it; a last "true" says: only a report.
-reads_exit() { case "$1" in *'$?'*|*'${?'*|*PIPESTATUS*) printf '$?' ;; esac; }   # <text> -> $? when it reads an exit code
+# A command hides its result when it reads the exit code of a test ($?, PIPESTATUS) and can only end with 0: its last command
+# always succeeds, or it exits with the code of a command that always succeeds. A last "true" says: only a report.
+only_succeeds() { # <statement> <pipefail or empty>: 0 yes, 1 it may fail, 2 it closes a group, an if, a loop or a case: the statement before it decides
+  local c=${1##*'||'} p sep=$'\001' first=1 r=0 re closes exits
+  closes='^[[:space:]]*(\}|fi|done|esac)?([[:space:]]*(&|[0-9]*)[<>]+&?[[:space:]]*[^[:space:];&|<>]+)*[[:space:]]*$'
+  exits='^[[:space:]]*exit[[:space:]]+_?\$\?'
+  re='^[[:space:]]*((else|then|do|[{(])[[:space:]]*|[0-9]*>&?[^[:space:]]+[[:space:]]+|(ba|z)?sh[[:space:]]+(-[^[:space:]]+[[:space:]]+(pipefail[[:space:]]+)?)*-[a-z]*c[[:space:]]+)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime|rm|kill)([^[:alnum:]_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=([^=[:space:]][^[:space:]]*)?[[:space:]]*$)'
+  c=${c//'&&'/$sep}
+  [ -z "$2" ] || c=${c//|/$sep}   # then each part of a pipeline decides, else only its last one
+  while :; do   # each part of the && list
+    p=${c%%"$sep"*}
+    if [[ "${p##*|}" =~ $closes ]]; then r=2
+    elif ! [[ "${p##*|}" =~ $re ]]; then [ "$first" = 0 ] && [[ "${p##*|}" =~ $exits ]] || return 1; fi   # after a && the code is 0
+    [ "$p" != "$c" ] || return "$r"
+    c=${c#*"$sep"}; first=0
+  done
+}
+reads_exit() { case "$1" in *'$?P'*) printf '$?P' ;; *'$?'*) printf '$?' ;; esac; }   # <text> -> its read of an exit code
 hides_exit() { # <command> [pipefail: it runs with it]
-  local c=$1 re p out="" t cased="" sep=$'\001'
-  case "$c" in *'$?'*|*'${?'*|*PIPESTATUS*) ;; *) return 1 ;; esac
+  local c=$1 pf=${2:-} re out="" t a b cased="" r prev rd='$?' rp='$?P'
+  case "$c" in *pipefail*) pf=1 ;; esac
+  # one spelling of a read: $?, or $?P for PIPESTATUS
+  t='${?'; c=${c//"$t"/$rd}; t='${PIPESTATUS'; c=${c//"$t"/$rp}; t='$PIPESTATUS'; c=${c//"$t"/$rp}; c=${c//PIPESTATUS/$rp}
+  case "$c" in *'$?'*) ;; *) return 1 ;; esac
   # a ; or | or exit inside a $( ) or a quoted text is no command; that it reads the code is kept. The text of a -c is a command
   re=$'^(.*)\\$\\(([^()]*)\\)(.*)$'
-  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}_ _$(reads_exit "${BASH_REMATCH[2]}")${BASH_REMATCH[3]}"; done
+  while [[ "$c" =~ $re ]]; do
+    a=${BASH_REMATCH[1]}; t=${BASH_REMATCH[2]}; b=${BASH_REMATCH[3]}
+    if hides_exit "$t" "$pf"; then c="${a}__$(reads_exit "$t")$b"; else c="${a}_ _$(reads_exit "$t")$b"; fi   # "_ _": a $( ) can fail; "__": it only prints the code
+  done
   re=$'^([^"\']*)("([^"\\\\]|\\\\.)*"|\'[^\']*\')(.*)$'
   while [[ "$c" =~ $re ]]; do
     out="$out${BASH_REMATCH[1]}"; t=${BASH_REMATCH[2]}; c=${BASH_REMATCH[4]}
@@ -43,19 +64,28 @@ hides_exit() { # <command> [pipefail: it runs with it]
     else out="${out}_$(reads_exit "$t")"; fi
   done
   c=$out$c
-  re=$'(\\$\\{?\\?|PIPESTATUS).*([;&|{\n]|then|else)[[:space:]]*exit[[:space:]]+["$_1-9]|(^|[;&|{(\n]|then|else)[[:space:]]*exit[[:space:]]+["_]?\\$\\{?\\?'
+  # "test || exit $?" passes the code on: that read hides nothing
+  re='^(.*\|\|[[:space:]]*exit[[:space:]]+)_?\$\?(([^P].*)?)$'
+  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}1${BASH_REMATCH[2]}"; done
+  case "$c" in *'$?'*) ;; *) return 1 ;; esac
+  c=${c//$'\n'/;}
+  re='^[[:space:]]*(exit[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=)_?\$\?(P?)'
+  t=$c; prev=${t%%;*}
+  while [ "$prev" != "$t" ]; do
+    t=${t#*;}; b=${t%%;*}
+    if [[ "$b" =~ $re ]] && only_succeeds "$prev" "$pf${BASH_REMATCH[2]}"; then return 0; fi
+    [ "$b" != "$t" ] || break
+    prev=$b
+  done
+  re='\$\?.*([;&|{]|then|else)[[:space:]]*exit[[:space:]]+(_([^$]|$)|\$[^?]|["1-9])'
   ! [[ "$c" =~ $re ]] || return 1
-  re=$'^(.*)[;\n][[:space:]]*((\\}|fi|done|esac)([[:space:]]*[0-9]*[<>]+&?[[:space:]]*[^[:space:]|<>]+([[:space:]]+[0-9]*[<>]+&?[[:space:]]*[^[:space:]|<>]+)*)?)?[[:space:]]*$'
-  while [[ "$c" =~ $re ]]; do c=${BASH_REMATCH[1]}; [ "${BASH_REMATCH[3]}" != "esac" ] || cased=1; done
-  c=${c##*[;$'\n']}; [ -z "$cased" ] || c=${c#*)}   # the last branch, without its pattern
-  c=${c##*'||'}
-  c=${c//'&&'/$sep}
-  case "${2:-}$1" in *pipefail*) c=${c//|/$sep} ;; esac   # then each part of a pipeline decides, else only its last one
-  re=$'^[[:space:]]*((else|then|do|[{(])[[:space:]]*|[0-9]*>&?[^[:space:]]+[[:space:]]+)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime|rm|kill)([^[:alnum:]_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=([^=[:space:]][^[:space:]]*)?[[:space:]]*$)'
-  while :; do   # each part of the last && list
-    p=${c%%"$sep"*}; [[ "${p##*|}" =~ $re ]] || return 1
-    [ "$p" != "$c" ] || return 0
-    c=${c#*"$sep"}
+  while :; do
+    b=${c##*;}; r=0; t=$b; [ -z "$cased" ] || t=${t#*)}   # the last branch of a case, without its pattern
+    only_succeeds "$t" "$pf" || r=$?
+    [ "$r" = 2 ] || return "$r"
+    [ "$b" != "$c" ] || return 1
+    ! [[ "$b" =~ ^[[:space:]]*esac ]] || cased=1
+    c=${c%;*}
   done
 }
 
@@ -179,13 +209,17 @@ cmd_heavy() {
     [ "${1:-}" = -- ] || die "$usage"
     shift; [ $# -gt 0 ] || die "squad heavy: no command after --"
   fi
-  local hid
+  local si hid fixed="" crec=""
+  si=$(seat_index "$seat") || { [ -z "$bsnap" ] || rm -f "$bsnap"; die "no seat named '$seat' in this team."; }
+  if [ "${S_ROLE[$si]}" = tester ]; then
+    case "$task" in CANDIDATE-*) [ -f "$TEAM_DIR/candidates/$task" ] && crec="$TEAM_DIR/candidates/$task" ;; esac
+  fi
+  [ -z "$crec" ] || fixed=" $task was built with this list, so a changed list is refused too: build a new candidate with a corrected list."
   for hid in ${batchv[@]+"${batchv[@]}"} "$*"; do
-    ! hides_exit "$hid" "${batch:+pipefail}" || { [ -z "$bsnap" ] || rm -f "$bsnap"; die "the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. A last \"; true\" says that the run is only a report and may fail. The command: $hid"; }
+    ! hides_exit "$hid" "${batch:+pipefail}" || { [ -z "$bsnap" ] || rm -f "$bsnap"; die "the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. A last \"; true\" says that the run is only a report and may fail.$fixed The command: $hid"; }
   done
-  local si wt sha dirty minutes run_dir="" shard="" a
+  local wt sha dirty minutes run_dir="" shard="" a
   local -a cmdv=()
-  si=$(seat_index "$seat") || die "no seat named '$seat' in this team."
   minutes=$HEAVY_TIMEOUT
   wt=$(seat_cwd "$si")
   if [ "${S_ROLE[$si]}" = dev ]; then
@@ -199,10 +233,7 @@ cmd_heavy() {
       die "commit first: $seat's worktree has uncommitted changes (above). A WIP commit is fine; a diagnostic variant is a commit or a separate test file, never an edit inside the run."
     fi
   fi
-  local crec="" full
-  if [ "${S_ROLE[$si]}" = tester ]; then
-    case "$task" in CANDIDATE-*) [ -f "$TEAM_DIR/candidates/$task" ] && crec="$TEAM_DIR/candidates/$task" ;; esac
-  fi
+  local full
   local cbuild="" cchecks="" csha=""
   if [ -n "$crec" ]; then   # a built candidate: its own commit and check list, as recorded now (checked out under the lock)
     cbuild=$(plan_hash "$crec"); csha=$(sed -n 's/^sha=//p' "$crec"); cchecks=$(plan_hash "$bsnap" 2>/dev/null || true)

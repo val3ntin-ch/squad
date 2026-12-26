@@ -19,6 +19,12 @@ const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude t
 const nowS = (): number => Math.floor(Date.now() / 1000);
 const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 
+// the exit code of the run for the forms that the rule accepts (061)
+const CODES: Record<string, number> = {
+  'exit $? after the test': 3, 'exit with PIPESTATUS after a pipe': 3, 'an exit $? in a guard behind the test': 0, 'a $( ) that passes on the code of the test': 3,
+  'a group with its output in a file, then && without spaces': 1, 'a group with its output in a file, then ; without spaces': 1,
+};
+
 let t0 = 0;
 const norm = (s: string, live: string[]): string => {
   let x = s.replace(/(cafÃ©-)?sqts-[A-Za-z0-9]{6}/g, 'REPO').replace(/build=[0-9a-f]{64}/g, 'build=SHA256').replace(/\b[0-9a-f]{40}\b/g, 'SHA').replace(/@[0-9a-f]{7}\b/g, '@SHA7').replace(/\b[0-9]{2}:[0-9]{2}\b/g, 'HH:MM')
@@ -130,6 +136,25 @@ test('squad heavy: squad-ts does what bash does', () => {
     'an exit code in quotes after an exit: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; exit "$?"'] },
     'an echo of $? before an exit: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'true; echo rc=$?; exit 4'] },
     'an echo of $? in a run that is only a report: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "exit=$? (report only)"; true'] },
+    'exit $? after an echo has the code of the echo: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "rc=$?"; exit $?'] },
+    'exit $? after an echo and a &&: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "rc=$?" && exit $?'] },
+    'the code of an echo is saved, then used to exit: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo rc=$?; rc=$?; exit $rc'] },
+    'exit with PIPESTATUS after an echo: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false | tail -1; echo s=${PIPESTATUS[0]}; exit ${PIPESTATUS[0]}'] },
+    'an exit $? in a guard before the test: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'cd . || exit $?; false; echo rc=$?'] },
+    'an exit code saved from a $( ) that hides it: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'rc=$(false >x.log 2>&1; echo $?)'] },
+    'an exit code saved from a $( ) in quotes that hides it: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'rc="$(false >x.log 2>&1; echo $?)"'] },
+    'a group that hides it, with a tee behind: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '{ false; echo rc=$?; } 2>&1 | tee x.log'] },
+    'a group that hides it, with all its output in a file: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '{ false; echo rc=$?; } &>x.log'] },
+    'a batch step that is one bash -c with a $( ) that hides it: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), "bash -o pipefail -c 'rc=$(false; echo $?)'\n") },
+    'exit $? after the test: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 3); exit $?'] },
+    'exit with PIPESTATUS after a pipe: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 3) | tail -1; exit ${PIPESTATUS[0]}'] },
+    'an exit $? in a guard behind the test: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'true || exit $?; echo ok'] },
+    'a $( ) that passes on the code of the test: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'a=$?; out=$(exit 3)'] },
+    'an exit code from a $( ), a last [ decides: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'rc=$(false; echo $?); [ $rc = 0 ]'] },
+    'a group with its output in a file, then && without spaces: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '{ false; echo rc=$?; } >x.log&&false'] },
+    'a group with its output in a file, then ; without spaces: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '{ false; echo rc=$?; } >x.log;false'] },
+    'a batch step with exit $? after an echo: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), 'false; echo rc=$?; exit $?\n') },
+    'a batch step with a group that hides it and a tee behind: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), '{ false; echo rc=$?; } 2>&1 | tee x.log\n') },
     'the time limit is named (061)': { args: () => ['lead', 'T-1', '--', 'sleep', '30'], env: { SQUAD_HEAVY_LIMIT_SECONDS: '2' } },
     'usage: nothing': { args: () => [] },
     'usage: a seat only': { args: () => ['lead'] },
@@ -187,6 +212,15 @@ test('squad heavy: squad-ts does what bash does', () => {
         writeFileSync(join(r.repo, '.team/candidates/CANDIDATE-1'), `sha=${sha}\nchecks=${createHash('sha256').update(checks).digest('hex')}\n`);
       },
     },
+    'a candidate built with a list that hides an exit code: refused (061)': {
+      args: (r) => ['tester', 'CANDIDATE-1', '--batch', join(r.repo, '.team/tasks/CANDIDATE-1.checks')],
+      setup: (r) => {
+        const sha = gitc(worktree(r.repo, 'tester'), 'rev-parse', 'HEAD').stdout.trim(), checks = 'false; echo $?\n';
+        mkdirSync(join(r.repo, '.team/tasks')); mkdirSync(join(r.repo, '.team/candidates'));
+        writeFileSync(join(r.repo, '.team/tasks/CANDIDATE-1.checks'), checks);
+        writeFileSync(join(r.repo, '.team/candidates/CANDIDATE-1'), `sha=${sha}\nchecks=${createHash('sha256').update(checks).digest('hex')}\n`);
+      },
+    },
     "a candidate's run with another check list": {
       args: (r) => ['tester', 'CANDIDATE-1', '--batch', join(r.repo, 'other')],
       setup: (r) => { worktree(r.repo, 'tester'); mkdirSync(join(r.repo, '.team/candidates')); writeFileSync(join(r.repo, '.team/candidates/CANDIDATE-1'), 'sha=x\nchecks=y\n'); writeFileSync(join(r.repo, 'other'), 'true\n'); },
@@ -210,6 +244,10 @@ test('squad heavy: squad-ts does what bash does', () => {
     if (/(last \[|in an if|last \(\(|with pipefail) decides: runs \(061\)$/.test(name)) { assert.equal(b.code, 1, name); assert.ok(b.events.some((e) => / HEAVY_END rc=1 /.test(e)), `${name}: it ran (${b.err})`); }
     if (name === 'an exit code that is echoed and kept: runs (061)') assert.equal(b.code, 3, name);
     if (name === 'an echo of $? before an exit: runs (061)' || name.includes('an exit with a computed code: runs')) assert.equal(b.code, 4, name);
+    const code = CODES[name.replace(/: runs \(061\)$/, '')];
+    if (code !== undefined) { assert.equal(b.code, code, name); assert.ok(b.events.some((e) => e.includes(` HEAVY_END rc=${code} `)), `${name}: it ran (${b.err})`); }
+    if (name.startsWith('a candidate built with a list')) assert.match(b.err, /CANDIDATE-1 was built with this list, so a changed list is refused too: build a new candidate with a corrected list\. The command: /, name);
+    else if (name.endsWith(': refused (061)')) assert.doesNotMatch(b.err, /was built with this list/, name);
     if (name === 'hung: no output, no CPU') { assert.ok(b.events.some((e) => / HUNG /.test(e)), b.events.join(' | ')); assert.ok(b.events.some((e) => / HEAVY_END rc=124 /.test(e) && !e.includes('stopped=limit')), b.events.join(' | ')); }
     if (name === 'the time limit is named (061)') assert.ok(b.events.some((e) => / HEAVY_END rc=124 .* stopped=limit$/.test(e)), `${name}: ${b.events.join(' | ')}`);
     if (name.includes('only a report')) assert.equal(b.code, 0, name);
@@ -401,12 +439,12 @@ test('a squad-ts run that has waited 15 minutes starts before a tester that wait
 });
 
 test('the hidden exit code rule: long commands end soon, and only ASCII spaces are spaces (061)', () => {
-  const chains = [`false; echo $?; ${'>1'.repeat(40)}x`, `false; echo $?; ${'>a '.repeat(40)}x`, `{ false; echo $?; }${'>12'.repeat(40)}|`, `{ false; echo $?; }${' >>'.repeat(40)}|`, `{ false; echo $?; }${' >a'.repeat(40)}|`];
+  const chains = [`false; echo $?; ${'>1'.repeat(40)}x`, `false; echo $?; ${'>a '.repeat(40)}x`, `{ false; echo $?; }${'>12'.repeat(40)}|`, `{ false; echo $?; }${' >>'.repeat(40)}|`, `{ false; echo $?; }${' >a'.repeat(40)}|`, `false; echo $?; bash ${'-c '.repeat(200)}x`, `${'false; '.repeat(300)}echo $?`];
   const cases = [...chains, 'false; echo $?; \u00a0echo x', 'false; { echo $?; }>log 2>&1', 'false; { echo $?; } >log 2>&1', 'false; >log 2>&1 echo $?'];
   const t = Date.now();
   const n = cases.map((c) => (hidesExit(c) ? 1 : 0));
   assert.ok(Date.now() - t < 2000, `squad-ts took ${Date.now() - t} ms`);
-  const fn = /^hides_exit\(\) \{[^]*?^\}/m.exec(readFileSync(join(import.meta.dirname, '../../src/heavy.sh'), 'latin1'))![0];
+  const fn = /^only_succeeds\(\) \{[^]*?^hides_exit\(\) \{[^]*?^\}/m.exec(readFileSync(join(import.meta.dirname, '../../src/heavy.sh'), 'latin1'))![0];
   const b = spawnSync('bash', ['-c', `${fn}\nfor c in "$@"; do if hides_exit "$c"; then echo 1; else echo 0; fi; done`, 'x', ...cases], { encoding: 'latin1', timeout: 20_000, env: { ...process.env, LC_ALL: 'C' } });
   assert.deepEqual(b.stdout.trim().split('\n').map(Number), n);
   assert.deepEqual(n.slice(-3), [1, 1, 1]);
