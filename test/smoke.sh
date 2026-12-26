@@ -619,10 +619,10 @@ check "053: notify names a seat when herdr refuses the message" sh -c "MOCK_FAIL
 # 2b: a seat that shows a dialog is skipped and named, so the lead can send the rule again
 reset_log; nout=$(MOCK_AGENTS='{"result":{"agents":[{"name":"dev-b","agent_status":"blocked"}]}}' "$squad" notify 'SPEC Checks' 'rule two' 2>&1) || true
 check "2b: notify types nothing into a seat that herdr shows blocked" refuses log_has "agent prompt dev-b"
-check "2b: and prints which seats it skipped" grep -qE 'not told.* dev-b' <<<"$nout"
+check "2b: and prints which seats it skipped" grep -qE 'nothing may be typed into the pane now\):.* dev-b' <<<"$nout"
 reset_log; nout=$(MOCK_PANE_TEXT=$(printf 'Do you want to proceed?\n❯ 1. Yes\n  2. No') "$squad" notify 'SPEC Checks' 'rule three' 2>&1) || true
 check "2b: nor into a seat whose pane shows a menu" refuses log_has "agent prompt dev-b"
-check "2b: that seat is named too" grep -qE 'not told.* dev-b' <<<"$nout"
+check "2b: that seat is named too" grep -qE 'nothing may be typed into the pane now\):.* dev-b' <<<"$nout"
 reset_log; mkdir -p .team/seats; date +%s >.team/seats/tester.heartbeat
 check "061: notify tells a seat in a run that has no open task" sh -c "'$squad' notify 'SPEC Checks' 'rule four' >/dev/null && grep -q 'agent prompt tester \[squad\] Rule changed' '$MOCK_LOG'"
 rm -f .team/seats/tester.heartbeat

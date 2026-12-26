@@ -352,12 +352,23 @@ test('a task whose seat is in a run, works or shows a question stays for as long
   sentAfter(t, log);
 }));
 
-test('a task behind another one stays too, and only the first one of the queue is in a reminder (061)', () => both((t, run, log) => {
+test('a task behind another one stays too: its reminder comes after one more whole wait, counted again when the queue moves (061)', () => both((t, run, log) => {
   idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'blocked'), '');
-  for (const id of ['T-7', 'T-8']) assert.equal(run(['dispatch', 'dev-a', id, `do ${id}`], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '4' }).code, 0);
-  stays(t, log, '(its state: blocked)'); spawnSync('sleep', ['6']);
-  assert.doesNotMatch(said(t), /T-8/); assert.doesNotMatch(log(), / T-8 DISPATCH_LOST/);
-  withdraw(t, log); stays(t, log, '(its state: blocked)', 'T-8'); withdraw(t, log, 'T-8');
+  for (const id of ['T-7', 'T-8']) assert.equal(run(['dispatch', 'dev-a', id, `do ${id}`], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '8' }).code, 0);
+  stays(t, log, '(its state: blocked)'); spawnSync('sleep', ['3']); assert.doesNotMatch(said(t), /T-8/);
+  withdraw(t, log); rmSync(join(t.root, 'lead')); spawnSync('sleep', ['5']); assert.equal(said(t), '', 'it has just become the first');
+  stays(t, log, '(its state: blocked)', 'T-8'); withdraw(t, log, 'T-8');
+}));
+
+for (const busy of ['working', 'blocked']) test(`the first request does not move and its seat stays ${busy}: the lead is told by the next one (061)`, () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, busy), ''); const other = spawn('sleep', ['90'], { stdio: 'ignore' }); // its number is that of a waiter which is gone
+  try {
+    mkdirSync(join(t.repo, '.team/seats/dev-a.pending'), { recursive: true }); writeFileSync(join(t.repo, `.team/seats/dev-a.pending/01000000000000000000-${other.pid}-T-6`), '');
+    assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '4', SQUAD_QUEUE_TELL: '1' }).code, 0);
+    spawnSync('sleep', ['5']); assert.equal(said(t), '', 'the first one speaks first');
+    stays(t, log, `(1 before it in the queue, its state: ${busy})`); rmSync(join(t.root, 'lead'));
+    spawnSync('sleep', ['5']); assert.equal(said(t), '', 'two whole waits again'); stays(t, log, `(1 before it in the queue, its state: ${busy})`); withdraw(t, log);
+  } finally { other.kill('SIGKILL'); }
 }));
 
 // absent: herdr answers, but does not list the seat (it starts again); down: herdr does not answer
@@ -405,7 +416,7 @@ test('the seat is free for a moment and then works on the first request: the nex
   idleTeam(t, TELL_LEAD); const other = spawn('sleep', ['90'], { stdio: 'ignore' });
   try {
     mkdirSync(join(t.repo, '.team/seats/dev-a.pending'), { recursive: true }); writeFileSync(join(t.repo, `.team/seats/dev-a.pending/21000000000000000000-${other.pid}-T-6`), '');
-    assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '3', SQUAD_QUEUE_TELL: '6' }).code, 0);
+    assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '60', SQUAD_QUEUE_TELL: '6' }).code, 0);
     spawnSync('sleep', ['2']); writeFileSync(join(t.root, 'working'), ''); spawnSync('sleep', ['8']); assert.equal(said(t), '', 'the seat works');
     rmSync(join(t.root, 'working')); spawnSync('sleep', ['3']); assert.equal(said(t), '', 'free again, for a moment');
     withdraw(t, log);
@@ -522,6 +533,13 @@ for (const stuck of [false, true]) test(`the machine sleeps while the 2 minutes 
     until(() => said(t) !== '', 30); assert.match(said(t), stuck ? /an earlier request does not move/ : /which has no open task but counts as busy/);
     withdraw(t, log);
   } finally { other.kill('SIGKILL'); }
+}));
+
+test('the machine sleeps while two tasks wait: the sleep is no waiting time, no reminder comes at the wake (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'blocked'), ''); const { slept, env } = jumpingClock(t);
+  for (const id of ['T-7', 'T-8']) assert.equal(run(['dispatch', 'dev-a', id, `do ${id}`], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '12', ...env }).code, 0);
+  spawnSync('sleep', ['2']); writeFileSync(slept, '28800\n'); spawnSync('sleep', ['4']); assert.equal(said(t), '', 'not at the wake');
+  stays(t, log, '(its state: blocked)'); assert.doesNotMatch(said(t), /T-8/); withdraw(t, log, 'T-8'); withdraw(t, log);
 }));
 
 test('the waiter looks less often than each 5 minutes: such a step is no sleep, and a seat that is gone ends the wait (061)', () => both((t, run, log) => {

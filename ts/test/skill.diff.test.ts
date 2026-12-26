@@ -59,7 +59,7 @@ test('a skill before the task line: squad-ts does what bash does', () => {
     'no setting': { args: ['dispatch', 'dev-a', 'T-1'], conf: SEATS, setup: all, want: /^Task T-1 is yours\./ },
   };
   for (const c of Object.values(cases)) { c.files = brief; c.env = { ...HOME, ...c.env }; }
-  const noId = (o: Out): Out => ({ ...o, events: o.events.map((e) => e.replace(/id=[0-9]+-[0-9]+/, 'id=N')) }); // an intent's id is a process and a random number
+  const noId = (o: Out): Out => ({ ...o, events: o.events.map((e) => e.replace(/id=[0-9]+-\S+/, 'id=N')) }); // an intent's id is a process and a random number, which cmdlib takes for a time when it looks like one
   for (const [name, c] of Object.entries(cases)) {
     const looks = (o: Out): Out => (name.startsWith('a blank text') ? { ...o, herdr: [...new Set(o.herdr.split('\n'))].join('\n') } : o); // it waits a second for a start: the number of looks is the clock's
     const b = looks(noId(run('bash', c, CONF))), t = looks(noId(run('ts', c, CONF)));
