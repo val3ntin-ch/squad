@@ -107,6 +107,8 @@ test('squad done: squad-ts does what bash does', () => {
   cases['DONE after a stopped run: a row says so (061)'] = { ...done, log: () => open() + stopped([STOP], 'dev-a', 'T-1'), files: rows('pass', 'inconclusive') };
   cases['DONE after a stopped run: a new round (061)'] = { ...done, log: () => `${open()}${stopped([STOP], 'dev-a', 'T-1')}${at(3)} dev-a T-1 DISPATCH round=2\n`, files: rows('pass', 'pass') };
   cases["a candidate's PASS after a stopped run: its receipt decides (061)"] = { args: ['done', 'tester', 'CANDIDATE-1', 'PASS'], log: () => clog() + stopped([STOP], 'tester', 'CANDIDATE-1'), env: env(), files: () => cand() };
+  const OTHER = "a tester's PASS, its run was stopped and a run of the dev passed after it (061)";
+  cases[OTHER] = { args: ['done', 'tester', 'T-1', 'PASS'], env: env(), log: () => `${day(40)} tester T-1 DISPATCH round=1\n${stopped([STOP], 'tester', 'T-1')}${at(3)} dev-a T-1 HEAVY_END rc=0 3m\n`, files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-test.md': report('pass', 'pass') }) };
   const HIDES = 'the brief\'s Dev check reads the exit code (061)', OLD = "a candidate's PASS, its list from before the rule reads an exit code (061)";
   cases[HIDES] = { ...done, wt: ['dev-a'], log: open, files: () => ({ ...rows('pass', 'pass')(), 'tasks/T-1.md': BRIEF.replace(/## Dev check[\s\S]*/, '## Dev check\n`false; echo $?`\n') }) };
   cases[OLD] = { args: ['done', 'tester', 'CANDIDATE-1', 'PASS'], log: clog, env: env(), files: () => { const list = 'npm test; echo $?\n', rec = record().replace(sha(CHECKS), sha(list)); return cand({ 'candidates/CANDIDATE-1': rec, 'tasks/CANDIDATE-1.checks': list, 'receipts/CANDIDATE-1/receipt': receipt(rec, '1', '0').replace(sha(CHECKS), sha(list)) }); } };
@@ -115,10 +117,11 @@ test('squad done: squad-ts does what bash does', () => {
     const ok = run('bash', cases['DONE, the heading of the rows names the task (061)']!, CONF), no = run('bash', cases['DONE, no heading above the rows (061)']!, CONF);
     assert.equal(ok.code, 0, ok.err);
     const accepted: [string, boolean][] = [...stops.map(([n, , ok]): [string, boolean] => [`DONE after a stopped run: ${n} (061)`, ok]), ['DONE after a stopped run: a row says so (061)', true], ['DONE after a stopped run: a new round (061)', false], ["a candidate's PASS after a stopped run: its receipt decides (061)", true]];
-    for (const [n, ok] of accepted) { const o = run('bash', cases[n]!, CONF); assert.equal(o.code === 0, ok, `${n}: ${o.err}`); if (!ok) assert.match(o.err, /was stopped before it ended, no run for T-1 passed after it, .*'squad heavy dev-a T-1'/, n); }
+    for (const [n, ok] of accepted) { const o = run('bash', cases[n]!, CONF); assert.equal(o.code === 0, ok, `${n}: ${o.err}`); if (!ok) assert.match(o.err, /was stopped before it ended, no run of dev-a for T-1 passed after it, .*'squad heavy dev-a T-1'/, n); }
     const pass = run('bash', cases["a tester's PASS, its last run was stopped (061)"]!, CONF), other = run('bash', cases["a tester's PASS, a run of another seat was stopped (061)"]!, CONF);
     assert.notEqual(pass.code, 0); assert.match(pass.events.join('\n'), /tester T-1 PASS_REFUSED .*was stopped before it ended/); assert.equal(other.code, 0, other.err);
     assert.notEqual(no.code, 0); assert.match(no.err, /under the heading "## Acceptance"/);
+    assert.match(run('bash', cases[OTHER]!, CONF).err, /no run of tester for T-1 passed after it/);
     for (const n of [HIDES, OLD]) { const o = run('bash', cases[n]!, CONF); assert.equal(o.code, 1, n); assert.match(o.err, /reads the exit code of a test/, n); }
   }
   if (!process.env.ONLY) assert.ok(effects >= 15 && refused >= 15, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty
