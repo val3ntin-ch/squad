@@ -2714,7 +2714,7 @@ done_checks() { # <index> <task>: a dev's DONE needs, for each done_check of tea
   [ "$n" = 0 ] || die "DONE refused: $n check(s) of team.conf (done_check) have no passed run of $seat for $task on its commit ${full:0:7}. Commit, run each one as written (the whole command, no --sample), then report DONE again:$missing"
 }
 
-# ==== dispatch: a task to a seat, the queue, the answer of a seat =====================================
+# ==== dispatch: a task to a seat =====================================================================
 
 # ---- squad dispatch: clear a seat, give it a task, confirm it started ---------
 # squad dispatch <seat> <task> [--escalate] [--reassign] [--contract | text...]
@@ -2935,6 +2935,8 @@ cmd_dispatch() {
     fi
   fi
 }
+
+# ==== queue: the dispatches that wait for a seat =====================================================
 
 DISPATCH_QUEUE_WAIT=${SQUAD_DISPATCH_QUEUE_WAIT:-7200}
 # A seat's queue: a pending file per waiting dispatch (a candidate first, then first come, first served) and one delivery
@@ -3164,6 +3166,8 @@ report_lost_requests() { # a queued request whose waiter is gone (a restart): th
     fi
   done
 }
+
+# ==== answer: a rule for the seats at work, and what a seat reports ==================================
 
 # ---- squad notify: tell the seats at work that a rule changed ---------------
 # squad notify "<file and section>" "<the new rule in one sentence>"
