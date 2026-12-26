@@ -211,5 +211,6 @@ open_tasks() { # -> "seat task" for each seat whose last dispatch has no answer 
          E == "DISPATCH" { open[S] = K }
          E ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && (S in open) && open[S] == K { delete open[S] }
          E == "WITHDRAWN" && S == l { for (s in open) if (open[s] == K) delete open[s] }   # the lead ended it: no seat has it any more
+         E == "REASSIGNED" && S == l && ($A in open) && open[$A] == K { delete open[$A] }   # <from> -> <to>: moved to another seat
        END { for (s in open) print s, open[s] }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }

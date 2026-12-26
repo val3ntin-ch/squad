@@ -211,8 +211,8 @@ const SCENARIOS: readonly Scenario[] = [
     later: [{ at: 2, append: ['repo/.team/events.log', '2026-12-01 10:00:00 dev-b T-1 DISPATCH round=1\n'] }, { at: 3, write: ['state', 'idle'] }], args: ['dev-a', 'T-1'],
   },
   {
-    name: 'a queued task that waits too long', conf: TEAM, env: { MOCK_DYNAMIC: '1', SQUAD_DISPATCH_QUEUE_WAIT: '3' }, root: { state: 'working' },
-    later: [{ at: 1 }], args: ['dev-a', 'T-1'],
+    name: 'a queued task whose seat is gone for a whole wait', conf: TEAM, env: { MOCK_DYNAMIC: '1', SQUAD_DISPATCH_QUEUE_WAIT: '3' }, root: { state: 'working' },
+    later: [{ at: 1, write: ['state', 'off'] }], args: ['dev-a', 'T-1'],
   },
   {
     name: 'a queued task whose place in the queue is removed', conf: TEAM, env: { MOCK_DYNAMIC: '1' }, root: { state: 'working' },
@@ -233,8 +233,8 @@ const SCENARIOS: readonly Scenario[] = [
   },
   {
     name: 'a queued contract request, and a folder appears where the contract goes', conf: `${TEAM}seat tester claude tester\n`,
-    env: { MOCK_DYNAMIC: '1', MOCK_TESTER: 'working', SQUAD_DISPATCH_QUEUE_WAIT: '5' },
-    later: [{ at: 1, mkdir: 'repo/.team/reports/T-1-contract.md' }], args: ['tester', 'T-1', '--contract'],
+    env: { MOCK_DYNAMIC: '1', MOCK_TESTER: 'working' },
+    later: [{ at: 1, mkdir: 'repo/.team/reports/T-1-contract.md' }, { at: 4, append: ['repo/.team/events.log', '2026-12-01 10:00:00 lead T-1 WITHDRAWN\n'] }], args: ['tester', 'T-1', '--contract'],
   },
   {
     name: 'a waiter stopped by SIGTERM while it delivers', conf: TEAM, env: { MOCK_DYNAMIC: '1', MOCK_PROMPT_SLEEP: '3' }, root: { state: 'working' },

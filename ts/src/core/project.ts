@@ -147,6 +147,7 @@ export function openTasks(lines: readonly Line[], lead: string): Map<string, str
     if (E === 'DISPATCH') open.set(S, K);
     if (ANSWERS.test(E) && open.get(S) === K) open.delete(S);
     if (E === 'WITHDRAWN' && S === lead) for (const [s, t] of open) if (t === K) open.delete(s);
+    if (E === 'REASSIGNED' && S === lead && open.get(field(l, l.argStart)) === K) open.delete(field(l, l.argStart)); // <from> -> <to>: moved to another seat
   }
   return open;
 }

@@ -157,13 +157,23 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
   const wait = (secs: number): Promise<void> => new Promise((r) => setTimeout(r, secs * 1000));
   const sent = (): boolean => (contract === 1 && isFile(`${t.teamDir}/reports/${task}-contract.md`)) || queuedSent(readLines(t.teamDir), seat, task, since, contract);
   const withdrawn = (): string => withdrawnWhy(t, task, asked !== '' ? Number(asked) : since, seat, contract);
-  let deadline = nowS() + QUEUE_WAIT(), st = '', shown = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false, freeEnd = 0, mute = false, again = false, late = false;
+  // 061: a waiting task has no time limit: it ends when it is sent or withdrawn, or when its seat was gone for a whole QUEUE_WAIT
+  let st = '', heldBy = '', t0 = nowS(), freeAt = 0, told = false, gone = 0, remind = t0 + QUEUE_WAIT();
   const q0 = t0;
-  const stillWaits = (why: string): boolean => tellLead(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${why}). It stays in the queue.`);
+  // not sent at this look: after each QUEUE_WAIT the lead gets a reminder for the first task of the queue; one that cannot be sent is tried at the next look
+  const pause = (): Promise<void> => {
+    if (t0 >= remind && st !== 'off' && !queuePending(t, seat, mine)) {
+      const why = heldBy !== '' ? heldBy : st === 'working' && openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : `its state: ${st}`;
+      // tellLead, here and below: a line kept for later could be false when the lead reads it
+      if (tellLead(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${why}). It stays in the queue.`)) remind = t0 + QUEUE_WAIT();
+    }
+    return wait(POLL());
+  };
   for (;;) {
-    const t1 = nowS();
-    if (st === 'limit') deadline += t1 - t0; // the time at a usage limit does not count: it ends by itself
+    const t1 = nowS(), dt = t1 - t0;
     t0 = t1;
+    if (st === 'limit') remind += dt; // a usage limit ends by itself, and the lead knows of it
+    if (st !== 'off') gone = 0; else if (dt <= 300) gone += dt; // a longer step is a sleep of the machine, in which nobody could see the seat
     try { statSync(B(t.teamDir)); } catch { end(0); } // the team is gone: nothing to send to
     if (!place()) { // without its place it would wait for itself, and every later waiter behind it
       log('DISPATCH_LOST', 'its place in the queue was removed or renamed: not sent');
@@ -173,64 +183,33 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     let why = withdrawn();
     if (why !== '') { log('DISPATCH_DROPPED', why); end(0); }
     if (sent()) { log('DISPATCH_DROPPED', 'already sent or done'); end(0); }
-    if (t0 >= deadline && st === 'limit') freeEnd = 0; // its usage limit began at the end of the wait: it ends by itself
-    else if (t0 >= deadline) {
-      // 061: the seat is in a run, waits for the lane or works on its open task: the task stays, the lead gets a reminder
-      const ag = agentList(t.teamDir, 'unreadable'), seen = ag !== 'unreadable'; // now: the last look is one poll old
-      if (seen) { shown = seatState(ag, seat) ?? 'off'; if (shown !== 'idle' && shown !== 'done') st = shown; } else again = true;
-      const open = openTasks(readLines(t.teamDir), t.conf.lead).has(seat);
-      if (open && !['working', 'idle', 'done'].includes(st)) again = true; // a dialog, or a restart of herdr: over soon, and then it works on
-      if (st === 'working' && !open && t0 - (freeAt || t0) < TELL_AFTER()) again = true; // its report was a moment ago: it still ends that turn
-      heldBy = seatBusy(t, repo, seat);
-      why = heldBy;
-      // at most one more wait: a task ahead of this one, waiting or being sent, a herdr that did not answer, a seat with an open task that shows a dialog or is not listed, a seat that has just reported its task, a delivery that was put off
-      const ahead = t0 < deadline + QUEUE_WAIT() && (again || queuePending(t, seat, mine) || queueLockHeld(t, seat));
-      if (why === '' && (shown === 'idle' || shown === 'done')) { // free now: a coming look sends it. At most one more wait from here, for a delivery that fails each time
-        freeEnd ||= t0 + QUEUE_WAIT();
-        if (t0 >= freeEnd) break;
-      } else {
-        freeEnd = 0;
-        if (why === '') why = seen && shown === 'working' && open ? 'it works on its open task' : '';
-        if (why === '' && !ahead) break;
-      }
-      if (why !== '') {
-        deadline = t0 + QUEUE_WAIT();
-        // tellLead, here and below: a line kept for later could be false when the lead reads it
-        late = !stillWaits(why);
-      }
-    }
+    if (gone >= QUEUE_WAIT()) break;
     const ag = agentList(t.teamDir, 'unreadable');
     st = seatState(ag, seat) ?? 'off';
-    mute = ag === 'unreadable';
-    again = mute;
-    if (!mute) shown = st;
+    const mute = ag === 'unreadable';
     heldBy = seatBusy(t, repo, seat);
     if (heldBy !== '') st = 'working'; // its own heavy run, the heavy queue, or background work (ticket 024)
-    if (late && st === 'working') { // a reminder that could not be sent goes out at the first look at which it is true and the lead can be told
-      const now = heldBy !== '' ? heldBy : openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : '';
-      if (now !== '') late = !stillWaits(now);
-    }
     // 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
     if (st === 'working' && (heldBy === '' || heldBy.startsWith('background')) && !queuePending(t, seat, mine) && !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) {
       freeAt ||= nowS();
       if (!told && nowS() - freeAt >= TELL_AFTER()) {
         told = tellLead(t, `[squad] ${task} waits for ${seat}, which has no open task but counts as busy. Read its pane: a background command that it left can hold it (ask it to stop that command), or it works on a task that it reported BLOCKED.`);
       }
-    } else if (!mute || heldBy !== '') freeAt = 0; // no answer of herdr is no other state
+    } else if (!mute || heldBy !== '') { freeAt = 0; told = false; } // no answer of herdr is no other state
     if ((st === 'idle' || st === 'done') && !seatMayTypeIO(t, 'command', seat, ag)) st = SEAT_NOW; // a question, its limit
     if ((st === 'idle' || st === 'done') && !queuePending(t, seat, mine) && !queueLockHeld(t, seat) && link(me, lockd)) {
       if (!place() || queuePending(t, seat, mine)) { rmSync(B(lockd), { force: true }); continue; } // moved before the lock was mine
       st = seatState(agentList(t.teamDir), seat) ?? 'off';
-      if (seatBusy(t, repo, seat) !== '') st = 'working';
+      heldBy = seatBusy(t, repo, seat); if (heldBy !== '') st = 'working';
       why = withdrawn();
       if (why !== '') { log('DISPATCH_DROPPED', why); end(0); }
       if (sent()) { log('DISPATCH_DROPPED', 'already sent or done'); end(0); }
-      if (st !== 'idle' && st !== 'done') { rmSync(B(lockd), { force: true }); await wait(POLL()); continue; }
+      if (st !== 'idle' && st !== 'done') { rmSync(B(lockd), { force: true }); await pause(); continue; }
       const r = spawnSync(toOs(self[0]!), [...allToOs(self.slice(1)), ...allToOs(['dispatch', ...args])], { stdio: 'inherit', env: { ...process.env, SQUAD_DISPATCH_QUEUED: '1', SQUAD_DISPATCH_SINCE: asked !== '' ? asked : String(since) } });
       await new Promise((r) => setImmediate(r)); // a signal that came during the delivery is handled now
       const rc = r.status ?? 1;
       if (rc === 0) end(0);
-      if (rc === 75) { again = true; rmSync(B(lockd), { force: true }); await wait(POLL()); continue; } // the seat cannot take it now: the task waits on
+      if (rc === 75) { rmSync(B(lockd), { force: true }); await pause(); continue; } // the seat cannot take it now: the task waits on
       // refused before it was sent (a gate, the round limit): the queued copy ends here, so it holds the task no longer (ticket 033)
       if (!readLines(t.teamDir).some((l) => l.nr > since && !l.intent && l.date.includes(' ') && l.seat === seat && l.task === task && /^DISPATCH(_FAILED|_NOT_STARTED|_DROPPED|_LOST)?$/.test(l.event) && contractKind(l, l.event === 'DISPATCH' ? 0 : contract) === contract)) {
         log('DISPATCH_LOST', `queued dispatch refused (exit ${rc})`);
@@ -238,11 +217,11 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
       if (!tellLead(t, `[squad] the queued dispatch of ${task} to ${seat} failed: ${t.teamDir}/seats/${seat}.queue.log`)) keep = true; // the watch tells the lead
       end(1);
     }
-    await wait(POLL()); // working, a dialog, a usage limit, off: wait
+    await pause(); // working, a dialog, a usage limit, off: wait
   }
-  const mins = Math.trunc((t0 - q0) / 60), held = st !== '' ? st : SEAT_NOW;
-  log('DISPATCH_LOST', `still busy after ${mins} min in the queue (${held})`);
-  if (!tellLead(t, `[squad] ${task} waited ${mins} min for ${seat} (${held}) and was not sent.`)) keep = true;
+  const mins = Math.trunc(gone / 60);
+  log('DISPATCH_LOST', `${seat} was gone for ${mins} min: not sent`);
+  if (!tellLead(t, `[squad] ${task} was not sent: ${seat} was not there for ${mins} min. When it is still needed and ${seat} runs again, send it again.`)) keep = true;
   return end(0);
 }
 

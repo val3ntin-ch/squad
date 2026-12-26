@@ -26,7 +26,7 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
 
 ## Scope
 - In: one fix each, in `src/` and `ts/` where the behaviour exists in both, with the test first.
-  1. When the next task waits for a seat that has no open task and still counts as busy, the lead is told after 2 minutes, once.
+  1. When the next task waits for a seat that has no open task and still counts as busy, the lead is told after 2 minutes, once each time.
      The log shows that the rule of squad for background work did not hold the seat: its task was reported. What did (herdr's
      own state of the seat?) needs a trial with real agents, so squad does not guess.
   2. The lead pushes outside the lane, for at most 90 seconds (`squad timed`); a push that needs longer goes through the lane.
@@ -41,8 +41,11 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
      A candidate has its receipt instead. With no brief, or no rows in it, the whole gate is off, as before. A run that was killed before it could write its end
      (`HEAVY_START` with no `HEAVY_END`) is not seen. `HEAVY_END`
      names the time limit: `stopped=limit` (047b).
-  5. A queued task is not dropped while its seat does real work (a run, a place in the lane, or herdr
-     shows it at work on its open task); the lead gets a reminder; a seat that is free when the wait ends gets the task, and a task behind it waits on. That is at most one more wait, then `DISPATCH_LOST`: also for a herdr that does not answer, a seat with an open task that shows a dialog or is not listed, and a seat that has just reported its task. Limit: a seat that works on a task it reported BLOCKED has no open task, so its next task is dropped after the wait; the line of item 1 says so before; a copy that went to another seat is removed at once.
+  5. A queued task has no time limit any more. It ends when it is sent or withdrawn, when its place in the queue is removed, or when its seat was
+     gone (not listed by herdr, or no answer of herdr) for a whole wait of 2 hours: then `DISPATCH_LOST`, and the lead is told. A sleep of the machine
+     does not count as gone. After each wait of 2 hours the lead gets a reminder for the first task of the queue, with what holds the seat: the lead decides, not a timer.
+     Until 26 Dec 2026 the rule was a limit with exceptions (a run, an open task, one more wait for six other states): each of ten reviews found one more state in which
+     a task was lost. A copy that went to another seat is removed at once. A task that was queued before the update keeps the old limit.
   6. `squad notify` reaches seats with queued or running tests, and a seat in a turn on a task it reported BLOCKED, and names the seats it left out. Only the lead, or the owner at a terminal, runs it.
   7. The report heading accepts `Acceptance (...)`, and the refusal names the expected heading.
   8. `untested=2` becomes `untested_rows=2`.
