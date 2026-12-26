@@ -14,11 +14,14 @@ octal error in 20, also behind `|| true`: the watch stops.
 
 ## Scope
 - In: `digits <variable...>` makes 0 of what is no plain number, before each `$(( ))` with a text from such a file; `num_in` uses it.
-- Out: squad-ts (JavaScript runs no text of a file). The test lane's folder (`~/.cache/squad/heavy`): squad gives a Codex seat its
+- In, both programs: a file name, a heading or a queue entry with such a number is left out when squad looks for the next number.
+  `squad state --seats` shows no time for one with a zero in front (bash read it as octal).
+- Out: other changes in squad-ts (JavaScript runs no text of a file). The test lane's folder (`~/.cache/squad/heavy`): squad gives a Codex seat its
   worktree, the team's folder and the git folder, and Codex's sandbox refuses a write to the lane's (tried with codex-cli 0.180.0 on macOS).
   What else a seat can write into the team's folder: a false time only makes a message early or late.
 
 ## Done when
-- [x] `ts/test/numbers.test.ts`: each place gets such a text and nothing runs; each gets `08` and no error comes. Both fail on `main`.
+- [x] `ts/test/numbers.test.ts`: 19 places get such a text and nothing runs, then `08` and no error comes; with `digits` switched off each of
+      them fails. Names, headings and the queue have their own test, for both programs.
 - [x] The same with bash 3.2.
 - [ ] The smoke test and the tests of `ts/` pass in CI.

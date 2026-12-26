@@ -149,17 +149,14 @@ test('bytes, standard input and seat states', () => {
     assert.equal(t.status, b.status, `--check ${op}: exit code`);
     assert.equal(normalize(['--check'], t.stdout), normalize(['--check'], b.stdout), `--check ${op}: stdout`);
   }
-  // seat states: a time, a time in octal (bash reads a leading 0 so), no time, a bad line. Each age is at least 20 s
+  // seat states: a time, a time with a 0 in front (no plain number: no time), no time, a bad line. Each age is at least 20 s
   // from the next minute, so the second or two between the two runs cannot change a row
   const now = Math.floor(Date.now() / 1000);
   mkdirSync(join(dir, '.team/seats'));
-  const states: Record<string, string> = { 'dev-a': `working ${now - 7300}\n`, 'dev-b': `idle 0${(now - 1830).toString(8)}\n`, rev: `  blocked\t${now - 1800}  \n`, tester: 'idle\n', observer: 'garbage x y\n' };
+  const states: Record<string, string> = { 'dev-a': `working ${now - 7300}\n`, 'dev-b': `idle 0${now - 1830}\n`, rev: `  blocked\t${now - 1800}  \n`, tester: 'idle\n', observer: 'garbage x y\n' };
   for (const [s, v] of Object.entries(states)) writeFileSync(join(dir, `.team/seats/${s}.state`), v);
   same(dir, ['--seats'], 'seats');
   writeFileSync(join(dir, '.team/seats/dev-b.state'), 'idle 08\n');
-  // bash prints the seats before it, then stops (its message names its script line: stderr is not compared)
-  const bad = run([BASH, 'state', '--seats'], dir), badTs = run([process.execPath, TS, 'state', '--seats'], dir);
-  assert.equal(badTs.code, bad.code, '--seats with 08: exit code');
-  assert.equal(badTs.out, bad.out, '--seats with 08: the rows before it');
+  same(dir, ['--seats'], 'seats with 08');
   rmSync(dir, { recursive: true });
 });

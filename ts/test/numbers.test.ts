@@ -4,7 +4,7 @@ import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { driver, teamRepo } from './bashlib.ts';
@@ -20,12 +20,11 @@ const cases: Record<string, string> = {
   'the time of the lead’s clear, before a message': `echo going 1 ${Q} x >"$TEAM_DIR/observer/.lead-clear"; lead_held`,
   'the time of the lead’s clear, in the watch': `echo going 1 ${Q} - x >"$TEAM_DIR/observer/.lead-clear"; lead_clear_tick_1`,
   'the time of the owner’s last alert': `echo 1 ${Q} >"$TEAM_DIR/observer/.watchdog/held-k"; owner_alert k title body`,
-  'the count of the owner’s alerts': `echo ${Q} 0 >"$TEAM_DIR/observer/.watchdog/held-k"; owner_alert k title body`,
+  'the count of the owner’s alerts': `echo ${Q} 0 >"$TEAM_DIR/observer/.watchdog/held-k"; OWNER_REPEATS=9; owner_alert k title body`,
   'the time of a report that waits for the lead': `printf '%s 1 dev-a DONE T-1\\nline\\n' ${Q} >"$TEAM_DIR/observer/.notices/n"; notices_tick_1`,
-  'the time of the owner’s last reminder': `printf '0 99 %s\\nthe logo\\n' ${Q} >"$TEAM_DIR/owner-wait"; owner_wait_tick`,
+  'the time of the owner’s last reminder': `printf '0 99 %s\\nthe logo\\n' ${Q} >"$TEAM_DIR/owner-wait"; echo 0 >"$TEAM_DIR/owner-wait.reminded"; owner_wait_tick`,
   'the time of the observer’s last pass': `echo ${Q} >"$TEAM_DIR/observer/.last-pass"; echo 0 >"$TEAM_DIR/observer/.last-marks"; observe_tick`,
   'the number of the observer’s last pass': `echo ${Q} >"$TEAM_DIR/observer/.pass"; observe_tick`,
-  'the place of the first dispatch in a queue': `d="$TEAM_DIR/seats/dev-a.pending"; mkdir -p "$d"; : >"$d/"'00,BASH_VERSINFO[$(touch$IFS$RUN)]'"-$$-T-1"; : >"$d/2-$$-T-2"; cmd_queue dev-a first T-2`,
   'the background work of a seat': `log_event dev-a T-9 DISPATCH round=1; echo 1 ${Q} >"$TEAM_DIR/seats/dev-a.background"; seat_busy dev-a`,
   'the time of a seat’s question': `echo ${Q} >"$TEAM_DIR/seats/dev-a.owner-wait"; owner_wait_open dev-a`,
   'the second look at a seat’s question': `echo 5 >"$TEAM_DIR/seats/dev-a.owner-wait"; echo 5 ${Q} >"$TEAM_DIR/seats/dev-a.owner-wait.free"; look_ready() { :; }; owner_wait_open dev-a`,
@@ -35,36 +34,69 @@ const cases: Record<string, string> = {
   'the first line of an unfinished pass': `echo 3 ${Q} >"$TEAM_DIR/observer/.last-line"; echo 2 >"$TEAM_DIR/observer/.pass"; observe_tick`,
   'the first session that counts': `echo s1 >"$TEAM_DIR/seats/dev-a.sessions"; echo ${Q} >"$TEAM_DIR/seats/dev-a.floor"; echo '{"session_id":"s1","source":"resume"}' | session_id dev-a`,
   'the time of the dialog that a seat shows already': `echo ${Q} Bash 0 1 >"$TEAM_DIR/seats/dev-a.owner-wait"; echo '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | TEAM_ROLE=dev-a seat_hook PermissionRequest`,
-  'the number of the newest plan of a feature': `mkdir -p "$TEAM_DIR/plan"; : >"$TEAM_DIR/plan/F-$PLAIN.md"; first_role() { echo lead; }; cmd_plan goal --feature >/dev/null`,
-  'the name of the newest consult': `mkdir -p "$TEAM_DIR/consult"; : >"$TEAM_DIR/consult/$PLAIN.md"; cmd_consult --wait q >/dev/null`,
-  'the number of the newest feedback': `echo "## F-$PLAIN · x" >"$TEAM_DIR/FEEDBACK.md"; cmd_feedback text >/dev/null`,
   'the used share of a plan': `bar ${Q} 9999999999`,
 };
 
-// Runs each case with this text in place of the number: the names of the cases in which <bad> holds
-function casesWhere(text: string, bad: (ran: boolean, stderr: string) => boolean): string[] {
+type Ran = { ran: boolean; stderr: string };
+// Runs each case with this text in place of the number, after <first>: the names of the cases in which <bad> holds
+function casesWhere(text: string, bad: (r: Ran) => boolean, first = ''): string[] {
   const found: string[] = [];
   for (const [name, body] of Object.entries(cases)) {
     const repo = teamRepo(CONF, LOG), out = mkdtempSync(join(tmpdir(), 'sqts-ran-'));
     try {
-      mkdirSync(join(out, 'bin')); writeFileSync(join(out, 'bin/codex'), '#!/bin/sh\nexit 0\n', { mode: 0o755 }); // squad consult must start no real one
-      // RUN: a file name holds no slash; PLAIN: a file name or a heading that squad reads with a digits pattern
-      const env = { ...process.env, LC_ALL: 'C', PATH: `${out}/bin:${process.env.PATH}`, HOME: out, SQUAD_HEAVY_DIR: join(out, 'heavy'), RAN: join(out, 'ran'), RUN: 'ran', PLAIN: '08' };
-      const r = spawnSync('bash', [driver(`${STUBS}: >"$HOME/reached"; ${body.replaceAll(X, text)} || true; : >"$HOME/ended"\n`)], { cwd: repo, encoding: 'utf8', env, timeout: 60_000 });
-      assert.ok(existsSync(join(out, 'reached')), `${name}: the case started (${r.stderr})`);
-      if (bad(existsSync(join(out, 'ran')) || existsSync(join(repo, 'ran')), r.stderr)) found.push(name);
+      const env = { ...process.env, LC_ALL: 'C', HOME: out, SQUAD_HEAVY_DIR: join(out, 'heavy'), RAN: join(out, 'ran') };
+      const r = spawnSync('bash', [driver(`${STUBS}${first}\n${body.replaceAll(X, text)} || true; echo ended\n`)], { cwd: repo, encoding: 'utf8', env, timeout: 60_000 });
+      assert.equal(r.error ?? r.signal, null, `${name}: ${r.stderr}`);
+      // an arithmetic error ends the function, not always the script
+      assert.ok(first !== '' || r.stdout.endsWith('ended\n'), `${name}: the case ran to its end (${r.stderr})`);
+      if (bad({ ran: existsSync(join(out, 'ran')), stderr: r.stderr })) found.push(name);
     } finally { rmSync(repo, { recursive: true, force: true }); rmSync(out, { recursive: true, force: true }); }
   }
   return found;
 }
+const ARITHMETIC = /value too great for base|syntax error|unbound variable|command not found/;
 
 test('a text that stands where squad keeps a number is never run as a command (065)', () => {
-  assert.deepEqual(casesWhere(X, (ran) => ran), [], 'the command ran');
+  assert.deepEqual(casesWhere(X, (r) => r.ran), [], 'the command ran');
 });
 
 test('a number with a zero in front of it stops no function (065)', () => {
-  assert.deepEqual(casesWhere('08', (_, err) => /value too great for base|syntax error|unbound variable|command not found/.test(err)), [], 'an error of the arithmetic');
+  assert.deepEqual(casesWhere('08', (r) => ARITHMETIC.test(r.stderr)), [], 'an error of the arithmetic');
 });
+
+test('without digits each case fails: it reaches the line that calculates (065)', () => {
+  assert.deepEqual(casesWhere('08', (r) => !ARITHMETIC.test(r.stderr), 'digits() { :; }'), [], 'no error without digits');
+});
+
+// A name or a heading with a number: zeros in front do not count, and one of more than 15 digits is no number (both programs count exactly up to there)
+const MAX = '9223372036854775807';
+for (const who of ['bash', 'ts']) {
+  test(`${who}: the next number comes after the highest real one, next to a damaged name (065)`, () => {
+    const repo = teamRepo('seat lead claude lead\nseat planner claude planner\nseat dev-a claude dev\nnotify_os off\n', LOG), bin = `${repo}-bin`, dir = join(repo, '.team');
+    try {
+      if (who === 'ts') symlinkSync('squad-ts', join(dir, '.runtime'));
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'codex'), '#!/bin/sh\nexit 0\n', { mode: 0o755 }); // squad consult must start no real one
+      writeFileSync(join(bin, 'herdr'), `#!/bin/sh\ncase "$1 $2" in "agent list") echo '{"result":{"agents":[{"name":"planner","agent_status":"idle"}]}}' ;; "agent read") printf 'Claude Code\\n❯ \\n' ;; *) echo '{}' ;; esac\n`, { mode: 0o755 });
+      const run = (...args: string[]) => spawnSync(who === 'ts' ? process.execPath : 'bash', [join(import.meta.dirname, who === 'ts' ? '../dist/squad-ts.mjs' : '../../bin/squad'), ...args],
+        { cwd: repo, encoding: 'utf8', timeout: 60_000, env: { ...process.env, LC_ALL: 'C', RUN: 'ran', PATH: `${bin}:${process.env.PATH}` } });
+      for (const d of ['plan', 'consult', 'seats/dev-a.pending']) mkdirSync(join(dir, d), { recursive: true });
+      for (const n of ['08', MAX]) { writeFileSync(join(dir, `plan/F-${n}.md`), ''); writeFileSync(join(dir, `consult/${n}.md`), ''); }
+      writeFileSync(join(dir, 'FEEDBACK.md'), `## F-08 · x\n## F-${MAX} · x\n`);
+      run('plan', 'goal', '--feature'); assert.ok(existsSync(join(dir, 'plan/F-9.md')), 'plan F-9');
+      run('consult', '--wait', 'q'); assert.ok(existsSync(join(dir, 'consult/9.md')), 'consult 9');
+      for (const n of [9, 10]) { const r = run('feedback', 'text'); assert.match(readFileSync(join(dir, 'FEEDBACK.md'), 'utf8'), new RegExp(`^## F-${n} · `, 'm'), r.stderr); }
+      const q = join(dir, 'seats/dev-a.pending'), me = process.pid; // a waiter that lives
+      for (const [front, want] of [['000000000089', '000000000088'], ['000000000000', '005000000000'], ['00' + MAX, '005000000000'], ['00,BASH_VERSINFO[$(touch$IFS$RUN)]', '005000000000']]) {
+        for (const f of [`${front}-${me}-T-1`, `01765000002-${me}-T-2`]) writeFileSync(join(q, f), `squad-request\0dev-a\0${f.slice(-3)}\0`);
+        const r = run('queue', 'dev-a', 'first', 'T-2');
+        assert.deepEqual(readdirSync(q).sort(), [`${front}-${me}-T-1`, `${want}-${me}-T-2`].sort(), `${front}: ${r.stderr}`);
+        assert.ok(!existsSync(join(repo, 'ran')), 'nothing ran');
+        for (const f of readdirSync(q)) rmSync(join(q, f));
+      }
+    } finally { for (const d of [repo, bin]) rmSync(d, { recursive: true, force: true }); }
+  });
+}
 
 test('a report with a damaged time is sent to the lead once, not at each look (065)', () => {
   const repo = teamRepo(CONF, LOG);
@@ -75,10 +107,10 @@ test('a report with a damaged time is sent to the lead once, not at each look (0
 });
 
 test('digits keeps a plain number and makes every other text 0 (065)', () => {
-  const drive = driver('for x in 0 7 1767225600 "" 08 -1 1.5 "1 2" 0x10 a 12345678901234567890; do v=$x; w=5; digits v w; printf "%s " "$v$w"; done\n');
+  const drive = driver('for x in 0 7 1767225600 999999999999999999 "" 08 -1 1.5 "1 2" 0x10 a 1000000000000000000; do v=$x; w=5; digits v w; printf "%s " "$v$w"; done\n');
   const repo = teamRepo(CONF, LOG);
   try {
     const r = spawnSync('bash', [drive], { cwd: repo, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });
-    assert.equal(r.stdout, '05 75 17672256005 05 05 05 05 05 05 05 05 ', r.stderr);
+    assert.equal(r.stdout, '05 75 17672256005 9999999999999999995 05 05 05 05 05 05 05 05 ', r.stderr);
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });

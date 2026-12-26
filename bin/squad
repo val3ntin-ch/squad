@@ -3117,7 +3117,7 @@ cmd_queue() { # squad queue <seat> [first <task>]: the dispatches that wait for 
   case "$(basename "$to")" in 1*) die "$task waits with an older squad's program, which cannot follow a move: withdraw it (squad done $LEAD $task WITHDRAWN) and dispatch it again." ;; esac
   p=$(basename "$to" | cut -d- -f2)
   if [ "$to" != "$front" ]; then   # 00<10 digits> sorts before a candidate (0<time>); each move is one before the first file
-    k=$(basename "$front" | cut -d- -f1); case "$k" in *[!0-9]*) k=5000000000 ;; 00*) k=$((10#$k - 1)) ;; *) k=5000000000 ;; esac
+    k=$(basename "$front" | cut -d- -f1); if [[ "$k" =~ ^00[0-9]{10}$ ]] && [ "$k" != 000000000000 ]; then k=$((10#$k - 1)); else k=5000000000; fi
     mv "$to" "$d/$(printf '%012d' "$k")-$p-$task"
   fi
   log_event "$LEAD" "$task" QUEUE_FIRST "$seat"
@@ -3899,7 +3899,7 @@ cmd_consult() {
   command -v codex >/dev/null 2>&1 || die "codex is not installed: squad consult needs it (or remove the consult step from the lead role)."
   mkdir -p "$dir"
   # reserve the number: an exclusive create, so two consults started together never share one
-  n=$(( $(ls "$dir" 2>/dev/null | sed -n 's/^0*\([0-9][0-9]*\)\.md$/\1/p' | sort -n | tail -1 || true) + 1 ))
+  n=$(( $(ls "$dir" 2>/dev/null | sed -n 's/^0*\([0-9]\{1,15\}\)\.md$/\1/p' | sort -n | tail -1 || true) + 1 ))
   until ( set -C; printf '# Consult %s (running)\n' "$n" >"$dir/$n.md" ) 2>/dev/null; do n=$((n + 1)); done
   out="$dir/$n.md"; log="$dir/$n.log"
   for f in "$@"; do files="$files
@@ -4066,7 +4066,7 @@ cmd_plan() {
       [ -n "$planner" ] || die "this team has no planner seat: run 'squad update-conf' (it adds one), then 'squad up'."
       seat_may_type message "$planner" || die "the planner seat ($planner) $(seat_why): nothing was sent. Read its pane, then run squad plan again."
       if [ "$feature" = new ]; then
-        local n; n=$(( $(ls "$TEAM_DIR/plan" 2>/dev/null | sed -n 's/^F-0*\([0-9][0-9]*\)\.md$/\1/p' | sort -n | tail -1 || true) + 1 ))
+        local n; n=$(( $(ls "$TEAM_DIR/plan" 2>/dev/null | sed -n 's/^F-0*\([0-9]\{1,15\}\)\.md$/\1/p' | sort -n | tail -1 || true) + 1 ))
         # the number is taken by the file itself (set -C): two plans at once never write the same one
         until ( set -C; : >"$(plan_file "F-$n")" ) 2>/dev/null; do
           [ -e "$(plan_file "F-$n")" ] || die "could not write in $TEAM_DIR/plan."
@@ -4142,7 +4142,7 @@ cmd_feedback() {
   mutex "$TEAM_DIR/.feedback.lock"   # create, number and append under one lock
   [ -f "$TEAM_DIR/FEEDBACK.md" ] || cp "$TEMPLATES/FEEDBACK.md" "$TEAM_DIR/FEEDBACK.md"
   # the highest F-number + 1: a pasted note with its own headings, or a deleted entry, never repeats an id
-  n=$(( $(sed -n 's/^## F-0*\([0-9][0-9]*\) · .*/\1/p' "$TEAM_DIR/FEEDBACK.md" | sort -n | tail -1 || true) + 1 ))
+  n=$(( $(sed -n 's/^## F-0*\([0-9]\{1,15\}\) · .*/\1/p' "$TEAM_DIR/FEEDBACK.md" | sort -n | tail -1 || true) + 1 ))
   printf '\n## F-%s · %s\n\n%s\n\n- Status: open\n' "$n" "$(date '+%Y-%m-%d %H:%M')" "$text" >>"$TEAM_DIR/FEEDBACK.md"
   rm -f "$TEAM_DIR/.feedback.lock"
   log_event owner - FEEDBACK "F-$n $(printf '%s' "$text" | head -1 | cut -c1-80)"
