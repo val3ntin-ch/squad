@@ -14,11 +14,11 @@ const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
 const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFileSync(join(import.meta.dirname, '../../test/smoke.sh'), 'utf8'))![1]!;
 const TEAM = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude tester\nnotify_os off\n';
 const TWO = `${TEAM}seat dev-b codex dev\n`;
-const DRIVE = driver('ready_tick\n');
+const DRIVE = driver('ready_tick; ready_tick || true\n'); // two looks: the second must not tell the lead again
 const p2 = (n: number): string => String(n).padStart(2, '0');
 const ago = (min: number): string => { const d = new Date(Date.now() - min * 60_000); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
 
-interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: (key: string) => string; last?: boolean }
+interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: (key: string) => string; last?: boolean; dir?: boolean }
 
 function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; herdr: string; file: string; kept: string[]; ran: boolean } {
   const repo = teamRepo(c.conf ?? TEAM, log), root = join(repo, '..', `${repo.split('/').pop()}-bin`), f = join(repo, '.team/observer/.ready'), kept = join(repo, '.team/observer/.lead-lines');
@@ -28,10 +28,11 @@ function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; h
     if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime'));
     if (c.ownerWait) writeFileSync(join(repo, '.team/owner-wait'), '1 1 1\nthe logo\n');
     if (c.ready) { mkdirSync(join(repo, '.team/observer'), { recursive: true }); writeFileSync(f, c.ready(`${log.slice(0, 19)} T-1`)); }
+    if (c.dir) mkdirSync(f, { recursive: true });
     const env = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), ...(c.deaf ? { MOCK_FAIL_PROMPT: 'lead' } : {}) };
-    const r = cmd === 'bash' ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env }) : spawnSync('node', [TS, '_tick', 'ready'], { cwd: repo, encoding: 'latin1', env });
+    const r = cmd === 'bash' ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env }) : [1, 2].map(() => spawnSync('node', [TS, '_tick', 'ready'], { cwd: repo, encoding: 'latin1', env }))[1]!;
     const herdr = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')).replaceAll(repo.split('/').pop()!, 'REPO').replaceAll(`${process.execPath} ${TS}`, 'squad') : ''; // squad-ts names itself
-    return { code: r.status, herdr, file: existsSync(f) ? readFileSync(f, 'latin1').replace(/ [0-9]{10}$/m, ' AT') : '', kept: existsSync(kept) ? readdirSync(kept) : [], ran: existsSync(join(repo, 'ran')) };
+    return { code: r.status, herdr, file: existsSync(f) && !c.dir ? readFileSync(f, 'latin1').replace(/ [0-9]{10}$/m, ' AT') : '', kept: existsSync(kept) ? readdirSync(kept) : [], ran: existsSync(join(repo, 'ran')) };
   } finally { rmSync(repo, { recursive: true, force: true }); rmSync(root, { recursive: true, force: true }); }
 }
 
@@ -81,6 +82,8 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'the tick file holds a command in place of a number: it does not run, the count starts again': { log: ok(60), told: 'T-1', ready: (k) => `1 BASH_VERSINFO[$(touch<TAB>ran)]\n${k}\n`.replace('<TAB>', '\t'), file: (k) => `1 AT\n${k}\n` },
     'the tick file holds a command in place of the count: it does not run': { log: ok(60), told: 'T-1', ready: (k) => `a[$(touch\${IFS}ran)] 0\n${k}\n`, file: (k) => `1 AT\n${k}\n` },
     'the tick file holds a number that bash reads as octal: the count starts again': { log: ok(60), told: 'T-1', ready: (k) => `1 0899999999\n${k}\n`, file: (k) => `1 AT\n${k}\n` },
+    'the tick file holds a time ahead of the clock: the lead is told': { log: ok(60), told: 'T-1', ready: (k) => `0 9999999999\n${k}\n`, file: (k) => `1 AT\n${k}\n` },
+    'the count cannot be stored: the lead is not told at each look': { log: ok(60), told: '', dir: true },
     'told three times: no more': { log: ok(600), told: '', ready: (k) => `3 ${now - 9000}\n${k}\n` },
   };
   for (const [name, c] of Object.entries(cases)) {
@@ -88,6 +91,7 @@ test('approved work that waits with no candidate in test is told to the lead, by
     assert.equal(b.code, 0, name);
     const m = /agent prompt lead \[squad\] approved and in no candidate: (.*?) \(/.exec(b.herdr);
     assert.equal(m?.[1] ?? '', c.told, `${name}: what the lead was told (${b.herdr})`);
+    assert.equal((b.herdr.match(/agent prompt lead/g) ?? []).length, c.told === '' ? 0 : c.deaf ? 2 : 1, `${name}: the lines of two looks`);
     assert.deepEqual([b.ran, b.kept], [false, []], `${name}: nothing ran from the tick's file and no line is kept`);
     if (c.file !== undefined) assert.equal(b.file, c.file(`${(c.last ? c.log.trimEnd().split('\n').at(-1)! : c.log).slice(0, 19)} T-1`), `${name}: the tick's file`);
     assert.deepEqual(t, b, `${name}: squad-ts as bash`);

@@ -212,6 +212,16 @@ git -C "$tmp/proj-team/integration" -c user.name=t -c user.email=t@t tag -a v-pr
 git config push.followTags true
 check "022: squad git push pushes the integration branch" sh -c "cd '$tmp/proj-team/integration' && '$squad' git push >/dev/null 2>&1"
 git config --unset push.followTags
+# 061: the same push outside the test lane, then a push check that takes too long, then through the lane
+git -C "$tmp/origin.git" update-ref -d refs/heads/team/integration
+check "061: a timed push refuses an argument" refuses sh -c "cd '$tmp/proj-team/integration' && '$squad' timed 90 -- '$squad' git push --force"
+printf '#!/bin/sh\necho $$ >"%s"\nexec sleep 60\n' "$tmp/push.pid" >.git/hooks/pre-push; chmod +x .git/hooks/pre-push
+check "061: a push check that takes too long: 124" sh -c "cd '$tmp/proj-team/integration' && { '$squad' timed 3 -- '$squad' git push >/dev/null 2>&1; [ \$? = 124 ]; }"
+check "061: that push check is stopped, and nothing was pushed" sh -c "! kill -0 \"\$(cat '$tmp/push.pid')\" 2>/dev/null && [ -z \"\$(git -C '$tmp/origin.git' for-each-ref)\" ]"
+printf '#!/bin/sh\nexit 0\n' >.git/hooks/pre-push
+check "061: the push through the lane" sh -c "cd '$tmp/proj-team/integration' && '$squad' heavy lead PUSH -- '$squad' git push >/dev/null 2>&1 && git -C '$tmp/origin.git' rev-parse -q --verify refs/heads/team/integration"
+git -C "$tmp/origin.git" update-ref -d refs/heads/team/integration; rm .git/hooks/pre-push
+check "061: the timed push" sh -c "cd '$tmp/proj-team/integration' && '$squad' timed 90 -- '$squad' git push >/dev/null 2>&1"
 check "022: origin has the integration branch, and only it" test "$(git -C "$tmp/origin.git" for-each-ref --format='%(refname)')" = refs/heads/team/integration
 check "squad git refuses force" refuses sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git switch -f t-probe"
 for g53 in 'switch -qf t-probe' 'switch --forc t-probe' 'switch --discard-changes t-probe' 'switch -C t-probe' 'branch -Dq t-probe' 'branch --del t-probe' 'branch --forc t-probe' 'rebase --exec true HEAD' 'rebase -qx true HEAD' 'rebase --strategy -- --exec true HEAD' 'switch --conflict -- -f t-probe' 'rebase --strategy --message --exec true HEAD' 'branch --format -u -D t-probe' 'rebase --keep-base -X -X -x true HEAD' 'rebase --no-ff HEAD' 'rebase --update-refs HEAD' 'stash clear' 'stash export --to-ref refs/heads/t-probe'; do

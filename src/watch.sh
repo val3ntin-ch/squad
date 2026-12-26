@@ -557,11 +557,14 @@ ready_tick() { # ticket 061: a merge that nobody starts
   [ $((now - at)) -ge $((READY_MINUTES * 60)) ] || return 0
   [ ! -f "$f" ] || { IFS= read -r r1 && IFS= read -r key; } <"$f" || true
   [[ "$r1" =~ ^([0-3])\ (0|[1-9][0-9]{0,9})$ ]] && { n=${BASH_REMATCH[1]}; last=${BASH_REMATCH[2]}; }   # a seat can write this file, and $(( )) runs a command in it
+  [ "$last" -le "$now" ] || { n=0; last=0; }   # a time ahead (the clock was wrong) would keep the lead waiting
   [ "$key" = "$r" ] || n=0   # another list counts from 0, but the 30 minutes hold
   [ "$n" -lt 3 ] && [ $((now - last)) -ge 1800 ] || return 0
+  # stored before it is sent: without a count the lead would get the line at each look
+  { [ ! -e "$f" ] || [ -f "$f" ]; } && mkdir -p "$TEAM_DIR/observer" && put "$f.new" "$((n + 1)) $now" "$r" || return 0
   # a line that is not sent is not kept: the next look reads the list again
-  tell_lead "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}" || return 0
-  mkdir -p "$TEAM_DIR/observer"; put "$f" "$((n + 1)) $now" "$r"
+  tell_lead "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}" || { rm -f "$f.new"; return 0; }
+  mv "$f.new" "$f"
 }
 
 # ---- squad nightly: the night's full run on GitHub (ticket 029) ----------------

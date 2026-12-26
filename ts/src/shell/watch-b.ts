@@ -66,12 +66,16 @@ export function readyTick(t: Team): void {
   const at = Math.floor(new Date(r.slice(0, 19).replace(' ', 'T')).getTime() / 1000);
   if (Number.isNaN(at) || now - at < 600) return;
   const [head = '', key = ''] = (read(f) ?? '').split('\n');
-  const [, told = 0, last = 0] = (/^([0-3]) (0|[1-9][0-9]{0,9})$/.exec(head) ?? []).map(Number), n = key === r ? told : 0; // another list counts from 0, but the 30 minutes hold
+  let [, told = 0, last = 0] = (/^([0-3]) (0|[1-9][0-9]{0,9})$/.exec(head) ?? []).map(Number);
+  if (last > now) told = last = 0; // a time ahead (the clock was wrong) would keep the lead waiting
+  const n = key === r ? told : 0; // another list counts from 0, but the 30 minutes hold
   if (n >= 3 || now - last < 1800) return;
+  // stored before it is sent: without a count the lead would get the line at each look
+  if (existsSync(bytes(f)) && !lstatSync(bytes(f)).isFile()) return;
+  try { mkdirSync(bytes(`${t.teamDir}/observer`), { recursive: true }); put(`${f}.new`, `${n + 1} ${now}`, r); } catch { return; }
   // a line that is not sent is not kept: the next look reads the list again
-  if (!tellLead(t, `[squad] approved and in no candidate: ${r.slice(20)} (since ${fmtHm(String(at))}), and no candidate is in test. Build one: ${sq()} candidate CANDIDATE-<n> ${r.slice(20)}`)) return;
-  mkdirSync(bytes(`${t.teamDir}/observer`), { recursive: true });
-  put(f, `${n + 1} ${now}`, r);
+  if (!tellLead(t, `[squad] approved and in no candidate: ${r.slice(20)} (since ${fmtHm(String(at))}), and no candidate is in test. Build one: ${sq()} candidate CANDIDATE-<n> ${r.slice(20)}`)) { rmSync(bytes(`${f}.new`), { force: true }); return; }
+  renameSync(bytes(`${f}.new`), bytes(f));
 }
 
 const onPath = (cmd: string): boolean => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', toOs(cmd)], { stdio: 'ignore' }).status === 0;
