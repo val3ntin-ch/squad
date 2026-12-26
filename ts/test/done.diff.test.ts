@@ -109,6 +109,8 @@ test('squad done: squad-ts does what bash does', () => {
   cases["a candidate's PASS after a stopped run: its receipt decides (061)"] = { args: ['done', 'tester', 'CANDIDATE-1', 'PASS'], log: () => clog() + stopped([STOP], 'tester', 'CANDIDATE-1'), env: env(), files: () => cand() };
   const OTHER = "a tester's PASS, its run was stopped and a run of the dev passed after it (061)";
   cases[OTHER] = { args: ['done', 'tester', 'T-1', 'PASS'], env: env(), log: () => `${day(40)} tester T-1 DISPATCH round=1\n${stopped([STOP], 'tester', 'T-1')}${at(3)} dev-a T-1 HEAVY_END rc=0 3m\n`, files: () => ({ 'tasks/T-1.md': BRIEF, 'reports/T-1-test.md': report('pass', 'pass') }) };
+  const NUM = "a stopped run of task 061 is no run of task 61 (061)";
+  cases[NUM] = { ...done, args: ['done', 'dev-a', '61', 'DONE'], log: () => `${day(40)} dev-a 61 DISPATCH round=1\n${stopped([STOP], 'dev-a', '061')}`, files: () => ({ 'tasks/61.md': BRIEF.replace(/## Dev check[\s\S]*/, ''), 'reports/61-dev.md': report('pass', 'pass') }) };
   const DEVCAND = "a dev's DONE on a candidate after a stopped run: no receipt speaks for it (061)";
   cases[DEVCAND] = { args: ['done', 'dev-a', 'CANDIDATE-1', 'DONE'], env: env(), log: () => clog() + stopped([STOP], 'dev-a', 'CANDIDATE-1'), files: () => ({ 'tasks/CANDIDATE-1.md': CBRIEF, 'reports/CANDIDATE-1-dev.md': report('pass', 'pass') }) };
   const HIDES = 'the brief\'s Dev check reads the exit code (061)', OLD = "a candidate's PASS, its list from before the rule reads an exit code (061)";
@@ -124,6 +126,7 @@ test('squad done: squad-ts does what bash does', () => {
     assert.notEqual(pass.code, 0); assert.match(pass.events.join('\n'), /tester T-1 PASS_REFUSED .*was stopped before it ended/); assert.equal(other.code, 0, other.err);
     assert.notEqual(no.code, 0); assert.match(no.err, /under the heading "## Acceptance"/);
     assert.match(run('bash', cases[OTHER]!, CONF).err, /no run of tester for T-1 passed after it/);
+    assert.equal(run('bash', cases[NUM]!, CONF).code, 0);
     assert.match(run('bash', cases[DEVCAND]!, CONF).err, /was stopped before it ended/);
     for (const n of [HIDES, OLD]) { const o = run('bash', cases[n]!, CONF); assert.equal(o.code, 1, n); assert.match(o.err, /reads the exit code of a test/, n); }
   }
