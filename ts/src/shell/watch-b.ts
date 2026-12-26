@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { clearCmd, seatModelArg } from '../core/guards.ts';
-import { seatState } from '../core/seat.ts';
+import { num, pastTime, seatState } from '../core/seat.ts';
 import { failedJobs, largestLoss, nightlyNames, nightlyOld, nightlyRun, numIn, observeDue, observeMarks, observeWork, readOwnerWait, readyTasks, reminderDue, teamHasWork, waitDispatched } from '../core/watch-b.ts';
 import { allToOs, toOs } from './bytes.ts';
 import { vNotify } from './alert.ts';
@@ -28,9 +28,9 @@ function put(f: string, ...lines: string[]): void {
 }
 
 // fmt_hm: the local hour and minute of a time in seconds, '?' when it is no time
-const fmtHm = (at: string): string => {
-  if (!/^[0-9]+$/.test(at)) return '?';
-  const d = new Date(Number(at) * 1000);
+const fmtHm = (at: number): string => {
+  if (at === 0) return '?';
+  const d = new Date(at * 1000);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
@@ -53,7 +53,7 @@ export function ownerWaitTick(t: Team): void {
   if (process.env.SQUAD_TEST_REMIND_PAUSE) sleep(Number(process.env.SQUAD_TEST_REMIND_PAUSE)); // the smoke test ends the wait here
   // the reminder's time has its own file: writing the wait again would bring back a wait that --done just ended
   put(`${f}.reminded`, String(now));
-  vNotify(t, `squad: ${repoName(t)} still waits for you`, `${w.what} (since ${fmtHm(w.at)})`);
+  vNotify(t, `squad: ${repoName(t)} still waits for you`, `${w.what} (since ${fmtHm(pastTime(w.at, now))})`);
 }
 
 // ready_tick (ticket 061): approved work with no candidate in test: the lead is told after 10 minutes, then every 30, 3 times for one list
@@ -74,7 +74,7 @@ export function readyTick(t: Team): void {
   // stored before it is sent: without a count the lead would get the line at each look
   try { mkdirSync(bytes(`${t.teamDir}/observer`), { recursive: true }); put(f, `${n + 1} ${now}`, r); } catch { return; }
   // a line that is not sent is not kept and not counted: the next look reads the list again
-  if (!tellLead(t, `[squad] approved and in no candidate: ${r.slice(20)} (since ${fmtHm(String(at))}), and no candidate is in test. Build one: ${sq()} candidate CANDIDATE-<n> ${r.slice(20)}`)) { if (row) put(f, head, key); else rmSync(bytes(f), { force: true }); }
+  if (!tellLead(t, `[squad] approved and in no candidate: ${r.slice(20)} (since ${fmtHm(at)}), and no candidate is in test. Build one: ${sq()} candidate CANDIDATE-<n> ${r.slice(20)}`)) { if (row) put(f, head, key); else rmSync(bytes(f), { force: true }); }
 }
 
 const onPath = (cmd: string): boolean => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', toOs(cmd)], { stdio: 'ignore' }).status === 0;
@@ -144,7 +144,7 @@ export function nightlyTick(t: Team): void {
   const now = nowS();
   const gh = process.env.SQUAD_GH || 'gh';
   if (setting(t, 'nightly_workflow', '') === '' || !onPath(gh)) return;
-  if (now - numIn(read(f)) < Number(process.env.SQUAD_NIGHTLY_POLL || '600')) return;
+  if (now - pastTime(String(numIn(read(f))), now) < Number(process.env.SQUAD_NIGHTLY_POLL || '600')) return;
   mkdirSync(bytes(`${t.teamDir}/observer`), { recursive: true });
   put(f, String(now));
   try { nightly(t); } catch { /* as bash: ( cmd_nightly ) || true */ }
@@ -166,7 +166,7 @@ export function observeTick(t: Team): void {
   if (state !== 'idle' && state !== 'done') return;
   if (!seatMayTypeIO(t, 'message', name)) return; // nothing is typed into a seat that shows a dialog or its limit
   const now = nowS();
-  const last = cat(`${dir}/.last-pass`, '0');
+  const last = String(pastTime(String(numIn(read(`${dir}/.last-pass`))), now));
   const text = read(`${t.teamDir}/events.log`) ?? '';
   const lines = readLines(t.teamDir);
   const marks = observeMarks(text);
@@ -178,12 +178,12 @@ export function observeTick(t: Team): void {
   const minutes = Number(setting(t, 'observe_minutes', '20'));
   let due = observeDue({ last, prevMarks: cat(`${dir}/.last-marks`, '0'), lastWork: cat(`${dir}/.last-work`, '-') }, marks, work, now, minutes);
   if (due === '') return;
-  const pass = Number(cat(`${dir}/.pass`, '0')) + 1;
+  const pass = numIn(read(`${dir}/.pass`)) + 1;
   const wait = Number(process.env.SQUAD_MODEL_WAIT || '2');
   // ticket 041: each pass starts with an empty conversation (what the observer knows is in its files); before a change of
   // model, which reads the whole conversation again
   const clear = clearCmd(seat.kind);
-  if (last !== '0' && clear !== '-') {
+  if ((last !== '0' || pass > 1) && clear !== '-') { // also when the time of the last pass is not known
     if (seatSend(t, 'command', name, clear) !== 0) return;
     sleep(wait); if (!waitReady(t, name, seat.kind, 10)) return;
   }
@@ -192,7 +192,7 @@ export function observeTick(t: Team): void {
   // the last pass did not finish (no line in passes.log): its lines again. .last-line: the lines at the last pass, and those before its first
   const began = /^[ \t]*[^ \t\n]+[ \t]+([0-9]+)(?:[ \t]|\n|$)/.exec(lastLine ?? '')?.[1];
   const finished = (read(`${dir}/passes.log`) ?? '').split('\n').some((l) => Number(/pass[ #*_:]*([0-9]+)/i.exec(l)?.[1] ?? NaN) === pass - 1); // the first "pass <number>" of a line: another pass can be named after it
-  const from = (began !== undefined && !finished ? Number(began) : lastLine !== undefined ? numIn(lastLine) : lines.reduce((n, l) => (l.event === 'OBSERVE' ? l.nr : n), 0)) + 1;
+  const from = (began !== undefined && !finished ? num(began) : lastLine !== undefined ? numIn(lastLine) : lines.reduce((n, l) => (l.event === 'OBSERVE' ? l.nr : n), 0)) + 1;
   const deepModel = setting(t, 'observer_deep_model', '');
   if (existsSync(bytes(`${dir}/.deep`))) { // back to the seat's own model after a deep pass
     seatSend(t, 'command', name, `/model ${seatModelArg(seat.args)}`);

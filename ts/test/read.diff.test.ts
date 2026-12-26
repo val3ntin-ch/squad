@@ -45,13 +45,14 @@ test('the read commands: squad-ts does what bash does', () => {
   const usage = (h: string, j: unknown): void => { mkdirSync(join(h, '.cache/squad'), { recursive: true }); writeFileSync(join(h, '.cache/squad/claude-usage.json'), JSON.stringify(j)); };
   const list = (h: string, teams: Record<string, string>): void => { mkdirSync(join(h, '.config/squad/teams'), { recursive: true }); for (const [n, td] of Object.entries(teams)) writeFileSync(join(h, '.config/squad/teams', n), `${td}\n`); };
   const agents = JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: 'working', tokens: { role: 'lead' } }, { name: 'dev-a', agent_status: 'blocked', tokens: { role: 'dev' } }, { name: 'mine', agent_status: 'blocked' }] } });
+  const back = nowS() + 3600; // one time for both programs: they show its minute
   const cases: Record<string, Case> = {
     'status: the seats only': { args: ['status'] },
     'status: spec, tasks and herdr': { args: ['status'], env: { HERDR_ENV: '1', MOCK_AGENTS: agents }, setup: (r) => { writeFileSync(join(r, '.team/SPEC.md'), '# Spec\nStatus: approved <!-- by the owner -->\n'); writeFileSync(join(r, '.team/TASKS.md'), 'intro\n| ID | Title |\n|---|---|\n| T-1 | a |\n\n| other | table |\n'); } },
     'status: a spec with no status line, herdr down': { args: ['status'], env: { HERDR_ENV: '1', MOCK_FAIL: '1' }, setup: (r) => writeFileSync(join(r, '.team/SPEC.md'), '# Spec\n') },
     'status: no team.conf': { args: ['status'], setup: (r) => rmSync(join(r, '.team/team.conf')) },
     'usage: nothing known': { args: ['usage'] },
-    'usage: Claude near its limit': { args: ['usage'], setup: (_r, h) => usage(h, { p5: 91.5, r5: nowS() + 3600, p7: 40, r7: nowS() - 10 }) },
+    'usage: Claude near its limit': { args: ['usage'], setup: (_r, h) => usage(h, { p5: 91.5, r5: back, p7: 40, r7: nowS() - 10 }) },
     'statusline: saves the usage': { args: ['statusline'], stdin: JSON.stringify({ model: { display_name: 'Opus' }, rate_limits: { five_hour: { used_percentage: 12, resets_at: nowS() + 600 }, seven_day: { used_percentage: 55 } } }) },
     'statusline: no rate limits, an old cache': { args: ['statusline'], stdin: JSON.stringify({ model: { display_name: 'Sonnet' } }), setup: (_r, h) => usage(h, { p5: 5, r5: null, p7: null, r7: null }) },
     'statusline: a text after the JSON': { args: ['statusline'], stdin: '{"rate_limits":{"five_hour":{"used_percentage":7}}} junk' },

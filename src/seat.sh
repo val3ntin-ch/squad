@@ -10,8 +10,8 @@ seat_busy() { # <seat> (true: BUSY_WHY says what keeps it busy)
   local name=$1 me now hb ow f p bg at
   BUSY_WHY="its heavy run"
   me=$(heavy_me "$name"); now=$(date +%s)
-  hb=$(cat "$TEAM_DIR/seats/$name.heartbeat" 2>/dev/null || echo 0)
-  [ $((now - ${hb:-0})) -lt 180 ] && return 0
+  hb=$(cat "$TEAM_DIR/seats/$name.heartbeat" 2>/dev/null) || hb=0; past hb
+  [ $((now - hb)) -lt 180 ] && return 0
   ow=$(heavy_owner)
   case "$ow" in "$me:"*) p=$(printf '%s' "$ow" | cut -d: -f2); kill -0 "$p" 2>/dev/null && return 0 ;; esac
   BUSY_WHY="it waits in the heavy queue"
@@ -22,7 +22,7 @@ seat_busy() { # <seat> (true: BUSY_WHY says what keeps it busy)
   BUSY_WHY="background work of its open task"
   [ -f "$TEAM_DIR/seats/$name.background" ] || return 1
   read -r bg at <"$TEAM_DIR/seats/$name.background" || true
-  [[ "${bg:-}" =~ ^[1-9][0-9]*$ ]] && [[ "${at:-}" =~ ^[0-9]+$ ]] && [ $((now - at)) -lt $((BUSY_HOOK_MINUTES * 60)) ] || return 1
+  digits bg; past at; [ "$bg" -gt 0 ] && [ $((now - at)) -lt $((BUSY_HOOK_MINUTES * 60)) ] || return 1
   # only while its task is open: a process the seat keeps alive after its report (a dev server) does not hold its next dispatch
   [ -n "$(open_tasks | awk -v s="$name" '$1 == s')" ]
 }
@@ -104,7 +104,7 @@ owner_wait_open() { # <seat> [<agents json> [<its screen text> [<its look>]]]: i
   local w="$TEAM_DIR/seats/$1.owner-wait" at nr bat now i fat="" ft="" agents=${2:-} text wl=""
   [ -f "$w" ] || return 1
   { IFS= read -r wl <"$w"; } 2>/dev/null || true; read -r at _ nr _ <<<"$wl" || true
-  [[ "${at:-}" =~ ^[0-9]+$ ]] || at=0
+  past at
   now=$(date +%s)
   # The screen refutes the record: Escape closes a dialog and no hook fires (Claude Code 2.1.323). The proof is positive
   # (wait_ready: the prompt line at the bottom, no menu on the screen), seen twice in a row; the first sighting is kept
@@ -114,8 +114,8 @@ owner_wait_open() { # <seat> [<agents json> [<its screen text> [<its look>]]]: i
      && [ "$(seat_state "$agents" "$1")" != working ] \
      && { if [ $# -ge 3 ]; then text=$3; else text=$(pane_text "$1"); fi; } \
      && case "${S_KIND[$i]}" in claude|codex) look_ready "${S_KIND[$i]}" "${4:-$(screen_look "$text")}" ;; *) false ;; esac; then
-    { read -r fat ft <"$w.free"; } 2>/dev/null || true
-    if [ "$fat" != "$at" ] || ! [[ "$ft" =~ ^[0-9]+$ ]]; then put "$w.free" "$at $now"
+    { read -r fat ft <"$w.free"; } 2>/dev/null || true; past ft
+    if [ "$fat" != "$at" ] || [ "$ft" = 0 ]; then put "$w.free" "$at $now"
     elif [ $((now - ft)) -ge "$OWNER_WAIT_AGAIN" ]; then
       if wait_end "$w" "$wl"; then owner_alert_end "wait-$1"; return 1; fi
       [ -f "$w" ] || return 1   # another process ended it
@@ -125,7 +125,7 @@ owner_wait_open() { # <seat> [<agents json> [<its screen text> [<its look>]]]: i
   [ $((now - at)) -ge "$OWNER_WAIT_BOUND" ] || return 0
   # an old record: a later turn end of the seat (its Stop hook), or a later report of its own, says the dialog is over
   { read -r _ bat <"$TEAM_DIR/seats/$1.background"; } 2>/dev/null || true
-  if [[ "${bat:-}" =~ ^[0-9]+$ ]] && [ "$bat" -gt "$at" ]; then return 1; fi
+  past bat; if [ "$at" -gt 0 ] && [ "$bat" -gt "$at" ]; then return 1; fi   # at 0: when it opened is not known, so no other time is later
   [[ "${nr:-}" =~ ^[0-9]+$ ]] || return 0
   ! awk -v n="$nr" -v s="$1" "$LEDGER_AWK"'NR > n && D ~ / / && S == s && E ~ /^(DONE|PASS|FAIL|APPROVE|CHANGES|BLOCKED|CONTRACT|SEEN|WAIT_OWNER|MERGE|CANDIDATE|RULE|CONSULT)$/ { f = 1 } END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null
 }
@@ -169,7 +169,7 @@ limit_now() { # <seat>: its hook reported a usage limit (seats/<seat>.limit: "<e
   local at="" t=""
   { read -r at t <"$TEAM_DIR/seats/$1.limit"; } 2>/dev/null || return 1
   local now; now=$(date +%s)
-  [[ "$at" =~ ^[0-9]+$ ]] && [ "$at" -le $((now + 60)) ] && [ "$now" -lt "$(limit_end "$at" "$t")" ]   # a time ahead: the clock was wrong
+  past at; [ "$at" -gt 0 ] && [ "$now" -lt "$(limit_end "$at" "$t")" ]
 }
 
 # ---- the seat states (ticket 045): one answer to "may squad type into this seat now?" ----------
@@ -227,7 +227,7 @@ seat_send() { # <purpose> <seat> <text> [herdr options...]: the only prompt that
 lead_held() { # the watch clears the lead's conversation now: a message would be lost with it (at most 3 minutes, when that watch is gone)
   local phase="" at=0
   [ -z "${LEAD_CLEARING:-}" ] || return 1
-  { read -r phase _ at _ <"$TEAM_DIR/observer/.lead-clear"; } 2>/dev/null || true
+  { read -r phase _ at _ <"$TEAM_DIR/observer/.lead-clear"; } 2>/dev/null || true; past at
   case "$phase" in going|line) [ $(($(date +%s) - at)) -lt 180 ] ;; *) return 1 ;; esac
 }
 seat_press() { # <purpose> <seat> <key>: the only key that squad presses; returns as seat_send
@@ -267,8 +267,8 @@ seat_log_event() { # <seat> <task> <SEAT_EVENT> [detail...]: the only writer of 
 seat_list() { # squad state --seats: each seat's state as the watch last saw it, and for how long
   local i n st at s; n=$(seat_count)
   for ((i = 0; i < n; i++)); do
-    st=""; at=""; { read -r st at <"$TEAM_DIR/seats/${S_NAME[$i]}.state"; } 2>/dev/null || true
-    if ! [[ "$at" =~ ^[0-9]+$ ]]; then st=-; s=-
+    st=""; at=""; { read -r st at <"$TEAM_DIR/seats/${S_NAME[$i]}.state"; } 2>/dev/null || true; past at
+    if [ "$at" = 0 ]; then st=-; s=-
     else
       s=$(( $(date +%s) - at ))
       if [ "$s" -lt 60 ]; then s="$s s"; elif [ "$s" -lt 3600 ]; then s="$((s / 60)) min"; else s="$((s / 3600)) h $((s % 3600 / 60)) min"; fi

@@ -9,7 +9,7 @@ import { Effect } from 'effect';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { clearCmd } from '../core/guards.ts';
 import { openRows } from '../core/look.ts';
-import { inputEmpty } from '../core/seat.ts';
+import { num, pastTime, inputEmpty } from '../core/seat.ts';
 import { numIn } from '../core/watch-b.ts';
 import { seatBusy } from './busy.ts';
 import { paneText } from './herdr.ts';
@@ -37,7 +37,7 @@ export function leadClearTick(t: Team, repo: string): void {
   const kind = t.conf.seats.find((s) => s.name === lead)?.kind ?? '', clear = clearCmd(kind);
   if (kind !== 'claude') return; // Codex: not measured when its new session id shows
   const [phase = '', tokens = '0', at = '0', was = '', key = ''] = read(f).split('\n')[0]!.split(' ');
-  const m: Mark = { phase, tokens, at: Number(at) || 0, was, key };
+  const m: Mark = { phase, tokens: String(num(tokens)), at: pastTime(at, nowS()), was, key };
   const id = session(t), now = nowS();
   if (phase === 'going' || phase === 'line') { restart(t, kind, m, id, now); return; }
   const limit = Number(t.conf.settings.get('lead_clear_tokens') ?? '0'), owner = t.conf.settings.get('owner_name') || 'the owner';
