@@ -174,7 +174,7 @@ export function readyTasks(log: readonly Line[], lead: string, devs: readonly st
   const undo = new Map<string, { seat: string; back: () => void }>(); // a dispatch that did not start leaves all as before it
   const drop = (k: string): void => { ok.delete(k); took.delete(k); };
   for (const l of log) {
-    if (l.intent || !l.date.includes(' ')) continue;
+    if (l.intent || !/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$/.test(l.date)) continue; // a seat can write the log, and the text after the time goes into a command
     const { seat: S, task: K, event: E, date: D } = l;
     if (!E.startsWith('DISPATCH')) undo.delete(K);
     if (undo.get(K)?.seat === S && /^DISPATCH_(FAILED|NOT_STARTED)$/.test(E)) { undo.get(K)!.back(); undo.delete(K); continue; }
