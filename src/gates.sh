@@ -54,10 +54,10 @@ s/.*Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\3/p
     named=${at#*$'\n'}
     [ -n "$named" ] && [ "${sha#"$named"}" != "$sha" ] || { echo "$r does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: $c @ ${sha:0:12}'."; return 1; }
     v=$(tr -d ' *`\r' <"$r" | grep '^RESULT:' | tail -1 || true)
-    case "$v" in ""|RESULT:PASS*) ;; *) echo "the last RESULT line of $r is not PASS: a candidate passes only when each of its tasks does. A task that fails goes back: report FAIL with --task $t."; return 1 ;; esac
+    case "$v" in ""|RESULT:PASS|"RESULT:PASS("*) ;; *) echo "the last RESULT line of $r is not 'RESULT: PASS': a candidate passes only when each of its tasks does. A task that fails goes back: report FAIL with --task $t."; return 1 ;; esac
     rows=$(report_rows "$TEAM_DIR/tasks/$t.md" all 2>/dev/null | cut -d' ' -f1 || true); results=$(tail -n "+${at%%$'\n'*}" "$r" | report_rows /dev/stdin all)
     [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
-    for n in $({ echo "$rows"; awk '{ print $1 }' <<<"$results"; } | sort -un); do   # the rows of the report too: the contract can add one
+    for n in $(printf '%s\n' "$rows" "$results" | awk 'NF { print $1 + 0 }' | sort -un); do   # the rows of the report too: the contract can add one
       v=$(awk -v n="$n" '$1 == n { v = v (c++ ? ", " : "") $2 } END { print (c > 1 ? "listed " c " times (" v ")" : v) }' <<<"$results")
       [ "$v" = pass ] || { echo "row $n of $t is ${v:-without a result} in $r: a candidate passes only when every row of its tasks passes. A task whose row fails goes back: report FAIL with --task $t."; return 1; }
     done
@@ -86,13 +86,14 @@ acceptance_rows() { # <brief> -> the row numbers of its acceptance table
 }
 
 report_rows() { # <report> [all] -> "<number> <result>" from its acceptance table (all: every such row below an acceptance heading); result is one word
-  # h: the level of the newest heading; lv: the level of the section (a bold line belongs to the heading above it), which a deeper heading does not end.
+  # h: the level of the newest heading; lv: the level of the section (a bold line belongs to the heading above it), which a deeper heading does not end
+  # (a title of the file that has the word gives way to the first real one).
   # A "# comment" in a code block is no heading; a row there counts, so a failed one is never lost
   awk -v all="${2:-}" 'BEGIN { h = 6 } all != "" && match($0, /^ *(```+|~~~+)/) {   # a block ends with its own kind of line, at least as long
          w = substr($0, 1, RLENGTH); gsub(/ /, "", w); x = substr($0, RLENGTH + 1)
          if (code == "") { if (w ~ /~/ || x !~ /`/) code = w } else if (index(w, code) == 1 && x ~ /^[ \t\r]*$/) code = "" }
        code == "" && /^#+([ \t\r]|$)/ { match($0, /^#+/); h = RLENGTH; if (all != "" && h <= lv) on = 0 }
-       /^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance\**:? *$/ { if (!on) lv = h; on = 1; next }
+       /^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance\**:? *$/ { if (!on || lv == 1) lv = h; on = 1; next }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; r = tolower(a[3]); gsub(/ /, "", n); gsub(/[*`_]/, "", r); gsub(/^ +| +$/, "", r)
          if (r ~ /^(not met|not-met|fail|failed)( |$)/) r = "fail"
          else if (r ~ /^(met|pass|passed)( |$)/) r = "pass"
