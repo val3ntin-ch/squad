@@ -51,7 +51,7 @@ export function leadLinesTick(t: Team): void {
 }
 
 export const numIn = (f: string): number => { try { const x = readFileSync(bytes(f)).toString('latin1').split('\n')[0]!.replace(/^[ \t]+/, '').split(/[ \t]/)[0]!; return /^[0-9]+$/.test(x) ? Number(x) : 0; } catch { return 0; } };
-export const put = (f: string, text: string): void => { const i = f.lastIndexOf('/'); const tmp = `${f.slice(0, i)}/.tmp.${process.pid}.${f.slice(i + 1)}`; writeFileSync(bytes(tmp), Buffer.from(`${text}\n`, 'latin1')); renameSync(bytes(tmp), bytes(f)); };
+export const put = (f: string, text: string): void => { const i = f.lastIndexOf('/'); const tmp = `${f.slice(0, i)}/.tmp.${process.pid}.${f.slice(i + 1)}`; rmSync(bytes(tmp), { force: true }); writeFileSync(bytes(tmp), Buffer.from(`${text}\n`, 'latin1'), { flag: 'wx' }); renameSync(bytes(tmp), bytes(f)); };
 export const hm = (at: number): string => { const d = new Date(at * 1000); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 // notices_tick: one watch at a time (the lock is a link to its holder's pid, made in one step), else two would each send

@@ -25,7 +25,7 @@ const hasFiles = (d: string): boolean => { try { return readdirSync(B(d), { enco
 const drop = (f: string): void => rmSync(B(f), { force: true });
 const put = (d: string, name: string, line: string): void => {
   const tmp = `${d}/.tmp.${process.pid}.${name}`;
-  writeFileSync(B(tmp), B(`${line}\n`)); renameSync(B(tmp), B(`${d}/${name}`));
+  rmSync(B(tmp), { force: true }); writeFileSync(B(tmp), B(`${line}\n`), { flag: 'wx' }); renameSync(B(tmp), B(`${d}/${name}`));
 };
 const merges = (t: Team): number => readLines(t.teamDir).filter((l) => !l.intent && l.date.includes(' ') && (l.event === 'MERGE' || l.event === 'CANDIDATE_MERGED')).length;
 const news = (t: Team): boolean => hasFiles(`${t.teamDir}/observer/.notices`) || hasFiles(`${t.teamDir}/observer/.lead-lines`);

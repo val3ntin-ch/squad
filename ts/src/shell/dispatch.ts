@@ -253,7 +253,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
 // bash's put: the file by a rename, in one step; a failure is ignored, as in dispatch_line
 function put(f: string, text: string): void {
   const tmp = `${f.slice(0, f.lastIndexOf('/'))}/.tmp.${process.pid}.${f.slice(f.lastIndexOf('/') + 1)}`;
-  try { writeFileSync(B(tmp), B(`${text}\n`)); renameSync(B(tmp), B(f)); } catch { rmSync(B(tmp), { force: true }); }
+  try { rmSync(B(tmp), { force: true }); writeFileSync(B(tmp), B(`${text}\n`), { flag: 'wx' }); renameSync(B(tmp), B(f)); } catch { rmSync(B(tmp), { force: true }); }
 }
 
 // $(cd reports && echo <task>-review-*.md): the review files, or the pattern itself when there is none

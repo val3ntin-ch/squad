@@ -37,7 +37,7 @@ export function ownerAlert(t: Team, key: string, title: string, body: string): v
     vNotify(t, title, n > 0 ? `${body} (reminder ${n} of ${OWNER_REPEATS})` : body);
     if (why === '' && !mine()) return;
     const tmp = `${d}/.tmp.${process.pid}.held-${key}`;
-    writeFileSync(bytes(tmp), `${n + 1} ${now}\n`); renameSync(bytes(tmp), bytes(f));
+    rmSync(bytes(tmp), { force: true }); writeFileSync(bytes(tmp), `${n + 1} ${now}\n`, { flag: 'wx' }); renameSync(bytes(tmp), bytes(f));
   } finally { if (mine()) rmSync(bytes(claim), { force: true }); }
 }
 

@@ -18,9 +18,9 @@ const DRIVE = driver('ready_tick; ready_tick || true\n'); // two looks: the seco
 const p2 = (n: number): string => String(n).padStart(2, '0');
 const ago = (min: number): string => { const d = new Date(Date.now() - min * 60_000); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
 
-interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: (key: string) => string; last?: boolean; dir?: boolean; pipe?: boolean; link?: boolean }
+interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: (key: string) => string; last?: boolean; dir?: boolean; pipe?: boolean; link?: boolean; trap?: boolean }
 
-function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; herdr: string; file: string; kept: string[]; ran: boolean } {
+function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; herdr: string; file: string; kept: string[]; ran: boolean; owner: string } {
   const repo = teamRepo(c.conf ?? TEAM, log), root = join(repo, '..', `${repo.split('/').pop()}-bin`), f = join(repo, '.team/observer/.ready'), kept = join(repo, '.team/observer/.lead-lines');
   try {
     mkdirSync(join(root, 'bin'), { recursive: true });
@@ -31,10 +31,14 @@ function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; h
     if (c.dir) mkdirSync(f, { recursive: true });
     if (c.pipe) { mkdirSync(join(f, '..'), { recursive: true }); spawnSync('mkfifo', [f]); }
     if (c.link) { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(`${f}.other`, ''); symlinkSync('.ready.other', f); }
-    const env = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), ...(c.deaf ? { MOCK_FAIL_PROMPT: 'lead' } : {}) };
-    const r = cmd === 'bash' ? spawnSync('bash', [DRIVE], { cwd: repo, encoding: 'latin1', env, timeout: 30_000 }) : [1, 2].map(() => spawnSync('node', [TS, '_tick', 'ready'], { cwd: repo, encoding: 'latin1', env, timeout: 30_000 }))[1]!;
+    const env = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), OWNER: join(root, 'owner'), ...(c.deaf ? { MOCK_FAIL_PROMPT: 'lead' } : {}) };
+    // exec keeps the process number, so the link has the name of the temp file that the tick will write
+    const TRAP = ['-c', 'mkdir -p .team/observer; ln -s "$OWNER" ".team/observer/.tmp.$$..ready"; exec "$@"', 'x'];
+    if (c.trap) writeFileSync(env.OWNER, 'mine\n');
+    const look = (...w: string[]) => { const [p = '', ...a] = c.trap ? ['bash', ...TRAP, ...w] : w; return spawnSync(p, a, { cwd: repo, encoding: 'latin1', env, timeout: 30_000 }); };
+    const r = cmd === 'bash' ? look('bash', DRIVE) : [1, 2].map(() => look('node', TS, '_tick', 'ready'))[1]!;
     const herdr = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')).replaceAll(repo.split('/').pop()!, 'REPO').replaceAll(`${process.execPath} ${TS}`, 'squad') : ''; // squad-ts names itself
-    return { code: r.status, herdr, file: existsSync(f) && !c.dir && !c.pipe ? readFileSync(f, 'latin1').replace(/ [0-9]{10}$/m, ' AT') : '', kept: existsSync(kept) ? readdirSync(kept) : [], ran: existsSync(join(repo, 'ran')) };
+    return { code: r.status, herdr, file: existsSync(f) && !c.dir && !c.pipe ? readFileSync(f, 'latin1').replace(/ [0-9]{10}$/m, ' AT') : '', kept: existsSync(kept) ? readdirSync(kept) : [], ran: existsSync(join(repo, 'ran')), owner: c.trap ? readFileSync(env.OWNER, 'latin1') : 'mine\n' };
   } finally { rmSync(repo, { recursive: true, force: true }); rmSync(root, { recursive: true, force: true }); }
 }
 
@@ -88,6 +92,10 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'the count cannot be stored: the lead is not told at each look': { log: ok(60), told: '', dir: true },
     'a pipe stands where the count is kept: the tick ends': { log: ok(60), told: '', pipe: true },
     'a link to a file stands there: the lead is told, and the count takes its place': { log: ok(60), told: 'T-1', link: true, file: (k) => `1 AT\n${k}\n` },
+    'a link of a seat stands where the temp file goes: the file behind it is not written': { log: ok(60), told: 'T-1', trap: true, file: (k) => `1 AT\n${k}\n` },
+    'sent back to its dev, which did not start: it still waits': { log: ok(60) + `${ago(20)} dev-a T-1 DISPATCH round=2\n${ago(19)} dev-a T-1 DISPATCH_NOT_STARTED no running turn\n`, told: 'T-1' },
+    'sent back to its dev, which started; a later send fails: silent': { log: ok(60) + `${ago(20)} dev-a T-1 DISPATCH round=2\n${ago(18)} dev-a T-1 DONE report=x\n${ago(17)} dev-a T-1 DISPATCH_FAILED not at its prompt\n`, told: '' },
+    'a failed candidate is sent again and does not start: its task waits': { log: ok(90) + built(60, 1, 'T-1') + `${ago(40)} tester CANDIDATE-1 FAIL\n${ago(30)} tester CANDIDATE-1 DISPATCH round=2\n${ago(29)} tester CANDIDATE-1 DISPATCH_FAILED could not send\n`, told: 'T-1' },
     'an approval whose task is no task id: it is not put into a command for the lead': { log: ok(60) + ok(50, 'T-2;touch${IFS}ran') + ok(50, '$(touch${IFS}ran)'), told: 'T-1' },
     'told three times: no more': { log: ok(600), told: '', ready: (k) => `3 ${now - 9000}\n${k}\n` },
   };
@@ -97,7 +105,7 @@ test('approved work that waits with no candidate in test is told to the lead, by
     const m = /agent prompt lead \[squad\] approved and in no candidate: (.*?) \(/.exec(b.herdr);
     assert.equal(m?.[1] ?? '', c.told, `${name}: what the lead was told (${b.herdr})`);
     assert.equal((b.herdr.match(/agent prompt lead/g) ?? []).length, c.told === '' ? 0 : c.deaf ? 2 : 1, `${name}: the lines of two looks`);
-    assert.deepEqual([b.ran, b.kept], [false, []], `${name}: nothing ran from the tick's file and no line is kept`);
+    assert.deepEqual([b.ran, b.kept, b.owner], [false, [], 'mine\n'], `${name}: nothing ran from the tick's file, no line is kept, the owner's file is as it was`);
     if (c.file !== undefined) assert.equal(b.file, c.file(`${(c.last ? c.log.trimEnd().split('\n').at(-1)! : c.log).slice(0, 19)} T-1`), `${name}: the tick's file`);
     assert.deepEqual(t, b, `${name}: squad-ts as bash`);
   }

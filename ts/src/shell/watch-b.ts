@@ -24,7 +24,8 @@ const log = (t: Team, seat: string, task: string, event: string, detail = ''): v
 // put: a new file in one step (a reader never sees half of it)
 function put(f: string, ...lines: string[]): void {
   const tmp = `${dirname(f)}/.tmp.${process.pid}.${basename(f)}`;
-  writeFileSync(bytes(tmp), bytes(lines.map((l) => `${l}\n`).join('')));
+  rmSync(bytes(tmp), { force: true });
+  writeFileSync(bytes(tmp), bytes(lines.map((l) => `${l}\n`).join('')), { flag: 'wx' }); // a link that a seat put there is not followed
   renameSync(bytes(tmp), bytes(f));
 }
 

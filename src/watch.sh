@@ -535,20 +535,26 @@ ready_tick() { # ticket 061: a merge that nobody starts
   # a candidate takes the approved tasks or leaves them out on purpose; when it fails or is withdrawn, those it took wait again
   r=$(awk -v l="$LEAD" -v devs=" $(dev_seats) " "$LEDGER_AWK"'
     D !~ / / { next }
+    (K in us) && E !~ /^DISPATCH/ { delete us[K] }
+    (K in us) && us[K] == S && E ~ /^DISPATCH_(FAILED|NOT_STARTED)$/ { delete us[K]   # that dispatch did not start: as before it
+      if (K == built) cur = uc; else { if (K in uo) ok[K] = uo[K]; if (K in uh) held[K] = uh[K]; if (K in ut) took[K] }
+      next }
     S == l && E == "CANDIDATE" { for (k in held) if (!(k in ok)) ok[k] = held[k]
       cur = built = K; split("", held); names = $0; sub(/^.* tasks=/, "", names); m = split(names, a, " ")
       for (i = 1; i <= m; i++) if (a[i] in ok) { held[a[i]] = ok[a[i]]; took[a[i]]; delete ok[a[i]] }
       # left out on purpose, but not when --from fixed the list, nor a task that a candidate took before
       if (arg("from") == "") for (k in ok) if (!(k in took)) delete ok[k]
       next }
-    built != "" && K == built && E == "DISPATCH" { cur = K; next }
+    built != "" && K == built && E == "DISPATCH" { us[K] = S; uc = cur; cur = K; next }
     cur != "" && K == cur && E ~ /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/ { cur = ""; end = D
       if (E == "CANDIDATE_MERGED") { built = ""; split("", held) }
       for (k in held) if (!(k in ok)) ok[k] = held[k]
       next }
     S == l && E == "APPROVE" && K ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ { if (!(K in ok)) { ok[K] = D; ord[++n] = K; pos[K] = n } next }
     E == "CANDIDATE_FAIL" { if (K == built) { k = arg("task"); delete ok[k]; delete held[k]; delete took[k] } next }
-    E ~ /^(MERGE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && index(devs, " " S " ")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) { delete ok[K]; delete held[K]; delete took[K] }
+    E ~ /^(MERGE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && index(devs, " " S " ")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) {
+      if (E == "DISPATCH") { us[K] = S; delete uo[K]; delete uh[K]; delete ut[K]; if (K in ok) uo[K] = ok[K]; if (K in held) uh[K] = held[K]; if (K in took) ut[K] }
+      delete ok[K]; delete held[K]; delete took[K] }
     END { if (cur != "") exit
       for (i = 1; i <= n; i++) { k = ord[i]; if (!(k in ok) || pos[k] != i) continue; if (since == "" || ok[k] < since) since = ok[k]; t = t " " k }
       if (t != "") print (end > since ? end : since) t }' "$TEAM_DIR/events.log" 2>/dev/null) || return 0
