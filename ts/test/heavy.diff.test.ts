@@ -162,6 +162,23 @@ test('squad heavy: squad-ts does what bash does', () => {
         writeFileSync(join(r.repo, '.team/candidates/CANDIDATE-1'), `sha=${sha}\nchecks=${createHash('sha256').update(checks).digest('hex')}\n`);
       },
     },
+    "a candidate's run that is not its check list and reads an exit code: refused (061)": {
+      args: () => ['tester', 'CANDIDATE-1', '--', 'bash', '-c', 'false; echo $?'],
+      setup: (r) => {
+        worktree(r.repo, 'tester');
+        mkdirSync(join(r.repo, '.team/candidates')); writeFileSync(join(r.repo, 'other'), 'false; echo $?\n');
+        writeFileSync(join(r.repo, '.team/candidates/CANDIDATE-1'), `sha=x\nchecks=${createHash('sha256').update('true\n').digest('hex')}\n`);
+      },
+    },
+    "a candidate's run with another list that reads an exit code: refused (061)": {
+      args: (r) => ['tester', 'CANDIDATE-1', '--batch', join(r.repo, 'other')],
+      setup: (r) => {
+        worktree(r.repo, 'tester');
+        mkdirSync(join(r.repo, '.team/candidates')); writeFileSync(join(r.repo, 'other'), 'false; echo $?\n');
+        writeFileSync(join(r.repo, '.team/candidates/CANDIDATE-1'), `sha=x\nchecks=${createHash('sha256').update('true\n').digest('hex')}\n`);
+      },
+    },
+    'a batch for a seat that is not in the team (061)': { args: (r) => ['nobody', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), 'true\n') },
     "a candidate's run with another check list": {
       args: (r) => ['tester', 'CANDIDATE-1', '--batch', join(r.repo, 'other')],
       setup: (r) => { worktree(r.repo, 'tester'); mkdirSync(join(r.repo, '.team/candidates')); writeFileSync(join(r.repo, '.team/candidates/CANDIDATE-1'), 'sha=x\nchecks=y\n'); writeFileSync(join(r.repo, 'other'), 'true\n'); },
@@ -185,6 +202,7 @@ test('squad heavy: squad-ts does what bash does', () => {
     if (code !== undefined) { assert.equal(b.code, code, name); assert.ok(b.events.some((e) => e.includes(` HEAVY_END rc=${code} `)), `${name}: it ran (${b.err})`); }
     if (name.startsWith('a candidate built with a list')) assert.match(b.err, /CANDIDATE-1 was built with this list, so a changed list is refused too: build a new candidate with a corrected list\. The command: /, name);
     else if (name.endsWith(': refused (061)')) assert.doesNotMatch(b.err, /was built with this list/, name);
+    if (name === 'a batch for a seat that is not in the team (061)') { assert.match(b.err, /no seat named 'nobody'/); assert.doesNotMatch(JSON.stringify(b.files), /checks\.[0-9]/, 'no copy of the list stays'); }
     if (name === 'hung: no output, no CPU') { assert.ok(b.events.some((e) => / HUNG /.test(e)), b.events.join(' | ')); assert.ok(b.events.some((e) => / HEAVY_END rc=124 /.test(e) && !e.includes('stopped=limit')), b.events.join(' | ')); }
     if (name === 'the time limit is named (061)') assert.ok(b.events.some((e) => / HEAVY_END rc=124 .* stopped=limit$/.test(e)), `${name}: ${b.events.join(' | ')}`);
     if (name.endsWith('(060)')) { // beyond parity: what the lane really did; the tester must wait only for a due, live, new-squad dev

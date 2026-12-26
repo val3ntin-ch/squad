@@ -61,7 +61,7 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   if (missing) return { why: `${status} refused: the report has no row for acceptance row(s)${missing}. Add each row with its result and evidence, in a table under the heading "## Acceptance".` };
   if (failed) return { why: `${status} refused: acceptance row(s)${failed} failed. Fix them, or report BLOCKED (dev) / FAIL (tester).` };
   // a run that was stopped (rc=124) proves nothing: a later run has to pass whole, or a row of the report says so
-  if (stopped && !open) return { why: `${status} refused: a run for ${task} was stopped before it ended, no run passed after it, and every row says pass. Run it again in parts that each fit the time limit, or give the row that it should prove the result inconclusive.` };
+  if (stopped && !open) return { why: `${status} refused: a run for ${task} was stopped before it ended, no whole run passed after it, and every row says pass. A --sample, a batch with a failed step and a run that is only a report (it ends in true or exit 0) do not count. Run it again, whole or in parts that each fit the time limit, or give the row that it should prove the result inconclusive.` };
   const devCheck = role === 'dev' ? devCheckCmd(brief) : '';
   if (task.startsWith('CANDIDATE-') && status === 'PASS') {
     if (results.some(([, r]) => r !== 'pass')) return { why: 'PASS refused: the report has a row that is not pass (a candidate passes only when every row passes).' };
@@ -72,20 +72,21 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
   return open ? { note: `not verified: rows${open}`, untested: open.replace(/\([a-z]*\)/g, '').replace(/^ /, '').replace(/ /g, ','), devCheck } : { note: '', untested: '', devCheck };
 }
 
-// a heavy run of the seat for the task, since its last dispatch, was stopped, and none passed whole after it (each step of a batch, no sample)
+// a heavy run of the seat for the task, since its last dispatch, was stopped, and none passed whole after it (each step of a batch, no sample, no report)
 export function lastRunStopped(log: readonly Line[], seat: string, task: string): boolean {
-  let rc = '', sample = false, passed = 0;
+  let rc = '', part = false, passed = 0;
   for (const l of log) {
     if (l.intent || !l.date.includes(' ') || l.seat !== seat || l.task !== task) continue;
     if (l.event === 'DISPATCH') rc = '';
     else if (l.event === 'HEAVY_START') { // squad's own fields, not those of the command after them
       const f = l.fields.slice(l.argStart - 1), end = f.findIndex((x) => !/^(sha|limit|waited|sample|in|step)=/.test(x)), own = end < 0 ? f : f.slice(0, end);
-      sample = own.some((x) => x.startsWith('sample=')); if (own.some((x) => x.startsWith('step=1/'))) passed = 0;
+      part = own.some((x) => x.startsWith('sample=')) || /[;&|{( ](true|exit +0)[\]"')}; ]*$/.test(l.raw); // only a report: its rc=0 says nothing
+      if (own.some((x) => x.startsWith('step=1/'))) passed = 0;
     }
     else if (l.event === 'HEAVY_END') {
       const x = arg(l, 'rc'), step = arg(l, 'step'), [k, of] = step.split('/').map(Number);
       if (x === '0' && step !== '' && k === passed + 1) passed++;
-      if (x === '124' || (x === '0' && !sample && (step === '' || passed === of))) rc = x;
+      if (x === '124' || (x === '0' && (step === '' ? !part : passed === of))) rc = x;
     }
   }
   return rc === '124';
