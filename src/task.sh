@@ -162,7 +162,7 @@ task_state() { # <task> [<seat> <line of events.log> <1: a contract>] -> one "ke
     (E == "APPROVE" || E == "CHANGES") && D ~ / / {
       h = arg("head"); if (S == l) lv = E " " h; if (index(revs, " " S " ")) rv[S] = E " head=" h " line=" NR }
     index(devs, " " S " ") {
-      if (E == "DISPATCH") { w[S] = 1; q[S] = 0 } else if (E == "DISPATCH_QUEUED") q[S] = 1
+      if (E == "DISPATCH") { w[S] = 1; q[S] = 0; if (S == rf) rf = "" } else if (E == "DISPATCH_QUEUED") q[S] = 1
       else if (E == "DISPATCH_FAILED") { if (!q[S] || ckind("") != "") w[S] = 0; q[S] = 0 }
       else if (E == "DISPATCH_NOT_STARTED") w[S] = 0
       else if (E == "DISPATCH_LOST") q[S] = 0
@@ -208,7 +208,7 @@ open_intents() { # -> "<id> <seat> <task>" for each intent with no end
 
 open_tasks() { # -> "seat task" for each seat whose last dispatch has no answer yet
   awk -v l="$LEAD" "$LEDGER_AWK"'
-         E == "DISPATCH" { open[S] = K; for (k in from) if (from[k] == S && k != K) delete from[k] }
+         E == "DISPATCH" { open[S] = K; for (k in from) if (from[k] == S) delete from[k] }
          E ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && (S in open) && open[S] == K { delete open[S] }
          E == "WITHDRAWN" && S == l { for (s in open) if (open[s] == K) delete open[s] }   # the lead ended it: no seat has it any more
          E == "REASSIGNED" && S == l {   # <from> -> <to>: moved to another seat; moved on before it was sent, the first seat is still the one that had it

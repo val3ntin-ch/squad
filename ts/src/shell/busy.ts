@@ -69,6 +69,8 @@ export function queueLockHeld(t: Team, seat: string): boolean {
   return false;
 }
 
+// the live requests that wait for this seat
+export const waiting = (t: Team, seat: string): number => entries(`${t.teamDir}/seats/${seat}.pending`).filter((n) => alive(n.split('-')[1] ?? '')).length;
 // another dispatch waits for this seat (ahead of mine, when given)
 export function queuePending(t: Team, seat: string, mine?: string): boolean {
   const d = `${t.teamDir}/seats/${seat}.pending`;

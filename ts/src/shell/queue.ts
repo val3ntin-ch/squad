@@ -13,7 +13,7 @@ import { die, Die } from './die.ts';
 import { agentList, isAgentList } from './herdr.ts';
 import { logEvent, readLines, transact } from './ledger.ts';
 import { procRuns } from './proc.ts';
-import { entries, queueLockHeld, queuePending, seatBusy } from './busy.ts';
+import { entries, queueLockHeld, queuePending, seatBusy, waiting } from './busy.ts';
 import { SEAT_NOW, nowS, seatMayTypeIO, seatSend, sleep, type Team } from './seat.ts';
 import { sq } from './self.ts';
 
@@ -72,6 +72,7 @@ export const dispatchQueue = (t: Team, repo: string, q: QueueAsk, self: readonly
   const contract = requestKind(q.args);
   mkdirSync(B(`${t.teamDir}/seats/${q.seat}.pending`), { recursive: true });
   const since = eventsCount(t.teamDir); // before the QUEUED line: a DISPATCH right after it still counts
+  if (waiting(t, q.seat) >= 20) return yield* die(`20 requests wait for ${q.seat} already, so ${q.task} was not queued: each is a process that waits with no time limit. ${sq()} queue ${q.seat} lists them; withdraw what is not needed (${sq()} done ${t.conf.lead} <ID> WITHDRAWN).`);
   const from = q.asked !== '' ? q.asked : String(since);
   const ask: Ask = { seat: q.seat, task: q.task, since: Number(from), contract, reassign: q.reassign, intent: q.intent };
   const d = yield* transact(t.teamDir, t.conf, (log) => accept(log, t.conf, ask, { send: false, why: q.why }, procRuns));
@@ -197,8 +198,8 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     if (st === 'off' && gone >= QUEUE_WAIT()) break; // after this look: the seat can be back since the last one
     // 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
     if (st === 'working' && (heldBy === '' || heldBy.startsWith('background')) && !queuePending(t, seat, mine) && !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) {
-      freeAt ||= nowS();
-      if (!told && nowS() - freeAt >= TELL_AFTER()) {
+      freeAt ||= t0;
+      if (!told && t0 - freeAt >= TELL_AFTER()) {
         told = tellLead(t, `[squad] ${task} waits for ${seat}, which has no open task but counts as busy. Read its pane: a background command that it left can hold it (ask it to stop that command), or it works on a task that it reported BLOCKED.`);
       }
     } else if (heldBy !== '' && !heldBy.startsWith('background')) freeAt = 0; // its run, or its place in the lane: the lead knows the rest already

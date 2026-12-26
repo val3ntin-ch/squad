@@ -300,6 +300,9 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
   contract=$(request_kind "$@")
   mkdir -p "$TEAM_DIR/seats/$seat.pending"
   since=$(events_count)   # before the QUEUED line: a DISPATCH right after it still counts
+  local f n=0
+  for f in "$TEAM_DIR/seats/$seat.pending"/*; do if kill -0 "$(basename "$f" | cut -d- -f2)" 2>/dev/null; then n=$((n + 1)); fi; done
+  [ "$n" -lt 20 ] || die "20 requests wait for $seat already, so $task was not queued: each is a process that waits with no time limit. squad queue $seat lists them; withdraw what is not needed (squad done $LEAD <ID> WITHDRAWN)."
   transact dispatch_accept "$seat" "$task" "${asked:-$since}" "$contract" "$reassign" queue || dispatch_refused
   { : >>"$log"; } 2>/dev/null || {   # the waiter could not start: nothing would ever send it
     log_event "$seat" "$task" DISPATCH_LOST "its waiter did not start: not sent$(contract_tag "$contract")"
@@ -366,8 +369,8 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       # 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
       case "$st:$held_by" in
         working:|working:background*) if ! queue_pending "$seat" "$mine" && [ -z "$(open_tasks | awk -v s="$seat" '$1 == s')" ]; then
-            [ -n "$free_at" ] || free_at=$(date +%s)
-            if [ -z "$told" ] && [ $(($(date +%s) - free_at)) -ge "${SQUAD_QUEUE_TELL:-120}" ]; then
+            free_at=${free_at:-$t0}
+            if [ -z "$told" ] && [ $((t0 - free_at)) -ge "${SQUAD_QUEUE_TELL:-120}" ]; then
               ! tell_lead "[squad] $task waits for $seat, which has no open task but counts as busy. Read its pane: a background command that it left can hold it (ask it to stop that command), or it works on a task that it reported BLOCKED." || told=1
             fi
           else free_at=""; told=""; fi ;;

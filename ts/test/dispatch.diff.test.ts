@@ -107,7 +107,8 @@ test('the open tasks around a move to another seat (061)', () => {
     ...['dev-b T-1 DONE', 'dev-b T-1 BLOCKED', 'dev-a T-1 DONE', 'dev-a T-1 BLOCKED', 'lead T-1 MERGE abc', 'lead T-1 WITHDRAWN'].map((e): [string, string[], string] => [`${e}, then a late failure`, [...START, e, 'dev-b T-1 DISPATCH_LOST x'], '']),
     ['moved twice, the second move fails', [...SENT, 'lead T-1 REASSIGNED dev-b -> tester', 'tester T-1 DISPATCH_LOST x'], 'dev-b T-1\n'],
     ['moved again before it was sent, and the second move fails', [...START, 'dev-b T-1 DISPATCH_QUEUED x', 'lead T-1 REASSIGNED dev-b -> tester', 'tester T-1 DISPATCH_LOST x'], 'dev-a T-1\n'],
-    ...['DISPATCH_LOST x', 'DISPATCH round=1\ndev-a T-1 DISPATCH_FAILED x'].map((e): [string, string[], string] => [`moved back before it was sent, then ${e}`, [...START, 'lead T-1 REASSIGNED dev-b -> dev-a', ...`dev-a T-1 ${e}`.split('\n')], 'dev-a T-1\n']),
+    ['moved back before it was sent, and that request is lost', [...START, 'lead T-1 REASSIGNED dev-b -> dev-a', 'dev-a T-1 DISPATCH_LOST x'], 'dev-a T-1\n'],
+    ...['FAILED', 'NOT_STARTED'].map((e): [string, string[], string] => [`moved back and sent, then DISPATCH_${e}: its seat was cleared`, [...START, 'lead T-1 REASSIGNED dev-b -> dev-a', 'dev-a T-1 DISPATCH round=1', `dev-a T-1 DISPATCH_${e} x`], '']),
     ['another task of the new seat fails', [...START, 'dev-b T-3 DISPATCH_LOST x'], ''],
     ['a line of a dev is no move', ['dev-a T-1 DISPATCH round=1', 'dev-b T-1 REASSIGNED dev-a -> dev-b'], 'dev-a T-1\n'],
   ];

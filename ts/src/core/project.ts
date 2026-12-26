@@ -102,7 +102,7 @@ export function taskState(lines: readonly Line[], team: Team, t: string, me?: As
       if (isRev(S)) rv.set(S, `${E} head=${h} line=${l.nr}`);
     }
     if (isDev(S)) {
-      if (E === 'DISPATCH') { w.set(S, true); q.set(S, false); }
+      if (E === 'DISPATCH') { w.set(S, true); q.set(S, false); if (S === rf) rf = ''; }
       else if (E === 'DISPATCH_QUEUED') q.set(S, true);
       else if (E === 'DISPATCH_FAILED') { if (!q.get(S) || contractKind(l, '') !== '') w.set(S, false); q.set(S, false); }
       else if (E === 'DISPATCH_NOT_STARTED') w.set(S, false);
@@ -144,7 +144,7 @@ export function openTasks(lines: readonly Line[], lead: string): Map<string, str
   for (const l of lines) {
     if (l.intent) continue;
     const { seat: S, task: K, event: E } = l;
-    if (E === 'DISPATCH') { open.set(S, K); for (const [k, m] of moved) if (m.from === S && k !== K) moved.delete(k); }
+    if (E === 'DISPATCH') { open.set(S, K); for (const [k, m] of moved) if (m.from === S) moved.delete(k); }
     if (ANSWERS.test(E) && open.get(S) === K) open.delete(S);
     if (E === 'WITHDRAWN' && S === lead) for (const [s, t] of open) if (t === K) open.delete(s);
     if (E === 'REASSIGNED' && S === lead) { // <from> -> <to>: moved to another seat; moved on before it was sent, the first seat is still the one that had it
