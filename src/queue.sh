@@ -137,15 +137,19 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       lead_line "[squad] $task was not queued for $seat: $QUEUE_MAX requests wait there already. When it is still needed, send it again later: squad dispatch $seat $task$([ "$contract" = 0 ] || printf ' --contract')." || true
       exit 0
     fi
-    st=""; held_by=""; mute=""; n=0; noted=""; sends=""; free_at=""; told=""; gone=0; poll=${SQUAD_QUEUE_POLL:-15}; asleep=${poll%%.*}; asleep=$((300 + ${asleep:-0})); t0=$(date +%s); q0=$t0; remind=$((t0 + DISPATCH_QUEUE_WAIT))
-    pause() { # not sent at this look: the first task of the queue gets the lead a reminder after each DISPATCH_QUEUE_WAIT; one that cannot be sent is tried at the next look
+    st=""; held_by=""; mute=""; n=0; noted=""; sends=""; free_at=""; told=""; gone=0; poll=${SQUAD_QUEUE_POLL:-15}; asleep=${poll%%.*}; asleep=$((300 + ${asleep:-0})); t0=$(date +%s); q0=$t0; nth=""; remind=0
+    pause() { # not sent at this look: the lead gets a reminder after each DISPATCH_QUEUE_WAIT for the first task of the queue, after two for the next one, and so on: the first one can hang; one that cannot be sent is tried at the next look
       local why=${held_by:-$sends}
-      if [ "$n" != 0 ]; then remind=$((t0 + DISPATCH_QUEUE_WAIT))
-      elif [ "$t0" -ge "$remind" ] && [ "$st" != off ]; then
-        [ -n "$why" ] || [ "$st" != working ] || [ -z "$(open_tasks | awk -v s="$seat" '$1 == s')" ] || why="it works on its open task"
-        # tell_lead, here and below: a line kept for later could be false when the lead reads it
-        ! tell_lead "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min (${why:-its state: $st}). It stays in the queue." || remind=$((t0 + DISPATCH_QUEUE_WAIT))
-      fi
+      [ "$n" = "$nth" ] || { nth=$n; remind=$((t0 + (n + 1) * DISPATCH_QUEUE_WAIT)); }
+      case "$n:$st" in
+        *:off|[1-9]*:idle|[1-9]*:done) ;;   # gone ends the wait; a free seat has its own line below
+        *) if [ "$t0" -ge "$remind" ]; then
+            [ -n "$why" ] || [ "$st" != working ] || [ -z "$(open_tasks | awk -v s="$seat" '$1 == s')" ] || why="it works on its open task"
+            why=${why:-its state: $st}; [ "$n" = 0 ] || why="$n before it in the queue, $why"
+            # tell_lead, here and below: a line kept for later could be false when the lead reads it
+            ! tell_lead "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min ($why). It stays in the queue." || remind=$((t0 + (n + 1) * DISPATCH_QUEUE_WAIT))
+          fi ;;
+      esac
       sleep "$poll"
     }
     while :; do

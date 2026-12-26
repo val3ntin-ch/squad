@@ -167,15 +167,16 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     leadLine(t, `[squad] ${task} was not queued for ${seat}: ${QUEUE_MAX} requests wait there already. When it is still needed, send it again later: ${sq()} dispatch ${seat} ${task}${contract === 0 ? '' : ' --contract'}.`);
     end(0);
   }
-  let st = '', heldBy = '', mute = false, n = 0, noted = '', sends = '', t0 = nowS(), freeAt = 0, told = false, gone = 0, remind = t0 + QUEUE_WAIT();
+  let st = '', heldBy = '', mute = false, n = 0, noted = '', sends = '', t0 = nowS(), freeAt = 0, told = false, gone = 0, nth = -1, remind = 0;
   const q0 = t0;
-  // not sent at this look: the first task of the queue gets the lead a reminder after each QUEUE_WAIT; one that cannot be sent is tried at the next look
+  // not sent at this look: the lead gets a reminder after each QUEUE_WAIT for the first task of the queue, after two for the next one, and so on: the first one can hang; one that cannot be sent is tried at the next look
   const pause = (): Promise<void> => {
-    if (n !== 0) remind = t0 + QUEUE_WAIT();
-    else if (t0 >= remind && st !== 'off') {
+    if (n !== nth) { nth = n; remind = t0 + (n + 1) * QUEUE_WAIT(); }
+    // gone ends the wait; a free seat has its own line below
+    if (t0 >= remind && st !== 'off' && !(n > 0 && (st === 'idle' || st === 'done'))) {
       const why = heldBy !== '' ? heldBy : sends !== '' ? sends : st === 'working' && openTasks(readLines(t.teamDir), t.conf.lead).has(seat) ? 'it works on its open task' : `its state: ${st}`;
       // tellLead, here and below: a line kept for later could be false when the lead reads it
-      if (tellLead(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${why}). It stays in the queue.`)) remind = t0 + QUEUE_WAIT();
+      if (tellLead(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${n > 0 ? `${n} before it in the queue, ` : ''}${why}). It stays in the queue.`)) remind = t0 + (n + 1) * QUEUE_WAIT();
     }
     return wait(POLL());
   };
