@@ -183,7 +183,13 @@ ago_min() { # <"YYYY-MM-DD HH:MM:SS"> -> minutes since, as "12m" or "3h05"
 
 # A state file is written whole (a hidden temp file, then mv), so a reader never sees half of it; a number is
 # read with a default, so a missing, empty or damaged file never stops the watch on an arithmetic error.
-put() { local f=$1 t; shift; t="$(dirname "$f")/.tmp.$$.$(basename "$f")"; rm -f "$t" && ( set -C; printf '%s\n' "$@" >"$t" ) && mv "$t" "$f"; }   # <file> <line...>; set -C: a link that a seat put there is not followed
+# perl makes the temp file new (O_EXCL) and renames over a link: a link or a pipe that a seat put at either place is not opened or followed.
+put() { # <file> <line...>
+  local f=$1 t; shift; t="$(dirname "$f")/.tmp.$$.$(basename "$f")"
+  if ! command -v perl >/dev/null 2>&1; then printf '%s\n' "$@" >"$t" && mv "$t" "$f"; return; fi
+  perl -MFcntl -e 'my ($h, $f, $t) = (undef, splice @ARGV, 0, 2); unlink $t;
+    sysopen($h, $t, O_WRONLY | O_CREAT | O_EXCL, 0666) && print($h map { "$_\n" } @ARGV) && close($h) && rename($t, $f) or do { print STDERR "squad: cannot write $f: $!\n"; unlink $t; exit 1 }' -- "$f" "$t" "$@"
+}
 # In $(( )) bash runs a command that stands in an array index, and a sandboxed seat can write the team's folder.
 digits() { local _v; for _v; do [[ "${!_v:-}" =~ ^(0|[1-9][0-9]{0,17})$ ]] || printf -v "$_v" 0; done; }   # <variable...>: what is no plain number becomes 0; before each $(( )) with a text from a file
 past() { local _t _n; _n=$(($(date +%s) + 60)); digits "$@"; for _t; do [ "${!_t}" -le "$_n" ] || printf -v "$_t" 0; done; }   # <variable...>: digits, for the time of something that was: one ahead of the clock would never be over, so it is 0
@@ -1732,9 +1738,9 @@ cmd_start_seat() { # <seat>: start one seat in the running team (a seat added to
   fi
 }
 
-TM_P="" TM_W=""
+TM_P="" TM_W="" TM_HIT=""
 cmd_timed() { # <seconds> -- <command...>: run it, stop it (its whole process group) after the seconds
-  local secs=${1:-} rc=0 start
+  local secs=${1:-} rc=0
   [[ "$secs" =~ ^[1-9][0-9]{0,4}$ ]] || die "usage: squad timed <seconds> -- <command...>"
   shift; [ "${1:-}" = -- ] && shift
   [ $# -gt 0 ] || die "usage: squad timed <seconds> -- <command...>"
@@ -1742,13 +1748,12 @@ cmd_timed() { # <seconds> -- <command...>: run it, stop it (its whole process gr
   # globals: the trap runs after this function's locals are gone
   trap '[ -z "$TM_P" ] || ! group_alive "$TM_P" || stop_group "$TM_P"; [ -z "$TM_W" ] || kill_tree "$TM_W" KILL' EXIT
   trap 'exit 130' INT TERM HUP
-  start=$(date +%s)
+  trap 'TM_HIT=1' USR1   # from the timer below: a file as the mark could be changed by a seat, and a clock can step
   ( run_in_group "$(pwd -P)" "$@" ) & TM_P=$!
-  ( sleep "$secs"; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5; kill -KILL -- "-$TM_P" 2>/dev/null || true ) & TM_W=$!
+  ( sleep "$secs"; kill -USR1 $$ 2>/dev/null || true; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5; kill -KILL -- "-$TM_P" 2>/dev/null || true ) & TM_W=$!
   disown "$TM_W" 2>/dev/null || true   # no "Killed" notice when it is stopped
   wait "$TM_P" || rc=$?
-  # the time says it, as in squad heavy: a file as the mark could be changed by a seat
-  [ $(($(date +%s) - start)) -lt "$secs" ] || { say "squad timed: stopped after $secs s"; rc=124; }
+  if [ -n "$TM_HIT" ]; then wait "$TM_P" 2>/dev/null || true; say "squad timed: stopped after $secs s"; rc=124; fi
   if group_alive "$TM_P"; then stop_group "$TM_P"; fi   # a child that ignored TERM ends too
   kill_tree "$TM_W" KILL; TM_W=""
   TM_P=""

@@ -183,7 +183,13 @@ ago_min() { # <"YYYY-MM-DD HH:MM:SS"> -> minutes since, as "12m" or "3h05"
 
 # A state file is written whole (a hidden temp file, then mv), so a reader never sees half of it; a number is
 # read with a default, so a missing, empty or damaged file never stops the watch on an arithmetic error.
-put() { local f=$1 t; shift; t="$(dirname "$f")/.tmp.$$.$(basename "$f")"; rm -f "$t" && ( set -C; printf '%s\n' "$@" >"$t" ) && mv "$t" "$f"; }   # <file> <line...>; set -C: a link that a seat put there is not followed
+# perl makes the temp file new (O_EXCL) and renames over a link: a link or a pipe that a seat put at either place is not opened or followed.
+put() { # <file> <line...>
+  local f=$1 t; shift; t="$(dirname "$f")/.tmp.$$.$(basename "$f")"
+  if ! command -v perl >/dev/null 2>&1; then printf '%s\n' "$@" >"$t" && mv "$t" "$f"; return; fi
+  perl -MFcntl -e 'my ($h, $f, $t) = (undef, splice @ARGV, 0, 2); unlink $t;
+    sysopen($h, $t, O_WRONLY | O_CREAT | O_EXCL, 0666) && print($h map { "$_\n" } @ARGV) && close($h) && rename($t, $f) or do { print STDERR "squad: cannot write $f: $!\n"; unlink $t; exit 1 }' -- "$f" "$t" "$@"
+}
 # In $(( )) bash runs a command that stands in an array index, and a sandboxed seat can write the team's folder.
 digits() { local _v; for _v; do [[ "${!_v:-}" =~ ^(0|[1-9][0-9]{0,17})$ ]] || printf -v "$_v" 0; done; }   # <variable...>: what is no plain number becomes 0; before each $(( )) with a text from a file
 past() { local _t _n; _n=$(($(date +%s) + 60)); digits "$@"; for _t; do [ "${!_t}" -le "$_n" ] || printf -v "$_t" 0; done; }   # <variable...>: digits, for the time of something that was: one ahead of the clock would never be over, so it is 0

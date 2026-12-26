@@ -2,7 +2,8 @@
 import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { putFile } from '../src/shell/files.ts';
@@ -13,5 +14,24 @@ test('putFile writes the file and leaves alone what a link at its temp file poin
     writeFileSync(join(d, 'owner'), 'mine\n'); symlinkSync('owner', join(d, `.tmp.${process.pid}.f`));
     putFile(join(d, 'f'), 'text\n');
     assert.deepEqual([readFileSync(join(d, 'owner'), 'utf8'), readFileSync(join(d, 'f'), 'utf8'), readdirSync(d).sort()], ['mine\n', 'text\n', ['f', 'owner']]);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("bash's put opens no link or pipe at its temp file, and replaces a link to a folder at its place (061)", () => {
+  const base = readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'), put = /^put\(\) \{[\s\S]*?^\}$/m.exec(base)![0];
+  for (const trap of ['ln -s owner "$t"', 'mkfifo "$t"', 'ln -s out f']) {
+    const d = mkdtempSync(join(tmpdir(), 'sqts-'));
+    try {
+      writeFileSync(join(d, 'owner'), 'mine\n'); mkdirSync(join(d, 'out'));
+      const r = spawnSync('bash', ['-c', `set -euo pipefail\n${put}\nt=.tmp.$$.f; ${trap}; put f 'a b' '' '%s\\n'`], { cwd: d, encoding: 'utf8', timeout: 10_000 });
+      assert.deepEqual([r.status, r.stderr, readFileSync(join(d, 'owner'), 'utf8'), readdirSync(join(d, 'out')), readdirSync(d).sort()], [0, '', 'mine\n', [], ['f', 'out', 'owner']], trap);
+      assert.ok(lstatSync(join(d, 'f')).isFile(), trap); assert.equal(readFileSync(join(d, 'f'), 'utf8'), 'a b\n\n%s\\n\n', trap);
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  }
+  const d = mkdtempSync(join(tmpdir(), 'sqts-'));
+  try { // a folder at its place: refused, and no temp file is left behind it
+    mkdirSync(join(d, 'f'));
+    const r = spawnSync('bash', ['-c', `${put}\nput f x`], { cwd: d, encoding: 'utf8', timeout: 10_000 });
+    assert.equal(r.status, 1); assert.deepEqual([readdirSync(join(d, 'f')), readdirSync(d)], [[], ['f']]);
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
