@@ -112,7 +112,7 @@ test('squad done: squad-ts does what bash does', () => {
     const ok = run('bash', cases['DONE, the heading of the rows names the task (061)']!, CONF), no = run('bash', cases['DONE, no heading above the rows (061)']!, CONF);
     assert.equal(ok.code, 0, ok.err);
     const accepted: [string, boolean][] = [...stops.map(([n, , ok]): [string, boolean] => [`DONE after a stopped run: ${n} (061)`, ok]), ['DONE after a stopped run: a row says so (061)', true], ['DONE after a stopped run: a new round (061)', false], ["a candidate's PASS after a stopped run: its receipt decides (061)", true]];
-    for (const [n, ok] of accepted) { const o = run('bash', cases[n]!, CONF); assert.equal(o.code === 0, ok, `${n}: ${o.err}`); if (!ok) assert.match(o.err, /was stopped before it ended, no run for T-1 passed after it .*'squad heavy dev-a T-1'/, n); }
+    for (const [n, ok] of accepted) { const o = run('bash', cases[n]!, CONF); assert.equal(o.code === 0, ok, `${n}: ${o.err}`); if (!ok) assert.match(o.err, /was stopped before it ended, no run for T-1 passed after it, .*'squad heavy dev-a T-1'/, n); }
     const pass = run('bash', cases["a tester's PASS, its last run was stopped (061)"]!, CONF), other = run('bash', cases["a tester's PASS, a run of another seat was stopped (061)"]!, CONF);
     assert.notEqual(pass.code, 0); assert.match(pass.events.join('\n'), /tester T-1 PASS_REFUSED .*was stopped before it ended/); assert.equal(other.code, 0, other.err);
     assert.notEqual(no.code, 0); assert.match(no.err, /under the heading "## Acceptance"/);
