@@ -9,6 +9,7 @@ import { vNotify } from './alert.ts';
 import { herdr } from './herdr.ts';
 import { transactSync } from './ledger.ts';
 import { sleep, type Team } from './seat.ts';
+import { numIn } from '../core/watch-b.ts';
 import { put } from './watch.ts';
 import { allToOs, toOs, envL, utf8 } from './bytes.ts';
 import { selfPath } from './self.ts';
@@ -76,7 +77,7 @@ export function seatResumeId(t: Team, s: Seat): string {
   if (s.kind === 'claude') {
     const id = (cat(`${seats}.session`) ?? '').replace(/\n+$/, '');
     if (UUID.test(id)) for (const f of transcripts(id)) if (hasUser(f)) return id;
-    const floor = Number((cat(`${seats}.floor`) ?? '0').trim().split(/\s+/)[0]) || 0;
+    const floor = numIn(cat(`${seats}.floor`));
     const seen = new Set<string>(); const files: string[] = [];
     const ls = (cat(`${seats}.sessions`) ?? '').split('\n');
     if (ls.at(-1) === '') ls.pop(); // awk's records: a last line with no newline counts

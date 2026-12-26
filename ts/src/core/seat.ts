@@ -138,7 +138,7 @@ export function limitEnd(at: number, text: string, clock: LocalClock): number {
 }
 
 // bash's `read -r v1 .. vn` of one line with the default IFS
-function readVars(line: string, n: number): string[] {
+export function readVars(line: string, n: number): string[] {
   let rest = line.replace(/^[ \t\n]+/, '');
   const out: string[] = [];
   for (let i = 1; i < n; i++) {
@@ -151,13 +151,17 @@ function readVars(line: string, n: number): string[] {
 }
 const firstLine = (s: string): string => s.split('\n')[0]!;
 const DIGITS = /^[0-9]+$/;
+// bash's digits: a plain number (no zero in front, at most 18 digits), or 0
+export const num = (x: string | undefined): number => (/^(0|[1-9][0-9]{0,17})$/.test(x ?? '') ? Number(x) : 0);
+// bash's past: the time of something that was. No plain number, or a time ahead of the clock (it would never be over): 0
+export const pastTime = (x: string | undefined, now: number): number => (num(x) <= now + 60 ? num(x) : 0);
 
 // The seat's hook reported a usage limit that is not over. record: seats/<seat>.limit ("<epoch> <the resets text, or ->");
 // read fails on a missing file and on a line with no newline.
 export function limitNow(record: string | undefined, now: number, clock: LocalClock): boolean {
   if (record === undefined || !record.includes('\n')) return false;
   const [at = '', t = ''] = readVars(firstLine(record), 2);
-  return DIGITS.test(at) && Number(at) <= now + 60 && now < limitEnd(Number(at), t, clock); // a time ahead: the clock was wrong
+  return pastTime(at, now) > 0 && now < limitEnd(Number(at), t, clock);
 }
 
 // wait_end's decision: the claimed record is removed (with its .free) only when its first line is the caller's line.
@@ -197,20 +201,19 @@ const LATER = /^(DONE|PASS|FAIL|APPROVE|CHANGES|BLOCKED|CONTRACT|SEEN|WAIT_OWNER
 export function ownerWaitOpen(w: OwnerWait): { open: boolean; step: WaitStep } {
   if (w.files.ownerWait === undefined) return { open: false, step: { kind: 'none' } };
   const [rat = '', , nr = ''] = readVars(firstLine(w.files.ownerWait), 4);
-  const at = DIGITS.test(rat) ? rat : '0';
-  const age = w.now - Number(at);
+  const at = String(pastTime(rat, w.now)), age = w.now - Number(at);
   let step: WaitStep;
   // the screen refutes the record: a free prompt, seen twice in a row, while herdr does not show the seat at work
   if (age >= OWNER_WAIT_SCREEN && w.status !== 'working' && (w.kind === 'claude' || w.kind === 'codex') && lookReady(w.kind, w.look)) {
     const [fat = '', ft = ''] = w.files.free === undefined ? [] : readVars(firstLine(w.files.free), 2);
-    if (fat !== at || !DIGITS.test(ft)) step = { kind: 'mark', free: `${at} ${w.now}\n` };
+    if (fat !== at || pastTime(ft, w.now) === 0) step = { kind: 'mark', free: `${at} ${w.now}\n` };
     else if (w.now - Number(ft) >= OWNER_WAIT_AGAIN) return { open: false, step: { kind: 'end' } };
     else step = { kind: 'none' };
   } else step = { kind: 'unmark' };
   if (age < OWNER_WAIT_BOUND) return { open: true, step };
   // an old record: a later turn end of the seat (its Stop hook), or a later report of its own, says the dialog is over
   const [, bat = ''] = w.files.background === undefined ? [] : readVars(firstLine(w.files.background), 2);
-  if (DIGITS.test(bat) && Number(bat) > Number(at)) return { open: false, step };
+  if (at !== '0' && pastTime(bat, w.now) > Number(at)) return { open: false, step }; // at 0: when it opened is not known, so no other time is later
   if (!DIGITS.test(nr)) return { open: true, step };
   const n = Number(nr);
   return { open: !w.log.some((l) => l.nr > n && l.date.includes(' ') && l.seat === w.name && LATER.test(l.event)), step };
@@ -230,7 +233,7 @@ export interface SeatInput {
   readonly clock: LocalClock;
 }
 
-const numIn = (s: string): number => { const [x = ''] = readVars(firstLine(s), 2); return DIGITS.test(x) ? Number(x) : 0; };
+const numIn = (s: string): number => { const [x = ''] = readVars(firstLine(s), 2); return num(x); };
 
 // The seat's state, one word; step: what owner_wait_open does to its files; dropLimit: remove seats/<seat>.limit.
 export function seatNow(s: SeatInput): { state: SeatState; step: WaitStep; dropLimit: boolean } {

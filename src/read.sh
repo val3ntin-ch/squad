@@ -442,7 +442,7 @@ bar() {
   [ -n "$pct" ] && [ "$pct" != null ] || { printf '%s' "  —  "; return; }
   now=$(date +%s)
   if [ -n "$reset" ] && [ "$reset" != null ] && [ "${reset%.*}" -le "$now" ]; then pct=0; fi
-  pct=${pct%.*}
+  pct=${pct%.*}; digits pct
   cells=$(( (pct + 10) / 20 )); [ "$cells" -gt 5 ] && cells=5
   for ((i = 0; i < 5; i++)); do if [ "$i" -lt "$cells" ]; then out="${out}▓"; else out="${out}░"; fi; done
   printf '%s %3s%%' "$out" "$pct"

@@ -431,7 +431,10 @@ cmd_queue() { # squad queue <seat> [first <task>]: the dispatches that wait for 
   case "$(basename "$to")" in 1*) die "$task waits with an older squad's program, which cannot follow a move: withdraw it (squad done $LEAD $task WITHDRAWN) and dispatch it again." ;; esac
   p=$(basename "$to" | cut -d- -f2)
   if [ "$to" != "$front" ]; then   # 00<10 digits> sorts before a candidate (0<time>); each move is one before the first file
-    k=$(basename "$front" | cut -d- -f1); case "$k" in 00*) k=$((10#$k - 1)) ;; *) k=5000000000 ;; esac
+    k=$(basename "$front" | cut -d- -f1)
+    if [[ "$k" =~ ^00[0-9]{10}$ ]] && [ "$((10#$k))" -gt 1 ]; then k=$((10#$k - 1))
+    elif [[ "$k" =~ ^0?[1-9][0-9]*$ ]]; then k=5000000000
+    else die "the first file in $d has a damaged name, so nothing can go before it: look at the names (ls -b), remove that file, then run this again."; fi
     mv "$to" "$d/$(printf '%012d' "$k")-$p-$task"
   fi
   log_event "$LEAD" "$task" QUEUE_FIRST "$seat"

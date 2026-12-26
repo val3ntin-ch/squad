@@ -1,4 +1,5 @@
 // The watch's decisions for the owner's wait, the nightly run and the observer's passes (ticket 048d2), pure.
+import { num, pastTime } from './seat.ts';
 import type { Line } from './codec.ts';
 import { QueuedAt } from './watch.ts';
 
@@ -16,10 +17,7 @@ function readWords(line: string, n: number): string[] {
 }
 
 // num_in: the number that starts the file's first line, or 0
-export const numIn = (text: string | undefined): number => {
-  const x = readWords((text ?? '').split('\n')[0]!, 2)[0]!;
-  return /^[0-9]+$/.test(x) ? Number(x) : 0;
-};
+export const numIn = (text: string | undefined): number => num(readWords((text ?? '').split('\n')[0]!, 2)[0]);
 
 export interface OwnerWait { readonly at: string; readonly nr: string; readonly last: string; readonly what: string }
 
@@ -51,8 +49,7 @@ export function waitDispatched(log: readonly Line[], nr: string): boolean {
 // the reminder is due: owner_reminder_hours since the start, or since the newest reminder of this wait (a reminder of
 // an earlier wait is older than this wait's start)
 export function reminderDue(w: OwnerWait, reminded: number, now: number, hours: number): boolean {
-  const last = /^[-+]?[0-9]+$/.test(w.last) && reminded <= Number(w.last) ? Number(w.last) : reminded;
-  return now - last >= hours * 3600;
+  return now - Math.max(pastTime(w.last, now), pastTime(String(reminded), now)) >= hours * 3600;
 }
 
 export interface NightlyRun { readonly id: string; readonly sha: string; readonly concl: string; readonly status: string; readonly at: string; readonly url: string; readonly ts: string }

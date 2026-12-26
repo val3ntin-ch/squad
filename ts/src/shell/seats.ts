@@ -6,7 +6,7 @@ import { basename } from 'node:path';
 import { defaultTaskLine, type Reports } from '../core/guards.ts';
 import { troubleHint } from '../core/look.ts';
 import { openTasks } from '../core/project.ts';
-import { agentsRead, hasMenu, inputEmpty, seatState } from '../core/seat.ts';
+import { pastTime, agentsRead, hasMenu, inputEmpty, seatState } from '../core/seat.ts';
 import { ownerAlert, ownerAlertEnd } from './alert.ts';
 import { entries, queueLockHeld, seatBusy } from './busy.ts';
 import { herdr, paneText } from './herdr.ts';
@@ -15,7 +15,7 @@ import { leadLine } from './queue.ts';
 import { paths, startSeat } from './start.ts';
 import { seatLogEvent, upRuns } from './look.ts';
 import { endWait, nowS, ownerWaitOpenIO, SEAT_NOW, seatMayTypeIO, seatSend, waitForState, waitReady, type Team } from './seat.ts';
-import { alive, hm, numIn, put } from './watch.ts';
+import { alive, hm, put, timeIn } from './watch.ts';
 import { sq } from './self.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -73,7 +73,7 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
   const f = `${mk}/restart-${name}`;
   const now = nowS();
   if (!existsSync(B(`${f}.stopped`))) {
-    const n = (cat(f) ?? '').split('\n').filter((l) => l !== '' && Number(l.trim().split(/[ \t]+/)[0]) > now - 3600).length;
+    const n = (cat(f) ?? '').split('\n').map((l) => l.trim().split(/[ \t]+/)[0]!).filter((x) => /^[1-9][0-9]*$/.test(x) && Number(x) > now - 3600 && Number(x) <= now + 60).length;
     if (n >= RESTART_MAX) { writeFileSync(B(`${f}.stopped`), ''); seatLogEvent(t, name, task || '-', 'SEAT_RESTART_STOPPED', `${n} restarts in one hour: ${why}`); }
   }
   if (existsSync(B(`${f}.stopped`))) { // until 'squad up', or until the seat is seen healthy
@@ -81,7 +81,7 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
     return false;
   }
   const last = (cat(f) ?? '').split('\n').at(-1) ?? '';
-  if (now - (/^[0-9]+$/.test(last) ? Number(last) : 0) < RESTART_GAP_MINUTES * 60) return false;
+  if (now - pastTime(last, now) < RESTART_GAP_MINUTES * 60) return false;
   const ws = list(json(herdr(t.teamDir, ['workspace', 'list']).out), 'result', 'workspaces').find((w) => field(w, 'label') === `${basename(repo)} team`);
   const wsId = field(ws, 'workspace_id');
   let pane = '';
@@ -111,7 +111,7 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
   } else hold = `it is ${st || 'not readable'} now`;
   if (hold !== '') { // nothing is typed; the next tick looks again, and the owner is told when it stays so
     if (!isFile(`${mk}/defer-${name}`)) put(`${mk}/defer-${name}`, String(now));
-    if (now - numIn(`${mk}/defer-${name}`) >= RESTART_GAP_MINUTES * 60) {
+    if (now - timeIn(`${mk}/defer-${name}`, now) >= RESTART_GAP_MINUTES * 60) {
       ownerAlert(t, `restart-${name}`, `squad: ${name} needs a restart`, `squad does not start it again (${why}) while ${hold}. Read its pane, then run squad up.`);
     }
     return false;
@@ -195,7 +195,7 @@ export function seatsTick(t: Team, repo: string, agents: string, self: readonly 
     const title = `squad: ${name} waits for you${task ? ` (${task})` : ''}`;
     if (st === 'blocked' || (!isFile(w) && (st === 'idle' || st === 'done') && hasMenu(paneText(t.teamDir, name)))) {
       if (!isFile(`${mk}/blocked-${name}`)) put(`${mk}/blocked-${name}`, String(now));
-      if (isFile(w) || now - numIn(`${mk}/blocked-${name}`) >= BLOCKED_MINUTES * 60) {
+      if (isFile(w) || now - timeIn(`${mk}/blocked-${name}`, now) >= BLOCKED_MINUTES * 60) {
         const why = line(w, 2) || seatQuestion(t, name);
         ownerAlert(t, `wait-${name}`, title, why || 'It shows a prompt or a question.');
       }

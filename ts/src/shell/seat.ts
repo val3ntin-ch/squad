@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, linkSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { Line } from '../core/codec.ts';
 import type { Conf } from '../core/conf.ts';
-import { hasMenu, inputLine, lookReady, OWNER_WAIT_SCREEN, ownerWaitOpen, screenLook, seatMayType, seatNow, seatState, waitEnd, type LocalClock, type SeatFiles } from '../core/seat.ts';
+import { pastTime, hasMenu, inputLine, lookReady, OWNER_WAIT_SCREEN, ownerWaitOpen, screenLook, seatMayType, seatNow, seatState, waitEnd, type LocalClock, type SeatFiles } from '../core/seat.ts';
 import { agentList, herdr, paneText } from './herdr.ts';
 import { readLines } from './ledger.ts';
 
@@ -62,8 +62,7 @@ export function ownerWaitOpenIO(t: Team, seat: string, agents: string): boolean 
   if (ownerWait === undefined) return false;
   const files: SeatFiles = { ownerWait };
   for (const [k, f] of [['free', `${w}.free`], ['background', `${t.teamDir}/seats/${seat}.background`]] as const) { const v = readOr(f); if (v !== undefined) files[k] = v; }
-  const at = /^[0-9]+$/.test(ownerWait.split('\n')[0]!.trim().split(/[ \t]+/)[0] ?? '') ? Number(ownerWait.split('\n')[0]!.trim().split(/[ \t]+/)[0]) : 0;
-  const now = nowS();
+  const now = nowS(), at = pastTime(ownerWait.split('\n')[0]!.trim().split(/[ \t]+/)[0], now);
   const status = seatState(agents, seat) ?? '';
   const kind = kindOf(t, seat);
   const look = now - at >= OWNER_WAIT_SCREEN && kind !== undefined && status !== 'working' ? screenLook(paneText(t.teamDir, seat)) : '';
@@ -103,10 +102,10 @@ export function seatMayTypeIO(t: Team, purpose: string, seat: string, agents?: s
 // watch is gone). whileClearing: the watch's own line goes through.
 let clearing = false;
 export function whileClearing<A>(f: () => A): A { clearing = true; try { return f(); } finally { clearing = false; } }
-function leadHeld(t: Team): boolean {
+export function leadHeld(t: Team): boolean {
   if (clearing) return false;
   const [phase, , at] = (readOr(`${t.teamDir}/observer/.lead-clear`) ?? '').split(' ');
-  return (phase === 'going' || phase === 'line') && nowS() - Number(at) < 180;
+  return (phase === 'going' || phase === 'line') && nowS() - pastTime(at, nowS()) < 180;
 }
 
 // seat_send: the only prompt that squad types. 3: the caller's line says no; 2: SEAT_TABLE does not allow it now
