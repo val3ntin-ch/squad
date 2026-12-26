@@ -52,7 +52,7 @@ export function evidenceGate(lines: readonly Line[], team: Team, task: string, h
   if (tst !== ' ' && !p) miss.push(once ? "the dev's DONE after the tester's FAIL" : "the tester's PASS");
   if (revs !== ' ' && !r) miss.push("a reviewer's verdict");
   if (miss.length === 0) return '';
-  const next = !once ? 'the tester on it again, then the reviewer' : failed && tst !== ' ' ? 'the dev, then the reviewer on its new commit' : 'the reviewer on it again';
+  const next = !once ? 'the tester on it again, then the reviewer' : failed && tst !== ' ' ? `the dev, then ${revs !== ' ' ? 'the reviewer on' : 'review'} its new commit` : 'the reviewer on it again';
   return `APPROVE refused: ${miss.join(' and ')} of ${head.slice(0, 7)}, the commit of task/${task}, is not on record. A PASS or a verdict counts for the commit its report names ("Tested: task/${task} @ <sha>", "Reviewed: ${ELLIPSIS}"); one with no commit (an older squad, or no such line) does not: dispatch ${next}.`;
 }
 

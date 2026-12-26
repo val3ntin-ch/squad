@@ -4,6 +4,7 @@ import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BASH, D, TS, sh, team, tsTeam, type Team } from './mergeteam.ts';
@@ -53,6 +54,8 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     'the section starts with a bold line, one more row under a heading below it': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n## Result\n${table(['pass', 'pass']).replace('## Acceptance', '**Acceptance**')}\n### More\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
     'a row of the brief under a deeper heading, not in the report': { brief: `# T-2\n${table(['a', 'b'])}\n### Visual\n| 3 | c |\n`, report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: /row 3 of T-2 is without a result/ },
     'a failed row below a comment in a code block': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n${'```'}sh\n# run the suite\n${'```'}\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
+    'a failed row below a code block in a longer one': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n${'````'}\n${'```'}sh\n# run\n${'```'}\n# more\n${'````'}\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
+    'a failed row below a block on one line and a real one': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n${'```'}cmd${'```'}\n~~~\n# run\n~~~\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
     'a failed row below a line that starts with # and is no heading': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n#123 is open\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
     'a bold line starts the section, and a table of numbers under the next heading is no result': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass']).replace('## Acceptance', '**Acceptance**')}\n## Evidence\n| 1 | 3.2 px |\n`, why: '' },
     'a table of numbers under another heading is no result': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n## Evidence\n| 1 | 3.2 px |\n`, why: '' },
@@ -72,6 +75,10 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
       if (c.report) writeFileSync(join(dir, 'T-2-test.md'), c.report(sha));
       writeFileSync(join(dir, 'CANDIDATE-1-test.md'), `RESULT: PASS\n${table(['pass', 'pass', 'pass'])}`);
       const o = run('tester', 'done', 'tester', 'CANDIDATE-1', 'PASS');
+      if (name === 'every row passed') { // the record with once=on is one that squad merge takes
+        const m = run('lead', 'merge', 'CANDIDATE-1'); assert.equal(m.code, 0, m.err);
+        assert.equal(sh(t.repo, t.env, 'git', 'rev-parse', 'team/integration'), sha); assert.equal((log(t).match(/ T-[12] MERGE /g) ?? []).length, 2);
+      }
       return { ...o, passed: (log(t).match(/ tester CANDIDATE-1 PASS /g) ?? []).length };
     }, c.once === false ? '' : 'test_once on\n');
     if (c.why === '') { assert.equal(r.code, 0, `${name}: ${r.err}`); assert.equal(r.passed, 2, name); }
@@ -90,7 +97,7 @@ test('the lead\'s APPROVE needs the reviewer\'s verdict and no PASS of the teste
   const whole = approve(true, (h) => ['rev-gpt T-1 DISPATCH round=1', review(h)]);
   assert.equal(whole.code, 0); assert.deepEqual(whole.illegal, [], 'the task table allows the way without a PASS');
   assert.equal(approve(true, () => [], false).code, 0, 'no reviewer seat: the review of the lead');
-  assert.match(approve(true, () => ['tester T-1 FAIL'], false).err, /the dev's DONE after the tester's FAIL/);
+  assert.match(approve(true, () => ['tester T-1 FAIL'], false).err, /the dev's DONE after the tester's FAIL of .*: dispatch the dev, then review its new commit\.$/m);
   assert.match(approve(false, (h) => [review(h)]).err, /APPROVE refused: the tester's PASS of/);
   assert.match(approve(true, () => []).err, /APPROVE refused: a reviewer's verdict of .*: dispatch the reviewer on it again\.$/m);
   assert.match(approve(true, () => [review('1234567')]).err, /APPROVE refused: a reviewer's verdict of/);
@@ -149,9 +156,18 @@ test('a task approved with the setting is tested in its candidate, also when the
       const o = run('lead', 'candidate', `CANDIDATE-${n}`, ...tasks); assert.equal(o.code, 0, o.err);
       return readFileSync(join(t.repo, `.team/candidates/CANDIDATE-${n}`), 'latin1');
     };
-    return { ok, with: record(2, 'T-2', 'T-1'), without: record(3, 'T-2') };
+    const first = record(2, 'T-2', 'T-1'), rebuilt = record(4, '--from', 'CANDIDATE-2', '--without', 'T-2');
+    // its checks passed and its brief is reported: only the report of T-1 is missing
+    const dir = join(t.repo, '.team/receipts/CANDIDATE-4'), h = (p: string): string => createHash('sha256').update(readFileSync(join(t.repo, '.team', p))).digest('hex');
+    mkdirSync(dir, { recursive: true }); mkdirSync(join(t.repo, '.team/reports'), { recursive: true });
+    writeFileSync(join(dir, 'receipt'), `build=${h('candidates/CANDIDATE-4')}\nsha=${/^sha=(.*)$/m.exec(rebuilt)![1]}\nchecks=${h('tasks/CANDIDATE-4.checks')}\nsteps=1\nstep1=0\n`);
+    writeFileSync(join(t.repo, '.team/tasks/T-1.md'), `# T-1\n${table(['a'])}`);
+    writeFileSync(join(t.repo, '.team/reports/CANDIDATE-4-test.md'), `RESULT: PASS\n${table(['pass'])}`);
+    const pass = run('tester', 'done', 'tester', 'CANDIDATE-4', 'PASS');
+    return { ok, with: first, rebuilt, pass, without: record(3, 'T-2') };
   });
-  assert.equal(r.ok.code, 0, r.ok.err); assert.match(r.with, /^once=on$/m); assert.doesNotMatch(r.without, /^once=/m);
+  assert.equal(r.ok.code, 0, r.ok.err); assert.match(r.with, /^once=on$/m); assert.match(r.rebuilt, /^once=on$/m);
+  assert.equal(r.pass.code, 1); assert.match(r.pass.err, /T-1 is tested in CANDIDATE-4, and its report is missing/); assert.doesNotMatch(r.without, /^once=/m);
 });
 
 test('a task that was sent back: no text names a test run of the task alone with the setting', () => {

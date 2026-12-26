@@ -2584,7 +2584,7 @@ evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdi
     END { if (once == "on") p = !f; if (tst != " " && !p) print (once == "on" ? "the dev\047s DONE after the tester\047s FAIL" : "the tester\047s PASS"); if (revs != " " && !r) print "a reviewer\047s verdict" }' | paste -sd, - | sed 's/,/ and /')
   [ -n "$miss" ] || return 0
   local next="the tester on it again, then the reviewer"
-  [ "$TEST_ONCE" != on ] || case "$miss" in *FAIL*) next="the dev, then the reviewer on its new commit" ;; *) next="the reviewer on it again" ;; esac
+  [ "$TEST_ONCE" != on ] || case "$miss" in *FAIL*) next="the dev, then $([ "$revs" != " " ] && echo the reviewer on || echo review) its new commit" ;; *) next="the reviewer on it again" ;; esac
   die "APPROVE refused: $miss of ${head:0:7}, the commit of task/$1, is not on record. A PASS or a verdict counts for the commit its report names (\"Tested: task/$1 @ <sha>\", \"Reviewed: …\"); one with no commit (an older squad, or no such line) does not: dispatch $next."
 }
 rows_gate() { # a dev's DONE: its brief says what done means
@@ -2656,7 +2656,10 @@ acceptance_rows() { # <brief> -> the row numbers of its acceptance table
 report_rows() { # <report> [all] -> "<number> <result>" from its acceptance table (all: every such row below an acceptance heading); result is one word
   # h: the level of the newest heading; lv: the level of the section (a bold line belongs to the heading above it), which a deeper heading does not end.
   # A "# comment" in a code block is no heading; a row there counts, so a failed one is never lost
-  awk -v all="${2:-}" 'BEGIN { h = 6 } all != "" && /^ *(```|~~~)/ { code = !code } !code && /^#+([ \t\r]|$)/ { match($0, /^#+/); h = RLENGTH; if (all != "" && h <= lv) on = 0 }
+  awk -v all="${2:-}" 'BEGIN { h = 6 } all != "" && match($0, /^ *(```+|~~~+)/) {   # a block ends with its own kind of line, at least as long
+         w = substr($0, 1, RLENGTH); gsub(/ /, "", w); x = substr($0, RLENGTH + 1)
+         if (code == "") { if (w ~ /~/ || x !~ /`/) code = w } else if (index(w, code) == 1 && x ~ /^[ \t\r]*$/) code = "" }
+       code == "" && /^#+([ \t\r]|$)/ { match($0, /^#+/); h = RLENGTH; if (all != "" && h <= lv) on = 0 }
        /^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance\**:? *$/ { if (!on) lv = h; on = 1; next }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; r = tolower(a[3]); gsub(/ /, "", n); gsub(/[*`_]/, "", r); gsub(/^ +| +$/, "", r)
          if (r ~ /^(not met|not-met|fail|failed)( |$)/) r = "fail"
