@@ -74,15 +74,18 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
 
 // a heavy run of the seat for the task, since its last dispatch, was stopped, and none passed whole after it (each step of a batch, no sample)
 export function lastRunStopped(log: readonly Line[], seat: string, task: string): boolean {
-  let rc = '', sample = '', passed = 0;
+  let rc = '', sample = false, passed = 0;
   for (const l of log) {
     if (l.intent || !l.date.includes(' ') || l.seat !== seat || l.task !== task) continue;
     if (l.event === 'DISPATCH') rc = '';
-    else if (l.event === 'HEAVY_START') { sample = arg(l, 'sample'); if (arg(l, 'step').startsWith('1/')) passed = 0; }
+    else if (l.event === 'HEAVY_START') { // squad's own fields, not those of the command after them
+      const f = l.fields.slice(l.argStart - 1), end = f.findIndex((x) => !/^(sha|limit|waited|sample|in|step)=/.test(x)), own = end < 0 ? f : f.slice(0, end);
+      sample = own.some((x) => x.startsWith('sample=')); if (own.some((x) => x.startsWith('step=1/'))) passed = 0;
+    }
     else if (l.event === 'HEAVY_END') {
       const x = arg(l, 'rc'), step = arg(l, 'step'), [k, of] = step.split('/').map(Number);
       if (x === '0' && step !== '' && k === passed + 1) passed++;
-      if (x === '124' || (x === '0' && sample === '' && (step === '' || passed === of))) rc = x;
+      if (x === '124' || (x === '0' && !sample && (step === '' || passed === of))) rc = x;
     }
   }
   return rc === '124';

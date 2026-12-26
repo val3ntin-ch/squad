@@ -31,18 +31,24 @@ stop_tree() { # <pid>: the run's process group (and any child that left it): TER
 # the run then ends with 0 whatever the test did. An exit with that code decides it; a last "true" says: only a report.
 reads_exit() { case "$1" in *'$?'*|*'${?'*|*PIPESTATUS*) printf '$?' ;; esac; }   # <text> -> $? when it reads an exit code
 hides_exit() { # <command> [pipefail: it runs with it]
-  local c=$1 re p sep=$'\001'
+  local c=$1 re p out="" t cased="" sep=$'\001'
   case "$c" in *'$?'*|*'${?'*|*PIPESTATUS*) ;; *) return 1 ;; esac
-  # a ; or | or exit inside a $( ) or an echoed text is no command; that it reads the code is kept
+  # a ; or | or exit inside a $( ) or a quoted text is no command; that it reads the code is kept. The text of a -c is a command
   re=$'^(.*)\\$\\(([^()]*)\\)(.*)$'
   while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}_ _$(reads_exit "${BASH_REMATCH[2]}")${BASH_REMATCH[3]}"; done
-  re=$'^(.*(echo|printf)([^;&|"\'\n]*[[:space:]=:\\\\])?)("[^"]*"|\'[^\']*\')(.*)$'
-  while [[ "$c" =~ $re ]]; do c="${BASH_REMATCH[1]}_$(reads_exit "${BASH_REMATCH[4]}")${BASH_REMATCH[5]}"; done
-  re=$'(\\$\\{?\\?|PIPESTATUS).*([;&|{\n]|then|else)[[:space:]]*exit[[:space:]]+["$_1-9]|(^|[;&|{(\n]|then|else)[[:space:]]*exit[[:space:]]+"?\\$\\{?\\?'
+  re=$'^([^"\']*)("([^"\\\\]|\\\\.)*"|\'[^\']*\')(.*)$'
+  while [[ "$c" =~ $re ]]; do
+    out="$out${BASH_REMATCH[1]}"; t=${BASH_REMATCH[2]}; c=${BASH_REMATCH[4]}
+    if [[ "$out" =~ (^|[[:space:]])-[a-z]*c[[:space:]]+$ ]]; then case "$t" in \"*) t=${t//\\\"/\"} ;; esac; c="${t:1:${#t}-2}$c"
+    else out="${out}_$(reads_exit "$t")"; fi
+  done
+  c=$out$c
+  re=$'(\\$\\{?\\?|PIPESTATUS).*([;&|{\n]|then|else)[[:space:]]*exit[[:space:]]+["$_1-9]|(^|[;&|{(\n]|then|else)[[:space:]]*exit[[:space:]]+["_]?\\$\\{?\\?'
   ! [[ "$c" =~ $re ]] || return 1
-  re=$'^(.*)[;\n][[:space:]]*((\\}|fi|done)([[:space:]]*[0-9]*[<>]+&?[[:space:]]*[^[:space:]|<>]+([[:space:]]+[0-9]*[<>]+&?[[:space:]]*[^[:space:]|<>]+)*)?)?[[:space:]]*$'
-  while [[ "$c" =~ $re ]]; do c=${BASH_REMATCH[1]}; done
-  c=${c##*[;$'\n']}; c=${c##*'||'}
+  re=$'^(.*)[;\n][[:space:]]*((\\}|fi|done|esac)([[:space:]]*[0-9]*[<>]+&?[[:space:]]*[^[:space:]|<>]+([[:space:]]+[0-9]*[<>]+&?[[:space:]]*[^[:space:]|<>]+)*)?)?[[:space:]]*$'
+  while [[ "$c" =~ $re ]]; do c=${BASH_REMATCH[1]}; [ "${BASH_REMATCH[3]}" != "esac" ] || cased=1; done
+  c=${c##*[;$'\n']}; [ -z "$cased" ] || c=${c#*)}   # the last branch, without its pattern
+  c=${c##*'||'}
   c=${c//'&&'/$sep}
   case "${2:-}$1" in *pipefail*) c=${c//|/$sep} ;; esac   # then each part of a pipeline decides, else only its last one
   re=$'^[[:space:]]*((else|then|do|[{(])[[:space:]]*|[0-9]*>&?[^[:space:]]+[[:space:]]+)*((echo|printf|cat|head|tail|tee|sed|wc|date|uptime|rm|kill)([^[:alnum:]_.-]|$)|[A-Za-z_][A-Za-z0-9_]*=([^=[:space:]][^[:space:]]*)?[[:space:]]*$)'
@@ -175,7 +181,7 @@ cmd_heavy() {
   fi
   local hid
   for hid in ${batchv[@]+"${batchv[@]}"} "$*"; do
-    ! hides_exit "$hid" "${batch:+pipefail}" || { [ -z "$bsnap" ] || rm -f "$bsnap"; die "the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. Only a report, never a check, ends with \"; true\". The command: $hid"; }
+    ! hides_exit "$hid" "${batch:+pipefail}" || { [ -z "$bsnap" ] || rm -f "$bsnap"; die "the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. A last \"; true\" says that the run is only a report and may fail. The command: $hid"; }
   done
   local si wt sha dirty minutes run_dir="" shard="" a
   local -a cmdv=()

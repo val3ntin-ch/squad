@@ -219,7 +219,7 @@ export class Heavy {
       cmd = cmd.slice(1);
       if (cmd.length === 0) die('squad heavy: no command after --');
     }
-    for (const hid of [...batchv, cmd.join(' ')]) if (hidesExit(hid, batchv.length > 0)) { if (bsnap !== '') rm(bsnap); die(`the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. Only a report, never a check, ends with "; true". The command: ${hid}`); }
+    for (const hid of [...batchv, cmd.join(' ')]) if (hidesExit(hid, batchv.length > 0)) { if (bsnap !== '') rm(bsnap); die(`the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. A last "; true" says that the run is only a report and may fail. The command: ${hid}`); }
     const s = t.conf.seats.find((x) => x.name === seat) ?? die(`no seat named '${seat}' in this team.`);
     const wtRoot = `${this.repo}-team`;
     const wt = ['lead', 'reviewer', 'observer', 'planner', 'critic'].includes(s.role) ? `${wtRoot}/integration` : `${wtRoot}/${s.name}`;

@@ -105,7 +105,7 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
   # a run that was stopped (rc=124) proves nothing: a later run has to pass whole (each step of a batch, no sample), or a row of the report says so
   if [ -z "$open" ] && [ "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'D !~ / / || S != s || K != t { next } E == "DISPATCH" { r = "" }
-      E == "HEAVY_START" { sm = arg("sample"); if (arg("step") ~ /^1\//) n = 0 }
+      E == "HEAVY_START" { sm = ""; for (j = A; $j ~ /^(sha|limit|waited|sample|in|step)=/; j++) { if ($j ~ /^sample=/) sm = 1; if ($j ~ /^step=1\//) n = 0 } }   # not those of the command after them
       E == "HEAVY_END" { x = arg("rc"); st = arg("step"); split(st, b, "/"); if (x == "0" && st != "" && b[1] == n + 1) n++
         if (x == "124" || (x == "0" && sm == "" && (st == "" || n == b[2]))) r = x }
       END { print r }' "$TEAM_DIR/events.log" 2>/dev/null)" = 124 ]; then

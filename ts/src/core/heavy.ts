@@ -92,13 +92,21 @@ const READS = /\$\{?\?|PIPESTATUS/;
 export function hidesExit(cmd: string, pipefail = false): boolean {
   if (!READS.test(cmd)) return false;
   let c = cmd;
-  // a ; or | or exit inside a $( ) or an echoed text is no command; that it reads the code is kept
+  // a ; or | or exit inside a $( ) or a quoted text is no command; that it reads the code is kept. The text of a -c is a command
   const code = (s: string): string => (READS.test(s) ? '$?' : '');
   for (let m; (m = /^(.*)\$\(([^()]*)\)(.*)$/s.exec(c)) !== null;) c = `${m[1]!}_ _${code(m[2]!)}${m[3]!}`;
-  for (let m; (m = /^(.*(echo|printf)([^;&|"'\n]*[ \t-\r=:\\])?)("[^"]*"|'[^']*')(.*)$/s.exec(c)) !== null;) c = `${m[1]!}_${code(m[4]!)}${m[5]!}`;
-  if (/(\$\{?\?|PIPESTATUS).*([;&|{\n]|then|else)[ \t-\r]*exit[ \t-\r]+["$_1-9]|(^|[;&|{(\n]|then|else)[ \t-\r]*exit[ \t-\r]+"?\$\{?\?/s.test(c)) return false;
-  for (let m; (m = /^(.*)[;\n][ \t-\r]*((\}|fi|done)([ \t-\r]*[0-9]*[<>]+&?[ \t-\r]*[^ \t-\r|<>]+([ \t-\r]+[0-9]*[<>]+&?[ \t-\r]*[^ \t-\r|<>]+)*)?)?[ \t-\r]*$/s.exec(c)) !== null;) c = m[1]!;
-  c = c.split(/[;\n]/).at(-1)!.split('||').at(-1)!;
+  let out = '', cased = false;
+  for (let m; (m = /^([^"']*)("(?:[^"\\]|\\.)*"|'[^']*')(.*)$/s.exec(c)) !== null;) {
+    out += m[1]!; c = m[3]!;
+    if (/(^|[ \t-\r])-[a-z]*c[ \t-\r]+$/.test(out)) c = (m[2]!.startsWith('"') ? m[2]!.replaceAll('\\"', '"') : m[2]!).slice(1, -1) + c;
+    else out += `_${code(m[2]!)}`;
+  }
+  c = out + c;
+  if (/(\$\{?\?|PIPESTATUS).*([;&|{\n]|then|else)[ \t-\r]*exit[ \t-\r]+["$_1-9]|(^|[;&|{(\n]|then|else)[ \t-\r]*exit[ \t-\r]+["_]?\$\{?\?/s.test(c)) return false;
+  for (let m; (m = /^(.*)[;\n][ \t-\r]*((\}|fi|done|esac)([ \t-\r]*[0-9]*[<>]+&?[ \t-\r]*[^ \t-\r|<>]+([ \t-\r]+[0-9]*[<>]+&?[ \t-\r]*[^ \t-\r|<>]+)*)?)?[ \t-\r]*$/s.exec(c)) !== null;) { c = m[1]!; cased ||= m[3] === 'esac'; }
+  c = c.split(/[;\n]/).at(-1)!;
+  if (cased) c = c.slice(c.indexOf(')') + 1); // the last branch, without its pattern
+  c = c.split('||').at(-1)!;
   // each part of the last && list; with pipefail each part of a pipeline decides too, else only its last one
   const parts = pipefail || cmd.includes('pipefail') ? c.split(/&&|\|/) : c.split('&&').map((p) => p.split('|').at(-1)!);
   return parts.every((p) => SUCCEEDS.test(p));
