@@ -349,7 +349,8 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       t1=$(date +%s); dt=$((t1 - t0)); t0=$t1
       [ "$st" != limit ] || remind=$((remind + dt))   # a usage limit ends by itself, and the lead knows of it
       # a longer step is a sleep of the machine, in which nobody could see the seat
-      if [ "$st" != off ]; then gone=0; elif [ "$dt" -le 300 ]; then gone=$((gone + dt)); fi
+      if [ "$dt" -gt 300 ]; then free_at=""; stuck=""; elif [ "$st" = off ]; then gone=$((gone + dt)); fi
+      [ "$st" = off ] || gone=0
       [ -d "$TEAM_DIR" ] || exit 0   # the team is gone (deleted, or a test's folder): nothing to send to
       if ! place; then   # without its place it would wait for itself, and every later waiter behind it
         log_event "$seat" "$task" DISPATCH_LOST "its place in the queue was removed or renamed: not sent$(contract_tag "$contract")"
@@ -358,7 +359,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       fi
       if withdrawn; then log_event "$seat" "$task" DISPATCH_DROPPED "$WITHDRAWN_WHY$(contract_tag "$contract")"; exit 0; fi
       if sent; then log_event "$seat" "$task" DISPATCH_DROPPED "already sent or done$(contract_tag "$contract")"; exit 0; fi
-      mute=""; ag=$(herdr_team agent list 2>/dev/null) || { ag=unreadable; mute=1; }
+      mute=""; ag=$(herdr_team agent list 2>/dev/null | jq -ce 'select(.result.agents | type == "array")' 2>/dev/null) || { ag=unreadable; mute=1; }
       st=$(seat_state "$ag" "$seat" 2>/dev/null) || st=off
       held_by=""; ! seat_busy "$seat" || { st=working; held_by=$BUSY_WHY; }   # its own heavy run, the heavy queue, or background work (ticket 024)
       [ "$st" != off ] || [ "$gone" -lt "$DISPATCH_QUEUE_WAIT" ] || break   # after this look: the seat can be back since the last one
@@ -483,7 +484,6 @@ report_lost_requests() { # a queued request whose waiter is gone (a restart): th
 cmd_notify() {
   find_repo; load_conf
   [ $# -ge 2 ] || die "usage: squad notify \"<file and section>\" \"<the new rule in one sentence>\""
-  [ -z "${TEAM_ROLE:-}" ] || [ "$TEAM_ROLE" = "$LEAD" ] || die "only the lead (or $OWNER_NAME at a terminal) runs squad notify."
   local where=$1 rule=$2 seat open ag i n=0 skipped="" left="" rc
   open=$(open_tasks | awk '{ printf " %s ", $1 }'); ag=$(herdr_team agent list 2>/dev/null | jq -ce 'select(.result.agents | type == "array")' 2>/dev/null) || ag=""
   for ((i = 0; i < $(seat_count); i++)); do   # a seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED); a pane that takes no text now, or no answer of herdr: squad cannot tell, and tries it

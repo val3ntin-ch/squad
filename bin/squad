@@ -1273,7 +1273,7 @@ task_state() { # <task> [<seat> <line of events.log> <1: a contract>] -> one "ke
       if (S == me && E ~ /^DISPATCH(_FAILED|_NOT_STARTED)?$/) { if (E == "DISPATCH") sc = ckind(0); if (ckind(sc) == con) sent = (E == "DISPATCH") } }
     E != "ILLEGAL_TRANSITION" { last = E; lastd = D }
     E == "DISPATCH" && arg("round") != "" { round = arg("round") }
-    E == "REASSIGNED" { rf = (($A in w) && w[$A]) ? $A : ""; split("", w); split("", q); rt = $(A + 2); next }   # <from> -> <to>; a copy that only waited is dropped
+    E == "REASSIGNED" { rf = (($A in w) && w[$A]) ? $A : (rt == $A ? rf : ""); split("", w); split("", q); rt = $(A + 2); next }   # <from> -> <to>; a copy that only waited is dropped
     E == "MERGE" { sb = ""; merged = $A }
     E == "MERGE" || E == "WITHDRAWN" { split("", w); split("", q); rf = ""; open = 0; next }
     E == "SENT_BACK" { sb = arg("from"); sbn = NR }
@@ -1328,10 +1328,12 @@ open_intents() { # -> "<id> <seat> <task>" for each intent with no end
 
 open_tasks() { # -> "seat task" for each seat whose last dispatch has no answer yet
   awk -v l="$LEAD" "$LEDGER_AWK"'
-         E == "DISPATCH" { open[S] = K; for (k in from) if (from[k] == S) delete from[k] }
+         E == "DISPATCH" { open[S] = K; for (k in from) if (from[k] == S && k != K) delete from[k] }
          E ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && (S in open) && open[S] == K { delete open[S] }
          E == "WITHDRAWN" && S == l { for (s in open) if (open[s] == K) delete open[s] }   # the lead ended it: no seat has it any more
-         E == "REASSIGNED" && S == l { delete from[K]; if (($A in open) && open[$A] == K) { delete open[$A]; from[K] = $A; to[K] = $(A + 2) } }   # <from> -> <to>: moved to another seat
+         E == "REASSIGNED" && S == l {   # <from> -> <to>: moved to another seat; moved on before it was sent, the first seat is still the one that had it
+           if (($A in open) && open[$A] == K) { delete open[$A]; from[K] = $A; to[K] = $(A + 2) }
+           else if ((K in from) && to[K] == $A) to[K] = $(A + 2); else delete from[K] }
          E == "MERGE" || E == "WITHDRAWN" { delete from[K] }
          (K in from) && E ~ /^(DONE|BLOCKED)$/ && (S == from[K] || S == to[K]) { delete from[K] }
          # the move failed: the first seat has the task again, as in task_state
@@ -3069,7 +3071,8 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       t1=$(date +%s); dt=$((t1 - t0)); t0=$t1
       [ "$st" != limit ] || remind=$((remind + dt))   # a usage limit ends by itself, and the lead knows of it
       # a longer step is a sleep of the machine, in which nobody could see the seat
-      if [ "$st" != off ]; then gone=0; elif [ "$dt" -le 300 ]; then gone=$((gone + dt)); fi
+      if [ "$dt" -gt 300 ]; then free_at=""; stuck=""; elif [ "$st" = off ]; then gone=$((gone + dt)); fi
+      [ "$st" = off ] || gone=0
       [ -d "$TEAM_DIR" ] || exit 0   # the team is gone (deleted, or a test's folder): nothing to send to
       if ! place; then   # without its place it would wait for itself, and every later waiter behind it
         log_event "$seat" "$task" DISPATCH_LOST "its place in the queue was removed or renamed: not sent$(contract_tag "$contract")"
@@ -3078,7 +3081,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       fi
       if withdrawn; then log_event "$seat" "$task" DISPATCH_DROPPED "$WITHDRAWN_WHY$(contract_tag "$contract")"; exit 0; fi
       if sent; then log_event "$seat" "$task" DISPATCH_DROPPED "already sent or done$(contract_tag "$contract")"; exit 0; fi
-      mute=""; ag=$(herdr_team agent list 2>/dev/null) || { ag=unreadable; mute=1; }
+      mute=""; ag=$(herdr_team agent list 2>/dev/null | jq -ce 'select(.result.agents | type == "array")' 2>/dev/null) || { ag=unreadable; mute=1; }
       st=$(seat_state "$ag" "$seat" 2>/dev/null) || st=off
       held_by=""; ! seat_busy "$seat" || { st=working; held_by=$BUSY_WHY; }   # its own heavy run, the heavy queue, or background work (ticket 024)
       [ "$st" != off ] || [ "$gone" -lt "$DISPATCH_QUEUE_WAIT" ] || break   # after this look: the seat can be back since the last one
@@ -3203,7 +3206,6 @@ report_lost_requests() { # a queued request whose waiter is gone (a restart): th
 cmd_notify() {
   find_repo; load_conf
   [ $# -ge 2 ] || die "usage: squad notify \"<file and section>\" \"<the new rule in one sentence>\""
-  [ -z "${TEAM_ROLE:-}" ] || [ "$TEAM_ROLE" = "$LEAD" ] || die "only the lead (or $OWNER_NAME at a terminal) runs squad notify."
   local where=$1 rule=$2 seat open ag i n=0 skipped="" left="" rc
   open=$(open_tasks | awk '{ printf " %s ", $1 }'); ag=$(herdr_team agent list 2>/dev/null | jq -ce 'select(.result.agents | type == "array")' 2>/dev/null) || ag=""
   for ((i = 0; i < $(seat_count); i++)); do   # a seat at work has an open task, a run, a place in the heavy queue, or a turn that runs (on a task it reported BLOCKED); a pane that takes no text now, or no answer of herdr: squad cannot tell, and tries it

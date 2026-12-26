@@ -153,7 +153,7 @@ task_state() { # <task> [<seat> <line of events.log> <1: a contract>] -> one "ke
       if (S == me && E ~ /^DISPATCH(_FAILED|_NOT_STARTED)?$/) { if (E == "DISPATCH") sc = ckind(0); if (ckind(sc) == con) sent = (E == "DISPATCH") } }
     E != "ILLEGAL_TRANSITION" { last = E; lastd = D }
     E == "DISPATCH" && arg("round") != "" { round = arg("round") }
-    E == "REASSIGNED" { rf = (($A in w) && w[$A]) ? $A : ""; split("", w); split("", q); rt = $(A + 2); next }   # <from> -> <to>; a copy that only waited is dropped
+    E == "REASSIGNED" { rf = (($A in w) && w[$A]) ? $A : (rt == $A ? rf : ""); split("", w); split("", q); rt = $(A + 2); next }   # <from> -> <to>; a copy that only waited is dropped
     E == "MERGE" { sb = ""; merged = $A }
     E == "MERGE" || E == "WITHDRAWN" { split("", w); split("", q); rf = ""; open = 0; next }
     E == "SENT_BACK" { sb = arg("from"); sbn = NR }
@@ -208,10 +208,12 @@ open_intents() { # -> "<id> <seat> <task>" for each intent with no end
 
 open_tasks() { # -> "seat task" for each seat whose last dispatch has no answer yet
   awk -v l="$LEAD" "$LEDGER_AWK"'
-         E == "DISPATCH" { open[S] = K; for (k in from) if (from[k] == S) delete from[k] }
+         E == "DISPATCH" { open[S] = K; for (k in from) if (from[k] == S && k != K) delete from[k] }
          E ~ /^(DONE|BLOCKED|PASS|FAIL|APPROVE|CHANGES|CONTRACT|DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && (S in open) && open[S] == K { delete open[S] }
          E == "WITHDRAWN" && S == l { for (s in open) if (open[s] == K) delete open[s] }   # the lead ended it: no seat has it any more
-         E == "REASSIGNED" && S == l { delete from[K]; if (($A in open) && open[$A] == K) { delete open[$A]; from[K] = $A; to[K] = $(A + 2) } }   # <from> -> <to>: moved to another seat
+         E == "REASSIGNED" && S == l {   # <from> -> <to>: moved to another seat; moved on before it was sent, the first seat is still the one that had it
+           if (($A in open) && open[$A] == K) { delete open[$A]; from[K] = $A; to[K] = $(A + 2) }
+           else if ((K in from) && to[K] == $A) to[K] = $(A + 2); else delete from[K] }
          E == "MERGE" || E == "WITHDRAWN" { delete from[K] }
          (K in from) && E ~ /^(DONE|BLOCKED)$/ && (S == from[K] || S == to[K]) { delete from[K] }
          # the move failed: the first seat has the task again, as in task_state

@@ -10,7 +10,7 @@ import { openTasks, taskState } from '../core/project.ts';
 import { seatState } from '../core/seat.ts';
 import { allToOs, toOs } from './bytes.ts';
 import { die, Die } from './die.ts';
-import { agentList } from './herdr.ts';
+import { agentList, isAgentList } from './herdr.ts';
 import { logEvent, readLines, transact } from './ledger.ts';
 import { procRuns } from './proc.ts';
 import { entries, queueLockHeld, queuePending, seatBusy } from './busy.ts';
@@ -176,7 +176,9 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     const t1 = nowS(), dt = t1 - t0;
     t0 = t1;
     if (st === 'limit') remind += dt; // a usage limit ends by itself, and the lead knows of it
-    if (st !== 'off') gone = 0; else if (dt <= 300) gone += dt; // a longer step is a sleep of the machine, in which nobody could see the seat
+    // a longer step is a sleep of the machine, in which nobody could see the seat
+    if (dt > 300) freeAt = stuck = 0; else if (st === 'off') gone += dt;
+    if (st !== 'off') gone = 0;
     try { statSync(B(t.teamDir)); } catch { end(0); } // the team is gone: nothing to send to
     if (!place()) { // without its place it would wait for itself, and every later waiter behind it
       log('DISPATCH_LOST', 'its place in the queue was removed or renamed: not sent');
@@ -186,9 +188,10 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     let why = withdrawn();
     if (why !== '') { log('DISPATCH_DROPPED', why); end(0); }
     if (sent()) { log('DISPATCH_DROPPED', 'already sent or done'); end(0); }
-    const ag = agentList(t.teamDir, 'unreadable');
+    const list = agentList(t.teamDir, '');
+    mute = !isAgentList(list);
+    const ag = mute ? 'unreadable' : list;
     st = seatState(ag, seat) ?? 'off';
-    mute = ag === 'unreadable';
     heldBy = seatBusy(t, repo, seat);
     if (heldBy !== '') st = 'working'; // its own heavy run, the heavy queue, or background work (ticket 024)
     if (st === 'off' && gone >= QUEUE_WAIT()) break; // after this look: the seat can be back since the last one
