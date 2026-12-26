@@ -73,7 +73,7 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
   const f = `${mk}/restart-${name}`;
   const now = nowS();
   if (!existsSync(B(`${f}.stopped`))) {
-    const n = (cat(f) ?? '').split('\n').map((l) => l.trim().split(/[ \t]+/)[0]!).filter((x) => /^[0-9]+$/.test(x) && Number(x) > now - 3600 && Number(x) <= now + 60).length;
+    const n = (cat(f) ?? '').split('\n').map((l) => l.trim().split(/[ \t]+/)[0]!).filter((x) => /^[1-9][0-9]*$/.test(x) && Number(x) > now - 3600 && Number(x) <= now + 60).length;
     if (n >= RESTART_MAX) { writeFileSync(B(`${f}.stopped`), ''); seatLogEvent(t, name, task || '-', 'SEAT_RESTART_STOPPED', `${n} restarts in one hour: ${why}`); }
   }
   if (existsSync(B(`${f}.stopped`))) { // until 'squad up', or until the seat is seen healthy

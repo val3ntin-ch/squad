@@ -111,6 +111,7 @@ test('the per-seat tick: squad-ts does what bash does', () => {
       'restart on, held since a time ahead of the clock: the owner is told (065)': () => ({ conf: ON, ws: true, env: { MOCK_CMDLINE: 'claude --resume x' }, files: { 'seats/dev-a.heartbeat': `${ago(1)}\n`, 'observer/.watchdog/defer-dev-a': `${ago(-60)}\n` } }),
       'blocked since a time ahead of the clock: its clock starts again (065)': () => ({ log: OPEN, env: { MOCK_AGENTS: ALL('blocked'), MOCK_PANE_ONLY: 'dev-a', MOCK_PANE_TEXT: 'x\nShall I go on?\n' }, files: { 'observer/.watchdog/blocked-dev-a': `${ago(-60)}\n` } }),
       'restart on, 3 restarts ahead of the clock do not stop it (065)': () => ({ conf: ON, log: OPEN, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }) }, files: { 'observer/.watchdog/restart-dev-a': `${ago(-60)}\n${ago(-60)}\nx\n${ago(-60)}\n` } }),
+      'restart on, 3 restarts at damaged times do not stop it (065)': () => ({ conf: ON, log: OPEN, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }) }, files: { 'observer/.watchdog/restart-dev-a': `0${ago(50)}\n0${ago(30)}\n0${ago(12)}\n` } }),
       'a dialog recorded ahead of the clock ends when its prompt stays free (065)': () => ({ log: OPEN, env: { MOCK_PANE_ONLY: 'dev-a', MOCK_PANE_TEXT: 'Claude Code\n❯ \n' }, files: { 'seats/dev-a.owner-wait': `${ago(-60)} Bash 1 1\nAllow?\n`, 'seats/dev-a.owner-wait.free': `0 ${ago(1)}\n` } }),
       'a dialog whose free prompt was seen ahead of the clock: seen from now on (065)': () => { const at = ago(6); return { log: OPEN, env: { MOCK_PANE_ONLY: 'dev-a', MOCK_PANE_TEXT: 'Claude Code\n❯ \n' }, files: { 'seats/dev-a.owner-wait': `${at} Bash 1 1\nAllow?\n`, 'seats/dev-a.owner-wait.free': `${at} ${ago(-60)}\n` } }; },
       'restart on, its pane is closed': () => ({ conf: ON, log: OPEN, env: { MOCK_AGENTS: agents({ lead: 'working', tester: 'working' }) } }),
@@ -147,7 +148,7 @@ test('the per-seat tick: squad-ts does what bash does', () => {
       if (name.includes('it does not exit in time')) assert.ok(undone && b.events.some((x) => x.includes('SEAT_RESTART_FAILED')), name);
       else if (name.startsWith('restart on')) assert.equal(undone, false, name);
       if (/(last restart is|held since a time|3 restarts) ahead of the clock/.test(name)) assert.match(b.herdr, /notification show squad: dev-a (is gone|needs a restart)/, name);
-      if (name.startsWith('3 restarts')) assert.ok(!b.events.some((x) => x.includes('SEAT_RESTART_STOPPED')), name);
+      if (/3 restarts (ahead|at damaged)/.test(name)) assert.ok(!b.events.some((x) => x.includes('SEAT_RESTART_STOPPED')), name);
       if (name.startsWith('blocked since a time ahead')) assert.match(b.herdr, /notification show squad: dev-a waits for you/, name);
       if (name.startsWith('a dialog recorded ahead')) assert.ok(!b.kept.some((x) => x.startsWith('seats/dev-a.owner-wait')), `${name}: ${b.kept.join('|')}`);
       if (name.startsWith('a dialog whose free prompt')) assert.ok(b.kept.some((x) => /^seats\/dev-a\.owner-wait\.free: [0-9]+ NOW/.test(x)), `${name}: ${b.kept.join('|')}`);

@@ -8,6 +8,7 @@ import { readFileSync, statSync, accessSync, constants, existsSync, writeFileSyn
 import { basename, dirname, resolve } from 'node:path';
 import { parseLog } from './core/codec.ts';
 import { parseConf } from './core/conf.ts';
+import { pastTime } from './core/seat.ts';
 import { check, taskState, type Team } from './core/project.ts';
 import { diagram } from './core/table.ts';
 
@@ -125,7 +126,7 @@ function seatList(teamDir: string, team: Team, now: number): string {
       st = m[1]!; at = m[2]!;
     } catch { /* no state yet */ }
     let s: string;
-    if (!/^[1-9][0-9]{0,17}$/.test(at)) { st = '-'; s = '-'; }
+    if (pastTime(at, now) === 0) { st = '-'; s = '-'; }
     else {
       const d = now - Number(at);
       s = d < 60 ? `${d} s` : d < 3600 ? `${Math.trunc(d / 60)} min` : `${Math.trunc(d / 3600)} h ${Math.trunc((d % 3600) / 60)} min`;

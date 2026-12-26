@@ -9,10 +9,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { driver, teamRepo } from './bashlib.ts';
 import { parseConf } from '../src/core/conf.ts';
+import { bar } from '../src/core/look.ts';
 import { reminderDue } from '../src/core/watch-b.ts';
 import { ownerAlert } from '../src/shell/alert.ts';
 import { seatBusy } from '../src/shell/busy.ts';
+import { candidateNext } from '../src/shell/candidate.ts';
 import { leadHeld } from '../src/shell/seat.ts';
+import { seatResumeId } from '../src/shell/start.ts';
 
 const CONF = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude tester\nseat observer claude observer\nnotify_os off\n';
 const LOG = '2026-11-01 10:00:00 dev-a T-1 DISPATCH round=1\n';
@@ -101,6 +104,31 @@ test('a damaged time, or one ahead of the clock, keeps no seat busy, holds no le
   }
 });
 
+// bash's answer of its functions, in the team of <repo>
+const bash = (repo: string, body: string, env: Record<string, string> = {}): string => {
+  const r = spawnSync('bash', [driver(`${STUBS}\n${body}`)], { cwd: repo, encoding: 'latin1', env: { ...process.env, LC_ALL: 'C', ...env }, timeout: 60_000 });
+  assert.equal(r.status, 0, r.stderr); return r.stdout;
+};
+
+test('the used share of a plan, the next candidate and the conversation to resume: both programs give the same (065)', () => {
+  const repo = teamRepo(CONF, LOG), dir = join(repo, '.team'), parsed = parseConf(CONF); assert.ok(parsed.ok);
+  const t = { teamDir: dir, conf: parsed.team }, home = process.env.HOME;
+  try {
+    for (const v of ['-5', 'abc', '08', '42.7', '100', '0']) assert.equal(bar(v, '9999999999', 1_800_000_000), bash(repo, `bar '${v}' 9999999999`), v);
+    for (const [n, next] of [['08', '9'], ['99999999999999999999', '9'], ['999999999999999', '1000000000000000'], ['1000000000000000', '1000000000000000']] as const) {
+      mkdirSync(join(dir, `receipts/CANDIDATE-${n}`), { recursive: true });
+      assert.equal(bash(repo, 'candidate_next'), `${next}\n`, `bash: after ${n}`); assert.equal(candidateNext(t, repo), next, `after ${n}`);
+    }
+    mkdirSync(join(repo, 'h/.claude/projects/p'), { recursive: true }); mkdirSync(join(dir, 'seats'), { recursive: true });
+    writeFileSync(join(repo, 'h/.claude/projects/p/one-1.jsonl'), '{"type":"user"}\n'); writeFileSync(join(dir, 'seats/dev-a.sessions'), 'one-1\n');
+    process.env.HOME = join(repo, 'h');
+    for (const [floor, id] of [['0', 'one-1'], ['08', 'one-1'], ['1', '']] as const) {
+      writeFileSync(join(dir, 'seats/dev-a.floor'), `${floor}\n`);
+      assert.equal(bash(repo, 'seat_resume_id 1', { CLAUDE_CONFIG_DIR: '' }).trim(), id, `bash: floor ${floor}`); assert.equal(seatResumeId(t, t.conf.seats[1]!), id, `floor ${floor}`);
+    }
+  } finally { process.env.HOME = home; rmSync(repo, { recursive: true, force: true }); }
+});
+
 test('squad-ts decides the same (065)', (c) => {
   const bin = mkdtempSync(join(tmpdir(), 'sqts-bin-')), path = process.env.PATH; writeFileSync(join(bin, 'herdr'), '#!/bin/sh\necho {}\n', { mode: 0o755 }); process.env.PATH = `${bin}:${path}`; // no real herdr
   c.after(() => { process.env.PATH = path; rmSync(bin, { recursive: true, force: true }); });
@@ -113,6 +141,11 @@ test('squad-ts decides the same (065)', (c) => {
       const beat = join(dir, 'seats/dev-a.heartbeat'), held = join(dir, 'observer/.watchdog/held-k');
       writeFileSync(beat, `${v}\n`); assert.equal(seatBusy(t, repo, 'dev-a') === 'its heavy run', holds, `${v}: heartbeat`); rmSync(beat);
       writeFileSync(join(dir, 'seats/dev-a.background'), `1 ${v}\n`); assert.equal(seatBusy(t, repo, 'dev-a') !== '', holds, `${v}: background`);
+      if (v === `${now}`) { // the whole value counts, as bash reads it
+        writeFileSync(beat, `${v} x\n`); assert.notEqual(seatBusy(t, repo, 'dev-a'), 'its heavy run', 'a word after the heartbeat'); rmSync(beat);
+        writeFileSync(join(dir, 'seats/dev-a.background'), `1 ${v} x\n`); assert.equal(seatBusy(t, repo, 'dev-a'), '', 'a word after the background time');
+        writeFileSync(held, `1 ${v} x\n`); ownerAlert(t, 'k', 'title', 'body'); assert.equal(readFileSync(held, 'utf8'), `2 ${now}\n`, 'a word after the time of an alert');
+      }
       for (const n of ['1000000000000000000', '08', X]) { writeFileSync(join(dir, 'seats/dev-a.background'), `${n} ${now}\n`); assert.equal(seatBusy(t, repo, 'dev-a'), '', `${n}: the count of background commands`); }
       writeFileSync(join(dir, 'observer/.lead-clear'), `going 1 ${v} x\n`); assert.equal(leadHeld(t), holds, `${v}: lead`);
       writeFileSync(held, `1 ${v}\n`); ownerAlert(t, 'k', 'title', 'body'); assert.equal(readFileSync(held, 'utf8') === `1 ${v}\n`, holds, `${v}: alert`);

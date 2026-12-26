@@ -113,7 +113,7 @@ test('the observer tick: squad-ts does what bash does', () => {
     if (name.endsWith(': no pass') && name.includes('the clear')) { assert.equal(sends, 1, name); assert.equal(line, '.last-line: 1\n', name); }
     if (name.startsWith('a team from before')) assert.match(b.herdr, /new from line 3\b/);
     if (name === 'after a deep pass: back to the seat model') assert.match(b.herdr, /\/clear[\s\S]*\/model sonnet[\s\S]*Observer pass/);
-    if (name.endsWith(': a first pass (065)')) assert.match(b.herdr, /Observer pass 4 \(first pass\)/, name);
+    if (name.endsWith(': a first pass (065)')) assert.match(b.herdr, /observer \/clear[\s\S]*Observer pass 4 \(first pass\)/, name); // its conversation is not new: cleared, as before each later pass
     if (name.endsWith('pass 1 (065)')) assert.match(b.herdr, /Observer pass 1\b/, name);
     if (name.endsWith('from the start (065)')) assert.match(b.herdr, /new from line 1\b/, name);
     passes += b.events.filter((l) => l.includes(' OBSERVE ')).length;

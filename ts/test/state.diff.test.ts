@@ -158,5 +158,7 @@ test('bytes, standard input and seat states', () => {
   same(dir, ['--seats'], 'seats');
   writeFileSync(join(dir, '.team/seats/dev-b.state'), 'idle 08\n');
   same(dir, ['--seats'], 'seats with 08');
+  writeFileSync(join(dir, '.team/seats/dev-b.state'), `idle ${now + 3600}\n`); // ahead of the clock: no age, not a negative one
+  same(dir, ['--seats'], 'seats ahead of the clock'); assert.match(run([BASH, 'state', '--seats'], dir).out, /^dev-b +- +-$/m);
   rmSync(dir, { recursive: true });
 });

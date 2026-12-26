@@ -54,7 +54,7 @@ cmd_merge() { # squad merge CANDIDATE-<n>: the tested candidate becomes the inte
 
 candidate_next() { # -> the first number above every candidate record, receipt and candidate branch
   { ls "$TEAM_DIR/candidates" "$TEAM_DIR/receipts" 2>/dev/null || true; git -C "$REPO" for-each-ref --format='%(refname:short)' refs/heads/candidate/ 2>/dev/null || true; } \
-    | sed -n 's/^\(candidate\/\)\{0,1\}CANDIDATE-\([0-9][0-9]*\)$/\2/p' | sort -n | tail -1 | awk '{ print $1 + 1 }'
+    | sed -n 's/^\(candidate\/\)\{0,1\}CANDIDATE-0*\([0-9]\{1,15\}\)$/\2/p' | sort -n | tail -1 | awk '{ print $1 + 1 }'
 }
 
 failed_logs() { # <candidate> -> the log of each failed step of its run (the receipt's failed= lines): full paths, joined by a comma

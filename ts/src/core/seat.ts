@@ -138,7 +138,7 @@ export function limitEnd(at: number, text: string, clock: LocalClock): number {
 }
 
 // bash's `read -r v1 .. vn` of one line with the default IFS
-function readVars(line: string, n: number): string[] {
+export function readVars(line: string, n: number): string[] {
   let rest = line.replace(/^[ \t\n]+/, '');
   const out: string[] = [];
   for (let i = 1; i < n; i++) {

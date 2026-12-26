@@ -545,7 +545,7 @@ seat_resume_id() { # <index> -> the conversation to resume, or nothing
         [[ "$id" =~ ^[A-Za-z0-9-]+$ ]] && [ "${seen#* "$id" }" = "$seen" ] || continue
         seen="$seen$id "
         for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$id".jsonl; do [ -f "$f" ] && files+=("$f"); done
-      done < <(awk -v f="$(cat "$seats.floor" 2>/dev/null || echo 0)" 'NR > f + 0' "$seats.sessions" 2>/dev/null)
+      done < <(awk -v f="$(num_in "$seats.floor")" 'NR > f + 0' "$seats.sessions" 2>/dev/null)
       [ "${#files[@]}" -gt 0 ] || return 0
       # shellcheck disable=SC2012  # ls -t: the portable sort by change time; the names are ids squad checked
       while IFS= read -r f; do

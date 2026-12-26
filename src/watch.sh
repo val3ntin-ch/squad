@@ -248,7 +248,7 @@ seat_restart() { # <index> <open task> <why>: start the seat again with its full
   ! up_runs || return 1   # 'squad up' runs: it starts the seats itself
   f="$mk/restart-$name"; now=$(date +%s)
   if [ ! -e "$f.stopped" ]; then
-    n=$(awk -v t="$now" '$1 ~ /^[0-9]+$/ && $1 > t - 3600 && $1 <= t + 60' "$f" 2>/dev/null | wc -l | tr -d ' ')
+    n=$(awk -v t="$now" '$1 ~ /^[1-9][0-9]*$/ && $1 > t - 3600 && $1 <= t + 60' "$f" 2>/dev/null | wc -l | tr -d ' ')
     [ "$n" -lt "$RESTART_MAX" ] || { : >"$f.stopped"; seat_log_event "$name" "${task:--}" SEAT_RESTART_STOPPED "$n restarts in one hour: $why"; }
   fi
   if [ -e "$f.stopped" ]; then   # stopped: nothing more, also after the hour, until 'squad up' or the seat is seen healthy (seats_tick)
@@ -797,7 +797,7 @@ observe_tick() {
   # ticket 041: each pass starts with an empty conversation (what the observer knows is in its files); before a change of
   # model, which reads the whole conversation again
   local clear from began; clear=$(clear_cmd "${S_KIND[$i]}")
-  if [ "$last" != 0 ] && [ "$clear" != - ]; then
+  if { [ "$last" != 0 ] || [ "$pass" -gt 1 ]; } && [ "$clear" != - ]; then   # also when the time of the last pass is not known
     seat_send command "$name" "$clear" 2>/dev/null || return 0
     sleep "${SQUAD_MODEL_WAIT:-2}"; wait_ready "$name" "${S_KIND[$i]}" 10 || return 0
   fi

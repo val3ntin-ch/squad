@@ -267,7 +267,7 @@ seat_log_event() { # <seat> <task> <SEAT_EVENT> [detail...]: the only writer of 
 seat_list() { # squad state --seats: each seat's state as the watch last saw it, and for how long
   local i n st at s; n=$(seat_count)
   for ((i = 0; i < n; i++)); do
-    st=""; at=""; { read -r st at <"$TEAM_DIR/seats/${S_NAME[$i]}.state"; } 2>/dev/null || true; digits at
+    st=""; at=""; { read -r st at <"$TEAM_DIR/seats/${S_NAME[$i]}.state"; } 2>/dev/null || true; past at
     if [ "$at" = 0 ]; then st=-; s=-
     else
       s=$(( $(date +%s) - at ))

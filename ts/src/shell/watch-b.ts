@@ -162,7 +162,7 @@ export function observeTick(t: Team): void {
   // ticket 041: each pass starts with an empty conversation (what the observer knows is in its files); before a change of
   // model, which reads the whole conversation again
   const clear = clearCmd(seat.kind);
-  if (last !== '0' && clear !== '-') {
+  if ((last !== '0' || pass > 1) && clear !== '-') { // also when the time of the last pass is not known
     if (seatSend(t, 'command', name, clear) !== 0) return;
     sleep(wait); if (!waitReady(t, name, seat.kind, 10)) return;
   }
