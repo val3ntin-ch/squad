@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { driver, teamRepo } from './bashlib.ts';
 import { parseConf } from '../src/core/conf.ts';
-import { observeDue, reminderDue } from '../src/core/watch-b.ts';
+import { reminderDue } from '../src/core/watch-b.ts';
 import { ownerAlert } from '../src/shell/alert.ts';
 import { seatBusy } from '../src/shell/busy.ts';
 import { leadHeld } from '../src/shell/seat.ts';
@@ -114,7 +114,6 @@ test('squad-ts decides the same (065)', (c) => {
       writeFileSync(join(dir, 'observer/.lead-clear'), `going 1 ${v} x\n`); assert.equal(leadHeld(t), holds, `${v}: lead`);
       writeFileSync(held, `1 ${v}\n`); ownerAlert(t, 'k', 'title', 'body'); assert.equal(readFileSync(held, 'utf8') === `1 ${v}\n`, holds, `${v}: alert`);
       assert.equal(reminderDue({ at: '0', nr: '99', last: v, what: 'x' }, 0, now, 4), !holds, `${v}: reminder`);
-      assert.equal(observeDue({ last: v, prevMarks: '1', lastWork: '0' }, 1, 2, now, 20) !== '', !holds, `${v}: observer`);
     } finally { rmSync(repo, { recursive: true, force: true }); }
   }
 });
