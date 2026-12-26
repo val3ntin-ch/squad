@@ -167,7 +167,7 @@ export function observeDue(f: ObserveFiles, marks: number, work: number, now: nu
 // ready_tick's awk: the tasks that the lead approved after the last candidate was built, when no candidate is in test: "<since> <task...>", or ''
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/; // the lead gets it as a word of a command
 export function readyTasks(log: readonly Line[], lead: string, devs: readonly string[]): string {
-  let cur = '', built = '', end = '';
+  let cur = '', built = '', end = '', n = 0;
   const ok = new Map<string, { date: string; nr: number }>(); // the approved tasks, also those of the candidate in test
   let inc: string[] = []; // the tasks of the newest candidate
   const took = new Set<string>(); // by a candidate, since its approval
@@ -178,7 +178,7 @@ export function readyTasks(log: readonly Line[], lead: string, devs: readonly st
     const { seat: S, task: K, event: E, date: D } = l;
     if (!E.startsWith('DISPATCH')) undo.delete(K);
     if (undo.get(K)?.seat === S && /^DISPATCH_(FAILED|NOT_STARTED)$/.test(E)) { undo.get(K)!.back(); undo.delete(K); continue; }
-    const add = (k: string): void => { if (ID.test(k) && !ok.has(k)) ok.set(k, { date: D, nr: l.nr }); };
+    const add = (k: string): void => { if (ID.test(k) && !ok.has(k)) ok.set(k, { date: D, nr: ++n }); };
     if (S === lead && E === 'CANDIDATE') {
       cur = built = K; inc = l.raw.slice(l.raw.lastIndexOf(' tasks=') + 7).split(/[ \t]+/);
       for (const k of inc) { took.add(k); add(k); }

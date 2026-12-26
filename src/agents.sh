@@ -50,25 +50,26 @@ cmd_start_seat() { # <seat>: start one seat in the running team (a seat added to
   fi
 }
 
-TM_P="" TM_W="" TM_FLAG=""
+TM_P="" TM_W=""
 cmd_timed() { # <seconds> -- <command...>: run it, stop it (its whole process group) after the seconds
-  local secs=${1:-} rc=0
+  local secs=${1:-} rc=0 start
   [[ "$secs" =~ ^[1-9][0-9]{0,4}$ ]] || die "usage: squad timed <seconds> -- <command...>"
   shift; [ "${1:-}" = -- ] && shift
   [ $# -gt 0 ] || die "usage: squad timed <seconds> -- <command...>"
   command -v perl >/dev/null 2>&1 || die "squad timed needs perl (it gives the command its own process group, so all of it can be stopped)."
-  TM_FLAG=$(mktemp); rm -f "$TM_FLAG"   # a folder as the mark: mkdir follows no link, and a seat can write here
   # globals: the trap runs after this function's locals are gone
-  trap '[ -z "$TM_P" ] || ! group_alive "$TM_P" || stop_group "$TM_P"; [ -z "$TM_W" ] || kill_tree "$TM_W" KILL; [ -z "$TM_FLAG" ] || rmdir "$TM_FLAG" 2>/dev/null || true' EXIT
+  trap '[ -z "$TM_P" ] || ! group_alive "$TM_P" || stop_group "$TM_P"; [ -z "$TM_W" ] || kill_tree "$TM_W" KILL' EXIT
   trap 'exit 130' INT TERM HUP
+  start=$(date +%s)
   ( run_in_group "$(pwd -P)" "$@" ) & TM_P=$!
-  ( sleep "$secs"; mkdir "$TM_FLAG" 2>/dev/null || true; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5; kill -KILL -- "-$TM_P" 2>/dev/null || true ) & TM_W=$!
+  ( sleep "$secs"; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5; kill -KILL -- "-$TM_P" 2>/dev/null || true ) & TM_W=$!
   disown "$TM_W" 2>/dev/null || true   # no "Killed" notice when it is stopped
   wait "$TM_P" || rc=$?
+  # the time says it, as in squad heavy: a file as the mark could be changed by a seat
+  [ $(($(date +%s) - start)) -lt "$secs" ] || { say "squad timed: stopped after $secs s"; rc=124; }
   if group_alive "$TM_P"; then stop_group "$TM_P"; fi   # a child that ignored TERM ends too
   kill_tree "$TM_W" KILL; TM_W=""
-  if [ -e "$TM_FLAG" ]; then say "squad timed: stopped after $secs s"; rc=124; fi
-  rmdir "$TM_FLAG" 2>/dev/null || true; TM_P=""
+  TM_P=""
   return "$rc"
 }
 
