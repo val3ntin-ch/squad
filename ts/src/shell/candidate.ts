@@ -31,9 +31,8 @@ export function candidateNext(t: Team, repo: string): string {
   const names = [...['candidates', 'receipts'].flatMap((d) => { try { return readdirSync(B(`${t.teamDir}/${d}`), { encoding: 'buffer' }).map((b) => b.toString('latin1')); } catch { return []; } }),
     ...git(['-C', repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/candidate/'], true).out.split('\n')];
   const all = names.map((n) => /^(candidate\/)?CANDIDATE-0*([0-9]+)$/.exec(n)?.[2]).filter((x): x is string => x !== undefined);
-  const ns = all.filter((x) => x.length <= 15).map(Number);
-  if (ns.length === 0) return '';
-  let n = Math.max(...ns) + 1;
+  if (all.length === 0) return '';
+  let n = Math.max(0, ...all.filter((x) => x.length <= 15).map(Number)) + 1;
   while (all.includes(String(n))) n++; // a longer number does not count, but it is taken
   return String(n);
 }
