@@ -17,7 +17,7 @@ const SQ = join(HOME_WT, 'bin/squad');
 const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFileSync(join(HOME_WT, 'test/smoke.sh'), 'utf8'))![1]!;
 const SMALL = readFileSync(join(HOME_WT, 'presets/small.conf'), 'utf8');
 
-interface Case { refuse?: string; steps: string[][]; name?: string; conf?: string; commit?: boolean; env?: Record<string, string>; ws?: boolean; panes?: string[]; agents?: Record<string, string>; outside?: boolean; dirty?: boolean; files?: Record<string, string> }
+interface Case { refuse?: string; codexRules?: boolean; steps: string[][]; name?: string; conf?: string; commit?: boolean; env?: Record<string, string>; ws?: boolean; panes?: string[]; agents?: Record<string, string>; outside?: boolean; dirty?: boolean; files?: Record<string, string> }
 interface Out { code: (number | null)[]; out: string; err: string; herdr: string; events: string[]; files: string[] }
 
 function walk(root: string, d = ''): string[] {
@@ -38,12 +38,17 @@ function run(cmd: 'bash' | 'ts', c: Case): Out {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'sqts-up-')));
   const repo = join(root, c.name ?? 'proj');
   const L = (x: string): string => Buffer.from(x, 'utf8').toString('latin1'); // a path as the output's latin1-held bytes
-  const norm = (s: string): string => s.replaceAll(`${process.execPath} ${TS}`, 'PROG').replaceAll(`'${process.execPath}' '${TS}'`, "'PROG'").replaceAll(SQ, 'PROG')
+  const norm = (s: string): string => s.replaceAll(cmd === 'ts' ? 'run: squad-ts permissions' : 'run: squad permissions', 'PERMISSIONS').replaceAll(`${process.execPath} ${TS}`, 'PROG').replaceAll(`'${process.execPath}' '${TS}'`, "'PROG'").replaceAll(SQ, 'PROG')
     .replaceAll(L(repo), 'REPO').replaceAll(repo, 'REPO').replaceAll(root, 'ROOT').replace(/ sock=\S*/g, '').replace(/ at [0-9]{2}:[0-9]{2};/g, ' at HH:MM;').replace(/\b[0-9a-f]{7,40}\b/g, 'SHA')
     .replace(/^.*: line [0-9]+: +[0-9]+ Killed(: 9)? .*\n/gm, ''); // bash's own report of the group it killed, macOS and Linux forms (bash only: ticket 051)
   try {
     mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'home'));
     writeFileSync(join(root, 'bin/herdr'), `${HERDR}\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
+    writeFileSync(join(root, 'bin/codex'), '#!/bin/sh\n'); chmodSync(join(root, 'bin/codex'), 0o755);
+    if (c.codexRules) { // as 'squad permissions' leaves them
+      const r = cmd === 'bash' ? ['bash', SQ] : [process.execPath, TS];
+      spawnSync(r[0]!, [r[1]!, 'permissions'], { env: { ...process.env, HOME: join(root, 'home'), CLAUDE_CONFIG_DIR: join(root, 'home/.claude'), CODEX_HOME: join(root, 'home/.codex'), PATH: `${root}/bin:/usr/bin:/bin:${process.env.PATH}` } });
+    }
     if (c.refuse) { // herdr refuses this pane name ('split': every split)
       renameSync(join(root, 'bin/herdr'), join(root, 'bin/herdr-real'));
       writeFileSync(join(root, 'bin/herdr'), `#!/bin/sh\ncase "$1 $2 $4" in "pane rename ${c.refuse}") exit 1 ;; esac\n[ "$1 $2 ${c.refuse}" != "pane split split" ] || exit 1\nexec "$(dirname "$0")/herdr-real" "$@"\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
@@ -114,6 +119,9 @@ test("a team's life: squad-ts does what bash does", () => {
     'up: a new team (init, worktrees, layout, starts, brief)': { steps: [['up']] },
     'up: the small team, its workspace running with every seat': { steps: [['up']], conf: SMALL, ws: true, panes: [...smallSeats, 'watch', 'report'], agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])) },
     'up: the workspace runs, two panes missing': { steps: [['up']], conf: SMALL, ws: true, panes: ['lead', 'dev-a', 'tester'], agents: { lead: 'w1' } },
+    'up: a Codex seat, its rules in place (061)': { steps: [['up']], conf: SMALL, codexRules: true },
+    'up: a Codex seat, no rules (061)': { steps: [['up']], conf: SMALL },
+    'up: no rules, and no Codex seat (061)': { steps: [['up']], conf: SMALL.replace(/^seat plan-gpt .*$/m, 'seat plan-gpt claude critic -') },
     'up: mission layout': { steps: [['up']], conf: SMALL, env: { MOCK_WIDTH: '240' } },
     'up: focus layout, --fresh': { steps: [['up', '--fresh']], conf: SMALL, env: { MOCK_WIDTH: '100' } },
     'up: no commit yet': { steps: [['up']], conf: SMALL, commit: false },
@@ -167,6 +175,7 @@ test("a team's life: squad-ts does what bash does", () => {
       assert.match(b.herdr, /agent start plan-gpt .* --add-dir(=)?( |\n)/, name);
       for (const seat of smallSeats.filter((x) => x !== 'plan-gpt')) assert.match(b.herdr, new RegExp(`agent start ${seat} `), `${name}: ${seat} started`);
     }
+    if (name.endsWith('(061)')) assert.equal(/^note     Codex seats will ask before these squad commands: .*timed 90 -- squad git push; PERMISSIONS$/m.test(b.out), name.includes('no rules (061)'), name);
     if (name.startsWith('up: the resume of the Codex seat fails')) { // the other seats come up; the seat that failed stays stopped, and says so
       assert.deepEqual(b.code, [1], name);
       assert.deepEqual(b.events.filter((e) => e.includes('RESUME_FAILED')).map((e) => e.split(' ')[0]), ['plan-gpt'], `${name}: RESUME_FAILED of that seat only`);

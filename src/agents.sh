@@ -52,7 +52,7 @@ cmd_start_seat() { # <seat>: start one seat in the running team (a seat added to
 
 TM_P="" TM_W=""
 cmd_timed() { # <seconds> -- <command...>: run it, stop it (its whole process group) after the seconds
-  local secs=${1:-} rc=0 mark hit=""
+  local secs=${1:-} rc=0 hit=""
   [[ "$secs" =~ ^[1-9][0-9]{0,4}$ ]] || die "usage: squad timed <seconds> -- <command...>"
   shift; [ "${1:-}" = -- ] && shift
   [ $# -gt 0 ] || die "usage: squad timed <seconds> -- <command...>"
@@ -60,11 +60,11 @@ cmd_timed() { # <seconds> -- <command...>: run it, stop it (its whole process gr
   # globals: the trap runs after this function's locals are gone
   trap '[ -z "$TM_P" ] || ! group_alive "$TM_P" || stop_group "$TM_P"; [ -z "$TM_W" ] || kill_tree "$TM_W" KILL' EXIT
   trap 'exit 130' INT TERM HUP
-  mark=$(mktemp); exec 8>"$mark" 9<"$mark"; rm -f "$mark"   # the timer's mark has no name: nothing that is put at its place is written to
-  ( run_in_group "$(pwd -P)" "$@" ) 8>&- 9<&- & TM_P=$!
-  ( sleep "$secs"; echo x >&8; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5; kill -KILL -- "-$TM_P" 2>/dev/null || true ) & TM_W=$!
-  exec 8>&-
-  disown "$TM_W" 2>/dev/null || true   # no "Killed" notice when it is stopped
+  ( run_in_group "$(pwd -P)" "$@" ) & TM_P=$!
+  # the timer answers on a pipe: its process id first, then a line when the time is over.
+  # PIPE is ignored: it stops the command also when squad itself was killed
+  exec 9< <(trap '' PIPE; sh -c 'echo $PPID'; sleep "$secs"; echo stopped 2>/dev/null || true; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5; kill -KILL -- "-$TM_P" 2>/dev/null)
+  read -r TM_W <&9
   wait "$TM_P" || rc=$?
   if group_alive "$TM_P"; then stop_group "$TM_P"; fi   # a child that ignored TERM ends too
   kill_tree "$TM_W" KILL; TM_W=""
@@ -712,6 +712,7 @@ cmd_up() {
   render_team_files
   write_herdr_socket
   write_roster
+  codex_note
   local i n; n=$(seat_count)
 
   git -C "$REPO" rev-parse --verify -q HEAD >/dev/null \

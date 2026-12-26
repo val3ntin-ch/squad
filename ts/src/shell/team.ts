@@ -12,6 +12,7 @@ import { init, markNew, updateConfIO, writeRoster } from './init.ts';
 import { transactSync } from './ledger.ts';
 import { mutex } from './mutex.ts';
 import { exec } from './passthrough.ts';
+import { codexNote } from './machine.ts';
 import { renderTeamFiles } from './render.ts';
 import { SEAT_NOW, seatSend, type Team } from './seat.ts';
 import { roleFile, seatOptions, restartNote } from './seats.ts';
@@ -305,6 +306,7 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
   if (err !== '') { process.stderr.write(B(`${err}\n`)); throw new Die({ message: '', code: 1, out: o.text }); }
   writeFileSync(B(`${teamDir}/herdr.sock`), B(`${here}\n`));
   writeRoster(teamDir, conf);
+  codexNote(o, conf, self);
   const p = paths(repo);
   if (!git(repo, ['rev-parse', '--verify', '-q', 'HEAD']).ok) throw fail(o, "the repository has no commits yet. Make a first commit, then run 'squad up'.");
   o.say(`Preparing worktrees under ${p.wtRoot}`);

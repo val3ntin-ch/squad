@@ -428,8 +428,7 @@ check "--limit gives a candidate step its own time limit" sh -c "'$squad' heavy 
 check "--limit is refused for a dev" refuses "$squad" heavy dev-a T-6 --limit 30 -- true
 check "squad timed stops a command that hangs (exit 124)" sh -c "start=\$(date +%s); '$squad' timed 1 -- sleep 30 >/dev/null 2>&1; rc=\$?; test \$rc = 124 && test \$(( \$(date +%s) - start )) -lt 15"
 check "squad timed passes a command's own exit code" sh -c "'$squad' timed 10 -- sh -c 'exit 7'; test \$? = 7"
-mkdir -p "$tmp/tl"; echo mine >"$tmp/tl/owner"; printf '#!/bin/sh\n: >"%s"; echo "%s"\n' "$tmp/tl/flag" "$tmp/tl/flag" >"$tmp/tl/mktemp"; chmod +x "$tmp/tl/mktemp"
-check "061: squad timed writes to no link at the place of its mark, and says 124" sh -c "PATH='$tmp/tl':\"\$PATH\" '$squad' timed 1 -- sh -c \"ln -s '$tmp/tl/owner' '$tmp/tl/flag'; sleep 30\" >/dev/null 2>&1; test \$? = 124 && test \"\$(cat '$tmp/tl/owner')\" = mine && test -L '$tmp/tl/flag'"
+check "061: the time still stops the command when squad timed itself was killed" sh -c "'$squad' timed 3 -- sh -c 'trap \"\" HUP; echo \$\$ >\"$tmp/tl.pid\"; exec sleep 60' >/dev/null 2>&1 & p=\$!; for k in 1 2 3 4 5 6 7 8 9 10; do test -s '$tmp/tl.pid' && break; sleep 0.2; done; sleep 0.5; kill -KILL \$p; c=\$(cat '$tmp/tl.pid'); kill -0 \$c || exit 1; for k in 1 2 3 4 5 6 7 8 9 10; do kill -0 \$c 2>/dev/null || exit 0; sleep 1; done; kill -KILL \$c; exit 1"
 check "061: squad timed ends a command that ignores TERM, and says 124" sh -c "start=\$(date +%s); o=\$('$squad' timed 1 -- sh -c 'trap : TERM; while :; do sleep 1; done' 2>&1); test \$? = 124 && test \$(( \$(date +%s) - start )) -lt 20 && printf '%s' \"\$o\" | grep -q 'stopped after 1 s'"
 check "061: the time ends while a child of the command that ended is stopped: 124" sh -c "'$squad' timed 1 -- sh -c 'trap \"\" TERM; sleep 30 & exit 0' >/dev/null 2>&1; test \$? = 124"
 # a stopped wrapper frees the lock only after its command is gone
@@ -4096,6 +4095,10 @@ check "040: squad upgrade switches to the tag" "$q40" upgrade v1.10.0
 check "040: only this team: another team of the machine keeps its release" test "$(v40 p40)$(v40 q40)" = "squad v1.10.0squad v1.0.0"
 check "040: a seat's worktree runs its team's release" sh -c "cd '$tmp/p40-team/dev-a' && test \"\$('$q40' version)\" = 'squad v1.10.0'"
 check "040: the seats' instruction files are written again" grep -q 'A rule of v1.10.0' .team/seats/dev-a.md
+mkdir -p "$tmp/c40"; printf '#!/bin/sh\n' >"$tmp/c40/codex"; chmod +x "$tmp/c40/codex"; cp .team/team.conf "$tmp/conf40"; echo 'seat dev-c codex dev -' >>.team/team.conf
+check "061: an upgrade names the commands that a Codex seat has no rule for" sh -c "PATH='$tmp/c40':\"\$PATH\" '$q40' upgrade v1.10.0 | grep -q 'Codex seats will ask before these squad commands: .*timed 90 -- squad git push; run: squad permissions'"
+check "061: and says nothing of it when the rules are there" sh -c "export PATH='$tmp/c40':\"\$PATH\" CODEX_HOME='$tmp/cx40'; '$q40' permissions >/dev/null && o=\$('$q40' upgrade v1.10.0) && case \"\$o\" in *'Codex seats'*) exit 1 ;; *updated*) ;; *) exit 1 ;; esac"
+cp "$tmp/conf40" .team/team.conf
 ( cd "$tmp/q40" && "$q40" upgrade v1.10.0 >/dev/null 2>&1 && "$q40" upgrade v1.0.0 >/dev/null 2>&1 )
 check "040: the second team has its own events, and its rollback leaves the first team" sh -c "test \"\$(grep -c ' squad - UPGRADE ' '$tmp/q40/.team/events.log')\" = 2 && test \"\$('$q40' version)\" = 'squad v1.10.0'"
 check "040: it logs the upgrade, once" test "$(grep -c ' squad - UPGRADE from=v1.0.0 to=v1.10.0$' .team/events.log)" = 1

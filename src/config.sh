@@ -352,6 +352,23 @@ codex_rule() { # <command> <program> -> sub (its name for the reader) and rule
   rule="prefix_rule(pattern=[\"$2\", $pat], decision=\"allow\")"
 }
 
+codex_missing() { # the squad commands with no rule in Codex's file, joined by a comma; empty: none, or no codex here
+  local rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules" c sub rule missing="" prog
+  command -v codex >/dev/null 2>&1 || return 0
+  prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
+  for c in $CODEX_SUBS; do
+    codex_rule "$c" "$prog"
+    grep -qxF "$rule" "$rules" 2>/dev/null || missing="$missing${missing:+, }$sub"
+  done
+  printf '%s' "$missing"
+}
+
+codex_note() { # a team with a Codex seat hears of a missing rule before the seat's prompt does (up, upgrade)
+  local missing; case " ${S_KIND[*]} " in *" codex "*) ;; *) return 0 ;; esac
+  missing=$(codex_missing)
+  [ -z "$missing" ] || say "note     Codex seats will ask before these squad commands: $missing; run: squad permissions"
+}
+
 # squad permissions — one-time machine setup: Claude Code's status line set to
 # 'squad statusline' (plan usage) unless you already have one. On a machine
 # with Codex it also adds the rules so 'squad herdr', 'squad git' and
@@ -593,16 +610,11 @@ cmd_doctor() {
     fi
   fi
   if command -v codex >/dev/null 2>&1; then
-    local codex_rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules"
-    local c sub rule missing="" prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
-    for c in $CODEX_SUBS; do
-      codex_rule "$c" "$prog"
-      grep -qxF "$rule" "$codex_rules" 2>/dev/null || missing="$missing${missing:+,} $sub"
-    done
+    local missing; missing=$(codex_missing)
     if [ -z "$missing" ]; then
       say "ok       codex may run the squad commands of its seats without asking (squad candidate, squad plan and squad nightly ask)"
     else
-      say "note     Codex seats will ask before these squad commands:$missing; run: squad permissions"
+      say "note     Codex seats will ask before these squad commands: $missing; run: squad permissions"
     fi
   fi
   # Codex shows an "Update available" dialog on start that blocks a seat

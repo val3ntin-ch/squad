@@ -37,9 +37,8 @@ export function doctor(o: Out, conf: Conf | undefined | '', self: readonly strin
     }
   }
   if (has('codex')) {
-    const rules = cat(`${codexHome()}/rules/default.rules`) ?? '';
-    const have = rules.split('\n'), missing = CODEX_SUBS.filter((s) => !have.includes(codexRule(self, s)));
-    o.say(missing.length === 0 ? 'ok       codex may run the squad commands of its seats without asking (squad candidate, squad plan and squad nightly ask)' : `note     Codex seats will ask before these squad commands: ${missing.join(', ')}; run: squad-ts permissions`);
+    const missing = codexMissing(self);
+    o.say(missing.length === 0 ? 'ok       codex may run the squad commands of its seats without asking (squad candidate, squad plan and squad nightly ask)' : missingNote(missing));
     const c = `${codexHome()}/config.toml`;
     if ((cat(c) ?? '').split('\n').some((l) => /^check_for_update_on_startup *= *false/.test(l))) o.say('ok       codex update check off (no update dialog blocking seats)');
     else { o.say('note     codex may show an update dialog that blocks a seat on start; to avoid it add'); o.say(`         check_for_update_on_startup = false   to ${c}`); }
@@ -56,6 +55,19 @@ const PUSH = 'timed 90 -- squad git push'; // the lead's push after a merge (061
 const CODEX_SUBS = ['herdr', 'git', 'done', 'heavy', 'dispatch', 'queue', 'merge', 'notify', 'consult', 'decisions', 'report', 'wait-owner', 'seen', PUSH];
 const codexRule = (self: readonly string[], sub: string): string =>
   `prefix_rule(pattern=[${ruleArgs(self)}, ${sub === PUSH ? `"timed", "90", "--", ${ruleArgs(self)}, "git", "push"` : `"${sub}"`}], decision="allow")`;
+
+function codexMissing(self: readonly string[]): string[] {
+  const have = (cat(`${codexHome()}/rules/default.rules`) ?? '').split('\n');
+  return CODEX_SUBS.filter((s) => !have.includes(codexRule(self, s)));
+}
+const missingNote = (missing: readonly string[]): string => `note     Codex seats will ask before these squad commands: ${missing.join(', ')}; run: squad-ts permissions`;
+
+// a team with a Codex seat hears of a missing rule before the seat's prompt does (up)
+export function codexNote(o: Out, conf: Conf, self: readonly string[]): void {
+  if (!conf.seats.some((s) => s.kind === 'codex') || !has('codex')) return;
+  const missing = codexMissing(self);
+  if (missing.length > 0) o.say(missingNote(missing));
+}
 
 // squad permissions: Codex may run the squad commands of its seats; Claude's status line shows plan usage
 export function permissions(o: Out, self: readonly string[]): void {
