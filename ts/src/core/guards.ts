@@ -225,7 +225,7 @@ export function defaultTaskLine(role: string, task: string, round: number, seat:
           return `${task} was sent back: its candidate ${upToSpace(s)} failed. Read the logs of the steps that failed, ${s.replaceAll(',/', ', /')}, fix what they show, update your report.`;
         }
         if (li >= 0) return `${task} was sent back: its candidate ${upToSpace(sb)} failed. Read the log of the step that failed, ${sb.slice(li + 5)}, fix what it shows, update your report.`;
-        if (files.testOnce && files.isFile(`${teamDir}/reports/${task}-test.md`)) return `${task} was sent back: its candidate ${upToSpace(sb)} failed. No failed step is on record: read the rows that failed in ${teamDir}/reports/${task}-test.md, fix them, update your report.`;
+        if (files.testOnce && files.isFile(`${teamDir}/reports/${task}-test.md`)) return `${task} was sent back: its candidate ${upToSpace(sb)} failed. No failed step is on record: if ${teamDir}/reports/${task}-test.md is about ${upToSpace(sb)}, read its rows that are not pass; else, or when each row passed, ask the lead what failed. Fix it, update your report.`;
         return `${task} was sent back: its candidate ${upToSpace(sb)} failed. No failed step is on record: ask the lead what failed, fix it, update your report.`;
       }
       if (round > 1 || files.isFile(`${teamDir}/reports/${task}-test.md`)) {

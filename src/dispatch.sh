@@ -36,7 +36,7 @@ default_task_line() { # <role> <task> <round> [<seat>]
          if [[ "$sb" == *" $2 SENT_BACK from="* ]]; then sb=${sb#* SENT_BACK from=}
            if [[ "$sb" == *" log="*,/* ]]; then sb="${sb%% *} ${sb#* log=}"; echo "$2 was sent back: its candidate ${sb%% *} failed. Read the logs of the steps that failed, ${sb//,\//, /}, fix what they show, update your report."
            elif [[ "$sb" == *" log="* ]]; then echo "$2 was sent back: its candidate ${sb%% *} failed. Read the log of the step that failed, ${sb#* log=}, fix what it shows, update your report."
-           elif [ "$TEST_ONCE" = on ] && [ -f "$TEAM_DIR/reports/$2-test.md" ]; then echo "$2 was sent back: its candidate ${sb%% *} failed. No failed step is on record: read the rows that failed in $TEAM_DIR/reports/$2-test.md, fix them, update your report."
+           elif [ "$TEST_ONCE" = on ] && [ -f "$TEAM_DIR/reports/$2-test.md" ]; then echo "$2 was sent back: its candidate ${sb%% *} failed. No failed step is on record: if $TEAM_DIR/reports/$2-test.md is about ${sb%% *}, read its rows that are not pass; else, or when each row passed, ask the lead what failed. Fix it, update your report."
            else echo "$2 was sent back: its candidate ${sb%% *} failed. No failed step is on record: ask the lead what failed, fix it, update your report."; fi
          elif [ "$3" -gt 1 ] || [ -f "$TEAM_DIR/reports/$2-test.md" ]; then echo "$2 needs changes. Read the newest review in $TEAM_DIR/reports/$2-review-*.md (and $TEAM_DIR/reports/$2-test.md if it failed), fix every finding, update your report."
          else echo "Task $2 is yours. Read $TEAM_DIR/tasks/$2.md and follow your role file."; fi ;;

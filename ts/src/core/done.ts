@@ -10,10 +10,11 @@ const lower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase())
 // report_rows: "<number> <result>" from the report's acceptance table (all: every such row below an acceptance heading); the result is one word
 export function reportRows(report: string, all = false): [string, string][] {
   const out: [string, string][] = [];
-  let on = false, table = false;
+  let on = false, table = false, h = 6, level = 0; // h: the level of the newest heading; level: that of the section, which a deeper heading does not end
   for (const rec of records(report)) {
-    if (/^#+ .*[Aa]cceptance/.test(rec) || /^\**[Aa]cceptance\**:? *$/.test(rec)) { on = true; continue; }
-    if (all && rec.startsWith('#')) on = false;
+    const depth = /^#+/.exec(rec)?.[0].length;
+    if (depth !== undefined) { h = depth; if (all && h <= level) on = false; }
+    if (/^#+ .*[Aa]cceptance/.test(rec) || /^\**[Aa]cceptance\**:? *$/.test(rec)) { if (!on) level = h; on = true; continue; }
     if (on && /^\| *[0-9]+ *\|/.test(rec)) {
       const a = rec.split('|');
       const n = (a[1] ?? '').replace(/ /g, '');

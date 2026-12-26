@@ -374,7 +374,7 @@ test('a task sent back for a row of its candidate: with test_once its dev reads 
   const log = '2026-12-01 10:00:00 lead T-1 SENT_BACK from=CANDIDATE-1\n';
   const dir = caseDir({ files: { 'reports/T-1-test.md': 'x\n' } });
   const files = (testOnce: boolean): Reports => ({ exists: () => true, isFile: () => true, testOnce, reviews: new Map() });
-  for (const [once, want] of [[true, /read the rows that failed in @TD\/reports\/T-1-test\.md/], [false, /ask the lead what failed/]] as const) {
+  for (const [once, want] of [[true, /if @TD\/reports\/T-1-test\.md is about CANDIDATE-1, read its rows that are not pass; else, .*ask the lead/], [false, /ask the lead what failed/]] as const) {
     const conf = `seat lead claude lead\nseat dev-a claude dev\n${once ? 'test_once on\n' : ''}`;
     const line = answers(DRIVE, conf, log, [`use ${dir}`, 'dl dev T-1 1 -'])[1]!;
     assert.match(line, want);

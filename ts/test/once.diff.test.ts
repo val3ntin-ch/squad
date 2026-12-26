@@ -49,6 +49,9 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     'a second table below, with a failed row': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n## Acceptance of the contract rows\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
     'the same with no line between': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}## Acceptance\n\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
     'one more row below an empty line, failed': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
+    'one more row under a deeper heading of the section, failed': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n### Rows from the contract\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
+    'the section starts with a bold line, one more row under a heading below it': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n## Result\n${table(['pass', 'pass']).replace('## Acceptance', '**Acceptance**')}\n### More\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
+    'a bold line starts the section, and a table of numbers under the next heading is no result': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass']).replace('## Acceptance', '**Acceptance**')}\n## Evidence\n| 1 | 3.2 px |\n`, why: '' },
     'a table of numbers under another heading is no result': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n## Evidence\n| 1 | 3.2 px |\n`, why: '' },
     'CRLF, with text after the commit': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)} (retest)\r\n${table(['pass', 'pass']).replaceAll('\n', '\r\n')}`, why: '' },
     'without the setting no report is asked': { once: false, why: '' },
@@ -151,7 +154,7 @@ test('a task that was sent back: no text names a test run of the task alone with
   assert.deepEqual(on.codes, [0, 0], on.errs.join('')); assert.deepEqual(off.codes, [0, 0], off.errs.join(''));
   assert.match(on.refused, /T-1 was sent back from CANDIDATE-1, .*: dispatch the reviewer first/);
   assert.match(off.refused, /: dispatch the tester, then the reviewer first/);
-  assert.match(on.line ?? '', /read the rows that failed in ROOT\/repo\/\.team\/reports\/T-1-test\.md/);
+  assert.match(on.line ?? '', /if ROOT\/repo\/\.team\/reports\/T-1-test\.md is about CANDIDATE-1, read its rows that are not pass; else, or when each row passed, ask the lead/);
   assert.match(off.line ?? '', /ask the lead what failed/);
   assert.match(on.hint ?? '', /: dispatch rev-gpt on it before the next candidate/);
   assert.match(off.hint ?? '', /: dispatch tester, then rev-gpt on it before the next candidate/);
