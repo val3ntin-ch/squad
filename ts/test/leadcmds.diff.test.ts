@@ -38,6 +38,7 @@ test('seen, wait-owner, notify: squad-ts does what bash does', () => {
     'notify: a dialog that herdr reports as idle, on a task the seat reported BLOCKED (061)': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', log: () => `${open()}${day(10)} dev-b T-2 BLOCKED\n`, env: { MOCK_AGENTS: BUSY }, files: () => ({ 'seats/dev-b.owner-wait': `${nowS()} Bash 1 x\nAllow?\n` }) },
     'notify: herdr does not answer (061)': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', log: () => `${open()}${day(10)} dev-b T-2 BLOCKED\n`, env: { MOCK_DOWN: '1' } },
     'notify: herdr answers with no list of agents (061)': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', log: () => `${open()}${day(10)} dev-b T-2 BLOCKED\n`, env: { MOCK_AGENTS: 'starting' } },
+    'notify: a seat with no open task that does not run is not named for later (061)': { args: ['notify', 'AGENTS.md', 'a rule'], role: 'lead', conf: `${CONF}seat dev-c claude dev\n`, log: open, env: { MOCK_AGENTS: IDLE } },
     'notify: one argument': { args: ['notify', 'AGENTS.md'], role: 'lead' },
   };
   const { effects, refused } = compare(cases, CONF, assert);
@@ -53,6 +54,8 @@ test('seen, wait-owner, notify: squad-ts does what bash does', () => {
   assert.match(dialog.out, /nothing may be typed into the pane now\):.* dev-b \(dialog\)\. Send the rule again/); assert.doesNotMatch(dialog.out, /no open task and no run:.*dev-b/);
   const narrow = run('bash', cases['notify: a dialog that herdr reports as idle, on a task the seat reported BLOCKED (061)']!, CONF);
   assert.match(narrow.out, /nothing may be typed into the pane now\):.* dev-b \(dialog\)\. Send the rule again/); assert.doesNotMatch(narrow.out, /no open task and no run:.*dev-b/);
+  const off = run('bash', cases['notify: a seat with no open task that does not run is not named for later (061)']!, CONF);
+  assert.match(off.out, /not told, no open task and no run: dev-c\n/); assert.doesNotMatch(off.out, /into the pane now\):.*dev-c/);
   const lane = run('bash', cases['notify: a seat that waits for the lane with no open task is told (061)']!, CONF);
   assert.match(lane.out, /^told 3 seat\(s\) at work\./); assert.match(lane.herdr, /agent prompt tester \[squad\] Rule changed/);
   if (!process.env.ONLY) assert.ok(effects >= 8 && refused >= 5, `bash made ${effects} effects and refused ${refused} calls`); // the test is not empty

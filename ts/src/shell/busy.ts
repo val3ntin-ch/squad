@@ -81,6 +81,11 @@ export function queueAhead(t: Team, seat: string, mine?: string): number {
   }
   return n;
 }
+// how many live requests came before mine, whatever their place (<my first file name without its rank>); one that was moved counts as older
+export function queueOlder(t: Team, seat: string, came: string): number {
+  const own = (f: string): string => f.slice(f.indexOf('-') + 1);
+  return entries(`${t.teamDir}/seats/${seat}.pending`).filter((f) => f.slice(1) < came && own(f) !== own(came) && alive(f.split('-')[1] ?? '')).length;
+}
 // another dispatch waits for this seat (ahead of mine, when given)
 export function queuePending(t: Team, seat: string, mine?: string): boolean {
   const d = `${t.teamDir}/seats/${seat}.pending`;
