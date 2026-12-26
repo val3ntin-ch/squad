@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { checkRan, doneGate, namedCommit } from '../core/done.ts';
-import { candidateCheck, onceCheck } from '../core/merge.ts';
+import { candidateCheck, kv, onceCheck } from '../core/merge.ts';
 import { candidateNext, failedLogs } from './candidate.ts';
 import { sentBackFrom, taskGuards, usageTag, type GuardInput } from '../core/guards.ts';
 import { allToOs, toOs } from './bytes.ts';
@@ -123,7 +123,8 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
         checks: fileOr(checks), checksHash: hash(checks), brief: fileOr(brief), briefHash: hash(brief),
       });
       if (why !== '') return yield* refuse(`PASS refused: ${why}`);
-      const each = setting('test_once', 'off') !== 'on' ? '' : onceCheck(task, readOr(rec) ?? '', teamDir, fileOr);
+      // as it was built: the setting can have changed since
+      const each = kv(readOr(rec) ?? '', 'once') !== 'on' ? '' : onceCheck(task, readOr(rec) ?? '', teamDir, fileOr);
       if (each !== '') return yield* refuse(`PASS refused: ${each}`);
     }
     const gate = doneGate(task, status, role, brief, isFile(brief) ? readOr(brief) ?? '' : undefined, report, isFile(report) ? readOr(report) ?? '' : undefined);

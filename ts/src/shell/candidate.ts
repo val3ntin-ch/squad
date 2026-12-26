@@ -184,7 +184,7 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     if (copyB !== undefined) writeFileSync(B(brief), B(copyB));
     if (copyC !== undefined) writeFileSync(B(checks), B(copyC));
     mkdirSync(B(`${teamDir}/candidates`), { recursive: true });
-    writeFileSync(B(`${teamDir}/candidates/${cand}`), B(`base=${base}\nsha=${sha}\nbrief=${hash(brief)}\nchecks=${hash(checks)}\n${heads.map(([task, h]) => `task=${task}:${h}\n`).join('')}`));
+    writeFileSync(B(`${teamDir}/candidates/${cand}`), B(`base=${base}\nsha=${sha}\nbrief=${hash(brief)}\nchecks=${hash(checks)}\n${once ? 'once=on\n' : ''}${heads.map(([task, h]) => `task=${task}:${h}\n`).join('')}`));
     transactSync(teamDir, conf, () => ({ ok: true, events: [{ seat: conf.lead, task: cand, event: 'CANDIDATE', detail: `sha=${sha} base=${base}${from ? ` from=${from} without=${without}` : ''} tasks=${list.join(' ')}` }] }));
     say(`${cand} is ${sha.slice(0, 12)} (candidate/${cand})${from ? `, with ${list.join(' ')}` : ''}. The tester runs: squad heavy <tester> ${cand} --batch .team/tasks/${cand}.checks`);
     if (from !== '') sentBack(t, from, without, `it is not in ${cand}`, say); // the task left out is open for its dev again

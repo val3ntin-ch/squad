@@ -54,7 +54,7 @@ export function candidateCheck(c: string, f: CandidateFiles): string {
   return '';
 }
 
-// once_check: with test_once each task of the candidate has a report for its commit, with every row passed; or why not
+// once_check: a candidate built with test_once: each of its tasks has a report for its commit, with every row passed; or why not
 export function onceCheck(c: string, record: string, teamDir: string, read: (path: string) => string | undefined): string {
   const sha = kv(record, 'sha');
   for (const rt of recordTasks(record)) {
@@ -64,7 +64,7 @@ export function onceCheck(c: string, record: string, teamDir: string, read: (pat
     // the newest line and what is below it: an older run in the same file proves nothing
     const named = text.replace(/[*`]/g, '').split('\n').map((l) => re.exec(l)?.[1]), at = named.findLastIndex((x) => x !== undefined);
     if (at < 0 || !sha.startsWith(named[at]!)) return `${r} does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: ${c} @ ${sha.slice(0, 12)}'.`;
-    const results = reportRows(text.split('\n').slice(at).join('\n')), rows = acceptanceRows(read(b) ?? '');
+    const results = reportRows(text.split('\n').slice(at).join('\n'), true), rows = acceptanceRows(read(b) ?? '');
     if (rows.length === 0) return `the brief ${b} has no acceptance rows, so nothing says that ${task} was tested: ask the lead to add them.`;
     for (const n of new Set([...rows, ...results.map(([x]) => x)].map(Number).sort((a, b) => a - b))) { // the rows of the report too: the contract can add one
       const all = results.filter(([x]) => Number(x) === n).map(([, r1]) => r1), v = all.length > 1 ? `listed ${all.length} times (${all.join(', ')})` : all[0] ?? '';

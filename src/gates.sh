@@ -40,7 +40,7 @@ candidate_check() { # <CANDIDATE-n>: its record, the runner's receipt and today'
   return 0
 }
 
-once_check() { # <CANDIDATE-n>: with test_once each task of the candidate has a report for its commit, with every row passed; prints why not
+once_check() { # <CANDIDATE-n>: a candidate built with test_once: each of its tasks has a report for its commit, with every row passed; prints why not
   local c=$1 rec="$TEAM_DIR/candidates/$1" sha t r at named rows results n v
   sha=$(sed -n 's/^sha=//p' "$rec" | head -1)
   while IFS= read -r t; do
@@ -53,7 +53,7 @@ s/.*Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\3/p
 }" | tail -2)
     named=${at#*$'\n'}
     [ -n "$named" ] && [ "${sha#"$named"}" != "$sha" ] || { echo "$r does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: $c @ ${sha:0:12}'."; return 1; }
-    rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(tail -n "+${at%%$'\n'*}" "$r" | report_rows /dev/stdin)
+    rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(tail -n "+${at%%$'\n'*}" "$r" | report_rows /dev/stdin all)
     [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
     for n in $({ echo "$rows"; awk '{ print $1 }' <<<"$results"; } | sort -un); do   # the rows of the report too: the contract can add one
       v=$(awk -v n="$n" '$1 == n { v = v (c++ ? ", " : "") $2 } END { print (c > 1 ? "listed " c " times (" v ")" : v) }' <<<"$results")
@@ -83,8 +83,8 @@ acceptance_rows() { # <brief> -> the row numbers of its acceptance table
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; gsub(/ /, "", n); print n }' "$1"
 }
 
-report_rows() { # <report> -> "<number> <result>" from its acceptance table; result is one word
-  awk '/^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance\**:? *$/ { on = 1; next }
+report_rows() { # <report> [all] -> "<number> <result>" from its acceptance table (all: from each one); result is one word
+  awk -v all="${2:-}" '/^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance\**:? *$/ { on = 1; if (all != "") seen_table = 0; next }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; r = tolower(a[3]); gsub(/ /, "", n); gsub(/[*`_]/, "", r); gsub(/^ +| +$/, "", r)
          if (r ~ /^(not met|not-met|fail|failed)( |$)/) r = "fail"
          else if (r ~ /^(met|pass|passed)( |$)/) r = "pass"
@@ -93,7 +93,7 @@ report_rows() { # <report> -> "<number> <result>" from its acceptance table; res
          else if (r ~ /^inconclusive( |$)/) r = "inconclusive"
          else r = "unknown"
          print n, r; next }
-       on && seen_table && !/^\|/ { exit }
+       on && seen_table && !/^\|/ { if (all == "") exit; on = seen_table = 0 }
        on && /^\|/ { seen_table = 1 }' "$1"
 }
 
@@ -111,7 +111,8 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
       [ -f "$report" ] || die "PASS refused: write $report first."
       [ "$(grep -m1 '^RESULT:' "$report" | tr -d ' ')" = "RESULT:PASS" ] || die "PASS refused: $report does not say RESULT: PASS."
       local why; why=$(candidate_check "$task") || die "PASS refused: $why"
-      [ "$TEST_ONCE" != on ] || why=$(once_check "$task") || die "PASS refused: $why"
+      # as it was built: the setting can have changed since
+      ! grep -qx once=on "$TEAM_DIR/candidates/$task" || why=$(once_check "$task") || die "PASS refused: $why"
     fi ;;
   esac
   [ -f "$brief" ] || { DONE_NOTE="no brief $brief: gate skipped"; return 0; }

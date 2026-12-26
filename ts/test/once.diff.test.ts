@@ -11,9 +11,9 @@ import { BASH, D, TS, sh, team, tsTeam, type Team } from './mergeteam.ts';
 interface Out { code: number | null; out: string; err: string }
 type Run = (role: string, ...args: string[]) => Out;
 // the same steps on a team of each program: what `f` returns must be equal
-function both<R>(f: (t: Team, run: Run) => R): R {
+function both<R>(f: (t: Team, run: Run) => R, built = ''): R { // built: lines of team.conf when CANDIDATE-1 is built
   const [b, n] = [BASH, TS].map((prog) => {
-    const t = prog === TS ? tsTeam(team()) : team();
+    const t = prog === TS ? tsTeam(team(built)) : team(built);
     const clean = (s: string): string => s.replaceAll(t.root, 'ROOT').replace(/tokens=\S+/g, 'tokens');
     try {
       return f(t, (role, ...args) => {
@@ -31,7 +31,7 @@ const table = (rows: readonly string[]): string => `## Acceptance\n| # | Result 
 
 test('the candidate\'s PASS needs a report of each of its tasks for its commit, every row passed', () => {
   // each case: what T-2's report says (undefined: none), and what the refusal says ('' none)
-  const cases: Record<string, { once?: boolean; brief?: string; report?: (sha: string) => string; why: RegExp | '' }> = {
+  const cases: Record<string, { once?: boolean; now?: boolean; brief?: string; report?: (sha: string) => string; why: RegExp | '' }> = {
     'every row passed': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: '' },
     'the branch\'s name and the whole commit': { report: (s) => `Task: T-2  Tested: \`candidate/CANDIDATE-1 @ ${s}\`\n${table(['pass', 'pass'])}`, why: '' },
     'no report': { why: /T-2 is tested in CANDIDATE-1, and its report is missing/ },
@@ -46,11 +46,15 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     'a retest written below, now failed': { report: (s) => `Tested: task/T-2 @ 1234567\n${table(['pass', 'pass'])}\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'fail'])}`, why: /row 2 of T-2 is fail/ },
     'a retest written below, now passed': { report: (s) => `Tested: CANDIDATE-1 @ 1234567\n${table(['pass', 'fail'])}\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: '' },
     'a brief without rows': { brief: '# T-2\n', report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass'])}`, why: /T-2\.md has no acceptance rows/ },
+    'a second table below, with a failed row': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n## Acceptance of the contract rows\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
+    'the same with no line between': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}## Acceptance\n\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
     'without the setting no report is asked': { once: false, why: '' },
+    'built before the setting came on: no report is asked': { once: false, now: true, why: '' },
+    'built with the setting, which is off now: its reports are asked': { now: false, why: /T-2 is tested in CANDIDATE-1, and its report is missing/ },
   };
   for (const [name, c] of Object.entries(cases)) {
     const r = both((t, run) => {
-      if (c.once !== false) conf(t, 'test_once on');
+      if (c.now !== undefined) writeFileSync(join(t.repo, '.team/team.conf'), readFileSync(join(t.repo, '.team/team.conf'), 'utf8').replace(/^test_once .*\n/m, '') + (c.now ? 'test_once on\n' : ''));
       const sha = /^sha=(.*)$/m.exec(readFileSync(join(t.repo, '.team/candidates/CANDIDATE-1'), 'latin1'))![1]!, dir = join(t.repo, '.team/reports');
       mkdirSync(dir, { recursive: true });
       for (const k of ['T-1', 'T-2']) writeFileSync(join(t.repo, `.team/tasks/${k}.md`), `# ${k}\n${table(['a', 'b'])}`);
@@ -60,7 +64,7 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
       writeFileSync(join(dir, 'CANDIDATE-1-test.md'), `RESULT: PASS\n${table(['pass', 'pass', 'pass'])}`);
       const o = run('tester', 'done', 'tester', 'CANDIDATE-1', 'PASS');
       return { ...o, passed: (log(t).match(/ tester CANDIDATE-1 PASS /g) ?? []).length };
-    });
+    }, c.once === false ? '' : 'test_once on\n');
     if (c.why === '') { assert.equal(r.code, 0, `${name}: ${r.err}`); assert.equal(r.passed, 2, name); }
     else { assert.equal(r.code, 1, name); assert.match(r.err, c.why, name); assert.equal(r.passed, 1, `${name}: only the PASS of the fixture`); }
   }
