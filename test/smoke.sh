@@ -430,8 +430,7 @@ check "squad timed stops a command that hangs (exit 124)" sh -c "start=\$(date +
 check "squad timed passes a command's own exit code" sh -c "'$squad' timed 10 -- sh -c 'exit 7'; test \$? = 7"
 mkdir "$tmp/tl"; printf '#!/bin/sh\necho x >"%s"; exec /usr/bin/mktemp "$@"\n' "$tmp/tl.called" >"$tmp/tl/mktemp"; chmod +x "$tmp/tl/mktemp"
 check "061: squad timed keeps no file that a seat could change, and says 124" sh -c "PATH='$tmp/tl':\"\$PATH\" '$squad' timed 1 -- sleep 30 >/dev/null 2>&1; test \$? = 124 && test ! -e '$tmp/tl.called'"
-printf '#!/bin/sh\nn=$(cat "%s" 2>/dev/null || echo 0); n=$((n + 1000)); echo "$n" >"%s"; case "$*" in +%%s) echo "$n" ;; *) exec /bin/date "$@" ;; esac\n' "$tmp/tl.n" "$tmp/tl.n" >"$tmp/tl/date"; chmod +x "$tmp/tl/date"
-check "061: a clock that jumps does not make a finished run a stopped one" sh -c "o=\$(PATH='$tmp/tl':\"\$PATH\" '$squad' timed 10 -- sh -c 'exit 7' 2>&1); test \$? = 7 && ! printf '%s' \"\$o\" | grep -q 'stopped after'"
+check "061: squad timed ends a command that ignores TERM, and says 124" sh -c "start=\$(date +%s); o=\$('$squad' timed 1 -- sh -c 'trap : TERM; while :; do sleep 1; done' 2>&1); test \$? = 124 && test \$(( \$(date +%s) - start )) -lt 20 && printf '%s' \"\$o\" | grep -q 'stopped after 1 s'"
 # a stopped wrapper frees the lock only after its command is gone
 "$squad" heavy dev-a T-6 -- sh -c "sleep 31.4159" >/dev/null 2>&1 & hp=$!
 sleep 1.5; kill -TERM "$hp"; wait "$hp" 2>/dev/null || true

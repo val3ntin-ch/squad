@@ -176,7 +176,7 @@ export function readyTasks(log: readonly Line[], lead: string, devs: readonly st
   for (const l of log) {
     if (l.intent || !/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$/.test(l.date)) continue; // a seat can write the log, and the text after the time goes into a command
     const { seat: S, task: K, event: E, date: D } = l;
-    if (!E.startsWith('DISPATCH')) undo.delete(K);
+    if (!/^(DISPATCH|SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/.test(E)) undo.delete(K); // a finding of the watch about the seat is not its next event
     if (undo.get(K)?.seat === S && /^DISPATCH_(FAILED|NOT_STARTED)$/.test(E)) { undo.get(K)!.back(); undo.delete(K); continue; }
     const add = (k: string): void => { if (ID.test(k) && !ok.has(k)) { ok.set(k, D); pos.set(k, ++n); } };
     if (S === lead && E === 'CANDIDATE') {

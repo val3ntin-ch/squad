@@ -540,7 +540,7 @@ ready_tick() { # ticket 061: a merge that nobody starts
     function add(k) { if (!(k in ok)) { ok[k] = D; ord[++n] = k; pos[k] = n } }
     BEGIN { ID = "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
     D !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/ { next }   # a seat can write the log, and the text after the time goes into a command
-    (K in us) && E !~ /^DISPATCH/ { delete us[K] }
+    (K in us) && E !~ /^(DISPATCH|SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/ { delete us[K] }   # a finding of the watch about the seat is not its next event
     (K in us) && us[K] == S && E ~ /^DISPATCH_(FAILED|NOT_STARTED)$/ { delete us[K]   # that dispatch did not start: as before it
       if (K == built) cur = uc; else { if (K in uo) ok[K] = uo[K]; if (K in ut) took[K] }
       next }
