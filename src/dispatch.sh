@@ -342,9 +342,11 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
       else seen=""; again=1; fi
       open=$(open_tasks | awk -v s="$seat" '$1 == s')
       case "$st" in working|idle|done) ;; *) [ -z "$open" ] || again=1 ;; esac   # a dialog, or a restart of herdr: over soon, and then it works on
+      # its report was a moment ago: it still ends that turn
+      [ "$st" != working ] || [ -n "$open" ] || [ $((t0 - ${free_at:-$t0})) -ge "${SQUAD_QUEUE_TELL:-120}" ] || again=1
       held_by=""; ! seat_busy "$seat" || held_by=$BUSY_WHY
       why=$held_by
-      # at most one more wait: a task ahead of this one, waiting or being sent, a herdr that did not answer, a seat with an open task that shows a dialog or is not listed, a delivery that was put off
+      # at most one more wait: a task ahead of this one, waiting or being sent, a herdr that did not answer, a seat with an open task that shows a dialog or is not listed, a seat that has just reported its task, a delivery that was put off
       ahead=0; [ "$t0" -ge $((end + DISPATCH_QUEUE_WAIT)) ] || { [ -z "$again" ] && ! queue_pending "$seat" "$mine" && ! queue_lock_held "$seat"; } || ahead=1
       # free now: a coming look sends it. At most one more wait from here, for a delivery that fails each time
       case "$shown:$why" in idle:|done:) free_end=${free_end:-$((t0 + DISPATCH_QUEUE_WAIT))}; [ "$t0" -lt "$free_end" ]; return ;; esac
@@ -354,7 +356,8 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
         why="it works on its open task"
       fi
       end=$((t0 + DISPATCH_QUEUE_WAIT))
-      lead_line "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min ($why). It stays in the queue." || true
+      # tell_lead, here and below: a line kept for later could be false when the lead reads it
+      tell_lead "[squad] $task still waits for $seat after $(((t0 - q0) / 60)) min ($why). It stays in the queue." || true
     }
     while t1=$(date +%s); [ "$st" != limit ] || end=$((end + t1 - t0)); t0=$t1; do
       [ -d "$TEAM_DIR" ] || exit 0   # the team is gone (deleted, or a test's folder): nothing to send to
@@ -375,7 +378,7 @@ dispatch_queue() { # <seat> <task> <the dispatch arguments...> (SEAT_NOW: the st
         working:|working:background*) if ! queue_pending "$seat" "$mine" && [ -z "$(open_tasks | awk -v s="$seat" '$1 == s')" ]; then
             [ -n "$free_at" ] || free_at=$(date +%s)
             if [ -z "$told" ] && [ $(($(date +%s) - free_at)) -ge "${SQUAD_QUEUE_TELL:-120}" ]; then
-              told=1; lead_line "[squad] $task waits for $seat, which has no open task but counts as busy. Read its pane: a background command that it left can hold it. Ask it to stop that command." || true
+              ! tell_lead "[squad] $task waits for $seat, which has no open task but counts as busy. Read its pane: a background command that it left can hold it (ask it to stop that command), or it works on a task that it reported BLOCKED." || told=1
             fi
           else free_at=""; fi ;;
         *) [ "$mute:$held_by" = 1: ] || free_at="" ;;   # no answer of herdr is no other state

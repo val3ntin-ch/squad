@@ -33,17 +33,17 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
      Most pushes end in seconds, because their checks are in the cache. Some run real tests for long, so no push skips
      the lane without a limit.
   3. `squad heavy` refuses a command (also a step of a batch; `squad candidate` refuses a check list with one) that
-     reads `$?` or `PIPESTATUS`: squad records the exit code, so no command needs it. A last `true` or `exit 0` says on purpose
-     that the run is only a report. Limits: honest commands are refused too (`rc=$?; ...; exit $rc`; write
+     reads `$?` or `PIPESTATUS`: squad records the exit code, so no command needs it. A test that may fail: `<test> || true`. Limits: honest commands are refused too (`rc=$?; ...; exit $rc`; write
      `l=$(mktemp); <test> >"$l" 2>&1 || { tail -40 "$l"; exit 1; }`), and a test that hides its failure without reading the code (`test; echo done`), or reads `$status` of zsh or fish, is not
      seen. The first version read the shell syntax and accepted the honest forms: each of five reviews found one more hole in it.
-  4. A DONE or PASS is refused when a run of the seat for the task was stopped (rc=124), none passed after it and every row says
-     pass. Limit: squad cannot tell which part a later run repeats, so any whole run that passes ends it (no sample, no batch with a failed step, no run that ends in `true` or `exit 0`: that is only a report, which `HEAVY_START` notes as `report=1`). With no brief, or no rows in it, the whole gate is off, as before. A run that was killed before it could write its end
+  4. A DONE or PASS is refused when a run of the seat for the task was stopped (rc=124), none for the task passed after it, and every row says
+     pass. Any later run of the seat for the task that passes ends it (a sample only after a stopped sample). Limit: squad does not judge what that run proves.
+     A candidate has its receipt instead. With no brief, or no rows in it, the whole gate is off, as before. A run that was killed before it could write its end
      (`HEAVY_START` with no `HEAVY_END`) is not seen. `HEAVY_END`
      names the time limit: `stopped=limit` (047b).
   5. A queued task is not dropped while its seat does real work (a run, a place in the lane, or herdr
-     shows it at work on its open task); the lead gets a reminder; a seat that is free when the wait ends gets the task, and a task behind it waits on; a copy that went to another seat is removed at once.
-  6. `squad notify` reaches seats with queued or running tests and names the seats it left out.
+     shows it at work on its open task); the lead gets a reminder; a seat that is free when the wait ends gets the task, and a task behind it waits on. That is at most one more wait, then `DISPATCH_LOST`: also for a herdr that does not answer, a seat with an open task that shows a dialog or is not listed, and a seat that has just reported its task. Limit: a seat that works on a task it reported BLOCKED has no open task, so its next task is dropped after the wait; the line of item 1 says so before; a copy that went to another seat is removed at once.
+  6. `squad notify` reaches seats with queued or running tests and names the seats it left out. Only the lead, or the owner at a terminal, runs it.
   7. The report heading accepts `Acceptance (...)`, and the refusal names the expected heading.
   8. `untested=2` becomes `untested_rows=2`.
   9. The tester's text: a long matrix runs as separate `squad heavy` runs that each fit the limit.

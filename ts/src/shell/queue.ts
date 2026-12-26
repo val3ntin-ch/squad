@@ -20,6 +20,7 @@ import { sq } from './self.ts';
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 const env = (k: string, d: string): string => process.env[k] || d; // bash's ${VAR:-default}: empty is unset
 export const QUEUE_WAIT = (): number => Number(env('SQUAD_DISPATCH_QUEUE_WAIT', '7200'));
+const TELL_AFTER = (): number => Number(env('SQUAD_QUEUE_TELL', '120'));
 export const POLL = (): number => Number(env('SQUAD_QUEUE_POLL', '15'));
 
 // request_kind: 1 for a contract request (the option after seat, task and --escalate), else 0
@@ -178,9 +179,10 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
       if (seen) { shown = seatState(ag, seat) ?? 'off'; if (shown !== 'idle' && shown !== 'done') st = shown; } else again = true;
       const open = openTasks(readLines(t.teamDir), t.conf.lead).has(seat);
       if (open && !['working', 'idle', 'done'].includes(st)) again = true; // a dialog, or a restart of herdr: over soon, and then it works on
+      if (st === 'working' && !open && t0 - (freeAt || t0) < TELL_AFTER()) again = true; // its report was a moment ago: it still ends that turn
       heldBy = seatBusy(t, repo, seat);
       why = heldBy;
-      // at most one more wait: a task ahead of this one, waiting or being sent, a herdr that did not answer, a seat with an open task that shows a dialog or is not listed, a delivery that was put off
+      // at most one more wait: a task ahead of this one, waiting or being sent, a herdr that did not answer, a seat with an open task that shows a dialog or is not listed, a seat that has just reported its task, a delivery that was put off
       const ahead = t0 < deadline + QUEUE_WAIT() && (again || queuePending(t, seat, mine) || queueLockHeld(t, seat));
       if (why === '' && (shown === 'idle' || shown === 'done')) { // free now: a coming look sends it. At most one more wait from here, for a delivery that fails each time
         freeEnd ||= t0 + QUEUE_WAIT();
@@ -192,7 +194,8 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
       }
       if (why !== '') {
         deadline = t0 + QUEUE_WAIT();
-        leadLine(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${why}). It stays in the queue.`);
+        // tellLead, here and below: a line kept for later could be false when the lead reads it
+        tellLead(t, `[squad] ${task} still waits for ${seat} after ${Math.trunc((t0 - q0) / 60)} min (${why}). It stays in the queue.`);
       }
     }
     const ag = agentList(t.teamDir, 'unreadable');
@@ -205,9 +208,8 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
     // 061: no open task, yet busy (a shell it left, or what herdr shows): squad cannot tell which, so the lead looks
     if (st === 'working' && (heldBy === '' || heldBy.startsWith('background')) && !queuePending(t, seat, mine) && !openTasks(readLines(t.teamDir), t.conf.lead).has(seat)) {
       freeAt ||= nowS();
-      if (!told && nowS() - freeAt >= Number(env('SQUAD_QUEUE_TELL', '120'))) {
-        told = true;
-        leadLine(t, `[squad] ${task} waits for ${seat}, which has no open task but counts as busy. Read its pane: a background command that it left can hold it. Ask it to stop that command.`);
+      if (!told && nowS() - freeAt >= TELL_AFTER()) {
+        told = tellLead(t, `[squad] ${task} waits for ${seat}, which has no open task but counts as busy. Read its pane: a background command that it left can hold it (ask it to stop that command), or it works on a task that it reported BLOCKED.`);
       }
     } else if (!mute || heldBy !== '') freeAt = 0; // no answer of herdr is no other state
     if ((st === 'idle' || st === 'done') && !seatMayTypeIO(t, 'command', seat, ag)) st = SEAT_NOW; // a question, its limit
