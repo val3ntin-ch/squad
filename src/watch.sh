@@ -51,7 +51,7 @@ lead_clear_tick_1() {
   local f="$TEAM_DIR/observer/.lead-clear" i kind clear phase="" tokens=0 at=0 was="" key="" id now ctx call i2 rc wrote
   i=$(seat_index "$LEAD") || return 0
   kind=${S_KIND[$i]}; clear=$(clear_cmd "$kind"); [ "$kind" = claude ] || return 0   # Codex: not measured when its new session id shows
-  { read -r phase tokens at was key <"$f"; } 2>/dev/null || true
+  { read -r phase tokens at was key <"$f"; } 2>/dev/null || true; digits tokens; past at
   id=$(lead_session); now=$(date +%s)
   case "$phase" in going|line) lead_restart; return 0 ;; esac
   [ "$LEAD_CLEAR_TOKENS" -gt 0 ] || return 0
@@ -144,7 +144,7 @@ seat_trouble() { # <agents json> <index> <open task or ""> [<the seat's screen t
   if seat_busy "$name"; then rm -f "$f"; return 0; fi
   mkdir -p "$(dirname "$f")"
   # the clock's file can be gone or empty here (the seat's hook removes it at any moment): the clock then starts now
-  since=$(num_in "$f"); [ "$since" -gt 0 ] || { since=$now; echo "$now" >"$f"; }
+  since=$(time_in "$f"); [ "$since" -gt 0 ] || { since=$now; echo "$now" >"$f"; }
   [ $((now - since)) -ge $((STALL_MINUTES * 60)) ] && echo stalled
   return 0
 }
@@ -195,7 +195,7 @@ idle_dev_check() { # <index> <state> <open task> <its state (seat_now)>: a dev w
   # the work is done: the reminder would only cost the lead a turn; the idle time counts from the next open row
   if [ -f "$TEAM_DIR/READY.md" ] && [ "$(open_rows | cut -d' ' -f1)" = 0 ]; then rm -f "$f" "$a" "$a.owner"; return 0; fi
   mkdir -p "$(dirname "$f")"; now=$(date +%s)
-  since=$(num_in "$f")   # the other watch can remove it meanwhile
+  since=$(time_in "$f")   # the other watch can remove it meanwhile
   [ "$since" -gt 0 ] || { since=$now; echo "$now" >"$f"; }
   if [ $((now - since)) -ge $((IDLE_MINUTES * 60)) ] && [ ! -f "$a" ] \
      && tell_lead "[squad] $name has had no task for $(( (now - since) / 60 )) min: write its next brief and dispatch it (squad dispatch $name <ID>). (Notification: first finish what you were doing.)"; then
@@ -222,8 +222,8 @@ owner_alert() { # <key> <title> <body>
   local f="$TEAM_DIR/observer/.watchdog/held-$1" n=0 last=0 now; now=$(date +%s)
   mkdir -p "$TEAM_DIR/observer/.watchdog"
   if [ -f "$f" ]; then
-    read -r n last <"$f" || true
-    [ "${n:-0}" -le "$OWNER_REPEATS" ] && [ $((now - ${last:-0})) -ge $((OWNER_REPEAT_MINUTES * 60)) ] || return 0
+    read -r n last <"$f" || true; digits n; past last
+    [ "$n" -le "$OWNER_REPEATS" ] && [ $((now - last)) -ge $((OWNER_REPEAT_MINUTES * 60)) ] || return 0
   fi
   put "$f" "$((n + 1)) $now"
   if [ "$n" -gt 0 ]; then v_notify "$2" "$3 (reminder $n of $OWNER_REPEATS)"; else v_notify "$2" "$3"; fi
@@ -244,18 +244,18 @@ seat_question() { # <seat> -> the first line of what it asks, from its screen
 }
 
 seat_restart() { # <index> <open task> <why>: start the seat again with its full options (start_seat, as 'squad up' does); true when it runs again
-  local i=$1 task=$2 why=$3 name=${S_NAME[$1]} mk="$TEAM_DIR/observer/.watchdog" f now n ws pane round quit agents st last hold=""
+  local i=$1 task=$2 why=$3 name=${S_NAME[$1]} mk="$TEAM_DIR/observer/.watchdog" f now n ws pane round quit agents st last first hold=""
   ! up_runs || return 1   # 'squad up' runs: it starts the seats itself
   f="$mk/restart-$name"; now=$(date +%s)
   if [ ! -e "$f.stopped" ]; then
-    n=$(awk -v t=$((now - 3600)) '$1 > t' "$f" 2>/dev/null | wc -l | tr -d ' ')
+    n=$(awk -v t="$now" '$1 ~ /^[1-9][0-9]*$/ && $1 > t - 3600 && $1 <= t + 60' "$f" 2>/dev/null | wc -l | tr -d ' ')
     [ "$n" -lt "$RESTART_MAX" ] || { : >"$f.stopped"; seat_log_event "$name" "${task:--}" SEAT_RESTART_STOPPED "$n restarts in one hour: $why"; }
   fi
   if [ -e "$f.stopped" ]; then   # stopped: nothing more, also after the hour, until 'squad up' or the seat is seen healthy (seats_tick)
     owner_alert "restart-$name" "squad: $name does not stay up" "squad restarted it $RESTART_MAX times in one hour ($why) and stopped. Read its pane, then run squad up."
     return 1
   fi
-  last=$(tail -1 "$f" 2>/dev/null || true); [[ "$last" =~ ^[0-9]+$ ]] || last=0
+  last=$(tail -1 "$f" 2>/dev/null || true); past last
   [ $((now - last)) -ge $((RESTART_GAP_MINUTES * 60)) ] || return 1
   ws=$(herdr_team workspace list 2>/dev/null | jq -r --arg l "$(basename "$REPO") team" '.result.workspaces[] | select(.label == $l) | .workspace_id' 2>/dev/null | head -1) || ws=""
   pane=""; [ -z "$ws" ] || pane=$(herdr_team pane list --workspace "$ws" 2>/dev/null | jq -r --arg l "$name" '.result.panes[] | select(.label == $l) | .pane_id' 2>/dev/null | head -1) || pane=""
@@ -280,7 +280,8 @@ seat_restart() { # <index> <open task> <why>: start the seat again with its full
   esac
   if [ -n "$hold" ]; then   # nothing is typed; the next tick looks again, and the owner is told when it stays so
     [ -f "$mk/defer-$name" ] || put "$mk/defer-$name" "$now"
-    [ $((now - $(num_in "$mk/defer-$name"))) -lt $((RESTART_GAP_MINUTES * 60)) ] \
+    first=$(time_in "$mk/defer-$name")
+    [ $((now - first)) -lt $((RESTART_GAP_MINUTES * 60)) ] \
       || owner_alert "restart-$name" "squad: $name needs a restart" "squad does not start it again ($why) while $hold. Read its pane, then run squad up."
     return 1
   fi
@@ -343,7 +344,7 @@ seats_tick() { # <agents json>
     w="$TEAM_DIR/seats/$name.owner-wait"; wl=$(head -1 "$w" 2>/dev/null || true)
     if [ "$st" = blocked ] || { [ ! -f "$w" ] && { [ "$st" = idle ] || [ "$st" = "done" ]; } && has_menu "$(pane_text "$name")"; }; then
       [ -f "$mk/blocked-$name" ] || put "$mk/blocked-$name" "$now"
-      if [ -f "$w" ] || [ $((now - $(num_in "$mk/blocked-$name"))) -ge $((BLOCKED_MINUTES * 60)) ]; then
+      if [ -f "$w" ] || [ $((now - $(time_in "$mk/blocked-$name"))) -ge $((BLOCKED_MINUTES * 60)) ]; then
         q=$(sed -n '2p' "$w" 2>/dev/null || true); [ -n "$q" ] || q=$(seat_question "$name")
         owner_alert "wait-$name" "squad: $name waits for you${task:+ ($task)}" "${q:-It shows a prompt or a question.}"
       fi
@@ -429,11 +430,12 @@ D ~ / / { asked = NR
     if ((S, K, qc) in qat) asked = qat[S, K, qc]; delete qat[S, K, qc] } }
 '
 notices_tick_1() {
-  local d="$TEAM_DIR/observer/.notices" f b at nr seat status task line now sent; now=$(date +%s)
+  local d="$TEAM_DIR/observer/.notices" f b at nr raw seat status task line now sent; now=$(date +%s)
   for f in "$d"/*; do
     [ -f "$f" ] || continue
     b=${f##*/}
     { read -r at nr seat status task && IFS= read -r line; } <"$f" || continue
+    raw="$at $nr"; past at
     # the lead acted on the task after the notice: its own event for it (a verdict, a merge, 'squad seen', a candidate
     # that holds it), a new dispatch of it (not a contract request to another seat: squad sends those itself), or, for
     # a BLOCKED, a wait for the owner. A candidate's notice: the lead's event for it (CANDIDATE_MERGED, a new build of
@@ -455,13 +457,13 @@ notices_tick_1() {
          END { exit !f }' "$TEAM_DIR/events.log" 2>/dev/null; then
       rm -f "$f" "$d/.sent-$b" "$d/.owner-$b" "$d/.unsent-$b"; continue
     fi
-    sent=$(num_in "$d/.sent-$b"); [ "$sent" -gt 0 ] || sent=$at
+    sent=$(time_in "$d/.sent-$b"); [ "$sent" -gt 0 ] || sent=$at
     if [ -e "$d/.unsent-$b" ]; then   # its first send was held (the lead showed a dialog) or failed (squad done could not reach herdr): it goes out as soon as the lead is free
       # the lead's state is asked again for each line (tell_lead): a line just sent can make the lead open a dialog
       # squad done can replace the notice during the send (a newer report, with its own marker): then the marker stays
       if tell_lead "$line"; then
         put "$d/.sent-$b" "$now"
-        [ "$(cat "$f" 2>/dev/null)" != "$at $nr $seat $status $task"$'\n'"$line" ] || rm -f "$d/.unsent-$b"
+        [ "$(cat "$f" 2>/dev/null)" != "$raw $seat $status $task"$'\n'"$line" ] || rm -f "$d/.unsent-$b"
       fi
     elif [ $((now - sent)) -ge $((NOTICE_REDELIVER_MINUTES * 60)) ]; then
       # nothing is typed into a lead that shows a dialog (squad never answers one): the line goes out at a later tick
@@ -473,7 +475,7 @@ notices_tick_1() {
     fi
     if [ $((now - at)) -ge $((NOTICE_OWNER_MINUTES * 60)) ] && [ ! -e "$d/.owner-$b" ]; then
       : >"$d/.owner-$b"
-      v_notify "squad: $task $status waits for the lead" "$seat reported $status on $task at $(fmt_hm "$at"); the lead has not acted on it for $(( (now - at) / 60 )) min."
+      v_notify "squad: $task $status waits for the lead" "$seat reported $status on $task at $(fmt_hm "$at"); the lead has not acted on it$([ "$at" = 0 ] || echo " for $(( (now - at) / 60 )) min")."
     fi
   done
   return 0
@@ -513,6 +515,7 @@ owner_wait_tick() {
   local f="$TEAM_DIR/owner-wait" at nr last what now r; now=$(date +%s)
   [ -f "$f" ] || return 0
   { read -r at nr last && IFS= read -r what; } <"$f" || return 0
+  past at last
   # squad sends a deferred contract itself (dispatch): it is no answer. When that one failed in the queue, a later one is the lead's
   if [ -n "$(awk -v n="$nr" "$LEDGER_AWK$ASKED_AWK"'E == "CONTRACT_DEFERRED" { own[K] = 1 }
       E ~ /^DISPATCH_(FAILED|LOST|DROPPED)$/ && qc && (asked < NR || index($0, "contract=1")) { delete own[K] }
@@ -520,7 +523,7 @@ owner_wait_tick() {
       D ~ / / && asked > n && E == "DISPATCH" { print; exit }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
     rm -f "$f" "$f.reminded"; log_event "$LEAD" - WAIT_OWNER_DONE "a new dispatch"; return 0
   fi
-  r=$(num_in "$f.reminded"); [ "$r" -le "$last" ] || last=$r   # the newest reminder of this wait (one of an earlier wait is older than its start)
+  r=$(time_in "$f.reminded"); [ "$r" -le "$last" ] || last=$r   # the newest reminder of this wait (one of an earlier wait is older than its start)
   [ $((now - last)) -ge $((OWNER_REMINDER_HOURS * 3600)) ] || return 0
   [ -z "${SQUAD_TEST_REMIND_PAUSE:-}" ] || sleep "$SQUAD_TEST_REMIND_PAUSE"   # the test ends the wait here
   # the reminder's time has its own file: writing the wait again would bring back a wait that 'squad wait-owner --done' just ended
@@ -592,7 +595,7 @@ NIGHTLY_POLL=${SQUAD_NIGHTLY_POLL:-600}   # seconds between two questions of the
 nightly_tick() { # the watch: the same check, silent, once per NIGHTLY_POLL; a new run is handled once (cmd_nightly)
   local f="$TEAM_DIR/observer/.nightly-asked" now; now=$(date +%s)
   [ -n "$NIGHTLY_WORKFLOW" ] && command -v "${SQUAD_GH:-gh}" >/dev/null 2>&1 || return 0
-  [ $((now - $(num_in "$f"))) -ge "$NIGHTLY_POLL" ] || return 0
+  [ $((now - $(time_in "$f"))) -ge "$NIGHTLY_POLL" ] || return 0
   mkdir -p "$TEAM_DIR/observer"; put "$f" "$now"
   ( cmd_nightly ) >/dev/null 2>&1 || true
 }
@@ -776,7 +779,7 @@ observe_tick() {
   case "$state" in idle|"done") ;; *) return 0 ;; esac
   seat_may_type message "$name" || return 0   # nothing is typed into a seat that shows a dialog or its limit
   now=$(date +%s)
-  last=$(cat "$dir/.last-pass" 2>/dev/null || echo 0)
+  last=$(time_in "$dir/.last-pass")
   # no pass while no task is open (ticket 026); the timer starts again at the first event that opens work
   marks=$(grep -cE ' (MERGE|STALLED|SEAT_STALLED|SEAT_DEAD|SEAT_LOGIN|SEAT_BLOCKED|BLOCKED|RESTART|FAIL)( |$)' "$TEAM_DIR/events.log" 2>/dev/null || true)
   # (the marks too: the merge that closed the last task is no "new event" for the next pass)
@@ -789,12 +792,12 @@ observe_tick() {
   elif [ "${marks:-0}" != "$prev" ]; then due="new events"
   elif [ $((now - last)) -ge $((OBSERVE_MINUTES * 60)) ] && [ "$work" != "$(cat "$dir/.last-work" 2>/dev/null || echo -)" ]; then due="$OBSERVE_MINUTES min"; fi
   [ -n "$due" ] || return 0
-  pass=$(( $(cat "$dir/.pass" 2>/dev/null || echo 0) + 1 ))
+  pass=$(num_in "$dir/.pass"); pass=$((pass + 1))
   local lines; lines=$(grep -c '' "$TEAM_DIR/events.log" 2>/dev/null || true); lines=${lines:-0}   # before the pass: a line written meanwhile is new for the next one
   # ticket 041: each pass starts with an empty conversation (what the observer knows is in its files); before a change of
   # model, which reads the whole conversation again
   local clear from began; clear=$(clear_cmd "${S_KIND[$i]}")
-  if [ "$last" != 0 ] && [ "$clear" != - ]; then
+  if { [ "$last" != 0 ] || [ "$pass" -gt 1 ]; } && [ "$clear" != - ]; then   # also when the time of the last pass is not known
     seat_send command "$name" "$clear" 2>/dev/null || return 0
     sleep "${SQUAD_MODEL_WAIT:-2}"; wait_ready "$name" "${S_KIND[$i]}" 10 || return 0
   fi
@@ -803,7 +806,7 @@ observe_tick() {
   [ -e "$dir/.last-line" ] || from=$(awk "$LEDGER_AWK"'E == "OBSERVE" { n = NR } END { print n + 0 }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
   # the last pass did not finish (no line in passes.log): its lines again. .last-line: the lines at the last pass, and those before its first
   began=$(awk '{ print $2; exit }' "$dir/.last-line" 2>/dev/null) || began=""
-  if [[ "$began" =~ ^[0-9]+$ ]] && ! pass_done "$dir/passes.log" $((pass - 1)); then from=$began; fi
+  if [[ "$began" =~ ^[0-9]+$ ]] && ! pass_done "$dir/passes.log" $((pass - 1)); then from=$began; digits from; fi
   from=$((from + 1))
   # back to the seat's own model after a deep pass
   if [ -f "$dir/.deep" ]; then

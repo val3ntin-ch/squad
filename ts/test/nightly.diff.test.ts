@@ -75,6 +75,7 @@ test('the nightly tick: squad-ts does what bash does', () => {
     'no workflow is set': { conf: '', env: { MOCK_GH_LIST: runJson({}) } },
     'gh is not there': { noGh: true, env: { MOCK_GH_LIST: runJson({}) } },
     'asked a minute ago': { asked: `${start - 60}\n`, env: { MOCK_GH_LIST: runJson({}) } },
+    'asked at a time ahead of the clock: asked again (065)': { asked: `${start + 3600}\n`, env: { MOCK_GH_LIST: runJson({}) } },
     'a passing run': { asked: `${start - 700}\n`, env: { MOCK_GH_LIST: runJson({}) } },
     'a passing run already on record': { env: { MOCK_GH_LIST: runJson({}) }, marker: '4711' },
     'a failed run, 2 failed jobs': { env: { MOCK_GH_LIST: runJson({ conclusion: 'failure' }), MOCK_GH_VIEW: jobs(2) } },
@@ -98,6 +99,6 @@ test('the nightly tick: squad-ts does what bash does', () => {
     nightly += b.events.filter((l) => l.includes(' NIGHTLY ')).length;
     failed += (b.calls.match(/notification show squad: the nightly run failed/g) ?? []).length;
   }
-  assert.equal(nightly, 6, 'bash logged 6 runs'); // the test is not empty
+  assert.equal(nightly, 7, 'bash logged 7 runs'); // the test is not empty
   assert.equal(failed, 5, 'bash told the owner of 5 failed runs');
 });

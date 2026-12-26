@@ -8,6 +8,7 @@ import { readFileSync, statSync, accessSync, constants, existsSync, writeFileSyn
 import { basename, dirname, resolve } from 'node:path';
 import { parseLog } from './core/codec.ts';
 import { parseConf } from './core/conf.ts';
+import { pastTime } from './core/seat.ts';
 import { check, taskState, type Team } from './core/project.ts';
 import { diagram } from './core/table.ts';
 
@@ -115,7 +116,7 @@ const readLog = (path: string | null, code: number) =>
   });
 
 // squad state --seats: each seat's state as the watch last saw it, and for how long
-function seatList(teamDir: string, team: Team, now: number): { out: string; error: string } {
+function seatList(teamDir: string, team: Team, now: number): string {
   let out = '';
   for (const { name } of team.seats) {
     let st = '', at = '';
@@ -125,16 +126,14 @@ function seatList(teamDir: string, team: Team, now: number): { out: string; erro
       st = m[1]!; at = m[2]!;
     } catch { /* no state yet */ }
     let s: string;
-    if (!/^[0-9]+$/.test(at)) { st = '-'; s = '-'; }
+    if (pastTime(at, now) === 0) { st = '-'; s = '-'; }
     else {
-      // bash arithmetic: a leading 0 is octal, and 8 or 9 in it is an error that ends the command
-      if (/^0[0-9]*[89]/.test(at)) return { out, error: `${at}: value too great for base (error token is "${at}")` };
-      const d = now - (at.length > 1 && at.startsWith('0') ? parseInt(at, 8) : Number(at));
+      const d = now - Number(at);
       s = d < 60 ? `${d} s` : d < 3600 ? `${Math.trunc(d / 60)} min` : `${Math.trunc(d / 3600)} h ${Math.trunc((d % 3600) / 60)} min`;
     }
     out += `${name.padEnd(16)} ${st.padEnd(9)} ${s}\n`;
   }
-  return { out, error: '' };
+  return out;
 }
 
 const state = (args: readonly string[]) => Effect.gen(function* () {
@@ -149,10 +148,7 @@ const state = (args: readonly string[]) => Effect.gen(function* () {
     return check(parseLog(yield* readLog(stdin ? null : path, 2)), team);
   }
   if (a === '--diagram') return diagram();
-  if (a === '--seats') {
-    const r = seatList(teamDir, team, Math.floor(Date.now() / 1000));
-    return r.error === '' ? r.out : yield* Effect.fail(new Die({ message: r.error, code: 1, out: r.out }));
-  }
+  if (a === '--seats') return seatList(teamDir, team, Math.floor(Date.now() / 1000));
   if (args.length !== 1) return yield* die(USAGE);
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(a)) return yield* die(`task id '${a}' must be letters, digits, '.', '_' or '-' (for example T-001).`);
   const log = `${teamDir}/events.log`;

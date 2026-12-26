@@ -27,6 +27,7 @@ export const agentList = (teamDir: string, otherwise = '{"result":{"agents":[]}}
   const r = herdr(teamDir, ['agent', 'list']);
   return r.ok ? r.out.replace(/\n+$/, '') : otherwise;
 };
+export const isAgentList = (s: string): boolean => { try { return Array.isArray(JSON.parse(s)?.result?.agents); } catch { return false; } };
 // pane_text: its whole visible screen, '' when herdr does not answer
 export const paneText = (teamDir: string, seat: string): string =>
   herdr(teamDir, ['agent', 'read', seat, '--source', 'visible']).out.replace(/\n+$/, '');

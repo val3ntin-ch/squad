@@ -340,7 +340,7 @@ test('the program as a command: a word is quoted only when it needs it', () => {
 test("dispatch, the watch and notify: each herdr call goes to the team's own herdr; the lead's own words are typed as they are", () => {
   const agents = JSON.stringify({ result: { agents: ['lead', 'dev-a', 'tester'].map((name, i) => ({ name, agent_status: 'idle', pane_id: `w1:p${i + 1}`, workspace_id: 'w1' })) } });
   const herdr = `#!/bin/sh\nprintf '%s\\037%s\\036' "\${HERDR_SOCKET_PATH:-none}" "$*" >>"$LOG"\ncase "$1 $2" in "agent list") echo '${agents}' ;; "agent read") printf 'Claude Code\\n❯ \\n' ;; *) echo '{}' ;; esac\n`;
-  const open = '2026-12-01 10:00:00 lead T-2 DISPATCH dev-a\n2026-12-01 10:01:00 dev-a T-2 DONE x\n';
+  const open = '2026-12-01 10:00:00 lead T-2 DISPATCH dev-a\n2026-12-01 10:01:00 dev-a T-2 DONE x\n2026-12-01 10:02:00 tester T-3 DISPATCH round=1\n';
   team(CONF, open, { herdr }, (repo, run) => {
     const log = `${repo}-bin/log`, sock = `${repo}-bin/team.sock`;
     writeFileSync(join(repo, '.team/herdr.sock'), `${sock}\n`);
