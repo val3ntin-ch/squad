@@ -184,7 +184,7 @@ export async function queueWaiter(t: Team, repo: string, argv: readonly string[]
       const ahead = t0 < deadline + QUEUE_WAIT() && (again || queuePending(t, seat, mine) || queueLockHeld(t, seat));
       if (why === '' && (shown === 'idle' || shown === 'done')) { // free since the last look: one more look sends it
         if (!ahead && last) break;
-        last ||= !ahead;
+        last = !ahead;
       } else {
         if (why === '') why = seen && shown === 'working' && open ? 'it works on its open task' : '';
         if (why === '' && !ahead) break;

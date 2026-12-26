@@ -33,12 +33,10 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
      Most pushes end in seconds, because their checks are in the cache. Some run real tests for long, so no push skips
      the lane without a limit.
   3. `squad heavy` refuses a command (also a step of a batch; `squad candidate` refuses a check list with one) that
-     reads `$?` or `PIPESTATUS` and whose last command can only succeed (`echo`, `tail`, an assignment...); a last `; true` says on purpose that the run is only a report. A last command that
-     decides the result (`[`, `grep`, `diff`) is accepted, and so is an `exit` with a code after `$?` was read. Limits: the rule reads
-     text, not shell syntax, so an unusual form can pass (a last command that is not in the list, an `exit` with a code of its own
-     after another command, `; exit 0`, which says the same as `; true`, a `bash -c` in a batch step, a
-     group with a pipe behind it under `pipefail`); `set -e; ...; echo $?`, `... || exit 1; echo $?` and
-     `[ $rc = 0 ] && { echo a; echo b; }` at the end are refused although they are honest (leave the echo out, or end with `exit $rc`).
+     reads `$?` or `PIPESTATUS`: squad records the exit code, so no command needs it. A last `true` or `exit 0` says on purpose
+     that the run is only a report. Limits: honest commands are refused too (`rc=$?; ...; exit $rc`; write
+     `<test> || { tail -40 log; exit 1; }`), and a test that hides its failure without reading the code (`test; echo done`) is not
+     seen. The first version read the shell syntax and accepted the honest forms: each of five reviews found one more hole in it.
   4. A DONE or PASS is refused when a run of the seat for the task was stopped (rc=124), none passed after it and every row says
      pass. Limit: squad cannot tell which part a later run repeats, so any run that passes ends it; a run that was killed before it could write its end
      (`HEAVY_START` with no `HEAVY_END`) is not seen. `HEAVY_END`

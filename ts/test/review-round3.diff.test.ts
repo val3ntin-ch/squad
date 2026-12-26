@@ -161,6 +161,8 @@ if [ "$1 $2" = "agent list" ]; then
   [ ! -e "$R/everyother" ] || : >"$R/failnow"
   [ ! -e "$R/lastlook" ] || : >"$R/lastdone"
   echo x >>"$R/looks"
+  # steal: from its second look on, another dispatch sends to the seat; it ends at the fifth
+  if [ -e "$R/steal" ]; then echo x >>"$R/steal"; case "$(wc -l <"$R/steal")" in *2) ln -s ${process.pid} "$L" ;; *5) rm -f "$L" "$R/steal" ;; esac; fi
 fi
 case "$1 $2" in
   "agent list") if [ -e "$R/blocked" ]; then echo '${agents('blocked')}'; elif [ -e "$R/absent" ]; then echo '${agents('x').replaceAll('dev-a', 'dev-z')}'; elif [ -e "$R/working" ]; then echo '${agents('working')}'; else echo '${agents('idle')}'; fi ;;
@@ -432,6 +434,15 @@ test('a free seat whose task is just being sent by another dispatch when the wai
   sentAfter(t, log);
 }));
 
+test('a seat is free at the end of the wait, and another dispatch takes the last look and ends with nothing sent: the task goes out (061)', () => both((t, run, log) => {
+  idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); openTask(t);
+  assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '12', SQUAD_QUEUE_POLL: '3' }).code, 0);
+  until(() => /T-7 still waits/.test(said(t))); spawnSync('sleep', ['1']);
+  const n = count(join(t.root, 'looks')); until(() => count(join(t.root, 'looks')) >= n + 3); // the next look is at the end of the new wait
+  writeFileSync(join(t.root, 'steal'), ''); free(t);
+  sentAfter(t, log); assert.ok(!existsSync(join(t.root, 'steal')), 'the other dispatch came and went');
+}));
+
 test('herdr stops answering just when a seat is free at the end of the wait: the task goes out when it answers again (061)', () => both((t, run, log) => {
   idleTeam(t, TELL_LEAD); writeFileSync(join(t.root, 'working'), ''); openTask(t);
   assert.equal(run(['dispatch', 'dev-a', 'T-7', 'do T-7'], { ...FAST, SQUAD_DISPATCH_QUEUE_WAIT: '12', SQUAD_QUEUE_POLL: '3' }).code, 0);
@@ -499,9 +510,9 @@ test('two tasks wait for one seat: the wait of the second ends while the first i
   assert.ok(at(/ T-7 DISPATCH_NOT_STARTED/) - at(/ T-8 DISPATCH_QUEUED/) >= 8000, log());
 }));
 
-// the stand-in shows no running turn: the delivery ends as not started, and its waiter with it
+// the stand-in shows no running turn: the delivery ends as not started, and its waiter with it; a line with id= is an attempt, not the end
 function sentAfter(t: Team, log: () => string): void {
-  for (const end = Date.now() + 40_000; !/ dev-a T-7 DISPATCH_(NOT_STARTED|FAILED|LOST) /.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
+  for (const end = Date.now() + 40_000; !/ dev-a T-7 DISPATCH_(NOT_STARTED|FAILED|LOST) (?!id=)/.test(log()) && Date.now() < end;) spawnSync('sleep', ['0.2']);
   spawnSync('sleep', ['1']);
   assert.match(typed(t), /do T-7/, `the task was sent after the wait: ${log()}`);
 }
