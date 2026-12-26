@@ -4691,7 +4691,7 @@ owner_wait_tick() {
 
 READY_MINUTES=10   # approved work with no candidate in test: the lead is told after this long, then every 30 minutes, 3 times for one list
 ready_tick() { # ticket 061: a merge that nobody starts
-  local f="$TEAM_DIR/observer/.ready" r r1="" at n=0 last=0 key="" now; now=$(date +%s)
+  local f="$TEAM_DIR/observer/.ready" r old="" r1="" at n=0 last=0 key="" now; now=$(date +%s)
   has_role tester && [ ! -f "$TEAM_DIR/owner-wait" ] || return 0
   # a candidate takes the approved tasks or leaves them out on purpose; when it fails or is withdrawn, those it took wait again
   r=$(awk -v l="$LEAD" -v devs=" $(dev_seats) " "$LEDGER_AWK"'
@@ -4707,7 +4707,7 @@ ready_tick() { # ticket 061: a merge that nobody starts
       if (E == "CANDIDATE_MERGED") { built = ""; split("", held) }
       for (k in held) if (!(k in ok)) ok[k] = held[k]
       next }
-    S == l && E == "APPROVE" { if (!(K in ok)) { ok[K] = D; ord[++n] = K; pos[K] = n } next }
+    S == l && E == "APPROVE" && K ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ { if (!(K in ok)) { ok[K] = D; ord[++n] = K; pos[K] = n } next }
     E == "CANDIDATE_FAIL" { if (K == built) { k = arg("task"); delete ok[k]; delete held[k]; delete took[k] } next }
     E ~ /^(MERGE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && index(devs, " " S " ")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) { delete ok[K]; delete held[K]; delete took[K] }
     END { if (cur != "") exit
@@ -4722,10 +4722,9 @@ ready_tick() { # ticket 061: a merge that nobody starts
   [ "$key" = "$r" ] || n=0   # another list counts from 0, but the 30 minutes hold
   [ "$n" -lt 3 ] && [ $((now - last)) -ge 1800 ] || return 0
   # stored before it is sent: without a count the lead would get the line at each look
-  { [ ! -e "$f" ] || [ -f "$f" ]; } && mkdir -p "$TEAM_DIR/observer" && put "$f.new" "$((n + 1)) $now" "$r" || return 0
-  # a line that is not sent is not kept: the next look reads the list again
-  tell_lead "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}" || { rm -f "$f.new"; return 0; }
-  mv "$f.new" "$f"
+  { [ ! -e "$f" ] || [ -f "$f" ]; } && mkdir -p "$TEAM_DIR/observer" && { old=$(cat "$f" 2>/dev/null) || true; } && put "$f" "$((n + 1)) $now" "$r" || return 0
+  # a line that is not sent is not kept and not counted: the next look reads the list again
+  tell_lead "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}" || { if [ -n "$old" ]; then put "$f" "$old"; else rm -f "$f"; fi; }
 }
 
 # ---- squad nightly: the night's full run on GitHub (ticket 029) ----------------

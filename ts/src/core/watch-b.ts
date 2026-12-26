@@ -187,7 +187,8 @@ export function readyTasks(log: readonly Line[], lead: string, devs: readonly st
       cur = ''; end = D;
       if (E === 'CANDIDATE_MERGED') { built = ''; held = new Map(); }
       ok = new Map([...held, ...ok]);
-    } else if (S === lead && E === 'APPROVE') { if (!ok.has(K)) ok.set(K, { date: D, nr: l.nr }); }
+    } else if (S === lead && E === 'APPROVE' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(K)) { // the lead gets it as a word of a command
+      if (!ok.has(K)) ok.set(K, { date: D, nr: l.nr }); }
     else if (E === 'CANDIDATE_FAIL') { if (K !== built) continue; const k = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('task='))?.slice(5) ?? ''; ok.delete(k); held.delete(k); took.delete(k); }
     else if (/^(MERGE|FAIL|SENT_BACK)$/.test(E) || (E === 'DISPATCH' && devs.includes(S)) || (S === lead && /^(CHANGES|WITHDRAWN)$/.test(E))) { ok.delete(K); held.delete(K); took.delete(K); }
   }

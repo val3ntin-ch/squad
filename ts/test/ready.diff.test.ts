@@ -88,6 +88,7 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'the count cannot be stored: the lead is not told at each look': { log: ok(60), told: '', dir: true },
     'a pipe stands where the count is kept: the tick ends': { log: ok(60), told: '', pipe: true },
     'a link to a file stands there: the lead is told, and the count takes its place': { log: ok(60), told: 'T-1', link: true, file: (k) => `1 AT\n${k}\n` },
+    'an approval whose task is no task id: it is not put into a command for the lead': { log: ok(60) + ok(50, 'T-2;touch${IFS}ran') + ok(50, '$(touch${IFS}ran)'), told: 'T-1' },
     'told three times: no more': { log: ok(600), told: '', ready: (k) => `3 ${now - 9000}\n${k}\n` },
   };
   for (const [name, c] of Object.entries(cases)) {
