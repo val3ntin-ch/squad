@@ -14,6 +14,7 @@ test('putFile writes the file and leaves alone what a link at its temp file poin
     writeFileSync(join(d, 'owner'), 'mine\n'); symlinkSync('owner', join(d, `.tmp.${process.pid}.f`));
     putFile(join(d, 'f'), 'text\n');
     assert.deepEqual([readFileSync(join(d, 'owner'), 'utf8'), readFileSync(join(d, 'f'), 'utf8'), readdirSync(d).sort()], ['mine\n', 'text\n', ['f', 'owner']]);
+    mkdirSync(join(d, 'dir')); assert.throws(() => putFile(join(d, 'dir'), 'x')); assert.deepEqual([readdirSync(join(d, 'dir')), readdirSync(d).sort()], [[], ['dir', 'f', 'owner']], 'a folder at its place: refused, no temp file stays');
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 

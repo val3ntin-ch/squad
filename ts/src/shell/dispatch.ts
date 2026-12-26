@@ -253,7 +253,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
 
 // bash's put: the file by a rename, in one step; a failure is ignored, as in dispatch_line
 function put(f: string, text: string): void {
-  try { putFile(f, `${text}\n`); } catch { rmSync(B(`${f.slice(0, f.lastIndexOf('/'))}/.tmp.${process.pid}.${f.slice(f.lastIndexOf('/') + 1)}`), { force: true }); }
+  try { putFile(f, `${text}\n`); } catch { /* ignored */ }
 }
 
 // $(cd reports && echo <task>-review-*.md): the review files, or the pattern itself when there is none

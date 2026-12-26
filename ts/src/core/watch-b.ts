@@ -168,7 +168,7 @@ export function observeDue(f: ObserveFiles, marks: number, work: number, now: nu
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/; // the lead gets it as a word of a command
 export function readyTasks(log: readonly Line[], lead: string, devs: readonly string[]): string {
   let cur = '', built = '', end = '', n = 0;
-  const ok = new Map<string, { date: string; nr: number }>(); // the approved tasks, also those of the candidate in test
+  const ok = new Map<string, string>(), pos = new Map<string, number>(); // the approved tasks with their time, also those of the candidate in test; their order, which an undo keeps
   let inc: string[] = []; // the tasks of the newest candidate
   const took = new Set<string>(); // by a candidate, since its approval
   const undo = new Map<string, { seat: string; back: () => void }>(); // a dispatch that did not start leaves all as before it
@@ -178,7 +178,7 @@ export function readyTasks(log: readonly Line[], lead: string, devs: readonly st
     const { seat: S, task: K, event: E, date: D } = l;
     if (!E.startsWith('DISPATCH')) undo.delete(K);
     if (undo.get(K)?.seat === S && /^DISPATCH_(FAILED|NOT_STARTED)$/.test(E)) { undo.get(K)!.back(); undo.delete(K); continue; }
-    const add = (k: string): void => { if (ID.test(k) && !ok.has(k)) ok.set(k, { date: D, nr: ++n }); };
+    const add = (k: string): void => { if (ID.test(k) && !ok.has(k)) { ok.set(k, D); pos.set(k, ++n); } };
     if (S === lead && E === 'CANDIDATE') {
       cur = built = K; inc = l.raw.slice(l.raw.lastIndexOf(' tasks=') + 7).split(/[ \t]+/);
       for (const k of inc) { took.add(k); add(k); }
@@ -190,10 +190,10 @@ export function readyTasks(log: readonly Line[], lead: string, devs: readonly st
     } else if (S === lead && E === 'APPROVE' && ID.test(K)) add(K);
     else if (E === 'CANDIDATE_FAIL') { if (K === built) { const k = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('task='))?.slice(5) ?? ''; drop(k); undo.delete(k); } }
     else if (/^(MERGE|FAIL|SENT_BACK)$/.test(E) || (E === 'DISPATCH' && devs.includes(S)) || (S === lead && /^(CHANGES|WITHDRAWN)$/.test(E))) {
-      if (E === 'DISPATCH') { const o = ok.get(K), t = took.has(K); undo.set(K, { seat: S, back: () => { if (o) ok.set(K, o); if (t) took.add(K); } }); }
+      if (E === 'DISPATCH') { const o = ok.get(K), t = took.has(K); undo.set(K, { seat: S, back: () => { if (o !== undefined) ok.set(K, o); if (t) took.add(K); } }); }
       drop(K); }
   }
   if (cur !== '' || ok.size === 0) return '';
-  const all = [...ok].sort(([, a], [, b]) => a.nr - b.nr), since = all.map(([, v]) => v.date).reduce((a, b) => (b < a ? b : a));
+  const all = [...ok].sort(([a], [b]) => pos.get(a)! - pos.get(b)!), since = all.map(([, v]) => v).reduce((a, b) => (b < a ? b : a));
   return `${end > since ? end : since} ${all.map(([k]) => k).join(' ')}`;
 }

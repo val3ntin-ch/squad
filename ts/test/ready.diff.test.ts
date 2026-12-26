@@ -111,6 +111,7 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'a candidate that passed and is not merged: silent': { log: ok(90) + built(60, 1, 'T-1') + `${ago(30)} tester CANDIDATE-1 PASS\n`, told: '' },
     'a time with more behind it: that text is not put into a command for the lead': { log: ok(60) + ok(50, 'T-2').replace(' lead', ';touch${IFS}ran lead'), told: 'T-1' },
     'one of two tasks of a candidate goes to its dev and does not start: the order stays': { log: `${ago(60)} lead CANDIDATE-1 CANDIDATE sha=a base=b tasks=T-1 T-2\n${ago(40)} lead CANDIDATE-1 WITHDRAWN\n${ago(30)} dev-a T-1 DISPATCH round=2\n${ago(29)} dev-a T-1 DISPATCH_NOT_STARTED no running turn\n`, told: 'T-1 T-2' },
+    'a candidate takes a task between its dispatch and its failed start: the order is the candidate\'s': { log: ok(90) + ok(80, 'T-2') + `${ago(70)} dev-a T-1 DISPATCH round=2\n` + built(60, 1, 'T-2 T-1') + `${ago(50)} dev-a T-1 DISPATCH_NOT_STARTED no running turn\n${ago(40)} tester CANDIDATE-1 FAIL\n`, told: 'T-2 T-1' },
     'told three times: no more': { log: ok(600), told: '', ready: (k) => `3 ${now - 9000}\n${k}\n` },
   };
   for (const [name, c] of Object.entries(cases)) {
