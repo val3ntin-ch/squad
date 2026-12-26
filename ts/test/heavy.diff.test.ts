@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { heavyOrder, hidesExit, pollSeconds, quietSeconds, wokeSeconds } from '../src/core/heavy.ts';
+import { heavyOrder, pollSeconds, quietSeconds, readsExit, wokeSeconds } from '../src/core/heavy.ts';
 import { driver, teamRepo } from './bashlib.ts';
 
 const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
@@ -20,11 +20,7 @@ const nowS = (): number => Math.floor(Date.now() / 1000);
 const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 
 // the exit code of the run for the forms that the rule accepts (061)
-const CODES: Record<string, number> = {
-  'the code of an echo in a second name, and an exit with the code of the test': 3, 'the code of an echo, and a last true': 0,
-  'exit $? after the test': 3, 'exit with PIPESTATUS after a pipe': 3, 'an exit $? in a guard behind the test': 0, 'a $( ) that passes on the code of the test': 3,
-  'a group with its output in a file, then && without spaces': 1, 'a group with its output in a file, then ; without spaces': 1,
-};
+const CODES: Record<string, number> = { 'a log after a failure, and its exit': 3, 'an echo of $? in a run that is only a report': 0 };
 
 let t0 = 0;
 const norm = (s: string, live: string[]): string => {
@@ -96,70 +92,10 @@ test('squad heavy: squad-ts does what bash does', () => {
     'status: the runs in the order they start, and those with no turn (060)': { args: () => ['--status'], live: () => [sleeper(30)], setup: (r) => { mkdirSync(join(r.heavy, 'queue')); for (const [n, waited, quiet] of [['000000000001', 5, 0], ['000000000002', 1000, 0], ['0000000000003', 5, 0], ['0000000000004', 5, 300]] as const) { const f = join(r.heavy, `queue/${n}-${r.live[0]}-w${Number(n)}@x`); writeFileSync(f, `060 ${nowS() - waited}\n`); utimesSync(f, nowS() - quiet, nowS() - quiet); } } },
     'a poll of half a second, as sleep takes it': { args: () => ['lead', 'T-1', '--', 'echo', 'ran'], env: { SQUAD_HEAVY_POLL: '.5' }, live: () => [sleeper(8)], setup: (r) => lock(r.heavy, `dev-b@x:${r.live[0]}:${nowS()}:1200`) },
     'an exit code hidden by echo: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false >x.log 2>&1; echo EXIT=$?'] },
-    'an exit code of a pipe hidden by echo: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false | tail -3; echo s=${PIPESTATUS[0]}; tail -1 x.log'] },
-    'a batch with a hidden exit code: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), 'true\nfalse; echo rc=$?\n') },
-    'an exit code saved and echoed: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; rc=$?; echo rc=$rc'] },
-    'an exit code with the word exit in the text: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "rc=$? (exit status)"'] },
-    'an exit code in a text with a ; or a |: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "rc=$?; see | the log"'] },
-    'an exit code in a text with a $( ) that has quotes: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'for c in false; do $c; e=$?; echo "$c -> $e $(grep -E "x" /dev/null | tail -1)"; done'] },
-    'an exit code in a text with a $( ) that ends in another command: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "rc=$? $(tail -1 x.log | tr -d x)"'] },
-    'an exit code after the word exit in a text: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "exit $?"'] },
-    'an exit code in a text of a batch step with a ;: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), "false; rc=$?; printf '%s; end\\n' $rc\n") },
-    'an exit code in a text with exit before it: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "tests done (exit $?)"'] },
-    'an exit code in a text with an exit after a ;: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "rc=$?; exit 1 means failed"'] },
-    'an exit code and an exit in a second text: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', "false; echo rc=$?; echo 'then exit 1; exit 2'"] },
-    'an exit code before a sed whose script has a ;: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', "false; echo rc=$?; sed -n '1p;2p' x.log"] },
-    'an exit code before a sed whose script has a |: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo rc=$?; sed "s|a|b|" x.log'] },
-    'an exit code before a sed whose script has a ;, in a batch step: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), "false; echo rc=$?; sed -n '1p;2p' x.log\n") },
-    'an exit code hidden in the text of a bash -c: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), `bash -c 'false; echo "a; b" rc=$?'\n`) },
-    'an exit code hidden in a bash -c with escaped quotes: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), 'bash -c "false; echo \\"rc=\\$?; end\\""\n') },
-    'an exit code in a case that only echoes: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; case $? in 0) echo pass ;; *) echo fail ;; esac'] },
-    'an exit code in a case on lines of its own: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false\ncase $? in\n  0) echo pass ;;\n  *) echo fail ;;\nesac >r.log'] },
-    'an exit code after a ||: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false || echo rc=$?'] },
-    'an exit code on a new line: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false\necho $?'] },
-    'an exit code in the else of an if: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'if false; then echo ok; else echo rc=$?; fi'] },
-    'an exit code before a cat of its log: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo rc=$? >exit.log; cat exit.log'] },
-    'an exit code is read, a grep decides: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo $? | grep -qx 1'] },
-    'an exit code is read, a test around it decides: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'test "$(false; echo $?)" = 1'] },
-    'an exit code is read, a last [ decides: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; a=$?; echo a=$a; [ $a = 0 ]'] },
-    'an exit code before a tail of its log: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo rc=$?; grep -E "x" log | tail -5'] },
-    'an exit code in a group with its output in a file: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '{ false; echo rc=$?; } >log 2>&1'] },
-    'an exit code that is only saved: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; rc=$?'] },
-    'an exit code before a clean-up: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo rc=$?; rm -f x.log'] },
-    'an exit code is read, an exit in an if decides: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; if [ $? -ne 0 ]; then echo bad; exit 1; fi; echo ok'] },
-    'an exit code is read, a last (( decides: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; rc=$?; ((rc==0))'] },
-    'an exit code is read, a pipe with pipefail decides: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-o', 'pipefail', '-c', 'false; echo rc=$?; false | tail -5'] },
-    'a batch step that a grep decides: runs (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), 'false; echo $? | grep -qx 1\n') },
-    'an exit code that is echoed and kept: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 3); rc=$?; echo rc=$rc; exit $rc'] },
-    'an exit code in a text, an exit with a computed code: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'true; echo "rc=$?"; exit $(echo 4)'] },
-    'an exit code in a case that ends with a false: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; case $? in 0) echo pass ;; *) false ;; esac'] },
-    'an exit code is read, a last [ with quotes decides: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; a="$?"; echo "a=$a"; [ "$a" = "0" ]'] },
-    'an exit code in quotes after an exit: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; exit "$?"'] },
-    'an echo of $? before an exit: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'true; echo rc=$?; exit 4'] },
+    'an exit with the code of the test: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 3); rc=$?; echo rc=$rc; exit $rc'] },
+    'a batch with an exit code: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), 'true\nfalse; echo rc=$?\n') },
+    'a log after a failure, and its exit: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 1) >x.log 2>&1 || { tail -40 x.log; exit 3; }'] },
     'an echo of $? in a run that is only a report: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "exit=$? (report only)"; true'] },
-    'exit $? after an echo has the code of the echo: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "rc=$?"; exit $?'] },
-    'exit $? after an echo and a &&: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo "rc=$?" && exit $?'] },
-    'the code of an echo is saved, then used to exit: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo rc=$?; rc=$?; exit $rc'] },
-    'exit with PIPESTATUS after an echo: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false | tail -1; echo s=${PIPESTATUS[0]}; exit ${PIPESTATUS[0]}'] },
-    'an exit $? in a guard before the test: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'cd . || exit $?; false; echo rc=$?'] },
-    'an exit code saved from a $( ) that hides it: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'rc=$(false >x.log 2>&1; echo $?)'] },
-    'an exit code saved from a $( ) in quotes that hides it: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'rc="$(false >x.log 2>&1; echo $?)"'] },
-    'a group that hides it, with a tee behind: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '{ false; echo rc=$?; } 2>&1 | tee x.log'] },
-    'a group that hides it, with all its output in a file: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '{ false; echo rc=$?; } &>x.log'] },
-    'a batch step that is one bash -c with a $( ) that hides it: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), "bash -o pipefail -c 'rc=$(false; echo $?)'\n") },
-    'the code of an echo in a second name, and an exit with the code of the test: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 3); rc=$?; echo "$rc"; log_rc=$?; exit "$rc"'] },
-    'the code of an echo, and a last true: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo a; rc=$?; true'] },
-    'the code of an echo in a second name, and an exit with that name: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; rc=$?; echo "$rc"; log_rc=$?; exit "$log_rc"'] },
-    'the code of an echo, copied to another name: refused (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'false; echo a; rc=$?; code=$rc; exit $code'] },
-    'exit $? after the test: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 3); exit $?'] },
-    'exit with PIPESTATUS after a pipe: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '(exit 3) | tail -1; exit ${PIPESTATUS[0]}'] },
-    'an exit $? in a guard behind the test: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'true || exit $?; echo ok'] },
-    'a $( ) that passes on the code of the test: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'a=$?; out=$(exit 3)'] },
-    'an exit code from a $( ), a last [ decides: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', 'rc=$(false; echo $?); [ $rc = 0 ]'] },
-    'a group with its output in a file, then && without spaces: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '{ false; echo rc=$?; } >x.log&&false'] },
-    'a group with its output in a file, then ; without spaces: runs (061)': { args: () => ['lead', 'T-1', '--', 'bash', '-c', '{ false; echo rc=$?; } >x.log;false'] },
-    'a batch step with exit $? after an echo: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), 'false; echo rc=$?; exit $?\n') },
-    'a batch step with a group that hides it and a tee behind: refused (061)': { args: (r) => ['lead', 'T-1', '--batch', join(r.repo, 'checks')], setup: (r) => writeFileSync(join(r.repo, 'checks'), '{ false; echo rc=$?; } 2>&1 | tee x.log\n') },
     'the time limit is named (061)': { args: () => ['lead', 'T-1', '--', 'sleep', '30'], env: { SQUAD_HEAVY_LIMIT_SECONDS: '2' } },
     'usage: nothing': { args: () => [] },
     'usage: a seat only': { args: () => ['lead'] },
@@ -245,17 +181,12 @@ test('squad heavy: squad-ts does what bash does', () => {
     if (name.includes('no receipt')) { assert.match(t.err, /no receipt for CANDIDATE-1/, t.err); assert.notEqual(t.code, 0); }
     if (name.startsWith('status: the runs in the order')) { assert.match(b.out, /^queue: w2@x w3@x w1@x\nno turn, it no longer polls: w4@x$/m, name); continue; }
     if (name.endsWith(': refused (061)')) { assert.equal(b.code, 1, name); assert.match(b.err, /would count as passed/, name); assert.deepEqual(b.events, [], name); assert.doesNotMatch(JSON.stringify(b.files), /checks\.[0-9]/, `${name}: no copy of the list stays`); }
-    if (/(grep|around it) decides: runs \(061\)$/.test(name)) assert.equal(b.code, 0, `${name}: ${b.err}`);
-    if (/(last \[|in an if|last \(\(|with pipefail) decides: runs \(061\)$/.test(name)) { assert.equal(b.code, 1, name); assert.ok(b.events.some((e) => / HEAVY_END rc=1 /.test(e)), `${name}: it ran (${b.err})`); }
-    if (name === 'an exit code that is echoed and kept: runs (061)') assert.equal(b.code, 3, name);
-    if (name === 'an echo of $? before an exit: runs (061)' || name.includes('an exit with a computed code: runs')) assert.equal(b.code, 4, name);
     const code = CODES[name.replace(/: runs \(061\)$/, '')];
     if (code !== undefined) { assert.equal(b.code, code, name); assert.ok(b.events.some((e) => e.includes(` HEAVY_END rc=${code} `)), `${name}: it ran (${b.err})`); }
     if (name.startsWith('a candidate built with a list')) assert.match(b.err, /CANDIDATE-1 was built with this list, so a changed list is refused too: build a new candidate with a corrected list\. The command: /, name);
     else if (name.endsWith(': refused (061)')) assert.doesNotMatch(b.err, /was built with this list/, name);
     if (name === 'hung: no output, no CPU') { assert.ok(b.events.some((e) => / HUNG /.test(e)), b.events.join(' | ')); assert.ok(b.events.some((e) => / HEAVY_END rc=124 /.test(e) && !e.includes('stopped=limit')), b.events.join(' | ')); }
     if (name === 'the time limit is named (061)') assert.ok(b.events.some((e) => / HEAVY_END rc=124 .* stopped=limit$/.test(e)), `${name}: ${b.events.join(' | ')}`);
-    if (name.includes('only a report')) assert.equal(b.code, 0, name);
     if (name.endsWith('(060)')) { // beyond parity: what the lane really did; the tester must wait only for a due, live, new-squad dev
       const waited = b.events.some((e) => e.includes('HEAVY_WAIT')), started = b.events.some((e) => e.includes('HEAVY_START')), ended = b.events.some((e) => e.includes('HEAVY_END rc=0'));
       assert.equal(b.code, 0, name);
@@ -443,14 +374,12 @@ test('a squad-ts run that has waited 15 minutes starts before a tester that wait
   }
 });
 
-test('the hidden exit code rule: long commands end soon, and only ASCII spaces are spaces (061)', () => {
-  const chains = [`false; echo $?; ${'>1'.repeat(40)}x`, `false; echo $?; ${'>a '.repeat(40)}x`, `{ false; echo $?; }${'>12'.repeat(40)}|`, `{ false; echo $?; }${' >>'.repeat(40)}|`, `{ false; echo $?; }${' >a'.repeat(40)}|`, `false; echo $?; bash ${'-c '.repeat(200)}x`, `${'false; '.repeat(300)}echo $?`];
-  const cases = [...chains, 'false; echo $?; \u00a0echo x', 'false; { echo $?; }>log 2>&1', 'false; { echo $?; } >log 2>&1', 'false; >log 2>&1 echo $?'];
-  const t = Date.now();
-  const n = cases.map((c) => (hidesExit(c) ? 1 : 0));
-  assert.ok(Date.now() - t < 2000, `squad-ts took ${Date.now() - t} ms`);
-  const fn = /^only_succeeds\(\) \{[^]*?^hides_exit\(\) \{[^]*?^\}/m.exec(readFileSync(join(import.meta.dirname, '../../src/heavy.sh'), 'latin1'))![0];
-  const b = spawnSync('bash', ['-c', `${fn}\nfor c in "$@"; do if hides_exit "$c"; then echo 1; else echo 0; fi; done`, 'x', ...cases], { encoding: 'latin1', timeout: 20_000, env: { ...process.env, LC_ALL: 'C' } });
-  assert.deepEqual(b.stdout.trim().split('\n').map(Number), n);
-  assert.deepEqual(n.slice(-3), [1, 1, 1]);
+test('a command that reads the exit code of its test is refused in each form; a last true or exit 0 says that it is a report (061)', () => {
+  const refused = ['false; echo $?', 'false; echo ${?}', 'false | tail -3; echo ${PIPESTATUS[0]}', 'false | tail -3; echo $pipestatus', 'false; echo $?; exit $?', '{ false; echo rc=$?; } >log 2>&1; exit $?', 'if false; then echo ok; else echo rc=$?; fi; exit $?', 'false\necho $?\n\nexit $?', 'false; echo a; test_rc=$?; rc=$test_rc; exit $rc', 'false; rc=$?; exit $rc', 'false; exit $?', 'cd app || exit $?; false; echo done', 'rc=$(false; echo $?)', 'true; echo $?', 'false; echo "$? true"', 'false; echo $?; untrue', 'false; echo $?; exit 01', 'false; echo $?; exit 1', 'false; echo $?;\u00a0true'];
+  const runs = ['false; echo done', 'false && echo ok', 'false >log 2>&1 || { tail -40 log; exit 1; }', 'grep "x?" $HOME/log', 'false; echo $?; true', 'false; echo $?; exit 0', 'false; echo $? || true', '(false; echo $?; true)', "bash -c 'false; echo $?; true'", 'bash -c "false; echo \\$?; exit 0;"', 'false\necho $?\ntrue\n'];
+  const all = [...refused, ...runs], want = all.map((_, i) => i < refused.length);
+  assert.deepEqual(all.filter((c, i) => readsExit(c) !== want[i]), []);
+  const fn = /^reads_exit\(\) \{[^]*?^\}/m.exec(readFileSync(join(import.meta.dirname, '../../src/heavy.sh'), 'latin1'))![0];
+  const b = spawnSync('bash', ['-c', `${fn}\nfor c in "$@"; do if reads_exit "$c"; then echo true; else echo false; fi; done`, 'x', ...all], { encoding: 'latin1', env: { ...process.env, LC_ALL: 'C' } });
+  assert.deepEqual(all.filter((_, i) => b.stdout.split('\n')[i] !== String(want[i])), [], b.stderr);
 });

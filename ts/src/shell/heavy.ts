@@ -10,7 +10,7 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSyn
 import { constants as osConstants } from 'node:os';
 import { basename, dirname } from 'node:path';
 import { cksum } from '../core/hook.ts';
-import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyOrder, heavyStatus, hidesExit, pollSeconds, quietSeconds, shardOf, wokeSeconds, type Waiter } from '../core/heavy.ts';
+import { checkLines, cpuSeconds, HEAVY_USAGE, heavyArgs, heavyOrder, heavyStatus, pollSeconds, quietSeconds, readsExit, shardOf, wokeSeconds, type Waiter } from '../core/heavy.ts';
 import { entries, heavyDir, heavyMe } from './busy.ts';
 import { transactSync, stamp } from './ledger.ts';
 import { mutex } from './mutex.ts';
@@ -221,7 +221,7 @@ export class Heavy {
     }
     const s = t.conf.seats.find((x) => x.name === seat) ?? (bsnap !== '' && rm(bsnap), die(`no seat named '${seat}' in this team.`));
     const crec = s.role === 'tester' && task.startsWith('CANDIDATE-') && isFile(`${t.teamDir}/candidates/${task}`) ? `${t.teamDir}/candidates/${task}` : '';
-    for (const hid of [...batchv, cmd.join(' ')]) if (hidesExit(hid, batchv.length > 0)) { if (bsnap !== '') rm(bsnap); die(`the command reads the exit code of a test and then ends with a command that always succeeds (echo, tail, ...), so a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; or end with exit and the code. A last "; true" says that the run is only a report and may fail.${crec === '' ? '' : ` ${task} was built with this list, so a changed list is refused too: build a new candidate with a corrected list.`} The command: ${hid}`); }
+    for (const hid of [...batchv, cmd.join(' ')]) if (readsExit(hid)) { if (bsnap !== '') rm(bsnap); die(`the command reads the exit code of a test ($? or PIPESTATUS), so it can end with another code and a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c; to see a log after a failure: <test> >log 2>&1 || { tail -40 log; exit 1; }. A last "; true" says that the run is only a report and may fail.${crec === '' ? '' : ` ${task} was built with this list, so a changed list is refused too: build a new candidate with a corrected list.`} The command: ${hid}`); }
     const wtRoot = `${this.repo}-team`;
     const wt = ['lead', 'reviewer', 'observer', 'planner', 'critic'].includes(s.role) ? `${wtRoot}/integration` : `${wtRoot}/${s.name}`;
     let minutes = Number(this.setting('heavy_timeout', '20'));
