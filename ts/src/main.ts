@@ -192,7 +192,7 @@ const program = (argv: readonly string[]) => {
   if (cmd === 'update-conf') return Effect.gen(function* () { const repo = yield* findRepo; if (existsSync(bytes(`${repo}/.team/team.conf`))) yield* mine(`${repo}/.team`); return yield* io((o) => updateConfCmd(o, repo)); });
   if (cmd === '_machine') return Effect.succeed(`${machineId()}\n`); // internal: tests
   if (cmd === '_owner-filter') return Effect.gen(function* () { // internal: tests
-    const r = ownerFilter(readFileSync(0).toString('latin1'), rest[0] || 'visual', rest[1] || 'off');
+    const r = ownerFilter(readFileSync(0).toString('latin1'), rest[0] || 'visual');
     return r.error === undefined ? r.out : yield* Effect.fail(new Die({ message: r.error.replace(/^squad: /, ''), code: 1, out: r.out }));
   });
   if (cmd === '_render') return Effect.gen(function* () { const { t } = yield* team; return yield* io((o) => { renderCmd(o, t.teamDir, t.conf, self); codexNote(o, t.conf, self); }); });

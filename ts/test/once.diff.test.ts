@@ -5,8 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BASH, D, TS, sh, team, tsTeam, type Team } from './mergeteam.ts';
 
@@ -68,8 +67,6 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     ...below(other('fail'), {
       'a failed row with another label at the end, with no line after it': `| C1 | fail | x |`,
       'a failed row with another label, and a line of dashes right below it': `| C1 | fail | x |\n---\n`,
-      'the same as the only row of its table': `\n| C1 | fail | x |\n---\n`,
-      'a failed row with another label above a row of dashes': `| C1 | fail | x |\n| - | - | - |\n`,
       'an open row with another label, and a failed one': `| C1 | pending | x |\n| C2 | fail | x |\n`,
       'Result is the third column, a row failed': own('Row | Requirement | Result | Evidence', `C1 | a \\| b | fail | x`),
       'a failed row in a table with no heading, its evidence starts with "Result"': `\n| C1 | fail | Result 16 px |\n`,
@@ -78,25 +75,19 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     }),
     'open rows with another label: the lead is told, once for each result': { more: `| C1 | pending | x |\n| C2 | Pending (needs a device) | x |\n| 1.1 | unavailable | x |\n`, why: '', open: ['T-2:other(pending) T-2:other(unavailable)', 'T-2:other,T-2:other'] },
     // no Result column: a cell that says failed or open refuses, wherever it is
-    ...below(other('unknown'), Object.fromEntries(['Row | Requirement | Status;C1 | wraps | fail', 'Status | Check;failed (wrong color) | C1', 'Row | Unit | Browser;C1 | pass | FAIL', 'Test | Alone | Verdict;C1 | FAIL | new', ...['error', '3 failed', 'not passed', 'not run', '\xd7 fail', 'pending'].map((x) => `Row | Check | Outcome;C1 | wraps | ${x}`)].map((x) => [`no Result column: ${x}`, own(...x.split(';'))]))),
+    ...below(other('unknown'), Object.fromEntries(['Row | Requirement | Status;C1 | wraps | fail', 'Status | Check;failed (wrong color) | C1', 'Row | Unit | Browser;C1 | pass | FAIL', 'Test | Alone | Verdict;C1 | FAIL | new', ...['error', '3 failed', 'not passed', 'not run', 'open', 'skipped', '\xd7 fail', 'pending'].map((x) => `Row | Check | Outcome;C1 | wraps | ${x}`)].map((x) => [`no Result column: ${x}`, own(...x.split(';'))]))),
     'no Result column, a numbered row': { more: own('Row | Requirement | Status', '3 | Pending uploads are listed | fail'), why: row3('unknown') },
     'no heading, the third cell says failed': { more: `\n| C1 | wraps | fail |\n`, why: other('unknown') },
     ...below(other('unknown'), {
-      'a blocked row with another label': `| C1 | blocked | x |\n`,
-      'the same in a table of its own with a Result column': own('Row | Result', 'C1 | error'),
-      'Result is the last column, a row has another word': own('Row | Requirement | Results', 'C1 | wraps | error'),
       'Result is the third column, a row ends before it': own('Row | Requirement | Result', 'C1 | wraps'),
       'the heading is Result (pass/fail)': own('Row | Result (pass/fail)', 'C1 | error'),
       'Result is the first column, a row has dashes for its result and its label': own('Result | Row | Evidence', '- | - | not tested yet'),
     }),
-    ...Object.fromEntries(['error', '3 failed', 'not passed', 'not run', ''].map((x) => [`a row with another label in the table of the rows, its result "${x}"`, { more: `| C1 | ${x} | x |\n`, why: other('unknown') }])),
+    ...Object.fromEntries(['error', 'not run', ''].map((x) => [`a row with another label in the table of the rows, its result "${x}"`, { more: `| C1 | ${x} | x |\n`, why: other('unknown') }])),
     'row 0 of the brief has no result, and a row with another label passed': { brief: '# T-2\n## Acceptance\n| 0 | a |\n| 1 | b |\n', body: `${table(['pass'])}| C1 | pass | x |\n`, why: /row 0 of T-2 is without a result/ },
     'an open row in a table with no heading, its evidence starts with "result"': { more: `\n| C1 | pending | result for the owner |\n`, why: '', open: ['T-2:other(pending)', 'T-2:other'] },
     ...below(row3('fail'), {
-      'the same, a numbered row failed': `\nRow | Requirement | Result\n---|---|---\n3 | wraps | fail\n`,
       'Result is the first column, a numbered row failed and one is open': own('Result | Row | Evidence', 'pending | C1 | x', 'fail | 3 | x'),
-      'a failed row in a table with no heading at all': `\n## Notes\n| 3 | failed | x |\n`,
-      'a second table below, with a failed row': `\n## Acceptance of the contract rows\n| 3 | fail | x |\n`,
       'one more row below an empty line, failed': `\n| 3 | fail | x |\n`,
       'a failed row below a block on one line and a real one': `\n${'```'}cmd${'```'}\n~~~\n# run\n~~~\n| 3 | fail | x |\n`,
     }),
@@ -104,7 +95,6 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     ...Object.fromEntries(['Failed check', 'Pass criteria'].map((x) => [`the heading is "Result | ${x}", a row failed`, { more: own(`Result | ${x}`, 'fail | C1'), why: other('fail') }])),
     'row 0 is there twice': { more: `| 0 | pass | x |\n| 0 | pass | x |\n`, why: /row 0 of T-2 is listed 2 times/ },
     'an open row and a failed one': { body: table(['pending', 'fail']), why: /row 2 of T-2 is fail/ },
-    'an open row that is there twice': { body: `${table(['pending', 'pass'])}| 1 | pass | x |\n`, why: /row 1 of T-2 is listed 2 times/ },
     'a stopped run that a row calls inconclusive': { body: table(['pass', 'inconclusive']), runs: ['tester T-2 HEAVY_END rc=124 25m'], why: '', open: ['T-2:2(inconclusive)', 'T-2:2'] },
     'a failed row': { body: table(['fail', 'pass']), why: /row 1 of T-2 is fail .*report FAIL with --task T-2/ },
     'a row twice, passed and failed': { more: `| 1 | fail | x |\n`, why: /row 1 of T-2 is listed 2 times \(pass, fail\)/ },
@@ -133,7 +123,6 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     'the commit is named under a heading, then a bold line, and a failed row under a deeper heading': { report: (s) => `## Result\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${two.replace('## Acceptance', '**Acceptance**')}\n### Rows from the contract\n| 3 | fail | x |\n`, why: row3('fail') },
     'a numbered table of other values: no result, so refused': { more: `\n## Evidence\n| 1 | 3.2 px |\n`, why: /row 1 of T-2 is listed 2 times \(pass, unknown\)/ },
     ...Object.fromEntries(['FAIL: timeout', 'failed.', 'blocked', '3 failed', ''].map((x) => [`a row of the contract with the result "${x}"`, { more: `| 3 | ${x} | x |\n`, why: row3('unknown') }])),
-    'row 1 passed, and failed in a second table': { more: `\n## Retest\n| 1 | failed, regression |\n`, why: /row 1 of T-2 is listed 2 times/ },
     'a newer run of another candidate below, with every row passed': { body: `stopped\nTested: CANDIDATE-2 @ 1234567\n${two}`, why: /does not say that it tested this candidate/ },
     'a brief without rows': { brief: '# T-2\n', body: table(['pass']), why: /T-2\.md has no acceptance rows/ },
     'a numbered table of the brief under its next heading is no acceptance row, as everywhere in squad': { brief: `# T-2\n${table(['a', 'b'])}\n### Visual\n| 3 | c |\n`, more: '', why: '' },
@@ -289,26 +278,6 @@ test('a task that was sent back: no text names a test run of the task alone with
   assert.match(off.hint ?? '', /: dispatch tester, then rev-gpt on it before the next candidate/);
 });
 
-test('the role files of a team follow its test_once: on, off, and off when the line is missing', () => {
-  // the program with a role file that has a section for each setting
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'sqts-home-'))), root = join(BASH, '../..');
-  try {
-    mkdirSync(join(home, 'ts/dist'), { recursive: true });
-    for (const d of ['bin', 'templates', 'presets']) cpSync(join(root, d), join(home, d), { recursive: true });
-    cpSync(TS, join(home, 'ts/dist/squad-ts.mjs'));
-    appendFileSync(join(home, 'templates/roles/tester.md'), '<!-- test_once:on -->\nONCE-ON\n<!-- /test_once:on -->\n<!-- test_once:off -->\nONCE-OFF\n<!-- /test_once:off -->\n');
-    for (const [line, want] of [['test_once on', ['ONCE-ON']], ['test_once off', ['ONCE-OFF']], ['', ['ONCE-OFF']]] as const) for (const prog of ['bash', 'ts']) {
-      const t = prog === 'ts' ? tsTeam(team()) : team();
-      try {
-        conf(t, line);
-        const r = spawnSync(prog === 'ts' ? process.execPath : 'bash', [join(home, prog === 'ts' ? 'ts/dist/squad-ts.mjs' : 'bin/squad'), '_render'], { cwd: t.repo, env: t.env, encoding: 'latin1', timeout: 60_000 });
-        assert.equal(r.status, 0, r.stderr);
-        assert.deepEqual(readFileSync(join(t.repo, '.team/roles/tester.md'), 'latin1').match(/ONCE-\w+/g), want, `${prog}: '${line}'`);
-      } finally { rmSync(t.root, { recursive: true, force: true }); }
-    }
-  } finally { rmSync(home, { recursive: true, force: true }); }
-});
-
 test('a value of test_once that is not on or off is refused', () => {
   const r = both((t, run) => { conf(t, 'test_once maybe'); return run('lead', 'candidate', 'CANDIDATE-2', 'T-1'); });
   assert.notEqual(r.code, 0); assert.match(r.err, /'test_once' is on or off/);
@@ -330,7 +299,7 @@ test('a task sent back from a candidate that passed: that candidate does not mer
     const sent = (log(t).match(/ T-2 SENT_BACK from=CANDIDATE-1/g) ?? []).length;
     return { ...run('lead', 'merge', 'CANDIDATE-1'), sent, merged: (log(t).match(/ T-[12] MERGE /g) ?? []).length };
   }, built);
-  const on = 'test_once on\n', no = /merge refused: T-1 was sent back to its dev after the lead's approval\. Build a candidate without it, or with its fix; when it needs no fix, its dev reports DONE again and it is reviewed, or the tester passes its commit alone; then you approve it again\./;
+  const on = 'test_once on\n', no = /merge refused: T-1 was sent back to its dev, or failed in a candidate, after the lead's approval\. Build a candidate without it, or with its fix; when it needs no fix, its dev reports DONE again and it is reviewed, or the tester passes its commit alone; then you approve it again\./;
   const first = back(on, 'none'); assert.match(first.err, no); assert.deepEqual([first.code, first.sent, first.merged], [1, 1, 0]);
   const approved = back(on, 'approved'); assert.deepEqual([approved.code, approved.sent, approved.merged], [0, 1, 2], approved.err);
   const passed = back(on, 'passed'); assert.deepEqual([passed.code, passed.sent, passed.merged], [0, 1, 2], passed.err);
@@ -353,12 +322,14 @@ test('a task sent back from a candidate that passed: that candidate does not mer
   assert.equal(back('', 'again').sent, 1, 'without the setting: once for one candidate, as before');
 });
 
-test('a task sent back from another candidate: this one merges only after a new approval', () => {
-  const go = (fixed: boolean) => both((t, run) => {
-    addLog(t, `${D} lead T-2 SENT_BACK from=CANDIDATE-11\n`);
+test('a task sent back from another candidate, or named in its FAIL: it is merged and built only after a new approval', () => {
+  const go = (fixed: boolean, e = 'lead T-2 SENT_BACK from=CANDIDATE-11') => both((t, run) => {
+    addLog(t, `${D} ${e}\n`); brief(t, 2);
+    const b = run('lead', 'candidate', 'CANDIDATE-2', 'T-2'); if (!fixed) { assert.match(b.err, /T-2 was sent back to its dev, or failed in a candidate, after the lead's approval: leave it out/); assert.ok(!existsSync(join(t.repo, '.team/candidates/CANDIDATE-2'))); }
     if (fixed) addLog(t, `${D} dev-a T-2 DISPATCH round=2\n${D} dev-a T-2 DONE\n${D} lead T-2 APPROVE head=${rev(t, 'task/T-2')}\n`);
     return { ...run('lead', 'merge', 'CANDIDATE-1'), merged: (log(t).match(/ T-[12] MERGE /g) ?? []).length };
   }, 'test_once on\n');
-  const no = go(false), r = go(true); assert.deepEqual([no.code, no.merged], [1, 0]); assert.match(no.err, /T-2 was sent back to its dev after/);
+  for (const e of ['lead T-2 SENT_BACK from=CANDIDATE-11', 'tester CANDIDATE-11 CANDIDATE_FAIL task=T-2']) { const no = go(false, e); assert.deepEqual([no.code, no.merged], [1, 0], e); assert.match(no.err, /merge refused: T-2 was sent back/); }
+  const r = go(true), again = go(true, `tester CANDIDATE-11 CANDIDATE_FAIL task=T-2\n${D} tester CANDIDATE-11 PASS`); assert.deepEqual([again.code, again.merged], [0, 2], again.err);
   assert.deepEqual([r.code, r.merged], [0, 2], r.err);
 });

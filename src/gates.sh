@@ -138,7 +138,7 @@ task_rows() { # <report> <line> -> as report_rows, from every table below the li
         else { row[++k] = "| 2 " r; lab[k] = 1; word[k] = q ? 1 : n == "" ? 0 : 2 } }
       for (i = 1; i <= k; i++) if (!lab[i] || word[i] == 1 || (all && word[i])) print row[i]
       m = 0 }
-    BEGIN { print "## Acceptance"; dash = "^[ \t|:-]*-[ \t|:-]*$"; res = "^results?([^a-z]|$)"; bad = "(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)"; says = "^[^a-z0-9]*([1-9][0-9]* )?(error|not run|not passed|" substr(bad, 2); bad = "^" bad } NR < from { next }
+    BEGIN { print "## Acceptance"; dash = "^[ \t|:-]*-[ \t|:-]*$"; res = "^results?([^a-z]|$)"; bad = "(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)"; says = "^[^a-z0-9]*([1-9][0-9]* )?(error|open|skipped|todo|not (run|tested|done|passed)|" substr(bad, 2); bad = "^" bad } NR < from { next }
     { gsub(/\r/, ""); gsub(/\\\|/, "/"); sub(/^[ \t>]*/, ""); i = sub(/^\|/, ""); if (i != bar || (!i && !index($0, "|"))) flush()
       bar = i; if (i || index($0, "|")) T[++m] = $0 }
     END { flush() }' "$1" | report_rows - | sed -e 's/^2 /x /' -e 's/^1//'   # report_rows takes numbers only: 1<number>, or 2 for a label

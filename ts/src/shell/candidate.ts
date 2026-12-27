@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, lstatSync } from 'node:fs';
 import { arg } from '../core/codec.ts';
-import { acceptanceRows, approvalEnded, leadVerdict, reviewerApproved, sentBackFrom } from '../core/guards.ts';
+import { acceptanceRows, approvalEnded, leadVerdict, reviewerApproved, sentBackFrom, taskReturned } from '../core/guards.ts';
 import { checkLines, readsExit } from '../core/heavy.ts';
 import { allToOs } from './bytes.ts';
 import { Die } from './die.ts';
@@ -159,6 +159,7 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
         else if (vh !== c) return yield* die(`${task} is not the commit that ${from} carried: ${from} has ${c}, the lead's approval is now for ${vh}. ${cand} is not built. Build a plain new candidate from today's approved commits: squad candidate ${cand} <task> [<task>...]`);
       }
       if (vh !== h.out) return yield* die(`${task} changed after the lead approved it: review the new commit first.`);
+      if (conf.settings.get('test_once') === 'on' && taskReturned(lines, conf.lead, task)) return yield* die(`${task} was sent back to its dev, or failed in a candidate, after the lead's approval: leave it out, or approve it again after its dev's DONE.`);
       heads.push([task, h.out]);
     }
     if (norec) say(`${from} has no record of its tasks' commits (it is from an older squad): ${cand} is built from today's approved commits.`);

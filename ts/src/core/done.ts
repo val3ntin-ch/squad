@@ -33,7 +33,7 @@ export function reportRows(report: string): [string, string][] {
 // a row with another label: each one of a table with numbered rows or a Result column, else one that failed or is open
 export function taskRows(report: string, from: number): [string, string][] {
   const out: string[] = [], dash = /^[ \t|:-]*-[ \t|:-]*$/, isResult = /^results?([^a-z]|$)/, trim = (x = ''): string => lower(x).replace(/^[ \t*_`]*/, '');
-  const bad = /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/, says = /^[^a-z0-9]*([1-9][0-9]* )?(error|not run|not passed|not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/;
+  const bad = /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/, says = /^[^a-z0-9]*([1-9][0-9]* )?(error|open|skipped|todo|not (run|tested|done|passed)|not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/;
   let table: string[] = [], bar = false;
   const flush = (): void => { // a table as a whole: its first line is a heading when a line of dashes follows
     const head = table.length > 1 && dash.test(table[1]!), rows: { text: string; label: boolean; none: boolean; word: boolean }[] = [], names = head ? table[0]!.split('|').map(trim) : [];

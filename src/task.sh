@@ -196,6 +196,10 @@ sent_back_from() { # <task> -> "<candidate> <line>": the newest failed candidate
       else if (K == t && E == "MERGE") x = "" }
     END { if (x != "") print x, n }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
+task_returned() { # <task>: it went back to its dev after the lead's newest approval: a SENT_BACK, or the FAIL of a candidate that names it and did not pass later
+  awk -v l="$LEAD" -v t="$1" "$LEDGER_AWK"'D !~ / / { next } E == "CANDIDATE_FAIL" && $A == "task=" t { c[K] = 1 } E == "PASS" { delete c[K] }
+    K == t { if (E == "SENT_BACK") b = 1; else if (S == l && E == "APPROVE") { b = 0; split("", c) } } END { for (k in c) b = 1; exit !b }' "$TEAM_DIR/events.log" 2>/dev/null
+}
 reviewer_approved() { # <task> <commit> <line>: the newest reviewer verdict on the task after that line is APPROVE of exactly this commit
   local i n revs=""; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
   awk -v t="$1" -v h="head=$2" -v after="${3:-0}" -v revs="$revs " "$LEDGER_AWK"'NR > after && D ~ / / && K == t && (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") {

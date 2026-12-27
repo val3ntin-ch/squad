@@ -237,15 +237,15 @@ subst() { # <file> NAME=VALUE... : print <file> with each {{NAME}}-style key rep
     { l = $0; for (k = 1; k <= n; k++) l = rep(l, from[k], to[k]); print l }' "$1"
 }
 
-owner_filter() { # keep the <!-- owner:MODE --> and <!-- test_once:on|off --> sections of this team's settings, drop the others and the markers;
+owner_filter() { # keep the <!-- owner:MODE --> sections of this team's owner mode, drop the others and the markers;
   # sections do not nest, and every one is closed by its own marker: anything else is a template error
-  awk -v m="$OWNER_MODE" -v once="$TEST_ONCE" '
+  awk -v m="$OWNER_MODE" '
     function bad(msg) { printf "squad: template error, line %d: %s\n", NR, msg > "/dev/stderr"; err = 1; exit 1 }
-    /^<!-- (owner|test_once):[a-z]+ -->$/ { if (sec != "") bad("an owner section opens inside another"); sec = $0; sub(/^<!-- /, "", sec); sub(/ -->$/, "", sec); next }
-    /^<!-- \/(owner|test_once):[a-z]+ -->$/ { c = $0; sub(/^<!-- \//, "", c); sub(/ -->$/, "", c); if (c != sec) bad("closes " c " but " (sec == "" ? "owner:" : sec) " is open"); sec = ""; next }
-    /<!-- \/?(owner|test_once):/ { bad("an owner marker must be alone on its line") }
-    sec == "" || sec == "owner:" m || sec == "test_once:" once { print }
-    END { if (!err && sec != "") bad(sec " is never closed") }'
+    /^<!-- owner:[a-z]+ -->$/ { if (sec != "") bad("an owner section opens inside another"); sec = $0; sub(/^<!-- owner:/, "", sec); sub(/ -->$/, "", sec); next }
+    /^<!-- \/owner:[a-z]+ -->$/ { c = $0; sub(/^<!-- \/owner:/, "", c); sub(/ -->$/, "", c); if (c != sec) bad("closes owner:" c " but owner:" sec " is open"); sec = ""; next }
+    /<!-- \/?owner:/ { bad("an owner marker must be alone on its line") }
+    sec == "" || sec == m { print }
+    END { if (!err && sec != "") bad("owner:" sec " is never closed") }'
 }
 
 render() { # <template> <dest>

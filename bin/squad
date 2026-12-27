@@ -453,15 +453,15 @@ subst() { # <file> NAME=VALUE... : print <file> with each {{NAME}}-style key rep
     { l = $0; for (k = 1; k <= n; k++) l = rep(l, from[k], to[k]); print l }' "$1"
 }
 
-owner_filter() { # keep the <!-- owner:MODE --> and <!-- test_once:on|off --> sections of this team's settings, drop the others and the markers;
+owner_filter() { # keep the <!-- owner:MODE --> sections of this team's owner mode, drop the others and the markers;
   # sections do not nest, and every one is closed by its own marker: anything else is a template error
-  awk -v m="$OWNER_MODE" -v once="$TEST_ONCE" '
+  awk -v m="$OWNER_MODE" '
     function bad(msg) { printf "squad: template error, line %d: %s\n", NR, msg > "/dev/stderr"; err = 1; exit 1 }
-    /^<!-- (owner|test_once):[a-z]+ -->$/ { if (sec != "") bad("an owner section opens inside another"); sec = $0; sub(/^<!-- /, "", sec); sub(/ -->$/, "", sec); next }
-    /^<!-- \/(owner|test_once):[a-z]+ -->$/ { c = $0; sub(/^<!-- \//, "", c); sub(/ -->$/, "", c); if (c != sec) bad("closes " c " but " (sec == "" ? "owner:" : sec) " is open"); sec = ""; next }
-    /<!-- \/?(owner|test_once):/ { bad("an owner marker must be alone on its line") }
-    sec == "" || sec == "owner:" m || sec == "test_once:" once { print }
-    END { if (!err && sec != "") bad(sec " is never closed") }'
+    /^<!-- owner:[a-z]+ -->$/ { if (sec != "") bad("an owner section opens inside another"); sec = $0; sub(/^<!-- owner:/, "", sec); sub(/ -->$/, "", sec); next }
+    /^<!-- \/owner:[a-z]+ -->$/ { c = $0; sub(/^<!-- \/owner:/, "", c); sub(/ -->$/, "", c); if (c != sec) bad("closes owner:" c " but owner:" sec " is open"); sec = ""; next }
+    /<!-- \/?owner:/ { bad("an owner marker must be alone on its line") }
+    sec == "" || sec == m { print }
+    END { if (!err && sec != "") bad("owner:" sec " is never closed") }'
 }
 
 render() { # <template> <dest>
@@ -1360,6 +1360,10 @@ sent_back_from() { # <task> -> "<candidate> <line>": the newest failed candidate
       else if (E == "CANDIDATE_FAIL" && $A == "task=" t) { x = K; n = NR }
       else if (K == t && E == "MERGE") x = "" }
     END { if (x != "") print x, n }' "$TEAM_DIR/events.log" 2>/dev/null || true
+}
+task_returned() { # <task>: it went back to its dev after the lead's newest approval: a SENT_BACK, or the FAIL of a candidate that names it and did not pass later
+  awk -v l="$LEAD" -v t="$1" "$LEDGER_AWK"'D !~ / / { next } E == "CANDIDATE_FAIL" && $A == "task=" t { c[K] = 1 } E == "PASS" { delete c[K] }
+    K == t { if (E == "SENT_BACK") b = 1; else if (S == l && E == "APPROVE") { b = 0; split("", c) } } END { for (k in c) b = 1; exit !b }' "$TEAM_DIR/events.log" 2>/dev/null
 }
 reviewer_approved() { # <task> <commit> <line>: the newest reviewer verdict on the task after that line is APPROVE of exactly this commit
   local i n revs=""; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
@@ -2754,7 +2758,7 @@ task_rows() { # <report> <line> -> as report_rows, from every table below the li
         else { row[++k] = "| 2 " r; lab[k] = 1; word[k] = q ? 1 : n == "" ? 0 : 2 } }
       for (i = 1; i <= k; i++) if (!lab[i] || word[i] == 1 || (all && word[i])) print row[i]
       m = 0 }
-    BEGIN { print "## Acceptance"; dash = "^[ \t|:-]*-[ \t|:-]*$"; res = "^results?([^a-z]|$)"; bad = "(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)"; says = "^[^a-z0-9]*([1-9][0-9]* )?(error|not run|not passed|" substr(bad, 2); bad = "^" bad } NR < from { next }
+    BEGIN { print "## Acceptance"; dash = "^[ \t|:-]*-[ \t|:-]*$"; res = "^results?([^a-z]|$)"; bad = "(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)"; says = "^[^a-z0-9]*([1-9][0-9]* )?(error|open|skipped|todo|not (run|tested|done|passed)|" substr(bad, 2); bad = "^" bad } NR < from { next }
     { gsub(/\r/, ""); gsub(/\\\|/, "/"); sub(/^[ \t>]*/, ""); i = sub(/^\|/, ""); if (i != bar || (!i && !index($0, "|"))) flush()
       bar = i; if (i || index($0, "|")) T[++m] = $0 }
     END { flush() }' "$1" | report_rows - | sed -e 's/^2 /x /' -e 's/^1//'   # report_rows takes numbers only: 1<number>, or 2 for a label
@@ -3933,9 +3937,9 @@ merge_passed() { # <candidate> <record> <testers>: the tester's newest verdict i
 merge_approved() { # <candidate> <task>:<commit>: the lead's newest verdict approves that commit
   [ "$(lead_verdict "${2%%:*}")" = "APPROVE ${2#*:}" ] || die "merge refused: the lead's newest verdict on ${2%%:*} does not approve the commit in $1."
   local e; e=$(approval_ended "${2%%:*}"); [ "$e" != MERGE ] || die "merge refused: ${2%%:*} is merged already. Build a candidate without it, or approve its new commit first."; [ -z "$e" ] || die "merge refused: ${2%%:*} has a $e after the lead's approval. Build a candidate without it, or approve it again."
-  # the lead can send a task back from a candidate that passed, or from a later one: its approval still names this commit
-  ! grep -qx once=on "$TEAM_DIR/candidates/$1" || ! awk -v l="$LEAD" -v t="${2%%:*}" "$LEDGER_AWK"'D ~ / / && K == t { if (E == "SENT_BACK") x = 1; else if (S == l && E == "APPROVE") x = 0 } END { exit !x }' "$TEAM_DIR/events.log" 2>/dev/null \
-    || die "merge refused: ${2%%:*} was sent back to its dev after the lead's approval. Build a candidate without it, or with its fix; when it needs no fix, its dev reports DONE again and it is reviewed, or the tester passes its commit alone; then you approve it again."
+  # its approval still names this commit, also when it was sent back later
+  ! grep -qx once=on "$TEAM_DIR/candidates/$1" || ! task_returned "${2%%:*}" \
+    || die "merge refused: ${2%%:*} was sent back to its dev, or failed in a candidate, after the lead's approval. Build a candidate without it, or with its fix; when it needs no fix, its dev reports DONE again and it is reviewed, or the tester passes its commit alone; then you approve it again."
 }
 cmd_merge() { # squad merge CANDIDATE-<n>: the tested candidate becomes the integration branch, exactly (ticket 018)
   find_repo; load_conf
@@ -4089,6 +4093,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
       fi
     fi
     [ "${v#* }" = "$h" ] || die "$t changed after the lead approved it: review the new commit first."
+    [ "$TEST_ONCE" != on ] || ! task_returned "$t" || die "$t was sent back to its dev, or failed in a candidate, after the lead's approval: leave it out, or approve it again after its dev's DONE."
     heads+=("$t:$h")
   done
   [ -z "$norec" ] || say "$from has no record of its tasks' commits (it is from an older squad): $cand is built from today's approved commits."
@@ -6064,7 +6069,7 @@ case "$cmd" in
   start-seat) cmd_start_seat "$@" ;;
   decisions) cmd_decisions "$@" ;;
   feedback) cmd_feedback "$@" ;;
-  _owner-filter) OWNER_MODE=${1:-visual}; TEST_ONCE=${2:-off}; owner_filter ;;   # internal: tests
+  _owner-filter) OWNER_MODE=${1:-visual}; owner_filter ;;   # internal: tests
   report)  cmd_report "$@" ;;
   tokens)  cmd_tokens ;;
   session-id) cmd_session_id "$@" ;;

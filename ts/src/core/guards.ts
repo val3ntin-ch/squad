@@ -165,6 +165,17 @@ export function approvalEnded(lines: readonly Line[], team: { readonly lead: str
   return x;
 }
 
+// task_returned: it went back to its dev after the lead's newest approval: a SENT_BACK, or the FAIL of a candidate that names it and did not pass later
+export function taskReturned(lines: readonly Line[], lead: string, task: string): boolean {
+  let back = false; const failed = new Set<string>();
+  for (const l of lines) {
+    if (l.intent || !dated(l)) continue;
+    if (l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) failed.add(l.task); else if (l.event === 'PASS') failed.delete(l.task);
+    if (l.task === task && l.event === 'SENT_BACK') back = true; else if (l.task === task && l.seat === lead && l.event === 'APPROVE') { back = false; failed.clear(); }
+  }
+  return back || failed.size > 0;
+}
+
 // "<candidate> <line>": the newest failed candidate that names the task (SENT_BACK, or the tester's CANDIDATE_FAIL
 // task=<task>), while no MERGE of the task came after it; '' when the task was never sent back
 export function sentBackFrom(lines: readonly Line[], task: string): string {
