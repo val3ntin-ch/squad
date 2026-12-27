@@ -31,14 +31,14 @@ prove what is merged, and the second run repeats most of the first.
 - A row that the tester left `pending`, `unavailable` or `inconclusive` does not refuse the candidate's PASS (27 Dec 2026; the
   first text of this ticket refused it). Measured on a live team: many tasks have such a row, most of them a visual check of
   the lead or the owner, and their single PASS takes it today. squad names each one to the lead, who looks before the merge.
-  A row with a label that is no number counts the same way (`<ID>:other`), in a table with numbered rows or a Result column.
-  Checked on the reports of a live team: what this refuses has a row that nobody checked.
+  A row with a label that is no number counts the same way (`<ID>:other`), in a table with numbered rows or a Result column (any column of the table).
+  Checked on the reports of a live team: what this refuses has a row that nobody checked, or says the result in another word (`match`), which the tester then writes as `pass`.
 - `squad merge` refuses a candidate built with the setting while one of its tasks is sent back from it; the lead's new approval
-  ends that. When the task needs no fix, its dev reports DONE again first, or the tester passes its commit alone: a send-back gives the task to its dev. A candidate built without the setting merges as before.
+  ends that. When the task needs no fix, its dev reports DONE again first, or the tester passes its commit alone: a send-back gives the task to its dev. (After that PASS alone, the log warns that the approval is a move out of order, as it does today after a FAIL; nothing is blocked.) A candidate built without the setting merges as before.
 - The reports stay one file for each task: the dev who gets a task back reads the file that it reads today.
 
 ## Pull requests
-Two, so that a reviewer can read each one whole: the program with its tests, and then the role files, PROTOCOL.md and the README.
+Two, so that a reviewer can read each one whole: the program with its tests, and then the limit of 2 tasks (with its reminder), the role files, PROTOCOL.md and the README.
 Between them the setting works, is off, and no text names it.
 
 ## Done when

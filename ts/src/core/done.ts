@@ -33,16 +33,22 @@ export function reportRows(report: string): [string, string][] {
 // a row with another label: each one of a table with numbered rows or a Result column, else one that failed or is open
 export function taskRows(report: string, from: number): [string, string][] {
   const out: string[] = [];
-  let rows: { text: string; label: boolean; none: boolean; word: boolean }[] = [], all = false, lines = 0;
-  const flush = (): void => { out.push(...rows.filter((x) => !x.label || x.word || (all && !x.none)).map((x) => x.text)); rows = []; all = false; lines = 0; };
-  for (const raw of report.replace(/\r/g, '').split('\n').slice(from)) {
+  let rows: { text: string; label: boolean; none: boolean; word: boolean }[] = [], all = false, lines = 0, col = 0;
+  const flush = (): void => { out.push(...rows.filter((x) => !x.label || x.word || (all && !x.none)).map((x) => x.text)); rows = []; all = false; lines = col = 0; };
+  for (const raw of report.replace(/\r/g, '').replaceAll('\\|', '/').split('\n').slice(from)) {
     const line = raw.replace(/^[ \t>]*/, ''), bar = line.startsWith('|');
     if (!bar) flush();
     if (bar && /^[ \t|:-]*-[ \t|:-]*$/.test(line)) { if (lines === 1 && rows.length === 1 && rows[0]!.label) rows = []; lines++; continue; } // the heading of a table is no row
     if (bar) lines++;
-    const [, label = '', rest] = /^([^|]*)(\|.*)$/.exec(bar ? line.slice(1) : line) ?? [];
-    if (rest === undefined) continue;
-    const n = label.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, ''), cell = lower(rest).replace(/^[ \t|*_`]*/, '');
+    const [, label = '', cells] = /^([^|]*)(\|.*)$/.exec(bar ? line.slice(1) : line) ?? [];
+    if (cells === undefined) continue;
+    const n = label.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, '');
+    if (bar && lines === 1 && !/^[0-9]+$/.test(n)) { // the Result column can be any one
+      col = lower(cells).split('|').findIndex((x, i) => i > 0 && /^[ \t*_`]*results?([^a-z]|$)/.test(x));
+      if (col > 0) { all = true; continue; }
+    }
+    const rest = `|${cells.split('|').slice(Math.max(col, 1)).join('|')}`; // `|`: the row ends before that column
+    const cell = lower(rest).replace(/^[ \t|*_`]*/, '');
     const word = /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/.test(cell);
     if (/^[0-9]+$/.test(n) && bar) { rows.push({ text: `| 1${n} ${rest}`, label: false, none: false, word: false }); all = true; continue; }
     if (!bar) { if (/^[0-9]+$/.test(n) && (word || /^(met|pass|passed)[ \t*_`]*(\||$)/.test(cell))) out.push(`| 1${n} ${rest}`); continue; } // a line of code can start with its number and a pipe

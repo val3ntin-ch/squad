@@ -114,13 +114,19 @@ report_rows() { # <report> -> "<number> <result>" from its acceptance table; res
 
 task_rows() { # <report> <line> -> as report_rows, from every table below the line: a numbered row however its number is written, and as row x a row with another label: each one of a table with numbered rows or a Result column, else one that failed or is open
   awk -v from="$2" '
-    function flush(  i) { for (i = 1; i <= k; i++) if (!lab[i] || word[i] || (all && !none[i])) print row[i]; k = all = lines = 0 }
+    function flush(  i) { for (i = 1; i <= k; i++) if (!lab[i] || word[i] || (all && !none[i])) print row[i]; k = all = lines = rc = 0 }
     BEGIN { print "## Acceptance" } NR < from { next }
-    { gsub(/\r/, ""); sub(/^[ \t>]*/, ""); s = $0; bar = sub(/^\|/, ""); i = index($0, "|"); if (!bar) flush()
+    { gsub(/\r/, ""); gsub(/\\\|/, "/"); sub(/^[ \t>]*/, ""); s = $0; bar = sub(/^\|/, ""); i = index($0, "|"); if (!bar) flush()
       if (bar && s ~ /^[ \t|:-]*-[ \t|:-]*$/) { if (lines == 1 && k == 1 && lab[1]) k = 0; lines++; next }   # the heading of a table is no row
       if (bar) lines++
       if (!i) next
-      n = substr($0, 1, i - 1); r = substr($0, i); gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n); c = tolower(r); sub(/^[ \t|*_`]*/, "", c)
+      n = substr($0, 1, i - 1); r = substr($0, i); gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n)
+      if (bar && lines == 1 && n !~ /^[0-9]+$/) {   # the Result column can be any one
+        m = split(tolower(r), h, "|"); for (q = 2; q <= m && !rc; q++) { sub(/^[ \t*_`]*/, "", h[q]); if (h[q] ~ /^results?([^a-z]|$)/) rc = q - 1 }
+        if (rc) { all = 1; next } }
+      for (q = 1; q < rc; q++) sub(/^\|[^|]*/, "", r)
+      if (r == "") r = "|"   # the row ends before that column
+      c = tolower(r); sub(/^[ \t|*_`]*/, "", c)
       w = (c ~ /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/)
       if (n ~ /^[0-9]+$/ && bar) { row[++k] = "| 1" n " " r; lab[k] = 0; all = 1; next }
       if (!bar) { if (n ~ /^[0-9]+$/ && (w || c ~ /^(met|pass|passed)[ \t*_`]*(\||$)/)) print "| 1" n " " r; next }   # a line of code can start with its number and a pipe

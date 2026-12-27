@@ -22,7 +22,7 @@ const ago = (min: number): number => nowS() - min * 60 - 30; // half a minute in
 const notice = (at: number, nr: number, seat: string, status: string, task: string, line = `[squad] ${seat} ${status} ${task}`) =>
   `${at} ${nr} ${seat} ${status} ${task}\n${line}\n`;
 
-interface Case { log: string; files: Record<string, string>; env?: Record<string, string>; tick?: 'live' | 'dead' }
+interface Case { log: string; files: Record<string, string>; env?: Record<string, string>; tick?: 'live' | 'dead'; record?: string }
 interface Out { code: number | null; herdr: string; left: string[]; events: string[] }
 function run(cmd: 'bash' | 'ts', c: Case, livePid: number): Out {
   const repo = teamRepo(CONF, c.log);
@@ -34,6 +34,7 @@ function run(cmd: 'bash' | 'ts', c: Case, livePid: number): Out {
     const d = join(repo, '.team/observer/.notices');
     mkdirSync(d, { recursive: true });
     for (const [n, text] of Object.entries(c.files)) writeFileSync(join(d, n), text, 'latin1');
+    if (c.record) { mkdirSync(join(repo, '.team/candidates'), { recursive: true }); writeFileSync(join(repo, '.team/candidates/CANDIDATE-1'), c.record); }
     if (c.tick) symlinkSync(c.tick === 'live' ? String(livePid) : '999999', join(d, '.tick'));
     const e = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), HERDR_ENV: '1', MOCK_AGENTS: IDLE, ...c.env };
     const r = cmd === 'bash'
@@ -79,8 +80,9 @@ test('the notices tick: squad-ts does what bash does', () => {
       'a BLOCKED, and the lead waits for the owner': () => ({ log: `${D} dev-a T-1 BLOCKED why\n${D} lead - WAIT_OWNER x\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'BLOCKED', 'T-1') } }),
       "a candidate's FAIL, then a dispatch of one of its tasks": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1 T-2\n${D} tester CANDIDATE-1 FAIL x\n${D} dev-a T-2 DISPATCH round=2\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'FAIL', 'CANDIDATE-1') } }),
       "a candidate's FAIL, no action": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1 T-2\n${D} tester CANDIDATE-1 FAIL x\n${D} dev-a T-3 DISPATCH round=1\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'FAIL', 'CANDIDATE-1') } }),
-      "a candidate's PASS, then its only task is sent back (064)": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1\n${D} tester CANDIDATE-1 PASS x\n${D} lead T-1 SENT_BACK from=CANDIDATE-1\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'PASS', 'CANDIDATE-1') } }),
-      "a candidate's PASS, and a task sent back from another one (064)": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1\n${D} tester CANDIDATE-1 PASS x\n${D} lead T-1 SENT_BACK from=CANDIDATE-11\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'PASS', 'CANDIDATE-1') } }),
+      "a candidate's PASS, then its only task is sent back (064)": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1\n${D} tester CANDIDATE-1 PASS x\n${D} lead T-1 SENT_BACK from=CANDIDATE-1\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'PASS', 'CANDIDATE-1') }, record: 'once=on\n' }),
+      "a candidate's PASS, then its only task is sent back without test_once: no action (064)": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1\n${D} tester CANDIDATE-1 PASS x\n${D} lead T-1 SENT_BACK from=CANDIDATE-1\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'PASS', 'CANDIDATE-1') } }),
+      "a candidate's PASS, and a task sent back from another one (064)": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1\n${D} tester CANDIDATE-1 PASS x\n${D} lead T-1 SENT_BACK from=CANDIDATE-11\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'PASS', 'CANDIDATE-1') }, record: 'once=on\n' }),
       'another watch holds the tick': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') }, tick: 'live' }),
       'a tick lock whose watch is gone': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') }, tick: 'dead' }),
       'a broken notice file is skipped': () => ({ log: done, files: { 'T-1.dev-a': 'only one line\n' } }),
@@ -90,7 +92,7 @@ test('the notices tick: squad-ts does what bash does', () => {
     for (const [name, make] of Object.entries(cases)) {
       const c = make();
       const b = run('bash', c, sleeper.pid!);
-      if (name.includes("PASS, ")) assert.equal(b.left.some((l) => l.startsWith('CANDIDATE-1.tester:')), name.includes('another one'), name);
+      if (name.includes("PASS, ")) assert.equal(b.left.some((l) => l.startsWith('CANDIDATE-1.tester:')), /another one|no action/.test(name), name);
       const t = run('ts', c, sleeper.pid!);
       assert.equal(t.code, b.code, `${name}: exit`);
       assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);

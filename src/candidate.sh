@@ -70,13 +70,13 @@ failed_logs() { # <candidate> -> the log of each failed step of its run (the rec
   printf '%s' "$out"
 }
 
-candidate_sent_back() { # <failed candidate> <tasks, joined by a comma> <why>: each task is open for its dev again, once for one failed candidate; with test_once once more when that candidate passed after it, or the lead approved the same commit again
+candidate_sent_back() { # <failed candidate> <tasks, joined by a comma> <why>: each task is open for its dev again, once for one failed candidate; with test_once once more when that candidate passed after it, or the lead approved the same commit again (after a FAIL: once it fails again)
   local t flog once="" what="The log of the step that failed"
   ! grep -qx once=on "$TEAM_DIR/candidates/$1" 2>/dev/null || once=on
   flog=$(failed_logs "$1"); case "$flog" in *,/*) what="The logs of the steps that failed" ;; esac
   for t in ${2//,/ }; do
     awk -v t="$t" -v f="from=$1" -v once="$once" -v l="$LEAD" -v h="$(sed -n "s/^task=$t://p" "$TEAM_DIR/candidates/$1" 2>/dev/null | head -1)" "$LEDGER_AWK"'D ~ / / && K == t && E == "SENT_BACK" && $A == f { n = 1 }
-        once == "on" && D ~ / / { if ("from=" K == f && E ~ /^(PASS|FAIL)$/) { p = E == "PASS"; if (p) n = 0 } if (p && K == t && S == l && E == "APPROVE" && arg("head") == h) n = 0 }
+        once == "on" && D ~ / / { if ("from=" K == f && E ~ /^(PASS|FAIL)$/) { p = E == "PASS"; if (p || again) n = again = 0 } if (K == t && S == l && E == "APPROVE" && arg("head") == h) { if (p) n = 0; else again = 1 } }
         END { exit !n }' "$TEAM_DIR/events.log" 2>/dev/null \
       || log_event "$LEAD" "$t" SENT_BACK "from=$1${flog:+ log=$flog}"
     if [ -n "$flog" ]; then say "$t is sent back to its dev: $3. $what in $1: ${flog//,\//, /}. Dispatch it at once: squad dispatch <dev> $t \"<what failed, and the log>\""
@@ -129,8 +129,6 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
   local once=$TEST_ONCE
   [ "$once" = on ] || once=$(awk -v l="$LEAD" -v ts=" $* " "$LEDGER_AWK"'D ~ / / && S == l && E == "APPROVE" { o[K] = arg("once") }
     END { for (k in o) if (o[k] == "on" && index(ts, " " k " ")) { print "on"; exit } }' "$TEAM_DIR/events.log" 2>/dev/null || true)
-  # not with --from: a candidate from before the setting can hold more, and a refusal would leave its failed task unsent
-  [ "$once" != on ] || [ -n "$from" ] || [ $# -le 2 ] || die "a candidate has at most 2 tasks when each task is tested once, in its candidate (test_once in team.conf): one that fails holds the others back for a run. Build $cand from two of them, the others go into the next one."
   # one number is one commit (ticket 026): a number with a record, a receipt or a branch is used; checked before any git change
   if [ -e "$TEAM_DIR/candidates/$cand" ] || [ -e "$TEAM_DIR/receipts/$cand" ] || git -C "$REPO" rev-parse -q --verify "refs/heads/candidate/$cand" >/dev/null; then
     die "$cand is used already (one number is one commit): the next free number is CANDIDATE-$(candidate_next)."

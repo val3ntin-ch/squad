@@ -40,18 +40,18 @@ export function candidateNext(t: Team, repo: string): string {
 export const failedLogs = (t: Team, c: string): string => (readOr(`${t.teamDir}/receipts/${c}/receipt`) ?? '').split('\n')
   .filter((l) => /^failed=.* log=/.test(l)).map((l) => `${t.teamDir}/receipts/${c}/${l.replace(/^failed=.* log=/, '')}`).join(',');
 
-// candidate_sent_back: each task is open for its dev again, once for one failed candidate; with test_once once more when that candidate passed after it, or the lead approved the same commit again
+// candidate_sent_back: each task is open for its dev again, once for one failed candidate; with test_once once more when that candidate passed after it, or the lead approved the same commit again (after a FAIL: once it fails again)
 function sentBack(t: Team, from: string, tasks: string, why: string, say: (s: string) => void): void {
   const flog = failedLogs(t, from);
   const what = /,\//.test(flog) ? 'The logs of the steps that failed' : 'The log of the step that failed';
   const record = (readOr(`${t.teamDir}/candidates/${from}`) ?? '').split('\n'), once = record.includes('once=on');
   for (const task of tasks.split(',').filter(Boolean)) {
-    let has = false, passed = false;
+    let has = false, passed = false, again = false;
     const head = record.find((l) => l.startsWith(`task=${task}:`))?.slice(task.length + 6);
     for (const l of readLines(t.teamDir)) if (!l.intent && l.date.includes(' ')) {
       if (l.task === task && l.event === 'SENT_BACK' && (l.fields[l.argStart - 1] ?? '') === `from=${from}`) has = true;
-      if (once && l.task === from && /^(PASS|FAIL)$/.test(l.event)) { passed = l.event === 'PASS'; if (passed) has = false; }
-      if (once && passed && l.task === task && l.seat === t.conf.lead && l.event === 'APPROVE' && arg(l, 'head') === head) has = false;
+      if (once && l.task === from && /^(PASS|FAIL)$/.test(l.event)) { passed = l.event === 'PASS'; if (passed || again) has = again = false; }
+      if (once && l.task === task && l.seat === t.conf.lead && l.event === 'APPROVE' && arg(l, 'head') === head) { if (passed) has = false; else again = true; }
     }
     if (!has) transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat: t.conf.lead, task, event: 'SENT_BACK', detail: `from=${from}${flog ? ` log=${flog}` : ''}` }] }));
     say(flog ? `${task} is sent back to its dev: ${why}. ${what} in ${from}: ${flog.replaceAll(',/', ', /')}. Dispatch it at once: squad dispatch <dev> ${task} "<what failed, and the log>"`
@@ -112,8 +112,6 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
     // a task that was approved without a test of its own is tested here, also when the setting is off by now
     const log = readLines(teamDir);
     const once = conf.settings.get('test_once') === 'on' || list.some((task) => { const a = log.findLast((l) => !l.intent && l.date.includes(' ') && l.seat === conf.lead && l.task === task && l.event === 'APPROVE'); return a !== undefined && arg(a, 'once') === 'on'; });
-    // not with --from: a candidate from before the setting can hold more, and a refusal would leave its failed task unsent
-    if (once && from === '' && list.length > 2) return yield* die(`a candidate has at most 2 tasks when each task is tested once, in its candidate (test_once in team.conf): one that fails holds the others back for a run. Build ${cand} from two of them, the others go into the next one.`);
     const brief = `${teamDir}/tasks/${cand}.md`, checks = `${teamDir}/tasks/${cand}.checks`;
     let copyB: string | undefined, copyC: string | undefined; // the earlier candidate's texts: written only with the new one's record
     if (exists(`${teamDir}/candidates/${cand}`) || exists(`${teamDir}/receipts/${cand}`) || git(['-C', repo, 'rev-parse', '-q', '--verify', `refs/heads/candidate/${cand}`], true).ok) {
