@@ -11,6 +11,9 @@ import { putFile } from '../src/shell/files.ts';
 // what a seat can put where the temp file was when its name had only the process number: a link, a pipe, a folder
 const PLANTS = ['ln -s owner "$t"', 'mkfifo "$t"', 'mkdir "$t"'];
 
+// a function of bash's base.sh, with the time limit that it uses
+const fn = (name: string): string => ['soon', name].map((n) => new RegExp(`^${n}\\(\\) \\{[\\s\\S]*?^\\}$`, 'm').exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))?.[0] ?? '').join('\n');
+
 test('putFile writes the file whatever lies at a name of its process number (061)', () => {
   for (const plant of PLANTS) {
     const d = mkdtempSync(join(tmpdir(), 'sqts-'));
@@ -31,7 +34,7 @@ test('putFile refuses a folder at its place, and leaves no temp file (061)', () 
 });
 
 test("bash's put opens no link or pipe at its temp file, and replaces a link to a folder at its place (061)", () => {
-  const base = readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'), put = /^put\(\) \{[\s\S]*?^\}$/m.exec(base)![0];
+  const put = fn('put');
   for (const perl of ['', 'command() { return 1; }; ']) for (const trap of [...PLANTS, 'ln -s out f']) { // the second: a machine without perl
     const d = mkdtempSync(join(tmpdir(), 'sqts-'));
     try {
@@ -61,7 +64,7 @@ test('readPlain reads a plain file, and nothing else, without waiting (061)', ()
 });
 
 test("bash's put without perl makes a file with the mode of every other one (061)", () => {
-  const put = /^put\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))![0];
+  const put = fn('put');
   const d = mkdtempSync(join(tmpdir(), 'sqts-put-'));
   try {
     for (const mask of ['022', '077']) for (const perl of ['', 'command() { return 1; }; ']) {
@@ -72,7 +75,7 @@ test("bash's put without perl makes a file with the mode of every other one (061
 });
 
 test("bash's put without perl leaves no temp file when the move fails (061)", () => {
-  const put = /^put\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))![0];
+  const put = fn('put');
   const d = mkdtempSync(join(tmpdir(), 'sqts-put-'));
   try {
     writeFileSync(join(d, 'f'), 'old\n');
@@ -82,7 +85,7 @@ test("bash's put without perl leaves no temp file when the move fails (061)", ()
 });
 
 test("bash's put is silent under a locale that is not installed (061)", () => {
-  const put = /^put\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))![0];
+  const put = fn('put');
   const d = mkdtempSync(join(tmpdir(), 'sqts-put-'));
   try {
     // set inside the shell: bash's own warning about the name is not put's
@@ -92,7 +95,7 @@ test("bash's put is silent under a locale that is not installed (061)", () => {
 });
 
 test("bash's put without perl follows no link that takes the place of its temp file or of its target (061)", () => {
-  const put = /^put\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))![0];
+  const put = fn('put');
   for (const [plant, code] of [['rm -f "$n"; ln -s owner "$n"', 1], ['ln -s out f', 0]] as const) { // right after mktemp
     const d = mkdtempSync(join(tmpdir(), 'sqts-put-'));
     try {
@@ -105,7 +108,7 @@ test("bash's put without perl follows no link that takes the place of its temp f
 });
 
 test("bash's put leaves no temp file when the write fails, as on a full disk (061)", () => {
-  const put = /^put\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))![0];
+  const put = fn('put');
   for (const perl of ['', 'command() { return 1; }; ']) {
     const d = mkdtempSync(join(tmpdir(), 'sqts-put-'));
     try { // no file may grow; without the trap the signal would end the shell
@@ -116,7 +119,7 @@ test("bash's put leaves no temp file when the write fails, as on a full disk (06
 });
 
 test("bash's plain reads a plain file, and nothing else: it waits for no pipe and makes no file (061)", () => {
-  const plain = /^plain\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))![0];
+  const plain = fn('plain');
   const d = mkdtempSync(join(tmpdir(), 'sqts-'));
   try {
     writeFileSync(join(d, 'f'), 'text\xe9\n', 'latin1'); symlinkSync('f', join(d, 'link')); symlinkSync('gone', join(d, 'dangling')); mkdirSync(join(d, 'dir')); spawnSync('mkfifo', [join(d, 'pipe')]);
@@ -130,7 +133,7 @@ test("bash's plain reads a plain file, and nothing else: it waits for no pipe an
 });
 
 test("bash's plain without perl gives up on a pipe that takes the file's place after the look (061)", () => {
-  const plain = /^plain\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))![0];
+  const plain = fn('plain');
   const d = mkdtempSync(join(tmpdir(), 'sqts-'));
   try {
     writeFileSync(join(d, 'f'), 'text\n'); spawnSync('mkfifo', [join(d, 'pipe')]);
@@ -138,4 +141,16 @@ test("bash's plain without perl gives up on a pipe that takes the file's place a
     const r = spawnSync('bash', ['-c', `set -euo pipefail\n${plain}\ncommand() { return 1; }; [() { case "$*" in *-L*) [[ $1 == ! ]];; *) [[ $1 != ! ]];; esac; }\nfor f in f pipe; do plain "$f"; echo "<$f>"; done`], { cwd: d, encoding: 'utf8', timeout: 10_000 });
     assert.deepEqual([r.status, r.stdout, r.stderr], [0, 'text\n<f>\n<pipe>\n', '']);
   } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("bash's put without perl does not wait on a pipe or write into a device that stands at its temp name (061)", () => {
+  const put = fn('put');
+  for (const plant of ['mkfifo "$n"', 'mkfifo p; ln -s p "$n"', 'ln -s /dev/null "$n"']) {
+    const d = mkdtempSync(join(tmpdir(), 'sqts-put-'));
+    try {
+      writeFileSync(join(d, 'f'), 'old\n');
+      const r = spawnSync('bash', ['-c', `${put}\ncommand() { return 1; }; mktemp() { local n; n=$(env mktemp "$@"); ${plant}; echo "$n"; }; put f x`], { cwd: d, encoding: 'utf8', timeout: 10_000 });
+      assert.deepEqual([r.status, r.stderr, readFileSync(join(d, 'f'), 'utf8')], [1, 'squad: cannot write f\n', 'old\n'], plant);
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  }
 });
