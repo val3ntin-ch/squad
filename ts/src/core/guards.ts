@@ -47,6 +47,7 @@ export function evidenceGate(lines: readonly Line[], team: Team, task: string, h
     // a candidate that failed on the task: a FAIL too. Its first SENT_BACK is the same FAIL, whichever of the two comes first, also when the dev has reported again between them; the review comes after both, as for squad candidate
     if (once && l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) { if (backs.delete(l.task)) r = false; else { failed = true; cands.add(l.task); } }
     if (l.event === 'PASS' && tst.includes(` ${l.seat} `)) { cands.delete(l.task); backs.delete(l.task); }
+    if (l.event === 'FAIL' && tst.includes(` ${l.seat} `)) cands.delete(l.task); // it ran again: a SENT_BACK after this is a new failure
     if (l.task !== task) continue;
     if (once && l.event === 'SENT_BACK') { if (cands.delete(arg(l, 'from'))) r = false; else { failed = true; backs.add(arg(l, 'from')); } }
     if (l.event === 'APPROVE' && l.seat === team.lead) backs.clear();

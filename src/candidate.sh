@@ -26,6 +26,8 @@ cmd_merge() { # squad merge CANDIDATE-<n>: the tested candidate becomes the inte
   mutex "$TEAM_DIR/.candidate.lock"; trap 'rm -f "$TEAM_DIR/.candidate.lock" 2>/dev/null || true' EXIT   # builds and promotions one at a time
   why=$(candidate_check "$cand") || die "merge refused: $why"
   rec="$TEAM_DIR/candidates/$cand"
+  # with test_once the approval comes before the test: the lead sees the rows that the tester left open only now
+  ! grep -qx once=on "$rec" || [ -z "${TEAM_ROLE:-}" ] || [ "$TEAM_ROLE" = "$LEAD" ] || die "merge refused: only $LEAD merges $cand, after a look at each row that the tester left open."
   local testers=""; for ((t = 0; t < $(seat_count); t++)); do [ "${S_ROLE[$t]}" = tester ] && testers="$testers ${S_NAME[$t]}"; done
   merge_passed "$cand" "$rec" "$testers"
   base=$(sed -n 's/^base=//p' "$rec"); sha=$(sed -n 's/^sha=//p' "$rec")
@@ -156,7 +158,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
     # approved against the review of the old commit failed the next candidate too). A team with no reviewer seat: the lead's review.
     r=$(sent_back_from "$t")
     if [ -n "$r" ] && has_role reviewer && ! reviewer_approved "$t" "$h" "${r#* }"; then
-      die "$t was sent back from ${r%% *}, and no reviewer has approved its commit ${h:0:12}: dispatch $([ "$TEST_ONCE" = on ] || printf 'the tester, then ')the reviewer first (squad dispatch $(first_role reviewer) $t), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)"
+      die "$t was sent back from ${r%% *}, and no reviewer has approved its commit ${h:0:12}: $([ "$TEST_ONCE" = on ] && echo "wait for its dev's DONE, dispatch the reviewer" || echo "dispatch the tester, then the reviewer first") (squad dispatch $(first_role reviewer) $t),$([ "$TEST_ONCE" != on ] || echo " approve it again,") then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)"
     fi
     if [ -n "$from" ]; then   # the same approved commits as the earlier candidate: its record names each task's commit
       r=$(awk -v t="$t" 'index($0, "task=" t ":") == 1 { print substr($0, length(t) + 7); exit }' "$rec" 2>/dev/null || true)

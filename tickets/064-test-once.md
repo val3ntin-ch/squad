@@ -30,8 +30,9 @@ prove what is merged, and the second run repeats most of the first.
   team. The presets get it after the measurement on a live team.
 - A row that the tester left `pending`, `unavailable` or `inconclusive` does not refuse the candidate's PASS (27 Dec 2026; the
   first text of this ticket refused it). Measured on a live team: many tasks have such a row, most of them a visual check of
-  the lead or the owner, and their single PASS takes it today. squad names each one to the lead, who looks before the merge.
-  Below the `Tested:` line each table has one column with the heading `Result`, and each of its rows counts, also one with a label
+  the lead or the owner, and their single PASS takes it today. squad names each one to the lead, who looks before the merge;
+  no other seat can merge a candidate built with the setting.
+  Below the `Tested:` line each table with a heading has one `Result` column (with no heading the second cell is the result), and each of its rows counts, also one with a label
   that is no number (`<ID>:other`). Any other table refuses the PASS: squad does not search words in it, because a missed failure is
   not seen and a refusal is. Its figures go into a list. A pass is the word alone: `pass (partly)` refuses, its note goes beside the result. In the task reports of a live team about one in a hundred has such a table.
 - `squad merge` refuses a candidate built with the setting while one of its tasks is sent back, or named in the FAIL of another candidate, and `squad candidate` does not build with such a task; the lead's new approval

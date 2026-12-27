@@ -11,6 +11,7 @@ evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdi
     # a candidate that failed on the task: a FAIL too. Its first SENT_BACK is the same FAIL, whichever of the two comes first, also when the dev has reported again between them; the review comes after both, as for squad candidate
     once == "on" && E == "CANDIDATE_FAIL" && $A == "task=" t { if (K in b) { delete b[K]; r = 0 } else f = c[K] = 1 }
     E == "PASS" && index(tst, " " S " ") { delete c[K]; delete b[K] }
+    E == "FAIL" && index(tst, " " S " ") { delete c[K] }   # it ran again: a SENT_BACK after this is a new failure
     (K "") != (t "") { next }
     once == "on" && E == "SENT_BACK" { x = arg("from"); if (x in c) { delete c[x]; r = 0 } else f = b[x] = 1 }
     S == l && E == "APPROVE" { split("", b) }
@@ -60,8 +61,9 @@ once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each 
     named=$(sed -nE "s/^.*Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\3/p" <<<"$at")
     [ -n "$named" ] && [ "${sha#"$named"}" != "$sha" ] || { echo "$r does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: $c @ ${sha:0:12}'."; return 1; }
     at=$(tr -d '*`\r' <"$r" | grep -nE "Tested: *(candidate/)?$c *(@|at) *${sha:0:7}" | sed -n '1s/:.*//p')
-    v=$(tr -d ' *`\r#>_-' <"$r" | tr '[:lower:]' '[:upper:]' | grep '^RESULT:' | tail -1 || true)
-    case "$v" in RESULT:PASS|"RESULT:PASS("*) ;; *) echo "the last RESULT line of $r is not 'RESULT: PASS': a candidate passes only when each of its tasks does. A task that fails goes back: report FAIL with --task $t."; return 1 ;; esac
+    v=$(tr -d ' *`\r#>_-' <"$r" | tr '[:lower:]' '[:upper:]' | grep '^RESULT:' || true)
+    # every one of them: a PASS that is quoted, or of a retest, would hide the FAIL above it
+    [ -n "$v" ] && ! grep -qvE '^RESULT:PASS(\(|$)' <<<"$v" || { echo "$r needs 'RESULT: PASS', and no RESULT line that says something else: a candidate passes only when each of its tasks does. After a retest write the report new. A task that fails goes back: report FAIL with --task $t."; return 1; }
     o=""; rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(task_rows "$r" "$at")
     [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
     for n in $(printf '%s\n' "$rows" "$results" | awk 'NF && $1 != "x" { print $1 + 0 }' | sort -un); do   # the rows of the report too: the contract can add one
@@ -117,20 +119,21 @@ report_rows() { # <report> -> "<number> <result>" from its acceptance table; res
 task_rows() { # <report> <line> -> as report_rows, from every table below the line: each row counts, a numbered one however its number is written, another one as row x. A table with a heading has one Result column, else each of its rows is unknown: no word is searched in other tables
   awk -v from="$2" '
     function trim(x) { x = tolower(x); gsub(/^[ \t*_`]+|[ \t*_`]+$/, "", x); return x }
-    function flush(  i, k, q, head, rc, n, c, h, row) {   # a table as a whole: its first line is a heading when a line of dashes follows
+    function flush(  i, k, q, head, rc, n, c, h, row, v) {   # a table as a whole: its first line is a heading when a line of dashes follows
       head = (m > 1 && T[2] ~ dash); rc = head ? 0 : 2; n = 0   # rc: the cell of the result, the second one when there is no heading
       if (head) { k = split(T[1], h, "|"); for (q = 1; q <= k; q++) if (trim(h[q]) ~ res) { rc = q; n++ }; if (n != 1) rc = 0 }
       for (i = rc ? head + 1 : 1; i <= m; i++) {   # with no single Result column the heading is unknown too: it can be a row
         k = split(T[i], h, "|"); if (T[i] ~ dash || k < 2) continue
         n = h[rc == 1 ? 2 : 1]; gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n); c = !rc ? "?" : rc > k ? "" : trim(h[rc])
         if (c ~ /^(met|pass|passed)[^a-z]/) c = "?"   # pass (partly) is no pass
-        if (n == "" && c == "") continue   # more text of the row above
+        v = ""; for (q = 1; q < rc; q++) v = v trim(h[q]); if (v == "" && c == "") continue   # more text of the row above
         row = bar || head || (k > 2 && tolower(n) ~ /^[a-z]*[0-9]+([.][0-9]+)*$/)   # no table, but three cells and an ID first
         if (n ~ /^[0-9]+$/) { if (row || c ~ /^((met|pass|passed)$|(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$))/) print "| 1" n " | " c " |" }   # a line of code can start with its number and a pipe
         else if (row || c ~ /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/) print "| 2 | " c " |" }
       m = 0 }
-    BEGIN { print "## Acceptance"; dash = "^[ \t|:-]*-[ \t|:-]*$"; res = "^results?([^a-z]|$)" } NR < from { next }
-    { gsub(/\r/, ""); gsub(/\\\|/, "/"); sub(/^[ \t>]*/, ""); i = sub(/^\|/, ""); if (i > bar || (!i && !index($0, "|"))) { flush(); bar = i }   # a line with no pipe at its start, right below a row, is a row of that table
+    BEGIN { print "## Acceptance"; dash = "^[ \t|:-]*-[ \t|:-]*$"; res = "^results?:?( *[(].*)?$" } NR < from { next }
+    { gsub(/\r/, ""); gsub(/\\\|/, "/"); sub(/^[ \t>]*/, ""); i = sub(/^\|/, ""); if (i && !bar && !index($0, "|")) i = 0   # the mark below a line of code is no table
+      if (i > bar || (!i && !index($0, "|"))) { flush(); bar = i }   # a line with no pipe at its start, right below a row, is a row of that table
       if (m > 1 && $0 ~ dash && T[2] !~ dash) { c = T[m--]; flush(); T[m = 1] = c }   # a heading right below another line with a pipe
       if (i || index($0, "|")) T[++m] = $0 }
     END { flush() }' "$1" | report_rows - | sed -e 's/^2 /x /' -e 's/^1//'   # report_rows takes numbers only: 1<number>, or 2 for a label

@@ -63,6 +63,8 @@ const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.
   const why = candidateCheck(c, files);
   if (why !== '') return yield* die(`merge refused: ${why}`);
   const record = files.record!;
+  // with test_once the approval comes before the test: the lead sees the rows that the tester left open only now
+  if (kvAll(record, 'once') === 'on' && !['', conf.lead].includes(process.env.TEAM_ROLE ?? '')) return yield* die(`merge refused: only ${conf.lead} merges ${c}, after a look at each row that the tester left open.`);
   const log = readLines(teamDir);
   const testers = conf.seats.filter((s) => s.role === 'tester').map((s) => s.name);
   // the verdicts the merge stands on: read first for the message, and again in the lock that writes the intent
