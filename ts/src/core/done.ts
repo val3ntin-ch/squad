@@ -38,14 +38,14 @@ export function taskRows(report: string, from: number): [string, string][] {
   const flush = (): void => { // a table as a whole: its first line is a heading when a line of dashes follows
     const head = table.length > 1 && dash.test(table[1]!), rows: { text: string; label: boolean; none: boolean; word: boolean }[] = [], names = head ? table[0]!.split('|').map(trim) : [];
     const col = names.findIndex((x, i) => i > 0 && isResult.test(x)), first = col < 0 && isResult.test(names[0] ?? '') && !/^(pass|passed)[ \t*_`]*([(,.:;]|$)/.test(names[1] ?? ''); // first: not a table of facts, Result | PASS
-    const named = col > 0 || first;
+    const named = col > 0 || first, two = names.slice(1).filter((x) => isResult.test(x)).length > 1;
     let all = named;
     for (const line of table.slice(head ? 1 : 0)) {
       const raw = line.split('|'), [label = '', ...cells] = first ? [raw[1] ?? '', raw[0]!, ''] : raw; // first: the label is the second cell
       if (dash.test(line) || cells.length === 0) continue;
       const n = label.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, '');
       let rest = `|${cells.slice(Math.max(col, 1) - 1).join('|')}`, cell = lower(rest).replace(/^[ \t|*_`]*/, ''), word = bad.test(cell); // `|`: the row ends before that column
-      if (!named && (bar || head) && raw.some((x) => says.test(trim(x))) && (head || (!word && !/^(met|pass|passed)([^a-z]|$)/.test(cell)))) { rest = '| ? |'; cell = ''; word = true; } // no Result column, and a cell says failed or open
+      if (two || (!named && (bar || head) && raw.some((x) => says.test(trim(x))) && (head || (!word && !/^(met|pass|passed)([^a-z]|$)/.test(cell))))) { rest = '| ? |'; cell = ''; word = true; } // two Result columns; or none, and a cell says failed or open
       if (/^[0-9]+$/.test(n)) { if (bar || head || word || /^(met|pass|passed)[ \t*_`]*(\||$)/.test(cell)) { rows.push({ text: `| 1${n} ${rest}`, label: false, none: false, word }); if (bar || head) all = true; } } // a line of code can start with its number and a pipe
       else if (!bar && !head) continue;
       else if (/^results?[ \t*_`]*(\||$)/.test(cell)) all = true;

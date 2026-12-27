@@ -37,7 +37,7 @@ const two = table(['pass', 'pass']);
 const tested = (sha: string): string => `Tested: CANDIDATE-1 @ ${sha.slice(0, 12)}`;
 const own = (...rows: string[]): string => `\n${[rows[0]!, rows[0]!.replace(/[^|]+/g, '---'), ...rows.slice(1)].map((r) => `| ${r} |\n`).join('')}`; // a table of its own
 const below = (why: RegExp | '', cases: Record<string, string>): Record<string, { more: string; why: RegExp | '' }> => Object.fromEntries(Object.entries(cases).map(([k, more]) => [k, { more, why }]));
-const row = (n: string) => (r: string): RegExp => new RegExp(`row ${n} of T-2 is ${r} .* Write each result as pass, fail, pending, unavailable or inconclusive, in a column with the heading Result\\.`), other = row('with no number'), row3 = row('3');
+const row = (n: string) => (r: string): RegExp => new RegExp(`row ${n} of T-2 is ${r} .* Write each result as pass, fail, pending, unavailable or inconclusive, in one column with the heading Result\\.`), other = row('with no number'), row3 = row('3');
 
 test('the candidate\'s PASS needs a report of each of its tasks for its commit, every row passed', () => {
   // each case: what T-2's report says (undefined: none), whole or below its Tested: line (more: also below the rows 1 and 2, passed), and what the refusal says ('' none)
@@ -75,7 +75,8 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     }),
     'open rows with another label: the lead is told, once for each result': { more: `| C1 | pending | x |\n| C2 | Pending (needs a device) | x |\n| 1.1 | unavailable | x |\n`, why: '', open: ['T-2:other(pending) T-2:other(unavailable)', 'T-2:other,T-2:other'] },
     // no Result column: a cell that says failed or open refuses, wherever it is
-    ...below(other('unknown'), Object.fromEntries(['Row | Requirement | Status;C1 | wraps | fail', 'Status | Check;failed (wrong color) | C1', 'Row | Unit | Browser;C1 | pass | FAIL', 'Test | Alone | Verdict;C1 | FAIL | new', ...['error', '3 failed', 'not passed', 'not run', 'open', 'skipped', '\xd7 fail', 'pending'].map((x) => `Row | Check | Outcome;C1 | wraps | ${x}`)].map((x) => [`no Result column: ${x}`, own(...x.split(';'))]))),
+    ...below(other('unknown'), Object.fromEntries(['Row | Requirement | Status;C1 | wraps | fail', 'Status | Check;failed (wrong color) | C1', 'Row | Unit | Browser;C1 | pass | FAIL', 'Test | Alone | Verdict;C1 | FAIL | new', 'Row | Result Chrome | Result Safari;C1 | pass | fail', ...['error', '3 failed', 'not passed', 'not run', 'open', 'skipped', '\xd7 fail', 'pending'].map((x) => `Row | Check | Outcome;C1 | wraps | ${x}`)].map((x) => [`no Result column: ${x}`, own(...x.split(';'))]))),
+    'two Result columns, a numbered row': { more: own('Row | Result before | Result after', '3 | pass | pending'), why: row3('unknown') },
     'no Result column, a numbered row': { more: own('Row | Requirement | Status', '3 | Pending uploads are listed | fail'), why: row3('unknown') },
     'no heading, the third cell says failed': { more: `\n| C1 | wraps | fail |\n`, why: other('unknown') },
     ...below(other('unknown'), {
@@ -323,13 +324,15 @@ test('a task sent back from a candidate that passed: that candidate does not mer
 });
 
 test('a task sent back from another candidate, or named in its FAIL: it is merged and built only after a new approval', () => {
-  const go = (fixed: boolean, e = 'lead T-2 SENT_BACK from=CANDIDATE-11') => both((t, run) => {
+  const go = (fixed: boolean, e = 'lead T-2 SENT_BACK from=CANDIDATE-11', off = false) => both((t, run) => {
+    if (off) { addLog(t, `${D} lead T-2 APPROVE head=${rev(t, 'task/T-2')} once=on\n`); writeFileSync(join(t.repo, '.team/team.conf'), readFileSync(join(t.repo, '.team/team.conf'), 'utf8').replace(/^test_once .*\n/m, '')); } // approved with the setting, which is off now
     addLog(t, `${D} ${e}\n`); brief(t, 2);
     const b = run('lead', 'candidate', 'CANDIDATE-2', 'T-2'); if (!fixed) { assert.match(b.err, /T-2 was sent back to its dev, or failed in a candidate, after the lead's approval: leave it out/); assert.ok(!existsSync(join(t.repo, '.team/candidates/CANDIDATE-2'))); }
     if (fixed) addLog(t, `${D} dev-a T-2 DISPATCH round=2\n${D} dev-a T-2 DONE\n${D} lead T-2 APPROVE head=${rev(t, 'task/T-2')}\n`);
     return { ...run('lead', 'merge', 'CANDIDATE-1'), merged: (log(t).match(/ T-[12] MERGE /g) ?? []).length };
   }, 'test_once on\n');
   for (const e of ['lead T-2 SENT_BACK from=CANDIDATE-11', 'tester CANDIDATE-11 CANDIDATE_FAIL task=T-2']) { const no = go(false, e); assert.deepEqual([no.code, no.merged], [1, 0], e); assert.match(no.err, /merge refused: T-2 was sent back/); }
+  assert.equal(go(false, 'lead T-2 SENT_BACK from=CANDIDATE-11', true).code, 1);
   const r = go(true), again = go(true, `tester CANDIDATE-11 CANDIDATE_FAIL task=T-2\n${D} tester CANDIDATE-11 PASS`); assert.deepEqual([again.code, again.merged], [0, 2], again.err);
   assert.deepEqual([r.code, r.merged], [0, 2], r.err);
 });

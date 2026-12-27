@@ -53,7 +53,7 @@ once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each 
   sha=$(sed -n 's/^sha=//p' "$rec" | head -1)
   while IFS= read -r t; do
     t=${t%%:*}; r="$TEAM_DIR/reports/$t-test.md"
-    no="in $r: a candidate passes only when each row of its tasks has a result, once, and none failed. Write each result as pass, fail, pending, unavailable or inconclusive, in a column with the heading Result. A task whose row fails goes back: report FAIL with --task $t."
+    no="in $r: a candidate passes only when each row of its tasks has a result, once, and none failed. Write each result as pass, fail, pending, unavailable or inconclusive, in one column with the heading Result. A task whose row fails goes back: report FAIL with --task $t."
     [ -f "$r" ] || { echo "$t is tested in $c, and its report is missing: write $r."; return 1; }
     # the newest line has to name this candidate and commit; its rows are read from the first line that does, so a partial retest hides no failed row
     at=$(tr -d '*`\r' <"$r" | grep -nE 'Tested: *[^ ]+ *(@|at) *[0-9a-f]{7,40}([^0-9a-f]|$)' | tail -1 || true)
@@ -117,9 +117,9 @@ report_rows() { # <report> -> "<number> <result>" from its acceptance table; res
 task_rows() { # <report> <line> -> as report_rows, from every table below the line: a numbered row however its number is written, and as row x a row with another label: each one of a table with numbered rows or a Result column, else one that failed or is open
   awk -v from="$2" '
     function trim(x) { x = tolower(x); sub(/^[ \t*_`]*/, "", x); return x }
-    function flush(  i, k, all, head, rc, q, c, n, r, h, x, named, row, lab, word) {   # a table as a whole: its first line is a heading when a line of dashes follows
+    function flush(  i, k, all, head, rc, q, c, n, r, h, x, two, named, row, lab, word) {   # a table as a whole: its first line is a heading when a line of dashes follows
       head = (m > 1 && T[2] ~ dash); rc = 1
-      if (head) { k = split(T[1], h, "|"); for (q = 2; q <= k && !all; q++) if (trim(h[q]) ~ res) { all = 1; rc = q - 1 }
+      if (head) { k = split(T[1], h, "|"); for (q = 2; q <= k; q++) if (trim(h[q]) ~ res) { if (all) two = 1; else { all = 1; rc = q - 1 } }
         if (!all && trim(h[1]) ~ res && trim(h[2]) !~ /^(pass|passed)[ \t*_`]*([(,.:;]|$)/) { all = 1; rc = 0 } }   # not a table of facts: Result | PASS
       named = all; k = 0
       for (i = head + 1; i <= m; i++) {
@@ -131,7 +131,7 @@ task_rows() { # <report> <line> -> as report_rows, from every table below the li
         for (q = 1; q < rc; q++) sub(/^\|[^|]*/, "", r)
         if (r == "") r = "|"   # the row ends before that column
         c = tolower(r); sub(/^[ \t|*_`]*/, "", c); q = (c ~ bad)
-        if (x && (head || !q && c !~ /^(met|pass|passed)([^a-z]|$)/)) { r = "| ? |"; c = ""; q = 1 }   # no Result column, and a cell says failed or open
+        if (two || x && (head || !q && c !~ /^(met|pass|passed)([^a-z]|$)/)) { r = "| ? |"; c = ""; q = 1 }   # two Result columns; or none, and a cell says failed or open
         if (n ~ /^[0-9]+$/) { if (bar || head || q || c ~ /^(met|pass|passed)[ \t*_`]*(\||$)/) { row[++k] = "| 1" n " " r; lab[k] = 0; if (bar || head) all = 1 } }   # a line of code can start with its number and a pipe
         else if (!bar && !head) continue
         else if (c ~ /^results?[ \t*_`]*(\||$)/) all = 1
