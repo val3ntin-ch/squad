@@ -8,11 +8,11 @@ evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdi
   head=${TASK_HEAD:-}; [ -n "$head" ] || return 0   # no task branch: there is no commit to approve
   n=$(seat_count); for ((i = 0; i < n; i++)); do case "${S_ROLE[$i]}" in tester) tst="$tst${S_NAME[$i]} " ;; reviewer) revs="$revs${S_NAME[$i]} " ;; dev) dvs="$dvs${S_NAME[$i]} " ;; esac; done
   miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" -v devs="$dvs" -v once="$TEST_ONCE" "$LEDGER_AWK"'D !~ / / { next }
-    # a candidate that failed on the task: a FAIL too. Its SENT_BACK can come later, after the dev has reported again
+    # a candidate that failed on the task: a FAIL too. Its first SENT_BACK is the same FAIL, also when it comes after the dev has reported again
     once == "on" && E == "CANDIDATE_FAIL" && $A == "task=" t { f = c[K] = 1 }
-    E == "PASS" && (K in c) && index(tst, " " S " ") { delete c[K] }   # it passed when it ran again: a send-back from here on is a new one
+    E == "PASS" && (K in c) && index(tst, " " S " ") { delete c[K] }
     (K "") != (t "") { next }
-    once == "on" && E == "SENT_BACK" { x = arg("from"); if (!(x in c)) f = c[x] = 1 }
+    once == "on" && E == "SENT_BACK" { x = arg("from"); if (x in c) delete c[x]; else f = 1 }
     (E == "PASS" || E == "FAIL") && index(tst, " " S " ") { p = (E == "PASS" && arg("head") == h); if (E == "FAIL" || p) f = !p }
     E == "DONE" && index(devs, " " S " ") { if (f && once == "on") r = 0; f = 0 }   # the verdict from before the FAIL did not see it
     (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") && arg("head") == h { r = 1 }
@@ -62,16 +62,15 @@ once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each 
     case "$v" in RESULT:PASS|"RESULT:PASS("*) ;; *) echo "the last RESULT line of $r is not 'RESULT: PASS': a candidate passes only when each of its tasks does. A task that fails goes back: report FAIL with --task $t."; return 1 ;; esac
     o=""; rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(task_rows "$r" "$at")
     [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
-    for n in $(printf '%s\n' "$rows" "$results" | awk 'NF { print $1 + 0 }' | sort -un); do   # the rows of the report too: the contract can add one
+    for n in $(printf '%s\n' "$rows" "$results" | awk 'NF && $1 != "x" { print $1 + 0 }' | sort -un); do   # the rows of the report too: the contract can add one
       v=$(awk -v n="$n" '$1 == n { v = v (c++ ? ", " : "") $2 } END { print (c > 1 ? "listed " c " times (" v ")" : v) }' <<<"$results")
       # as in the PASS of a single task: the lead looks at a row that the tester could not prove
-      if [ "$n" = 0 ] && [ -n "$(awk '$1 == 0' <<<"$results")" ]; then   # the rows with another label
-        v=$(awk '$1 == 0 && $2 !~ /^(pass|pending|unavailable|inconclusive)$/ { print $2; exit }' <<<"$results")
-        [ -n "$v" ] || { o="$o$(awk -v t="$t" '$1 == 0 && $2 != "pass" && !($2 in s) { s[$2]; printf " %s:other(%s)", t, $2 }' <<<"$results")"; continue; }
-      fi
       case "$v" in pass) continue ;; pending|unavailable|inconclusive) o="$o $t:$n($v)"; continue ;; esac
-      { [ "$n" != 0 ] || n="with no number"; echo "row $n of $t is ${v:-without a result} in $r: a candidate passes only when each row of its tasks has a result, once, and none failed. A task whose row fails goes back: report FAIL with --task $t."; return 1; }
+      { echo "row $n of $t is ${v:-without a result} in $r: a candidate passes only when each row of its tasks has a result, once, and none failed. A task whose row fails goes back: report FAIL with --task $t."; return 1; }
     done
+    v=$(awk '$1 == "x" && $2 !~ /^(pass|pending|unavailable|inconclusive)$/ { print $2; exit }' <<<"$results")
+    [ -z "$v" ] || { echo "row with no number of $t is $v in $r: a candidate passes only when each row of its tasks has a result, once, and none failed. A task whose row fails goes back: report FAIL with --task $t."; return 1; }
+    o="$o$(awk -v t="$t" '$1 == "x" && $2 != "pass" && !($2 in s) { s[$2]; printf " %s:other(%s)", t, $2 }' <<<"$results")"
     # a command of a row that is not in the check list ran under the task's own ID, so no receipt proves it
     case "$o" in *"(inconclusive)"*) ;; *) ! run_stopped "$2" "$t" "$c" || { echo "a run for $t was stopped before it ended, and no run of $2 for $t passed after it: run it again with 'squad heavy $2 $t', or report FAIL and name the run."; return 1; } ;; esac
     open="$open$o"
@@ -113,7 +112,7 @@ report_rows() { # <report> -> "<number> <result>" from its acceptance table; res
        on && /^\|/ { seen_table = 1 }' "$1"
 }
 
-task_rows() { # <report> <line> -> as report_rows, from every table below the line: a numbered row however its number is written, and as row 0 a row with another label: each one of a table with numbered rows or a Result column, else one that failed or is open
+task_rows() { # <report> <line> -> as report_rows, from every table below the line: a numbered row however its number is written, and as row x a row with another label: each one of a table with numbered rows or a Result column, else one that failed or is open
   awk -v from="$2" '
     function flush(  i) { for (i = 1; i <= k; i++) if (!lab[i] || word[i] || (all && !none[i])) print row[i]; k = all = lines = 0 }
     BEGIN { print "## Acceptance" } NR < from { next }
@@ -122,11 +121,12 @@ task_rows() { # <report> <line> -> as report_rows, from every table below the li
       if (bar) lines++
       if (!i) next
       n = substr($0, 1, i - 1); r = substr($0, i); gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n); c = tolower(r); sub(/^[ \t|*_`]*/, "", c)
-      if (n ~ /^[0-9]+$/) { if (!bar) print "| " n " " r; else { row[++k] = "| " n " " r; lab[k] = 0; all = 1 }; next }
-      if (!bar) next
+      w = (c ~ /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/)
+      if (n ~ /^[0-9]+$/ && bar) { row[++k] = "| 1" n " " r; lab[k] = 0; all = 1; next }
+      if (!bar) { if (n ~ /^[0-9]+$/ && (w || c ~ /^(met|pass|passed)[ \t*_`]*(\||$)/)) print "| 1" n " " r; next }   # a line of code can start with its number and a pipe
       if (c ~ /^results?[ \t*_`]*(\||$)/) { all = 1; next }
-      row[++k] = "| 0 " r; lab[k] = 1; none[k] = (n == ""); word[k] = (c ~ /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/) }
-    END { flush() }' "$1" | report_rows -
+      row[++k] = "| 2 " r; lab[k] = 1; none[k] = (n == ""); word[k] = w }
+    END { flush() }' "$1" | report_rows - | sed -e 's/^2 /x /' -e 's/^1//'   # report_rows takes numbers only: 1<number>, or 2 for a label
 }
 
 run_stopped() { # <seat> <task> [<candidate>]: the seat's last run for the task was stopped (rc=124), and none passed after it; with a candidate: since it was built

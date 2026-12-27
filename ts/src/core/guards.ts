@@ -44,11 +44,11 @@ export function evidenceGate(lines: readonly Line[], team: Team, task: string, h
   const cands = new Set<string>(); // the candidates that failed on the task
   for (const l of lines) {
     if (l.intent || !dated(l)) continue;
-    // a candidate that failed on the task: a FAIL too. Its SENT_BACK can come later, after the dev has reported again
+    // a candidate that failed on the task: a FAIL too. Its first SENT_BACK is the same FAIL, also when it comes after the dev has reported again
     if (once && l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) { failed = true; cands.add(l.task); }
-    if (l.event === 'PASS' && tst.includes(` ${l.seat} `)) cands.delete(l.task); // it passed when it ran again: a send-back from here on is a new one
+    if (l.event === 'PASS' && tst.includes(` ${l.seat} `)) cands.delete(l.task);
     if (l.task !== task) continue;
-    if (once && l.event === 'SENT_BACK' && !cands.has(arg(l, 'from'))) { failed = true; cands.add(arg(l, 'from')); }
+    if (once && l.event === 'SENT_BACK' && !cands.delete(arg(l, 'from'))) failed = true;
     if ((l.event === 'PASS' || l.event === 'FAIL') && tst.includes(` ${l.seat} `)) { p = l.event === 'PASS' && arg(l, 'head') === head; if (l.event === 'FAIL' || p) failed = !p; }
     if (l.event === 'DONE' && devs.includes(` ${l.seat} `)) { if (failed && once) r = false; failed = false; } // the verdict from before the FAIL did not see it
     if ((l.event === 'APPROVE' || l.event === 'CHANGES') && revs.includes(` ${l.seat} `) && arg(l, 'head') === head) r = true;

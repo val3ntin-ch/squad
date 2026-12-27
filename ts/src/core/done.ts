@@ -29,7 +29,7 @@ export function reportRows(report: string): [string, string][] {
   return out;
 }
 
-// task_rows: as reportRows, from every table from the line on (0-based): a numbered row however its number is written, and as row 0
+// task_rows: as reportRows, from every table from the line on (0-based): a numbered row however its number is written, and as row x
 // a row with another label: each one of a table with numbered rows or a Result column, else one that failed or is open
 export function taskRows(report: string, from: number): [string, string][] {
   const out: string[] = [];
@@ -40,16 +40,18 @@ export function taskRows(report: string, from: number): [string, string][] {
     if (!bar) flush();
     if (bar && /^[ \t|:-]*-[ \t|:-]*$/.test(line)) { if (lines === 1 && rows.length === 1 && rows[0]!.label) rows = []; lines++; continue; } // the heading of a table is no row
     if (bar) lines++;
-    const [, label = '', rest] = /^\|?([^|]*)(\|.*)$/.exec(line) ?? [];
+    const [, label = '', rest] = /^([^|]*)(\|.*)$/.exec(bar ? line.slice(1) : line) ?? [];
     if (rest === undefined) continue;
     const n = label.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, ''), cell = lower(rest).replace(/^[ \t|*_`]*/, '');
-    if (/^[0-9]+$/.test(n)) { if (bar) { rows.push({ text: `| ${n} ${rest}`, label: false, none: false, word: false }); all = true; } else out.push(`| ${n} ${rest}`); continue; }
-    if (!bar) continue;
+    const word = /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/.test(cell);
+    if (/^[0-9]+$/.test(n) && bar) { rows.push({ text: `| 1${n} ${rest}`, label: false, none: false, word: false }); all = true; continue; }
+    if (!bar) { if (/^[0-9]+$/.test(n) && (word || /^(met|pass|passed)[ \t*_`]*(\||$)/.test(cell))) out.push(`| 1${n} ${rest}`); continue; } // a line of code can start with its number and a pipe
     if (/^results?[ \t*_`]*(\||$)/.test(cell)) { all = true; continue; }
-    rows.push({ text: `| 0 ${rest}`, label: true, none: n === '', word: /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/.test(cell) });
+    rows.push({ text: `| 2 ${rest}`, label: true, none: n === '', word });
   }
   flush();
-  return reportRows(['## Acceptance', ...out, ''].join('\n'));
+  // reportRows takes numbers only: 1<number>, or 2 for a label
+  return reportRows(['## Acceptance', ...out, ''].join('\n')).map(([n, r]) => [n === '2' ? 'x' : n.slice(1), r]);
 }
 
 // dev_check_cmd: the first `command` under "## Dev check"

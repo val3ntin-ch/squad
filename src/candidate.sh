@@ -70,12 +70,14 @@ failed_logs() { # <candidate> -> the log of each failed step of its run (the rec
   printf '%s' "$out"
 }
 
-candidate_sent_back() { # <failed candidate> <tasks, joined by a comma> <why>: each task is open for its dev again, once for one failed candidate; with test_once once more when that candidate passed after it
+candidate_sent_back() { # <failed candidate> <tasks, joined by a comma> <why>: each task is open for its dev again, once for one failed candidate; with test_once once more when that candidate passed after it, or the lead approved the same commit again
   local t flog once="" what="The log of the step that failed"
   ! grep -qx once=on "$TEAM_DIR/candidates/$1" 2>/dev/null || once=on
   flog=$(failed_logs "$1"); case "$flog" in *,/*) what="The logs of the steps that failed" ;; esac
   for t in ${2//,/ }; do
-    awk -v t="$t" -v f="from=$1" -v once="$once" "$LEDGER_AWK"'D ~ / / && K == t && E == "SENT_BACK" && $A == f { n = 1 } once == "on" && D ~ / / && "from=" K == f && E == "PASS" { n = 0 } END { exit !n }' "$TEAM_DIR/events.log" 2>/dev/null \
+    awk -v t="$t" -v f="from=$1" -v once="$once" -v l="$LEAD" -v h="$(sed -n "s/^task=$t://p" "$TEAM_DIR/candidates/$1" 2>/dev/null | head -1)" "$LEDGER_AWK"'D ~ / / && K == t && E == "SENT_BACK" && $A == f { n = 1 }
+        once == "on" && D ~ / / { if ("from=" K == f && E ~ /^(PASS|FAIL)$/) { p = E == "PASS"; if (p) n = 0 } if (p && K == t && S == l && E == "APPROVE" && arg("head") == h) n = 0 }
+        END { exit !n }' "$TEAM_DIR/events.log" 2>/dev/null \
       || log_event "$LEAD" "$t" SENT_BACK "from=$1${flog:+ log=$flog}"
     if [ -n "$flog" ]; then say "$t is sent back to its dev: $3. $what in $1: ${flog//,\//, /}. Dispatch it at once: squad dispatch <dev> $t \"<what failed, and the log>\""
     else say "$t is sent back to its dev: $3; no failed step is on record for $1 (no step log). Dispatch it at once: squad dispatch <dev> $t \"<what failed>\""; fi

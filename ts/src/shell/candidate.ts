@@ -40,16 +40,18 @@ export function candidateNext(t: Team, repo: string): string {
 export const failedLogs = (t: Team, c: string): string => (readOr(`${t.teamDir}/receipts/${c}/receipt`) ?? '').split('\n')
   .filter((l) => /^failed=.* log=/.test(l)).map((l) => `${t.teamDir}/receipts/${c}/${l.replace(/^failed=.* log=/, '')}`).join(',');
 
-// candidate_sent_back: each task is open for its dev again, once for one failed candidate; with test_once once more when that candidate passed after it
+// candidate_sent_back: each task is open for its dev again, once for one failed candidate; with test_once once more when that candidate passed after it, or the lead approved the same commit again
 function sentBack(t: Team, from: string, tasks: string, why: string, say: (s: string) => void): void {
   const flog = failedLogs(t, from);
   const what = /,\//.test(flog) ? 'The logs of the steps that failed' : 'The log of the step that failed';
-  const once = (readOr(`${t.teamDir}/candidates/${from}`) ?? '').split('\n').includes('once=on');
+  const record = (readOr(`${t.teamDir}/candidates/${from}`) ?? '').split('\n'), once = record.includes('once=on');
   for (const task of tasks.split(',').filter(Boolean)) {
-    let has = false;
+    let has = false, passed = false;
+    const head = record.find((l) => l.startsWith(`task=${task}:`))?.slice(task.length + 6);
     for (const l of readLines(t.teamDir)) if (!l.intent && l.date.includes(' ')) {
       if (l.task === task && l.event === 'SENT_BACK' && (l.fields[l.argStart - 1] ?? '') === `from=${from}`) has = true;
-      if (once && l.task === from && l.event === 'PASS') has = false;
+      if (once && l.task === from && /^(PASS|FAIL)$/.test(l.event)) { passed = l.event === 'PASS'; if (passed) has = false; }
+      if (once && passed && l.task === task && l.seat === t.conf.lead && l.event === 'APPROVE' && arg(l, 'head') === head) has = false;
     }
     if (!has) transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat: t.conf.lead, task, event: 'SENT_BACK', detail: `from=${from}${flog ? ` log=${flog}` : ''}` }] }));
     say(flog ? `${task} is sent back to its dev: ${why}. ${what} in ${from}: ${flog.replaceAll(',/', ', /')}. Dispatch it at once: squad dispatch <dev> ${task} "<what failed, and the log>"`

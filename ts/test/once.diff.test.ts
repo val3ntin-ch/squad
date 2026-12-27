@@ -60,6 +60,10 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     'a row with another label in the table of the rows, its result ""': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| C1 |  | x |\n`, why: /row with no number of T-2 is unknown/ },
     'the same in a table of its own with a Result column': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n| Row | Result |\n|---|---|\n| C1 | error |\n`, why: /row with no number of T-2 is unknown/ },
     'rows with other labels that passed, and a line of the table with no label': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| C1 | pass | x |\n| C2 | pass | x |\n| | more about C2 | |\n`, why: '' },
+    'row 0 of the brief has no result, and a row with another label passed': { brief: '# T-2\n## Acceptance\n| 0 | a |\n| 1 | b |\n', report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass'])}| C1 | pass | x |\n`, why: /row 0 of T-2 is without a result/ },
+    'row 0 is there twice': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| 0 | pass | x |\n| 0 | pass | x |\n`, why: /row 0 of T-2 is listed 2 times/ },
+    'a line with one pipe is no row': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| fail\n| pending\n`, why: '' },
+    'lines of code with their numbers': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n~~~\n  41 | it(x)\n> 42 | expect(y)\n   3 | pass(z)\n~~~\n`, why: '' },
     'an open row and a failed one': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pending', 'fail'])}`, why: /row 2 of T-2 is fail/ },
     'an open row that is there twice': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pending', 'pass'])}| 1 | pass | x |\n`, why: /row 1 of T-2 is listed 2 times/ },
     'a stopped run that a row calls inconclusive': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'inconclusive'])}`, runs: ['tester T-2 HEAVY_END rc=124 25m'], why: '', open: ['T-2:2(inconclusive)', 'T-2:2'] },
@@ -181,6 +185,7 @@ test('the lead\'s APPROVE needs the reviewer\'s verdict and no PASS of the teste
   assert.equal(approve(true, (h) => [bad, 'dev-a T-1 DONE', review(h), back]).code, 0, 'the SENT_BACK of a candidate that the dev has answered already');
   assert.match(approve(true, (h) => [bad, 'dev-a T-1 DONE', review(h), 'lead T-1 SENT_BACK from=CANDIDATE-10']).err, /the dev's DONE after the tester's FAIL/);
   for (const e of [bad, back]) assert.match(approve(true, (h) => [review(h), e, 'dev-a T-1 DONE', review(h), 'tester CANDIDATE-9 PASS', back]).err, /the dev's DONE after the tester's FAIL/, `${e}: sent back again from that candidate, which passed when it ran again`);
+  assert.match(approve(true, (h) => [review(h), back, 'dev-a T-1 DONE', review(h), back]).err, /the dev's DONE after the tester's FAIL/, 'sent back twice from one candidate');
   assert.equal(approve(true, (h) => [review(h), 'tester CANDIDATE-9 CANDIDATE_FAIL task=T-11']).code, 0, 'another task');
   // only the dev's DONE or a PASS of this commit ends a FAIL
   assert.match(approve(true, (h) => ['tester T-1 FAIL', 'tester T-1 PASS head=1234567', review(h)]).err, /the dev's DONE after the tester's FAIL/);
@@ -313,7 +318,7 @@ test('a value of test_once that is not on or off is refused', () => {
 });
 
 test('a task sent back from a candidate that passed: that candidate does not merge until the lead approves the task again', () => {
-  const back = (built: string, after: 'none' | 'approved' | 'again') => both((t, run) => {
+  const back = (built: string, after: 'none' | 'approved' | 'again' | 'twice') => both((t, run) => {
     writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.md'), `# CANDIDATE-2\n${table(['a'])}`); writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.checks'), 'true\n');
     const send = (): void => { const o = run('lead', 'candidate', 'CANDIDATE-2', '--from', 'CANDIDATE-1', '--without', 'T-1', '--without', 'T-2'); assert.equal(o.code, 0, o.err); };
     const pass = / tester CANDIDATE-1 PASS .*/.exec(log(t))![0], add = (e: string): void => appendFileSync(join(t.repo, '.team/events.log'), `${D}${e}\n`);
@@ -321,15 +326,15 @@ test('a task sent back from a candidate that passed: that candidate does not mer
     // the way that the refusal names; the approval alone is refused
     const approve = (): void => { for (const k of ['T-1', 'T-2']) { assert.match(run('lead', 'done', 'lead', k, 'APPROVE').err, /the dev's DONE after the tester's FAIL or the send-back/); add(` dev-a ${k} DISPATCH round=2`); ok(run('dev-a', 'done', 'dev-a', k, 'DONE')); ok(run('lead', 'done', 'lead', k, 'APPROVE')); } };
     send(); send();
-    if (after !== 'none') { if (built !== '') approve(); add(pass); }
-    if (after === 'again') send();
+    if (after !== 'none') { if (built !== '') approve(); if (after !== 'twice') add(pass); }
+    if (after === 'again' || after === 'twice') send();
     const sent = (log(t).match(/ T-2 SENT_BACK from=CANDIDATE-1/g) ?? []).length;
     return { ...run('lead', 'merge', 'CANDIDATE-1'), sent, merged: (log(t).match(/ T-[12] MERGE /g) ?? []).length };
   }, built);
   const on = 'test_once on\n', no = /merge refused: T-1 was sent back to its dev from CANDIDATE-1\. Build a candidate without it, or with its fix; when it needs no fix, its dev reports DONE again, then it is reviewed and you approve it again\./;
   const first = back(on, 'none'); assert.match(first.err, no); assert.deepEqual([first.code, first.sent, first.merged], [1, 1, 0]);
   const approved = back(on, 'approved'); assert.deepEqual([approved.code, approved.sent, approved.merged], [0, 1, 2], approved.err);
-  const again = back(on, 'again'); assert.match(again.err, no); assert.deepEqual([again.code, again.sent, again.merged], [1, 2, 0]);
+  for (const x of ['again', 'twice'] as const) { const again = back(on, x); assert.match(again.err, no, x); assert.deepEqual([again.code, again.sent, again.merged], [1, 2, 0], x); }
   const off = back('', 'none'); assert.deepEqual([off.code, off.merged], [0, 2], off.err);
   assert.equal(back('', 'again').sent, 1, 'without the setting: once for one candidate, as before');
 });
