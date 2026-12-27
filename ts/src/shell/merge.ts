@@ -71,7 +71,7 @@ const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.
     if (leadVerdict(l, conf.lead, task) !== `APPROVE ${h}`) return `merge refused: the lead's newest verdict on ${task} does not approve the commit in ${c}.`;
     const e = approvalEnded(l, conf, task);
     // its approval still names this commit, also when it was sent back later
-    if (e === '' && kvAll(record, 'once') === 'on' && taskReturned(l, conf.lead, task)) return `merge refused: ${task} was sent back to its dev, or failed in a candidate, after the lead's approval. Build a candidate without it, or with its fix; when it needs no fix, its dev reports DONE again and it is reviewed, or the tester passes its commit alone; then you approve it again.`;
+    if (e === '' && kvAll(record, 'once') === 'on' && taskReturned(l, conf.lead, task)) return `merge refused: ${task} was sent back to its dev, or failed in a candidate, after the lead's approval. Build a candidate without it, or with its fix; when it needs no fix, its dev reports DONE again, or the tester passes its commit alone; then it is reviewed again and you approve it again.`;
     return e === '' ? '' : e === 'MERGE' ? `merge refused: ${task} is merged already. Build a candidate without it, or approve its new commit first.` : `merge refused: ${task} has a ${e} after the lead's approval. Build a candidate without it, or approve it again.`;
   };
   const noPass = passed(log);
