@@ -37,7 +37,7 @@ const two = table(['pass', 'pass']);
 const tested = (sha: string): string => `Tested: CANDIDATE-1 @ ${sha.slice(0, 12)}`;
 const own = (...rows: string[]): string => `\n${[rows[0]!, rows[0]!.replace(/[^|]+/g, '---'), ...rows.slice(1)].map((r) => `| ${r} |\n`).join('')}`; // a table of its own
 const below = (why: RegExp | '', cases: Record<string, string>): Record<string, { more: string; why: RegExp | '' }> => Object.fromEntries(Object.entries(cases).map(([k, more]) => [k, { more, why }]));
-const row = (n: string) => (r: string): RegExp => new RegExp(`row ${n} of T-2 is ${r} .* Write each result as pass, fail, pending, unavailable or inconclusive, in one column with the heading Result\\.`), other = row('with no number'), row3 = row('3');
+const row = (n: string) => (r: string): RegExp => new RegExp(`row ${n} of T-2 is ${r} .* Write each result as pass, fail, pending, unavailable or inconclusive, in one column with the heading Result: `), other = row('with no number'), row3 = row('3');
 
 test('the candidate\'s PASS needs a report of each of its tasks for its commit, every row passed', () => {
   // each case: what T-2's report says (undefined: none), whole or below its Tested: line (more: also below the rows 1 and 2, passed), and what the refusal says ('' none)
@@ -50,6 +50,8 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
       'Result is the third column, every row passed': own('Row | Requirement | Result', 'C1 | a failed load | pass', '3 | fail text is red | pass'),
       'a table with no Result column, every row passed': own('Row | Requirement | Status', 'C1 | wraps | pass', 'C2 | wraps | stable'),
       'a table of counts': own('Suite | Failed', 'unit | 0', 'e2e | 0 failed'),
+      'a table of counts, the words first': own('Metric | Count', 'Failed | 0', 'Skipped | none', 'Open | -'),
+      'a requirement that starts with Open': own('Row | Requirement | Status', 'C1 | Open the menu | pass'),
       'a Status column before the Result column': own('Row | Status | Result', 'C1 | blocked before | pass'),
       'a line with one pipe is no row': `| fail\n| pending\n`,
       'lines of code with their numbers': `\n~~~\n  41 | it(x)\n> 42 | expect(y)\n   3 | pass(z)\n~~~\n`,
@@ -77,6 +79,7 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     // no Result column: a cell that says failed or open refuses, wherever it is
     ...below(other('unknown'), Object.fromEntries(['Row | Requirement | Status;C1 | wraps | fail', 'Status | Check;failed (wrong color) | C1', 'Row | Unit | Browser;C1 | pass | FAIL', 'Test | Alone | Verdict;C1 | FAIL | new', 'Row | Result Chrome | Result Safari;C1 | pass | fail', ...['error', '3 failed', 'not passed', 'not run', 'open', 'skipped', '\xd7 fail', 'pending'].map((x) => `Row | Check | Outcome;C1 | wraps | ${x}`)].map((x) => [`no Result column: ${x}`, own(...x.split(';'))]))),
     'two Result columns, a numbered row': { more: own('Row | Result before | Result after', '3 | pass | pending'), why: row3('unknown') },
+    'a row with a label and no pipe at its start, right below the table': { more: `C1 | fail | x\n`, why: other('fail') },
     'no Result column, a numbered row': { more: own('Row | Requirement | Status', '3 | Pending uploads are listed | fail'), why: row3('unknown') },
     'no heading, the third cell says failed': { more: `\n| C1 | wraps | fail |\n`, why: other('unknown') },
     ...below(other('unknown'), {
@@ -105,7 +108,7 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     ...Object.fromEntries(['| **3** | fail | x |', '  | 3 | fail | x |', '> | 3. | fail | x |', '3 | fail | x', '| #3 | fail | x |'].map((x) => [`a failed row written as "${x}"`, { more: `${x}\n`, why: row3('fail') }])),
     ...Object.fromEntries(['| **3** | fail | x |', '  | 3 | fail | x |', '> | 3. | fail | x |', '3 | fail | x', '| 3: | FAIL: timeout | x |'].map((x) => [`CRLF, a row written as "${x}"`, { more: `${x}\n`, crlf: true, why: row3(x.includes('FAIL:') ? 'unknown' : 'fail') }])),
     ...Object.fromEntries(['| C1 | fail | x |', '| Row 3 | failed | x |', '| 1.1 | fail | x |'].map((x) => [`a row with another label that failed: "${x}"`, { more: `${x}\n`, why: other('fail') }])),
-    'other tables, and a row 1.1 beside row 11': { brief: `# T-2\n${table(Array(11).fill('a'))}`, body: `${table(Array(11).fill('pass'))}| 1.1 | pass | x |\n\n| Check | Failures |\n|---|---|\n| unit | 0 failed |\ncat x | fail\n`, why: '' },
+    'other tables, and a row 1.1 beside row 11': { brief: `# T-2\n${table(Array(11).fill('a'))}`, body: `${table(Array(11).fill('pass'))}| 1.1 | pass | x |\n\n| Check | Failures |\n|---|---|\n| unit | 0 failed |\n\ncat x | fail\n`, why: '' },
     'a partial retest on the same commit, which leaves out a failed row': { report: (s) => `${tested(s)}\n${table(['pass', 'pass', 'fail'])}\nTested: CANDIDATE-1 @ ${s}\n${two}`, why: /row 1 of T-2 is listed 2 times/ },
     ...Object.fromEntries(['## RESULT: FAIL', '- RESULT: FAIL', '> Result: FAIL', '__RESULT: FAIL__'].map((x) => [`the result is "${x}"`, { report: (s: string) => `RESULT: PASS\n${x}\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${two}`, why: /is not 'RESULT: PASS'/ }])),
     'no result line': { noResult: true, more: '', why: /is not 'RESULT: PASS'/ },

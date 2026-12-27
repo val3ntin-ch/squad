@@ -33,7 +33,7 @@ export function reportRows(report: string): [string, string][] {
 // a row with another label: each one of a table with numbered rows or a Result column, else one that failed or is open
 export function taskRows(report: string, from: number): [string, string][] {
   const out: string[] = [], dash = /^[ \t|:-]*-[ \t|:-]*$/, isResult = /^results?([^a-z]|$)/, trim = (x = ''): string => lower(x).replace(/^[ \t*_`]*/, '');
-  const bad = /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/, says = /^[^a-z0-9]*([1-9][0-9]* )?(error|open|skipped|todo|not (run|tested|done|passed)|not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/;
+  const bad = /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/, says = /^[^a-z0-9]*([1-9][0-9]* )?(open[ \t*_`]*$|(error|skipped|todo|not (run|tested|done|passed)|not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$))/;
   let table: string[] = [], bar = false;
   const flush = (): void => { // a table as a whole: its first line is a heading when a line of dashes follows
     const head = table.length > 1 && dash.test(table[1]!), rows: { text: string; label: boolean; none: boolean; word: boolean }[] = [], names = head ? table[0]!.split('|').map(trim) : [];
@@ -45,7 +45,7 @@ export function taskRows(report: string, from: number): [string, string][] {
       if (dash.test(line) || cells.length === 0) continue;
       const n = label.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, '');
       let rest = `|${cells.slice(Math.max(col, 1) - 1).join('|')}`, cell = lower(rest).replace(/^[ \t|*_`]*/, ''), word = bad.test(cell); // `|`: the row ends before that column
-      if (two || (!named && (bar || head) && raw.some((x) => says.test(trim(x))) && (head || (!word && !/^(met|pass|passed)([^a-z]|$)/.test(cell))))) { rest = '| ? |'; cell = ''; word = true; } // two Result columns; or none, and a cell says failed or open
+      if (two || (!named && (bar || head) && raw.some((x, i) => says.test(trim(x)) && (i > 0 || !/^(0([^0-9]|$)|none|-*[ \t*_`]*$)/.test(trim(raw[1])))) && (head || (!word && !/^(met|pass|passed)([^a-z]|$)/.test(cell))))) { rest = '| ? |'; cell = ''; word = true; } // two Result columns; or none, and a cell says failed or open
       if (/^[0-9]+$/.test(n)) { if (bar || head || word || /^(met|pass|passed)[ \t*_`]*(\||$)/.test(cell)) { rows.push({ text: `| 1${n} ${rest}`, label: false, none: false, word }); if (bar || head) all = true; } } // a line of code can start with its number and a pipe
       else if (!bar && !head) continue;
       else if (/^results?[ \t*_`]*(\||$)/.test(cell)) all = true;
@@ -56,8 +56,7 @@ export function taskRows(report: string, from: number): [string, string][] {
   };
   for (const raw of report.replace(/\r/g, '').replaceAll('\\|', '/').split('\n').slice(from)) {
     const line = raw.replace(/^[ \t>]*/, ''), b = line.startsWith('|');
-    if (b !== bar || !line.includes('|')) flush();
-    bar = b;
+    if ((b && !bar) || !line.includes('|')) { flush(); bar = b; } // a line with no pipe at its start, right below a row, is a row of that table
     if (line.includes('|')) table.push(b ? line.slice(1) : line);
   }
   flush();
