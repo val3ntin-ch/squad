@@ -117,15 +117,16 @@ report_rows() { # <report> -> "<number> <result>" from its acceptance table; res
 task_rows() { # <report> <line> -> as report_rows, from every table below the line: each row counts, a numbered one however its number is written, another one as row x. A table with a heading has one Result column, else each of its rows is unknown: no word is searched in other tables
   awk -v from="$2" '
     function trim(x) { x = tolower(x); gsub(/^[ \t*_`]+|[ \t*_`]+$/, "", x); return x }
-    function flush(  i, k, q, head, rc, n, c, h) {   # a table as a whole: its first line is a heading when a line of dashes follows
+    function flush(  i, k, q, head, rc, n, c, h, row) {   # a table as a whole: its first line is a heading when a line of dashes follows
       head = (m > 1 && T[2] ~ dash); rc = head ? 0 : 2; n = 0   # rc: the cell of the result, the second one when there is no heading
       if (head) { k = split(T[1], h, "|"); for (q = 1; q <= k; q++) if (trim(h[q]) ~ res) { rc = q; n++ }; if (n != 1) rc = 0 }
       for (i = rc ? head + 1 : 1; i <= m; i++) {   # with no single Result column the heading is unknown too: it can be a row
         k = split(T[i], h, "|"); if (T[i] ~ dash || k < 2) continue
         n = h[rc == 1 ? 2 : 1]; gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n); c = !rc ? "?" : rc > k ? "" : trim(h[rc])
         if (n == "" && c == "") continue   # more text of the row above
-        if (n ~ /^[0-9]+$/) { if (bar || head || c ~ /^((met|pass|passed)$|(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$))/) print "| 1" n " | " c " |" }   # a line of code can start with its number and a pipe
-        else if (bar || head || c ~ /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/) print "| 2 | " c " |" }
+        row = bar || head || (k > 2 && tolower(n) ~ /^[a-z]*[0-9]+([.][0-9]+)*$/)   # no table, but three cells and an ID first
+        if (n ~ /^[0-9]+$/) { if (row || c ~ /^((met|pass|passed)$|(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$))/) print "| 1" n " | " c " |" }   # a line of code can start with its number and a pipe
+        else if (row || c ~ /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/) print "| 2 | " c " |" }
       m = 0 }
     BEGIN { print "## Acceptance"; dash = "^[ \t|:-]*-[ \t|:-]*$"; res = "^results?([^a-z]|$)" } NR < from { next }
     { gsub(/\r/, ""); gsub(/\\\|/, "/"); sub(/^[ \t>]*/, ""); i = sub(/^\|/, ""); if (i > bar || (!i && !index($0, "|"))) { flush(); bar = i }   # a line with no pipe at its start, right below a row, is a row of that table

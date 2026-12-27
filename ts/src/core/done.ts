@@ -42,8 +42,9 @@ export function taskRows(report: string, from: number): [string, string][] {
       if (dash.test(line) || cells.length < 2) continue;
       const n = cells[at === 0 ? 1 : 0]!.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, ''), c = at < 0 ? '?' : trim(cells[at]);
       if (n === '' && c === '') continue; // more text of the row above
-      if (/^[0-9]+$/.test(n)) { if (bar || head || /^((met|pass|passed)$|(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$))/.test(c)) out.push(`| 1${n} | ${c} |`); } // a line of code can start with its number and a pipe
-      else if (bar || head || /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/.test(c)) out.push(`| 2 | ${c} |`);
+      const row = bar || head || (cells.length > 2 && /^[a-z]*[0-9]+([.][0-9]+)*$/.test(lower(n))); // no table, but three cells and an ID first
+      if (/^[0-9]+$/.test(n)) { if (row || /^((met|pass|passed)$|(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$))/.test(c)) out.push(`| 1${n} | ${c} |`); } // a line of code can start with its number and a pipe
+      else if (row || /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/.test(c)) out.push(`| 2 | ${c} |`);
     }
     table = [];
   };
