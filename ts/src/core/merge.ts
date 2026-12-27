@@ -62,13 +62,13 @@ export function onceCheck(c: string, record: string, teamDir: string, read: (pat
   for (const rt of recordTasks(record)) {
     const task = rt.split(':')[0]!, r = `${teamDir}/reports/${task}-test.md`, b = `${teamDir}/tasks/${task}.md`, text = read(r);
     if (text === undefined) return `${task} is tested in ${c}, and its report is missing: write ${r}.`;
-    // the newest line and what is below it: an older run in the same file, or a newer one of another commit, proves nothing
+    // the newest line has to name this candidate and commit; its rows are read from the first line that does, so a partial retest hides no failed row
     const text1 = text.replace(/[*`\r]/g, '').split('\n'), at = text1.findLastIndex((l) => /Tested: *[^ ]+ *(@|at) *[0-9a-f]{7,40}([^0-9a-f]|$)/.test(l));
     const named = new RegExp(`^.*Tested: *(?:candidate/)?${c} *(?:@|at) *([0-9a-f]{7,40})(?:[^0-9a-f].*)?$`).exec(text1[at] ?? '')?.[1];
     if (named === undefined || !sha.startsWith(named)) return `${r} does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: ${c} @ ${sha.slice(0, 12)}'.`;
-    const result = text.replace(/[ *`\r]/g, '').split('\n').findLast((l) => l.startsWith('RESULT:'));
-    if (result !== undefined && !/^RESULT:PASS(\(|$)/.test(result)) return `the last RESULT line of ${r} is not 'RESULT: PASS': a candidate passes only when each of its tasks does. A task that fails goes back: report FAIL with --task ${task}.`;
-    const results = reportRows(text, at), rows = acceptanceRows(read(b) ?? '');
+    const result = text.replace(/[ *`\r#>_-]/g, '').toUpperCase().split('\n').findLast((l) => l.startsWith('RESULT:'));
+    if (!/^RESULT:PASS(\(|$)/.test(result ?? '')) return `the last RESULT line of ${r} is not 'RESULT: PASS': a candidate passes only when each of its tasks does. A task that fails goes back: report FAIL with --task ${task}.`;
+    const results = reportRows(text, text1.findIndex((l) => new RegExp(`Tested: *(candidate/)?${c} *(@|at) *${sha.slice(0, 7)}`).test(l))), rows = acceptanceRows(read(b) ?? '');
     if (rows.length === 0) return `the brief ${b} has no acceptance rows, so nothing says that ${task} was tested: ask the lead to add them.`;
     for (const n of new Set([...rows, ...results.map(([x]) => x)].map(Number).sort((a, b) => a - b))) { // the rows of the report too: the contract can add one
       const all = results.filter(([x]) => Number(x) === n).map(([, r1]) => r1), v = all.length > 1 ? `listed ${all.length} times (${all.join(', ')})` : all[0] ?? '';

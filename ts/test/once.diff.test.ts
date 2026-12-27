@@ -32,7 +32,7 @@ const table = (rows: readonly string[]): string => `## Acceptance\n| # | Result 
 
 test('the candidate\'s PASS needs a report of each of its tasks for its commit, every row passed', () => {
   // each case: what T-2's report says (undefined: none), and what the refusal says ('' none)
-  const cases: Record<string, { once?: boolean; now?: boolean; brief?: string; report?: (sha: string) => string; why: RegExp | '' }> = {
+  const cases: Record<string, { once?: boolean; now?: boolean; brief?: string; report?: (sha: string) => string; first?: (sha: string) => string; noResult?: boolean; why: RegExp | '' }> = {
     'every row passed': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: '' },
     'the branch\'s name and the whole commit': { report: (s) => `Task: T-2  Tested: \`candidate/CANDIDATE-1 @ ${s}\`\n${table(['pass', 'pass'])}`, why: '' },
     'no report': { why: /T-2 is tested in CANDIDATE-1, and its report is missing/ },
@@ -46,6 +46,20 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     'a failed row that the brief does not have (from the contract)': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass', 'fail'])}`, why: /row 3 of T-2 is fail/ },
     'a retest written below, now failed': { report: (s) => `Tested: task/T-2 @ 1234567\n${table(['pass', 'pass'])}\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'fail'])}`, why: /row 2 of T-2 is fail/ },
     'a retest written below, now passed': { report: (s) => `Tested: CANDIDATE-1 @ 1234567\n${table(['pass', 'fail'])}\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: '' },
+    'a failed row written as "| **3** | fail | x |"': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| **3** | fail | x |\n`, why: /row 3 of T-2 is fail/ },
+    'a failed row written as "  | 3 | fail | x |"': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}  | 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
+    'a failed row written as "> | 3. | fail | x |"': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}> | 3. | fail | x |\n`, why: /row 3 of T-2 is fail/ },
+    'a failed row written as "3 | fail | x"': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}3 | fail | x\n`, why: /row 3 of T-2 is fail/ },
+    'a failed row written as "| #3 | fail | x |"': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| #3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
+    'a table of dates is no row': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| 2026-01-02 | run |\n10:32 | run\n`, why: '' },
+    'a partial retest on the same commit, which leaves out a failed row': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass', 'fail'])}\nTested: CANDIDATE-1 @ ${s}\n${table(['pass', 'pass'])}`, why: /row 1 of T-2 is listed 2 times/ },
+    'the result is "## RESULT: FAIL"': { report: (s) => `RESULT: PASS\n## RESULT: FAIL\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: /is not 'RESULT: PASS'/ },
+    'the result is "- RESULT: FAIL"': { report: (s) => `RESULT: PASS\n- RESULT: FAIL\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: /is not 'RESULT: PASS'/ },
+    'the result is "> Result: FAIL"': { report: (s) => `RESULT: PASS\n> Result: FAIL\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: /is not 'RESULT: PASS'/ },
+    'the result is "__RESULT: FAIL__"': { report: (s) => `RESULT: PASS\n__RESULT: FAIL__\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: /is not 'RESULT: PASS'/ },
+    'no result line': { noResult: true, report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: /is not 'RESULT: PASS'/ },
+    'the first task has a failed row': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, first: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['fail', 'pass'])}`, why: /row 1 of T-1 is fail/ },
+    'the report of the first task is about another commit': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, first: () => `Tested: CANDIDATE-1 @ 1234567\n${table(['pass', 'pass'])}`, why: /T-1-test\.md does not say that it tested this candidate/ },
     'every row passed, and the result is FAIL': { report: (s) => `RESULT: FAIL\nTask: T-2  Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: /the last RESULT line of .*T-2-test\.md is not 'RESULT: PASS'/ },
     'the result line is not filled in': { report: (s) => `RESULT: PASS | FAIL\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: /is not 'RESULT: PASS'/ },
     'the result line is another word': { report: (s) => `RESULT: PASS-WITH-FAILURES\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: /is not 'RESULT: PASS'/ },
@@ -87,8 +101,10 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
       mkdirSync(dir, { recursive: true });
       for (const k of ['T-1', 'T-2']) writeFileSync(join(t.repo, `.team/tasks/${k}.md`), `# ${k}\n${table(['a', 'b'])}`);
       if (c.brief) writeFileSync(join(t.repo, '.team/tasks/T-2.md'), c.brief);
-      writeFileSync(join(dir, 'T-1-test.md'), `Tested: CANDIDATE-1 @ ${sha.slice(0, 7)}\n${table(['pass', 'pass'])}`);
-      if (c.report) writeFileSync(join(dir, 'T-2-test.md'), c.report(sha));
+      writeFileSync(join(dir, 'T-1-test.md'), `RESULT: PASS\nTested: CANDIDATE-1 @ ${sha.slice(0, 7)}\n${table(['pass', 'pass'])}`);
+      const text = c.report?.(sha), full = (x: string): string => /result:/i.test(x) || c.noResult ? x : `RESULT: PASS\n${x}`;
+      if (text !== undefined) writeFileSync(join(dir, 'T-2-test.md'), full(text));
+      if (c.first !== undefined) writeFileSync(join(dir, 'T-1-test.md'), full(c.first(sha)));
       writeFileSync(join(dir, 'CANDIDATE-1-test.md'), `RESULT: PASS\n${table(['pass', 'pass', 'pass'])}`);
       const o = run('tester', 'done', 'tester', 'CANDIDATE-1', 'PASS');
       if (name === 'every row passed') { // the record with once=on is one that squad merge takes

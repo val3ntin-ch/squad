@@ -496,7 +496,7 @@ cmd_statusline() {
 task_title() { awk -F'|' -v id="$1" '{ t = $2; gsub(/^ +| +$/, "", t) } t == id { x = $3; gsub(/^ +| +$/, "", x); gsub(/`/, "", x); sub(/ \[.*/, "", x); print x; exit }' "$TEAM_DIR/TASKS.md" 2>/dev/null || true; }   # <ID> -> its title in TASKS.md
 
 seat_phase() { # <seat> <role> -> "TASK|PHASE|EPOCH" from its newest event, the phase in plain words
-  awk -v s="$1" -v r="$2" "$LEDGER_AWK"'{ a = S; k = K; v = E; ww = (D ~ / / ? D : "") }   # an older log has no date
+  awk -v s="$1" -v r="$2" -v once="$TEST_ONCE" "$LEDGER_AWK"'{ a = S; k = K; v = E; ww = (D ~ / / ? D : "") }   # an older log has no date
     a == s && k != "-" && v ~ /^(DISPATCH_FAILED|DISPATCH_NOT_STARTED)$/ && k == t && e == "DISPATCH" { e = v; d = $0; w = ww; at = NR; next }   # only the attempt it ends: a queued task that times out leaves the running one
     a == s && k != "-" && v ~ /^(DISPATCH|DONE|PASS|FAIL|APPROVE|CHANGES|BLOCKED|HEAVY_START|HEAVY_END|MERGE|CONTRACT)$/ { t = k; e = v; d = $0; w = ww; at = NR }
     END { if (t == "") { print "|||"; exit }
@@ -509,7 +509,7 @@ seat_phase() { # <seat> <role> -> "TASK|PHASE|EPOCH" from its newest event, the 
       else if (e == "DISPATCH_FAILED" || e == "DISPATCH_NOT_STARTED") p = "NOT STARTED"
       else if (e == "HEAVY_START") p = "RUNNING CHECKS"
       else if (e == "HEAVY_END") p = (index(d, "rc=0 ") ? "CHECKS PASSED" : "CHECKS FAILED")
-      else if (e == "DONE") p = (r == "dev" ? "WAITS FOR TEST" : "DONE")
+      else if (e == "DONE") p = (r != "dev" ? "DONE" : once == "on" ? "WAITS FOR REVIEW" : "WAITS FOR TEST")
       else if (e == "PASS") p = "TEST PASSED"
       else if (e == "FAIL") p = "TEST FAILED"
       else if (e == "APPROVE") p = "APPROVED"

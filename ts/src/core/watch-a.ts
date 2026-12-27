@@ -42,7 +42,7 @@ export function clip(n: number, s: string): string {
 const PHASE_EVENT = /^(DISPATCH|DONE|PASS|FAIL|APPROVE|CHANGES|BLOCKED|HEAVY_START|HEAVY_END|MERGE|CONTRACT)$/;
 export interface Phase { readonly task: string; readonly phase: string; readonly when: string; readonly at: number }
 // seat_phase: the seat's newest step, in plain words; a failed start ends only the attempt it belongs to
-export function seatPhase(log: readonly Line[], seat: string, role: string): Phase | undefined {
+export function seatPhase(log: readonly Line[], seat: string, role: string, once: boolean): Phase | undefined {
   let t = '', e = '', d = '', w = '', at = 0;
   for (const l of log) {
     if (l.seat !== seat || l.task === '-') continue;
@@ -55,7 +55,7 @@ export function seatPhase(log: readonly Line[], seat: string, role: string): Pha
     ? role === 'dev' ? 'CODING' : role === 'tester' ? (d.includes('contract=1') ? 'WRITING CONTRACT' : t.startsWith('CANDIDATE-') ? 'TESTING CANDIDATE' : 'TESTING')
       : role === 'reviewer' ? 'REVIEWING' : role === 'planner' ? 'PLANNING' : 'WORKING'
     : ({ DISPATCH_FAILED: 'NOT STARTED', DISPATCH_NOT_STARTED: 'NOT STARTED', HEAVY_START: 'RUNNING CHECKS', HEAVY_END: d.includes('rc=0 ') ? 'CHECKS PASSED' : 'CHECKS FAILED',
-      DONE: role === 'dev' ? 'WAITS FOR TEST' : 'DONE', PASS: 'TEST PASSED', FAIL: 'TEST FAILED', APPROVE: 'APPROVED', CHANGES: 'CHANGES ASKED', MERGE: 'MERGED',
+      DONE: role !== 'dev' ? 'DONE' : once ? 'WAITS FOR REVIEW' : 'WAITS FOR TEST', PASS: 'TEST PASSED', FAIL: 'TEST FAILED', APPROVE: 'APPROVED', CHANGES: 'CHANGES ASKED', MERGE: 'MERGED',
       CONTRACT: 'CONTRACT WRITTEN', BLOCKED: 'BLOCKED' } as Record<string, string>)[e] ?? '';
   return { task: t, phase: p, when: w, at };
 }

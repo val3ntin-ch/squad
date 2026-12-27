@@ -51,13 +51,14 @@ once_check() { # <CANDIDATE-n>: a candidate built with test_once: each of its ta
   while IFS= read -r t; do
     t=${t%%:*}; r="$TEAM_DIR/reports/$t-test.md"
     [ -f "$r" ] || { echo "$t is tested in $c, and its report is missing: write $r."; return 1; }
-    # the newest line and what is below it: an older run in the same file, or a newer one of another commit, proves nothing
+    # the newest line has to name this candidate and commit; its rows are read from the first line that does, so a partial retest hides no failed row
     at=$(tr -d '*`\r' <"$r" | grep -nE 'Tested: *[^ ]+ *(@|at) *[0-9a-f]{7,40}([^0-9a-f]|$)' | tail -1 || true)
     named=$(sed -nE "s/^.*Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\3/p" <<<"$at")
     [ -n "$named" ] && [ "${sha#"$named"}" != "$sha" ] || { echo "$r does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: $c @ ${sha:0:12}'."; return 1; }
-    v=$(tr -d ' *`\r' <"$r" | grep '^RESULT:' | tail -1 || true)
-    case "$v" in ""|RESULT:PASS|"RESULT:PASS("*) ;; *) echo "the last RESULT line of $r is not 'RESULT: PASS': a candidate passes only when each of its tasks does. A task that fails goes back: report FAIL with --task $t."; return 1 ;; esac
-    rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(report_rows "$r" "${at%%:*}")
+    at=$(tr -d '*`\r' <"$r" | grep -nE "Tested: *(candidate/)?$c *(@|at) *${sha:0:7}" | sed -n '1s/:.*//p')
+    v=$(tr -d ' *`\r#>_-' <"$r" | tr '[:lower:]' '[:upper:]' | grep '^RESULT:' | tail -1 || true)
+    case "$v" in RESULT:PASS|"RESULT:PASS("*) ;; *) echo "the last RESULT line of $r is not 'RESULT: PASS': a candidate passes only when each of its tasks does. A task that fails goes back: report FAIL with --task $t."; return 1 ;; esac
+    rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(report_rows "$r" "$at")
     [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
     for n in $(printf '%s\n' "$rows" "$results" | awk 'NF { print $1 + 0 }' | sort -un); do   # the rows of the report too: the contract can add one
       v=$(awk -v n="$n" '$1 == n { v = v (c++ ? ", " : "") $2 } END { print (c > 1 ? "listed " c " times (" v ")" : v) }' <<<"$results")
@@ -87,8 +88,8 @@ acceptance_rows() { # <brief> -> the row numbers of its acceptance table
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; gsub(/ /, "", n); print n }' "$1"
 }
 
-report_rows() { # <report> [<line>] -> "<number> <result>" from its acceptance table; result is one word. With a line: every numbered row below it, in any table, so a failed one is never lost
-  awk -v from="${2:-0}" 'NR < from { next } from { on = 1 }
+report_rows() { # <report> [<line>] -> "<number> <result>" from its acceptance table; result is one word. With a line: every numbered row below it, in any table and however its number is written, so a failed one is never lost
+  awk -v from="${2:-0}" 'NR < from { next } from { on = 1; sub(/^[ \t>]*\|?/, "|"); n = $0; sub(/^\|/, "", n); if (index(n, "|")) { r = substr(n, index(n, "|")); n = substr(n, 1, index(n, "|") - 1); gsub(/[ \t*_`#.()]/, "", n); if (n ~ /^[0-9]+$/) $0 = "|" n r } }
        /^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/ { on = 1; next }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; r = tolower(a[3]); gsub(/ /, "", n); gsub(/[*`_]/, "", r); gsub(/^ +| +$/, "", r)
          if (r ~ /^(not met|not-met|fail|failed)( |$)/) r = "fail"

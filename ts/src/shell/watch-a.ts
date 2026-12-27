@@ -130,7 +130,7 @@ export function uiSyncTick(t: Team): void {
   for (const s of t.conf.seats) {
     const pane = field(s.name, 'pane_id') ?? '', kind = field(s.name, 'agent') ?? '';
     if (pane === '' || kind === '') continue;
-    const ph = seatPhase(log, s.name, s.role);
+    const ph = seatPhase(log, s.name, s.role, t.conf.settings.get('test_once') === 'on');
     let task = ph?.task ?? '', when = agoMin(ph?.when ?? ''), title = '', rnd = '';
     let phase = seatFollow(log, task, ph?.phase ?? '', s.role, ph?.at ?? 0);
     if (task.startsWith('CANDIDATE-')) title = `tests ${candidateTasks(readOr(`${t.teamDir}/tasks/${task}.md`) ?? '')}`;

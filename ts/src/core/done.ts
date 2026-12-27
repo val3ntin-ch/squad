@@ -13,7 +13,8 @@ const lower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase())
 export function reportRows(report: string, from = -1): [string, string][] {
   const out: [string, string][] = [];
   let on = from >= 0, table = false;
-  for (const rec of records(report).slice(Math.max(from, 0))) {
+  for (const line of records(report).slice(Math.max(from, 0))) {
+    const m = from < 0 ? null : /^[ \t>]*\|?([^|]*)(\|.*)$/.exec(line), nr = (m?.[1] ?? '').replace(/[ \t*_`#.()]/g, ''), rec = m && /^[0-9]+$/.test(nr) ? `|${nr}${m[2]}` : line; // however its number is written
     if (/^#+ .*[Aa]cceptance/.test(rec) || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/.test(rec)) { on = true; continue; }
     if (on && /^\| *[0-9]+ *\|/.test(rec)) {
       const a = rec.split('|');
