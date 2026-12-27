@@ -134,7 +134,9 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'a call after a compaction counts': { want: 'ask', log: merged, session: small + compacted + big },
     'a /clear is stuck in its input line: no question is typed behind it': { want: 'nothing', left: '', log: merged, session: big, env: { MOCK_PANE_TEXT: 'Claude Code\n❯ /clear' } },
     'a text stands in its input line (the owner writes, or a suggested prompt): no question, the clear could not follow': { want: 'nothing', left: '', log: merged, session: big, env: { MOCK_PANE_TEXT: 'Claude Code\n❯ run the next candidate' } },
-    'the handoff is written, a notice came: the clear waits': { want: 'nothing', left: 'written', log: merged, session: big, files: { ...wrote, ...notice }, age: later },
+    'the handoff is written, a notice came less than 3 min after the question: the clear, the notice stays for the new conversation (067)': { want: 'clear', log: merged, session: big, files: { ...wrote, ...notice }, age: later },
+    'the handoff is written, a line is kept: the clear (067)': { want: 'clear', log: merged, session: big, files: { ...wrote, 'observer/.lead-lines/1-1-1': 'x\n' }, age: later },
+    'the handoff is written, a notice waits, asked 4 min ago: the clear waits (067)': { want: 'nothing', left: 'written', log: merged, session: big, files: { ...wrote, ...mark('asked', 240), ...notice }, age: later },
     'the handoff is written, the lead works: the clear waits': { want: 'nothing', left: 'asked', log: merged, session: big, files: wrote, age: later, env: { MOCK_AGENTS: agents('working') } },
     'the clear is refused and no new conversation comes': { want: 'nothing', left: 'going', log: merged, session: big, files: wrote, age: later, env: { MOCK_FAIL_PROMPT: 'lead' } },
     "the clear is typed but herdr's answer fails: the line goes out": { want: 'clear', log: merged, session: big, files: wrote, age: later, env: { MOCK_ON_PROMPT: `${CLEARS}; [ "$4" != /clear ] || exit 1` } },
@@ -144,7 +146,7 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     'the owner writes, the first row of the text is empty': { want: 'nothing', left: 'written', log: merged, session: big, files: wrote, age: later, env: { MOCK_PANE_TEXT: 'Claude Code\n────────────────\n❯ \n  and for the login page\n────────────────\n  status' } },
     'the pane cannot be read: nothing is typed': { want: 'nothing', left: 'written', log: merged, session: big, files: wrote, age: later, env: { MOCK_PANE_TEXT: '' } },
     'an empty prompt in a frame, three rows of status: the clear': { want: 'typed', log: merged, session: big, files: wrote, age: later, env: { MOCK_PANE_TEXT: 'Claude Code\n────────────────\n❯ \n────────────────\n  1\n  2\n  3' } },
-    'a notice comes just before the clear: it waits': { want: 'nothing', left: 'written', log: merged, session: big, files: wrote, age: later, env: { SQUAD_MODEL_WAIT: '4' },
+    'a notice comes just before the clear, asked 4 min ago: it waits': { want: 'nothing', left: 'written', log: merged, session: big, files: { ...wrote, ...mark('asked', 240) }, age: later, env: { SQUAD_MODEL_WAIT: '4' },
       hook: onceGoing('mkdir -p .team/observer/.notices; echo x >.team/observer/.notices/dev-a-T-2') },
     'the lead starts to work just before the clear: it waits': { want: 'nothing', left: 'written', log: merged, session: big, files: wrote, age: later, env: { SQUAD_MODEL_WAIT: '4', NEXT: call('c', 250000) },
       hook: onceGoing('printf "%s" "$NEXT" >>"$ROOT/claude/projects/p/sess-1.jsonl"') },
@@ -174,6 +176,7 @@ test('the lead is cleared after a merge when its conversation is large: squad-ts
     const phase = b.files.find((f) => f.startsWith('.lead-clear: '))?.split(' ')[1] ?? '';
     assert.equal(b.code, 0, `${name}: bash's exit`);
     if (left !== undefined) assert.equal(phase, left, `${name}: the mark`);
+    if (left === 'written' && name.includes('4 min')) assert.match(b.files.join('\n'), /^\.lead-clear: written 250600 @24\d /m, `${name}: its time stays the question's`);
     if (want === 'nothing') { assert.doesNotMatch(b.sent, /was cleared/, name); assert.deepEqual(b.events, [], name); }
     if (want === 'nothing' && c.env?.MOCK_FAIL_PROMPT === undefined && c.env?.MOCK_ON_PROMPT === undefined) assert.equal(b.sent, '', name);
     if (want === 'ask') { assert.match(b.sent, /HANDOFF\.md/, name); assert.doesNotMatch(b.sent, /\/clear/, name); assert.match(b.files.join('\n'), c.conf?.includes('80000') ? /^\.lead-clear: asked 90600 NOW sess-1 b$/m : /^\.lead-clear: asked 250600 NOW sess-1 \S+$/m, name); }
@@ -217,12 +220,11 @@ test('a cleared lead gets its line before a kept message', () => {
   }
 });
 
-test('while the lead is cleared, other messages to it wait; not longer than 3 minutes', () => {
+test('from the question for the handoff to the first line, other messages to the lead wait; not longer than 3 minutes', () => {
   const kept = { 'observer/.lead-lines/1-1-1': 'the nightly run failed\n' }, tick = ['lead_lines_tick', 'lead-lines'] as const;
   for (const cmd of ['bash', 'ts'] as const) {
-    for (const p of ['going', 'line']) assert.equal(run(cmd, { log: merged, files: { ...kept, ...mark(p, 60) }, tick }).sent, '', `${cmd} ${p}`);
-    assert.match(run(cmd, { log: merged, files: { ...kept, ...mark('going', 200) }, tick }).sent, /nightly run failed/, cmd);
-    assert.match(run(cmd, { log: merged, files: { ...kept, ...mark('written', 60) }, tick }).sent, /nightly run failed/, cmd);
+    for (const p of ['asked', 'written', 'going', 'line']) assert.equal(run(cmd, { log: merged, files: { ...kept, ...mark(p, 60) }, tick }).sent, '', `${cmd} ${p}`);
+    for (const p of ['asked', 'written', 'going']) assert.match(run(cmd, { log: merged, files: { ...kept, ...mark(p, 200) }, tick }).sent, /nightly run failed/, `${cmd} ${p}`);
   }
 });
 

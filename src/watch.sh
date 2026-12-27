@@ -43,9 +43,9 @@ lead_news() { local f; for f in "$TEAM_DIR"/observer/.notices/* "$TEAM_DIR"/obse
 
 # ticket 041: after a merge, a lead with a large conversation writes HANDOFF.md and starts again from the files.
 # observer/.lead-clear: <phase> <tokens> <since> <session> <last call>
-#   asked: HANDOFF.md is asked for. written: it is there, and the lead did nothing after it. going: /clear is typed next, and
-#   squad's other messages to the lead wait (lead_held). line: the new conversation got its
-#   first line; <last call> is then the call before that line, often none.
+#   asked: HANDOFF.md is asked for. written: it is there, and the lead did nothing after it. going: /clear is typed next.
+#   line: the new conversation got its first line; <last call> is then the call before that line, often none.
+#   In each phase squad's other messages to the lead wait, 3 minutes at most (lead_held).
 lead_clear_tick() { mkdir -p "$TEAM_DIR/observer"; one_watch "$TEAM_DIR/observer/.lead-clear.tick" lead_clear_tick_1; }
 lead_clear_tick_1() {
   local f="$TEAM_DIR/observer/.lead-clear" i kind clear phase="" tokens=0 at=0 was="" key="" id now ctx call i2 rc wrote
@@ -69,22 +69,23 @@ lead_clear_tick_1() {
     elif [ "$phase" = written ] && [ "$key" != "$call" ]; then rm -f "$f"; return 0   # it went on after the handoff: asked again
     elif [ "$phase" = asked ]; then [ $((now - at)) -ge 1800 ] || return 0; phase=""; fi
   fi
-  ! lead_news || return 0   # it has reports to act on
+  ! lead_news || lead_held || return 0   # it has reports to act on; those that came after the question wait for the new conversation
   if [ -z "$phase" ]; then
     [ "${ctx:-0}" -gt "$LEAD_CLEAR_TOKENS" ] || { rm -f "$f"; return 0; }
     # only at its empty prompt: a /clear that was not taken can still stand there; with any text in the line the clear would not follow
     seat_may_type task "$LEAD" && input_empty "$LEAD" || return 0
     put "$f" "asked $ctx $now $id $call"   # before the send: the handoff is newer than its question
-    tell_lead "[squad] Your conversation holds $ctx tokens, and each step reads them again. First put what $OWNER_NAME told you where it belongs: a decision in DECISIONS.md, a requirement in SPEC.md or the brief. Then write $TEAM_DIR/HANDOFF.md, about 40 lines: what $OWNER_NAME told you that is in no other file, in their own words (keep the lines of the old HANDOFF.md that still hold); what you wait for; your next step. Then end your turn: squad clears the conversation when you are free. When anything happens before that, correct HANDOFF.md before you end that turn." \
+    LEAD_CLEARING=1 tell_lead "[squad] Your conversation holds $ctx tokens, and each step reads them again. First put what $OWNER_NAME told you where it belongs: a decision in DECISIONS.md, a requirement in SPEC.md or the brief. Then write $TEAM_DIR/HANDOFF.md, about 40 lines: what $OWNER_NAME told you that is in no other file, in their own words (keep the lines of the old HANDOFF.md that still hold); what you wait for; your next step. Then end your turn: squad clears the conversation when you are free. When anything happens before that, correct HANDOFF.md before you end that turn." \
       || rm -f "$f"
     return 0
   fi
+  local news=1; lead_held || news=""
   put "$f" "going $tokens $now $was $key"
   sleep "${SQUAD_MODEL_WAIT:-2}"   # a message that was typed just before now shows: the lead works on it
   read -r ctx call <<<"$(lead_context "$kind" "$id")" || true
-  if lead_news || [ "$call" != "$key" ] || ! input_empty "$LEAD"; then rc=2;   # a text the owner is still writing: /clear would go in behind it
+  if { [ -z "$news" ] && lead_news; } || [ "$call" != "$key" ] || ! input_empty "$LEAD"; then rc=2;   # a text the owner is still writing: /clear would go in behind it
   else rc=0; seat_send command "$LEAD" "$clear" 2>/dev/null || rc=$?; fi
-  if [ "$rc" = 2 ]; then put "$f" "written $tokens $now $was $key"; return 0; fi   # nothing was typed. 1: herdr can have typed it all the same, and the session tells
+  if [ "$rc" = 2 ]; then put "$f" "written $tokens $at $was $key"; return 0; fi   # nothing was typed. 1: herdr can have typed it all the same, and the session tells
   phase=going; at=$now
   for ((i2 = 0; i2 < ${SQUAD_CLEAR_WAIT:-30}; i2++)); do id=$(lead_session); [ "$id" = "$was" ] || break; sleep 1; done
   [ "$id" = "$was" ] || wait_ready "$LEAD" "$kind" 10 || true

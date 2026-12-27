@@ -1602,11 +1602,11 @@ seat_send() { # <purpose> <seat> <text> [herdr options...]: the only prompt that
   ${SEAT_SENDING:-:} || return 3   # the caller's line in the log: after the look, before the prompt
   herdr_team agent prompt "${@:2}" >/dev/null || return 1
 }
-lead_held() { # the watch clears the lead's conversation now: a message would be lost with it (at most 3 minutes, when that watch is gone)
+lead_held() { # the watch clears the lead's conversation, or asked for its handoff: a message would be lost with it, or stop the clear (at most 3 minutes)
   local phase="" at=0
   [ -z "${LEAD_CLEARING:-}" ] || return 1
   { read -r phase _ at _ <"$TEAM_DIR/observer/.lead-clear"; } 2>/dev/null || true; past at
-  case "$phase" in going|line) [ $(($(date +%s) - at)) -lt 180 ] ;; *) return 1 ;; esac
+  case "$phase" in asked|written|going|line) [ $(($(date +%s) - at)) -lt 180 ] ;; *) return 1 ;; esac
 }
 seat_press() { # <purpose> <seat> <key>: the only key that squad presses; returns as seat_send
   seat_may_type "$1" "$2" || return 2
@@ -1707,6 +1707,18 @@ seat_options() { # <agents json> <index> -> yes | no | nothing (not known): the 
   cl=$(herdr_team pane process-info --pane "$pane" 2>/dev/null | jq -r '.result.process_info.foreground_processes[]?.cmdline // empty' 2>/dev/null) || return 0
   case "$cl" in *"$TEAM_DIR/seats/$name.md"*) echo yes ;; *"${S_KIND[$2]}"*) echo no ;; esac   # only a shell, or no answer: decide nothing
   return 0
+}
+
+team_restored() { # <agents json>: true when herdr restored the team after its session stopped: the lead and another seat run, none has its squad options and none is at work
+  local i names run="" lead=""
+  ! jq -e 'any(.result.agents[]; .agent_status == "working")' <<<"$1" >/dev/null 2>&1 || return 1
+  names=$(jq -r '.result.agents[].name // empty' <<<"$1" 2>/dev/null) || return 1
+  for ((i = 0; i < $(seat_count); i++)); do
+    grep -qxF -- "${S_NAME[$i]}" <<<"$names" && loads_role "${S_KIND[$i]}" || continue
+    run="$run $i"; [ "${S_ROLE[$i]}" != lead ] || lead=1
+  done
+  case "$lead:$run" in 1:*" "*" "*) ;; *) return 1 ;; esac
+  for i in $run; do [ "$(seat_options "$1" "$i")" = no ] || return 1; done
 }
 
 bare_seat() { # <agents json> <index>: true when the seat's agent runs without its squad options (said): it gets no brief and no note
@@ -2468,6 +2480,15 @@ cmd_up() {
     other=$(jq -r --arg n "${S_NAME[$i]}" --arg w "$ws" '.result.agents[] | select(.name == $n and .workspace_id != $w) | .pane_id' <<<"$agents_json" | head -1)
     [ -z "$other" ] || die "an agent named '${S_NAME[$i]}' already runs in another workspace of this herdr session (pane $other) — probably another project's team. Run this team in its own session: herdr --session $(basename "$REPO")"
   done
+
+  if [ -n "$ws" ] && team_restored "$agents_json"; then
+    case "${HERDR_PANE_ID:-}" in
+      "$ws":*) say "herdr restored the seats without their squad options. Run 'squad up' from a terminal outside herdr: it starts them all again." ;;   # the close would end this command too
+      *) say "herdr restored the seats without their squad options (its session had stopped): each one starts again in its conversation."
+         herdr workspace close "$ws" >/dev/null || die "herdr could not close workspace $ws."
+         ws=""; agents_json='{"result":{"agents":[]}}' ;;
+    esac
+  fi
 
   local lead_i=0 p_lead pane
   for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = lead ] && lead_i=$i; done
@@ -4351,9 +4372,9 @@ lead_news() { local f; for f in "$TEAM_DIR"/observer/.notices/* "$TEAM_DIR"/obse
 
 # ticket 041: after a merge, a lead with a large conversation writes HANDOFF.md and starts again from the files.
 # observer/.lead-clear: <phase> <tokens> <since> <session> <last call>
-#   asked: HANDOFF.md is asked for. written: it is there, and the lead did nothing after it. going: /clear is typed next, and
-#   squad's other messages to the lead wait (lead_held). line: the new conversation got its
-#   first line; <last call> is then the call before that line, often none.
+#   asked: HANDOFF.md is asked for. written: it is there, and the lead did nothing after it. going: /clear is typed next.
+#   line: the new conversation got its first line; <last call> is then the call before that line, often none.
+#   In each phase squad's other messages to the lead wait, 3 minutes at most (lead_held).
 lead_clear_tick() { mkdir -p "$TEAM_DIR/observer"; one_watch "$TEAM_DIR/observer/.lead-clear.tick" lead_clear_tick_1; }
 lead_clear_tick_1() {
   local f="$TEAM_DIR/observer/.lead-clear" i kind clear phase="" tokens=0 at=0 was="" key="" id now ctx call i2 rc wrote
@@ -4377,22 +4398,23 @@ lead_clear_tick_1() {
     elif [ "$phase" = written ] && [ "$key" != "$call" ]; then rm -f "$f"; return 0   # it went on after the handoff: asked again
     elif [ "$phase" = asked ]; then [ $((now - at)) -ge 1800 ] || return 0; phase=""; fi
   fi
-  ! lead_news || return 0   # it has reports to act on
+  ! lead_news || lead_held || return 0   # it has reports to act on; those that came after the question wait for the new conversation
   if [ -z "$phase" ]; then
     [ "${ctx:-0}" -gt "$LEAD_CLEAR_TOKENS" ] || { rm -f "$f"; return 0; }
     # only at its empty prompt: a /clear that was not taken can still stand there; with any text in the line the clear would not follow
     seat_may_type task "$LEAD" && input_empty "$LEAD" || return 0
     put "$f" "asked $ctx $now $id $call"   # before the send: the handoff is newer than its question
-    tell_lead "[squad] Your conversation holds $ctx tokens, and each step reads them again. First put what $OWNER_NAME told you where it belongs: a decision in DECISIONS.md, a requirement in SPEC.md or the brief. Then write $TEAM_DIR/HANDOFF.md, about 40 lines: what $OWNER_NAME told you that is in no other file, in their own words (keep the lines of the old HANDOFF.md that still hold); what you wait for; your next step. Then end your turn: squad clears the conversation when you are free. When anything happens before that, correct HANDOFF.md before you end that turn." \
+    LEAD_CLEARING=1 tell_lead "[squad] Your conversation holds $ctx tokens, and each step reads them again. First put what $OWNER_NAME told you where it belongs: a decision in DECISIONS.md, a requirement in SPEC.md or the brief. Then write $TEAM_DIR/HANDOFF.md, about 40 lines: what $OWNER_NAME told you that is in no other file, in their own words (keep the lines of the old HANDOFF.md that still hold); what you wait for; your next step. Then end your turn: squad clears the conversation when you are free. When anything happens before that, correct HANDOFF.md before you end that turn." \
       || rm -f "$f"
     return 0
   fi
+  local news=1; lead_held || news=""
   put "$f" "going $tokens $now $was $key"
   sleep "${SQUAD_MODEL_WAIT:-2}"   # a message that was typed just before now shows: the lead works on it
   read -r ctx call <<<"$(lead_context "$kind" "$id")" || true
-  if lead_news || [ "$call" != "$key" ] || ! input_empty "$LEAD"; then rc=2;   # a text the owner is still writing: /clear would go in behind it
+  if { [ -z "$news" ] && lead_news; } || [ "$call" != "$key" ] || ! input_empty "$LEAD"; then rc=2;   # a text the owner is still writing: /clear would go in behind it
   else rc=0; seat_send command "$LEAD" "$clear" 2>/dev/null || rc=$?; fi
-  if [ "$rc" = 2 ]; then put "$f" "written $tokens $now $was $key"; return 0; fi   # nothing was typed. 1: herdr can have typed it all the same, and the session tells
+  if [ "$rc" = 2 ]; then put "$f" "written $tokens $at $was $key"; return 0; fi   # nothing was typed. 1: herdr can have typed it all the same, and the session tells
   phase=going; at=$now
   for ((i2 = 0; i2 < ${SQUAD_CLEAR_WAIT:-30}; i2++)); do id=$(lead_session); [ "$id" = "$was" ] || break; sleep 1; done
   [ "$id" = "$was" ] || wait_ready "$LEAD" "$kind" 10 || true

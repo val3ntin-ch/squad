@@ -224,11 +224,11 @@ seat_send() { # <purpose> <seat> <text> [herdr options...]: the only prompt that
   ${SEAT_SENDING:-:} || return 3   # the caller's line in the log: after the look, before the prompt
   herdr_team agent prompt "${@:2}" >/dev/null || return 1
 }
-lead_held() { # the watch clears the lead's conversation now: a message would be lost with it (at most 3 minutes, when that watch is gone)
+lead_held() { # the watch clears the lead's conversation, or asked for its handoff: a message would be lost with it, or stop the clear (at most 3 minutes)
   local phase="" at=0
   [ -z "${LEAD_CLEARING:-}" ] || return 1
   { read -r phase _ at _ <"$TEAM_DIR/observer/.lead-clear"; } 2>/dev/null || true; past at
-  case "$phase" in going|line) [ $(($(date +%s) - at)) -lt 180 ] ;; *) return 1 ;; esac
+  case "$phase" in asked|written|going|line) [ $(($(date +%s) - at)) -lt 180 ] ;; *) return 1 ;; esac
 }
 seat_press() { # <purpose> <seat> <key>: the only key that squad presses; returns as seat_send
   seat_may_type "$1" "$2" || return 2
@@ -329,6 +329,18 @@ seat_options() { # <agents json> <index> -> yes | no | nothing (not known): the 
   cl=$(herdr_team pane process-info --pane "$pane" 2>/dev/null | jq -r '.result.process_info.foreground_processes[]?.cmdline // empty' 2>/dev/null) || return 0
   case "$cl" in *"$TEAM_DIR/seats/$name.md"*) echo yes ;; *"${S_KIND[$2]}"*) echo no ;; esac   # only a shell, or no answer: decide nothing
   return 0
+}
+
+team_restored() { # <agents json>: true when herdr restored the team after its session stopped: the lead and another seat run, none has its squad options and none is at work
+  local i names run="" lead=""
+  ! jq -e 'any(.result.agents[]; .agent_status == "working")' <<<"$1" >/dev/null 2>&1 || return 1
+  names=$(jq -r '.result.agents[].name // empty' <<<"$1" 2>/dev/null) || return 1
+  for ((i = 0; i < $(seat_count); i++)); do
+    grep -qxF -- "${S_NAME[$i]}" <<<"$names" && loads_role "${S_KIND[$i]}" || continue
+    run="$run $i"; [ "${S_ROLE[$i]}" != lead ] || lead=1
+  done
+  case "$lead:$run" in 1:*" "*" "*) ;; *) return 1 ;; esac
+  for i in $run; do [ "$(seat_options "$1" "$i")" = no ] || return 1; done
 }
 
 bare_seat() { # <agents json> <index>: true when the seat's agent runs without its squad options (said): it gets no brief and no note
