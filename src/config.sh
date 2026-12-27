@@ -366,7 +366,7 @@ codex_missing() { # the squad commands with no rule in Codex's file, joined by a
 codex_note() { # a team with a Codex seat hears of a missing rule before the seat's prompt does (up, upgrade)
   local missing; case " ${S_KIND[*]} " in *" codex "*) ;; *) return 0 ;; esac
   missing=$(codex_missing)
-  [ -z "$missing" ] || say "note     Codex seats will ask before these squad commands: $missing; run: squad permissions"
+  [ -z "$missing" ] || say "note     Codex seats will ask before these squad commands: $missing; run: squad permissions, then start the team again (a running Codex keeps the rules it started with)"
 }
 
 # squad permissions — one-time machine setup: Claude Code's status line set to
@@ -614,7 +614,7 @@ cmd_doctor() {
     if [ -z "$missing" ]; then
       say "ok       codex may run the squad commands of its seats without asking (squad candidate, squad plan, squad nightly and any other squad timed ask)"
     else
-      say "note     Codex seats will ask before these squad commands: $missing; run: squad permissions"
+      say "note     Codex seats will ask before these squad commands: $missing; run: squad permissions, then start the team again (a running Codex keeps the rules it started with)"
     fi
   fi
   # Codex shows an "Update available" dialog on start that blocks a seat

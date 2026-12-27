@@ -172,11 +172,14 @@ export function readyTasks(log: readonly Line[], lead: string, devs: readonly st
   let inc: string[] = []; // the tasks of the newest candidate
   const took = new Set<string>(); // by a candidate, since its approval
   const undo = new Map<string, { seat: string; back: () => void }>(); // a dispatch that did not start leaves all as before it
+  const queued = new Map<string, string>(); // a dispatch to a dev that waits: the task goes back to it as soon as the seat is free
   const drop = (k: string): void => { ok.delete(k); took.delete(k); };
   for (const l of log) {
     if (l.intent || !/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$/.test(l.date)) continue; // a seat can write the log, and the text after the time goes into a command
     const { seat: S, task: K, event: E, date: D } = l;
     if (!/^(DISPATCH|SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/.test(E)) undo.delete(K); // a finding of the watch about the seat is not its next event
+    if (E === 'DISPATCH_QUEUED' && devs.includes(S)) { queued.set(K, S); continue; }
+    if (queued.get(K) === S && /^DISPATCH(_LOST|_DROPPED|_FAILED)?$/.test(E)) queued.delete(K);
     if (undo.get(K)?.seat === S && /^DISPATCH_(FAILED|NOT_STARTED)$/.test(E)) { undo.get(K)!.back(); undo.delete(K); continue; }
     const add = (k: string): void => { if (ID.test(k) && !ok.has(k)) { ok.set(k, D); pos.set(k, ++n); } };
     if (S === lead && E === 'CANDIDATE') {
@@ -188,13 +191,14 @@ export function readyTasks(log: readonly Line[], lead: string, devs: readonly st
       cur = ''; end = D;
       if (E === 'CANDIDATE_MERGED') { built = ''; for (const k of inc) ok.delete(k); }
     } else if (built !== '' && K === built && E === 'PASS') cur = K; // also after its FAIL or WITHDRAWN: it waits for its merge
-    else if (S === lead && E === 'APPROVE' && ID.test(K) && arg(l, 'head') !== '') add(K); // with no commit it has no branch, and no candidate can take it
-    else if (E === 'CANDIDATE_FAIL') { if (K === built) { const k = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('task='))?.slice(5) ?? ''; drop(k); undo.delete(k); } }
+    else if (S === lead && E === 'APPROVE' && ID.test(K) && arg(l, 'head') !== '') { add(K); queued.delete(K); } // with no commit it has no branch, and no candidate can take it
+    else if (E === 'CANDIDATE_FAIL') { if (K === built) { const k = l.fields.slice(l.argStart - 1).find((f) => f.startsWith('task='))?.slice(5) ?? ''; if (took.has(k)) drop(k); undo.delete(k); } }
     else if (/^(MERGE|FAIL|SENT_BACK)$/.test(E) || (E === 'DISPATCH' && devs.includes(S)) || (S === lead && /^(CHANGES|WITHDRAWN)$/.test(E))) {
       if (E === 'DISPATCH') { const o = ok.get(K), t = took.has(K); undo.set(K, { seat: S, back: () => { if (o !== undefined) ok.set(K, o); if (t) took.add(K); } }); }
       drop(K); }
   }
-  if (cur !== '' || ok.size === 0) return '';
-  const all = [...ok].sort(([a], [b]) => pos.get(a)! - pos.get(b)!), since = all.map(([, v]) => v).reduce((a, b) => (b < a ? b : a));
+  const free = [...ok].filter(([k]) => !queued.has(k));
+  if (cur !== '' || free.length === 0) return '';
+  const all = free.sort(([a], [b]) => pos.get(a)! - pos.get(b)!), since = all.map(([, v]) => v).reduce((a, b) => (b < a ? b : a));
   return `${end > since ? end : since} ${all.map(([k]) => k).join(' ')}`;
 }

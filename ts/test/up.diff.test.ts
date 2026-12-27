@@ -177,7 +177,7 @@ test("a team's life: squad-ts does what bash does", () => {
       assert.match(b.herdr, /agent start plan-gpt .* --add-dir(=)?( |\n)/, name);
       for (const seat of smallSeats.filter((x) => x !== 'plan-gpt')) assert.match(b.herdr, new RegExp(`agent start ${seat} `), `${name}: ${seat} started`);
     }
-    if (name.endsWith('(061)')) assert.equal(/^note     Codex seats will ask before these squad commands: .*timed 90 -- squad git push; PERMISSIONS$/m.test(b.out), name.includes('no rules (061)'), name);
+    if (name.endsWith('(061)')) assert.equal(/^note     Codex seats will ask before these squad commands: .*timed 90 -- squad git push; PERMISSIONS, then start the team again \(a running Codex keeps the rules it started with\)$/m.test(b.out), name.includes('no rules (061)'), name);
     if (name.startsWith('up: the resume of the Codex seat fails')) { // the other seats come up; the seat that failed stays stopped, and says so
       assert.deepEqual(b.code, [1], name);
       assert.deepEqual(b.events.filter((e) => e.includes('RESUME_FAILED')).map((e) => e.split(' ')[0]), ['plan-gpt'], `${name}: RESUME_FAILED of that seat only`);

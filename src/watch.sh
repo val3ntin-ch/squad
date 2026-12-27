@@ -541,6 +541,8 @@ ready_tick() { # ticket 061: a merge that nobody starts
     BEGIN { ID = "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
     D !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/ { next }   # a seat can write the log, and the text after the time goes into a command
     (K in us) && E !~ /^(DISPATCH|SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/ { delete us[K] }   # a finding of the watch about the seat is not its next event
+    E == "DISPATCH_QUEUED" && index(devs, " " S " ") { q[K] = S; next }   # it goes back to its dev as soon as the seat is free
+    (K in q) && q[K] == S && E ~ /^DISPATCH(_LOST|_DROPPED|_FAILED)?$/ { delete q[K] }
     (K in us) && us[K] == S && E ~ /^DISPATCH_(FAILED|NOT_STARTED)$/ { delete us[K]   # that dispatch did not start: as before it
       if (K == built) cur = uc; else { if (K in uo) ok[K] = uo[K]; if (K in ut) took[K] }
       next }
@@ -554,13 +556,13 @@ ready_tick() { # ticket 061: a merge that nobody starts
       if (E == "CANDIDATE_MERGED") { built = ""; for (k in inc) delete ok[k] }
       next }
     built != "" && K == built && E == "PASS" { cur = K; next }   # also after its FAIL or WITHDRAWN: it waits for its merge
-    S == l && E == "APPROVE" && K ~ ID && arg("head") != "" { add(K); next }   # with no commit it has no branch, and no candidate can take it
-    E == "CANDIDATE_FAIL" { if (K == built) { k = arg("task"); delete ok[k]; delete took[k]; delete us[k]; delete uo[k]; delete ut[k] } next }
+    S == l && E == "APPROVE" && K ~ ID && arg("head") != "" { add(K); delete q[K]; next }   # with no commit it has no branch, and no candidate can take it
+    E == "CANDIDATE_FAIL" { if (K == built) { k = arg("task"); if (k in took) delete ok[k]; delete took[k]; delete us[k]; delete uo[k]; delete ut[k] } next }
     E ~ /^(MERGE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && index(devs, " " S " ")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) {
       if (E == "DISPATCH") { us[K] = S; delete uo[K]; delete ut[K]; if (K in ok) uo[K] = ok[K]; if (K in took) ut[K] }
       delete ok[K]; delete took[K] }
     END { if (cur != "") exit
-      for (i = 1; i <= n; i++) { k = ord[i]; if (!(k in ok) || pos[k] != i) continue; if (since == "" || ok[k] < since) since = ok[k]; t = t " " k }
+      for (i = 1; i <= n; i++) { k = ord[i]; if (!(k in ok) || (k in q) || pos[k] != i) continue; if (since == "" || ok[k] < since) since = ok[k]; t = t " " k }
       if (t != "") print (end > since ? end : since) t }' "$TEAM_DIR/events.log" 2>/dev/null) || return 0
   [ -n "$r" ] || { rm -f "$f"; return 0; }
   at=$(day_epoch "${r:0:19}") || return 0

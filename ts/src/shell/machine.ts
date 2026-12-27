@@ -60,7 +60,7 @@ function codexMissing(self: readonly string[]): string[] {
   const have = (cat(`${codexHome()}/rules/default.rules`) ?? '').split('\n');
   return CODEX_SUBS.filter((s) => !have.includes(codexRule(self, s)));
 }
-const missingNote = (missing: readonly string[]): string => `note     Codex seats will ask before these squad commands: ${missing.join(', ')}; run: squad-ts permissions`;
+const missingNote = (missing: readonly string[]): string => `note     Codex seats will ask before these squad commands: ${missing.join(', ')}; run: squad-ts permissions, then start the team again (a running Codex keeps the rules it started with)`;
 
 // a team with a Codex seat hears of a missing rule before the seat's prompt does (up)
 export function codexNote(o: Out, conf: Conf, self: readonly string[]): void {
