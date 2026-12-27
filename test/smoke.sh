@@ -187,6 +187,8 @@ check "squad herdr uses the team's socket, not the caller's" sh -c "HERDR_SOCKET
 check "squad herdr works from a team worktree" sh -c "cd '$tmp/proj-team/dev-a' && '$squad' herdr agent list >/dev/null"
 check "role files send git writes through squad git" grep -qF "$squad_abs git switch -c task/" .team/roles/dev.md
 check "061: the lead pushes outside the test lane for 90 seconds, then through it" sh -c "grep -qF '$squad_abs timed 90 -- $squad_abs git push' .team/roles/lead.md && grep -qF '$squad_abs heavy <your seat name> PUSH -- $squad_abs git push' .team/roles/lead.md"
+check "061: the tester splits a long run into runs that fit the limit, and hides no exit code" sh -c "grep -q 'runs as several .*heavy. runs that each fit the time limit' .team/roles/tester.md && grep -qF 'Never end a command with \`echo \$?\`' .team/roles/tester.md"
+check "061: a stopped candidate runs its whole list again" sh -c "grep -q 'a candidate: run its whole check list again' .team/roles/tester.md && grep -q 'A candidate is stricter' .team/PROTOCOL.md"
 check "the lead merges through squad merge" grep -qF "$squad_abs merge CANDIDATE-<n>" .team/roles/lead.md
 check "056: the lead and the planner make one task of parts that one dev builds in order, up to a size" sh -c "grep -q 'one dev would build one after the other into one task. Split when the task would pass that size' .team/roles/lead.md && grep -q 'at most about 1,000 changed lines' .team/roles/lead.md && grep -q 'one task, at most about 1,000 changed lines' .team/roles/planner.md && grep -q 'a migration), a part that another dev waits for and a part that waits for something outside the task are tasks of their own' .team/roles/planner.md && ! grep -q 'split it;' .team/roles/lead.md"
 check "057: the reviewer checks the brief and the spec against the goal; the lead gives each limit a reason and compares the end with the goal" sh -c "grep -qF 'Read the goal too: \`$tmp/proj/.team/GOAL.md\`' .team/roles/reviewer.md && grep -q 'refuse an input which the goal does not exclude' .team/roles/reviewer.md && grep -q 'needs a reason from outside your design' .team/roles/lead.md && grep -qF 'delete \`$tmp/proj/.team/reports/<ID>-contract.md\`' .team/roles/lead.md && grep -q 'Converge.*GOAL.md' .team/roles/lead.md"
@@ -373,6 +375,8 @@ check "devs run at medium effort" grep -qE '^herdr agent start dev-a --kind clau
 check "devs get no access to other worktrees" refuses grep -qE "^herdr agent start dev-a .* --add-dir $tmp/proj4-team" "$MOCK_LOG"
 check "the tester is the cheap seat" grep -qE '^herdr agent start tester --kind claude .* -- --model claude-sonnet-5-5 --effort low ' "$MOCK_LOG"
 check "nine seats start, the reviewer on Codex" sh -c "test \"\$(grep -c '^herdr agent start' '$MOCK_LOG')\" = 9 && grep -qE '^herdr agent start rev-gpt --kind codex .* -- -m gpt-6.1-sol -c model_reasoning_effort=medium ' '$MOCK_LOG'"
+check "061: the protocol writes a pipe so that a failed test in it fails the run" sh -c "grep -qF \"bash -o pipefail -c '<command>'\" .team/PROTOCOL.md && ! grep -qF \"bash -c '<command>'\" .team/PROTOCOL.md"
+check "061: the protocol says what clears a stopped run" grep -qF 'When a run for your task was stopped (the time limit, or hung: exit 124), ' .team/PROTOCOL.md
 check "the protocol states the review rounds" grep -qF 'Review rounds before a task goes to the human: 5.' .team/PROTOCOL.md
 check "READY.md links the lessons" grep -qF "the link to \`$tmp/proj4/.team/LESSONS.md\`" .team/roles/lead.md
 check "the lead role has every task reviewed and decides each finding" grep -qF 'Every task is reviewed by a fresh pair of eyes and decided by you' .team/roles/lead.md
@@ -1066,6 +1070,10 @@ check "the run starts in the same subfolder of the snapshot" sh -c "cd '$dc/sub'
 # process groups
 rc=0; SQUAD_HEAVY_LIMIT_SECONDS=1 "$squad" heavy tester T-805 -- sh -c 'sleep 42.25 & sleep 42.5' >/dev/null 2>&1 || rc=$?
 check "a timed-out run ends every process of its group" sh -c "test $rc = 124 && ! pgrep -f 'sleep 42[.]25' >/dev/null && ! pgrep -f 'sleep 42[.]5' >/dev/null"
+hid061() { ! "$squad" heavy tester T-805 -- bash -c "$1" >"$tmp/hid061" 2>&1 && grep -q 'would count as passed' "$tmp/hid061"; }
+check "061: a command that hides the exit code of its test is refused" hid061 'false; echo "exit $?"'
+rc=0; "$squad" heavy tester T-805 -- bash -c '(exit 1) || { echo "the log"; exit 3; }' >"$tmp/hid061" 2>&1 || rc=$?
+check "061: a command that shows its log after a failure runs, and keeps the failure" sh -c "test $rc = 3 && ! grep -q 'would count as passed' '$tmp/hid061'"
 check "a stopped run never passes, even when it exits 0 on the signal" sh -c "SQUAD_HEAVY_LIMIT_SECONDS=1 '$squad' heavy tester T-806 -- sh -c 'trap \"exit 0\" TERM; sleep 43.1 & wait' >/dev/null 2>&1; test \$? = 124"
 perl -e 'setpgrp(0, 0); exec "sh", "-c", "sleep 44.4 & sleep 44.5"' & orphan=$!
 sleep 0.5; ln -s "dev-a:999999:$(date +%s)" "$HV"/lock; printf '%s %s\n' "$orphan" "$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$orphan" | tr -s ' ' | sed 's/^ //; s/ $//')" >"$HV"/lock.pgid
@@ -1271,9 +1279,11 @@ rc=0; SQUAD_SILENT_SECONDS=3 SQUAD_WATCH_TICK=1 "$squad" heavy tester T-852 -- s
 cp .team/team.conf "$tmp/conf.keep2"; sed -i.bak 's/^idle_minutes .*/idle_minutes 010/' .team/team.conf && rm -f .team/team.conf.bak
 check "a minute value with a leading zero is read as decimal" sh -c "'$squad' watch --once >/dev/null 2>&1"
 cp "$tmp/conf.keep2" .team/team.conf
+check "061: a hung run does not say that the time limit stopped it" sh -c "grep ' tester T-852 HEAVY_END rc=124' .team/events.log | grep -qv 'stopped=limit'"
 check "a run with no output and no CPU is stopped as hung" sh -c "test $rc = 124 && grep -q ' tester T-852 HUNG ' .team/events.log && ! pgrep -f 'sleep 47[.]3' >/dev/null && test ! -L '$HV/lock'"
-rc=0; out=$(SQUAD_SILENT_SECONDS=3 SQUAD_WATCH_TICK=1 "$squad" heavy tester T-853 -- sh -c 'for i in 1 2 3 4 5 6; do echo tick $i; sleep 1; done' 2>&1) || rc=$?
-check "a run that keeps printing is not hung, and its output reaches the caller" sh -c "test $rc = 0 && printf '%s' \"\$1\" | grep -q 'tick 6' && ! printf '%s' \"\$1\" | grep -q 'Killed'" _ "$out"
+rc=0; out=$(SQUAD_SILENT_SECONDS=6 SQUAD_WATCH_TICK=1 "$squad" heavy tester T-853 -- sh -c 'for i in 1 2 3 4 5 6 7 8 9; do echo tick $i; sleep 1; done' 2>&1) || rc=$?
+check "a run that keeps printing is not hung, and its output reaches the caller" sh -c "test $rc = 0 && printf '%s' \"\$1\" | grep -q 'tick 9' && ! printf '%s' \"\$1\" | grep -q 'Killed'" _ "$out"
+case "$rc:$out" in 0:*Killed*|[!0]*) printf 'rc=%s, its output:\n%s\n' "$rc" "$out" ;; esac   # a CI machine that stood still shows here
 printf '%s tester T-854 DISPATCH round=1\n' "$(date '+%Y-%m-%d %H:%M:%S')" >>.team/events.log
 mkdir -p .team/observer/.seen && echo $(( $(date +%s) - 3600 )) >.team/observer/.seen/tester; date +%s >.team/seats/tester.heartbeat
 reset_log; rm -rf .team/observer/.alerted
@@ -1472,7 +1482,7 @@ check "020: the HTML Cost tab shows ? too" sh -c "'$squad' report >/dev/null 2>&
 printf '# T-893\n## Acceptance\n| # | Check |\n|---|---|\n| 1 | a |\n| 2 | b |\n| 3 | c |\n' >.team/tasks/T-893.md
 printf 'RESULT: PASS\nAcceptance:\n| # | Result | Evidence |\n|---|---|---|\n| 1 | pass | x |\n| 2 | pending | y |\n| 3 | unavailable | z |\n' >.team/reports/T-893-test.md
 "$squad" "done" tester T-893 PASS >/dev/null 2>&1 || true
-check "020: a PASS with untested rows says which rows in events.log" grep -qE ' tester T-893 PASS .*untested=2,3' .team/events.log
+check "020: a PASS with untested rows says which rows in events.log" grep -qE ' tester T-893 PASS .* untested_rows=2,3( |$)' .team/events.log
 sed 's/T-893/T-894/' .team/tasks/T-893.md >.team/tasks/T-894.md
 printf 'RESULT: PASS\nAcceptance:\n| # | Result | Evidence |\n|---|---|---|\n| 1 | pass | x |\n| 2 | pass | y |\n| 3 | pass | z |\n' >.team/reports/T-894-test.md
 "$squad" "done" tester T-894 PASS >/dev/null 2>&1 || true

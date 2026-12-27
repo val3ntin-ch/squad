@@ -34,11 +34,12 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
      the lane without a limit.
   3. `squad heavy` refuses a command (also a step of a batch; `squad candidate` refuses a check list with one) that
      reads `$?` or `PIPESTATUS`: squad records the exit code, so no command needs it. A test that may fail: `<test> || true`. Limits: honest commands are refused too (`rc=$?; ...; exit $rc`; write
-     `l=$(mktemp); <test> >"$l" 2>&1 || { tail -40 "$l"; exit 1; }`), and a test that hides its failure without reading the code (`test; echo done`), or reads `$status` of zsh or fish, is not
+     the test alone: squad shows its output and records its exit code), and a test that hides its failure without reading the code (`test; echo done`), or reads `$status` of zsh or fish, is not
      seen. The first version read the shell syntax and accepted the honest forms: each of five reviews found one more hole in it.
-  4. A DONE or PASS is refused when a run of the seat for the task was stopped (rc=124), none for the task passed after it, and every row says
-     pass. Any later run of the seat for the task that passes ends it; a new round does not. Limit: squad does not judge what that run proves.
-     A candidate has its receipt instead. With no brief, or no rows in it, the whole gate is off, as before. A run that was killed before it could write its end
+  4. A DONE or PASS is refused when a run of the seat for the task was stopped (rc=124), none for the task passed after it, and no row says
+     `inconclusive` (another open row says nothing about the run). Any later run of the seat for the task that passes ends it; a new round does not. Limit: squad does not judge what that run proves.
+     A failed run (another code than 0 and 124) is not refused by this rule: a test can be meant to fail first, and the log shows the code.
+     A candidate's PASS has its receipt instead. With no brief, or no rows in it, the whole gate is off, as before. A run that was killed before it could write its end
      (`HEAVY_START` with no `HEAVY_END`) is not seen. `HEAVY_END`
      names the time limit: `stopped=limit` (047b).
   5. A queued task has no time limit any more. It ends when it is sent or withdrawn, when its place in the queue is removed, or when its seat was
@@ -63,7 +64,7 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
 - Out: a second test lane; refusing wrong moves of the state machine (039c); a change to the 15 minutes of ticket 060.
 
 ## Pull requests
-Three, so that a reviewer can read each one whole: the queue (items 1, 5, 6, 11), the results (3, 4, 7, 8), the reminder and the texts (2, 9, 12).
+Three, so that a reviewer can read each one whole: the queue (items 1, 5, 6, 11), the results (3, 4, 7, 8, 9), the reminder and the push (2, 12).
 
 ## Decided (design choices are delegated)
 Item 4: such a report is refused, not marked. A run that the limit stopped has not
@@ -71,7 +72,7 @@ proved the task, and a mark is read less often than a refusal.
 
 ## Done when
 - [ ] For each item, a test in `test/smoke.sh` or in `ts/test/` (those run `bin/squad` and `squad-ts` side by side) that fails without the fix.
-  Done for items 1, 5, 6 and 11 (the first pull request). A copy of a task that moved to another seat (item 5) was already removed on `main` (`REASSIGNED`, read at each look), and
+  Done for items 1, 5, 6 and 11 (the first pull request) and 3, 4, 7, 8 and 9 (the second). A copy of a task that moved to another seat (item 5) was already removed on `main` (`REASSIGNED`, read at each look), and
   item 10 came with ticket 060.
 - [ ] The reviews of the dual-review rule on the final diff: every finding fixed with a test or answered.
 - [ ] On a live team after the update, for one day: no item of the table seen again in its event log.
