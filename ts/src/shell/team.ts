@@ -293,6 +293,7 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
   if (isFile(`${teamDir}/team.conf`)) updateConfIO(o, teamDir, repo); else init(o, repo, [], self, () => 'squad-ts');
   let conf = load(o, teamDir);
   for (const s of (process.env.SQUAD_FRESH_SEATS ?? '').split(/\s+/).filter((x) => x !== '')) if (!conf.seats.some((x) => x.name === s)) throw fail(o, `squad up --fresh: '${s}' is not a seat of this team.`);
+  if (!process.env.SQUAD_HEADLESS) codexNote(o, conf, self); // headless: the 'up' in the owner's terminal has said it
   if (process.env.HERDR_ENV !== '1') return upFromOutside(o, conf, repo, teamDir, self);
   requireHerdr(o);
   const here = envL('HERDR_SOCKET_PATH') ?? '';
@@ -306,7 +307,6 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
   if (err !== '') { process.stderr.write(B(`${err}\n`)); throw new Die({ message: '', code: 1, out: o.text }); }
   writeFileSync(B(`${teamDir}/herdr.sock`), B(`${here}\n`));
   writeRoster(teamDir, conf);
-  codexNote(o, conf, self);
   const p = paths(repo);
   if (!git(repo, ['rev-parse', '--verify', '-q', 'HEAD']).ok) throw fail(o, "the repository has no commits yet. Make a first commit, then run 'squad up'.");
   o.say(`Preparing worktrees under ${p.wtRoot}`);

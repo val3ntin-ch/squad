@@ -59,6 +59,7 @@ const codexRules = (subs: readonly string[]): Record<string, string> => ({ '.cod
   `prefix_rule(pattern=[${prog}, ${s === 'push' ? `"timed", "90", "--", ${prog}, "git", "push"` : s === 'other' ? '"timed", "5", "--", "ls"' : `"${s}"`}], decision="allow")\n`)).join('') });
 const PUSH = 'timed 90 -- squad git push';
 const ASKS: Record<string, string> = {
+  '_render with a Codex seat, no rules (061)': [...SUBS, PUSH].join(', '),
   'doctor with the Codex rules of an older squad (061)': [...SUBS.slice(4), PUSH].join(', '),
   'doctor with the Codex rules without one command (061)': 'merge',
   'doctor with a Codex rule for another timed command (061)': PUSH,
@@ -77,6 +78,8 @@ test('the machine setup: squad-ts does what bash does', () => {
     'ui-setup over an older block and the user settings': { steps: [['ui-setup']], repo: 'team', home: { '.config/herdr/config.toml': 'theme = "x"\n# squad sidebar (ticket 016): old\n[ui.sidebar.agents]\nrows = []\n[keys]\nquit = "q"\n' } },
     'ui-setup: the user has an own [ui]': { steps: [['ui-setup']], repo: 'team', home: { '.config/herdr/config.toml': '[ui]\nx = 1\n' } },
     // review of the typescript branch: the commands' order of checks, as bash's
+    '_render with a Codex seat, no rules (061)': { steps: [['_render']], repo: 'team', tools: ['codex'] },
+    '_render with a Codex seat, its rules in place (061)': { steps: [['permissions'], ['_render']], repo: 'team', tools: ['codex'] },
     'doctor with the Codex rules of an older squad (061)': { steps: [['doctor']], repo: 'team', tools: ['codex'], home: codexRules(SUBS.slice(0, 4)) },
     'doctor with the Codex rules without one command (061)': { steps: [['doctor']], repo: 'team', tools: ['codex'], home: codexRules([...SUBS.filter((x) => x !== 'merge'), 'push']) },
     'doctor with a Codex rule for another timed command (061)': { steps: [['doctor']], repo: 'team', tools: ['codex'], home: codexRules([...SUBS, 'other']) },

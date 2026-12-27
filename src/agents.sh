@@ -705,6 +705,7 @@ cmd_up() {
   load_conf
   local s; for s in ${SQUAD_FRESH_SEATS:-}; do seat_index "$s" >/dev/null || die "squad up --fresh: '$s' is not a seat of this team."; done
   release_pin_here
+  [ -n "${SQUAD_HEADLESS:-}" ] || codex_note   # headless: the 'squad up' in the owner's terminal has said it
   if [ "${HERDR_ENV:-}" != 1 ]; then up_from_outside; return; fi
   require_herdr
   check_session
@@ -712,7 +713,6 @@ cmd_up() {
   render_team_files
   write_herdr_socket
   write_roster
-  codex_note
   local i n; n=$(seat_count)
 
   git -C "$REPO" rev-parse --verify -q HEAD >/dev/null \

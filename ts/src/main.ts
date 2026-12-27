@@ -28,7 +28,7 @@ import { renderTeamFiles } from './shell/render.ts';
 import { selfScript, squadHome } from './shell/self.ts';
 import { ownerFilter } from './core/render.ts';
 import { machineId } from './shell/mutex.ts';
-import { doctor, permissions, toolLines, uiSetup } from './shell/machine.ts';
+import { codexNote, doctor, permissions, toolLines, uiSetup } from './shell/machine.ts';
 import type { Conf } from './core/conf.ts';
 
 // a command that says as it goes and stops with a Die: its output, or the Die with what it said before
@@ -195,7 +195,7 @@ const program = (argv: readonly string[]) => {
     const r = ownerFilter(readFileSync(0).toString('latin1'), rest[0] || 'visual');
     return r.error === undefined ? r.out : yield* Effect.fail(new Die({ message: r.error.replace(/^squad: /, ''), code: 1, out: r.out }));
   });
-  if (cmd === '_render') return Effect.gen(function* () { const { t } = yield* team; return yield* io((o) => renderCmd(o, t.teamDir, t.conf, self)); });
+  if (cmd === '_render') return Effect.gen(function* () { const { t } = yield* team; return yield* io((o) => { renderCmd(o, t.teamDir, t.conf, self); codexNote(o, t.conf, self); }); });
   if (cmd === 'up') return Effect.gen(function* () {
     const repo = yield* findRepo;
     let end: number | Promise<number> = 0;

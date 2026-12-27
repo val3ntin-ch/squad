@@ -121,6 +121,7 @@ test("a team's life: squad-ts does what bash does", () => {
     'up: the workspace runs, two panes missing': { steps: [['up']], conf: SMALL, ws: true, panes: ['lead', 'dev-a', 'tester'], agents: { lead: 'w1' } },
     'up: a Codex seat, its rules in place (061)': { steps: [['up']], conf: SMALL, codexRules: true },
     'up: a Codex seat, no rules (061)': { steps: [['up']], conf: SMALL },
+    'up: from outside herdr, no rules (061)': { steps: [['up']], conf: SMALL, outside: true },
     'up: no rules, and no Codex seat (061)': { steps: [['up']], conf: SMALL.replace(/^seat plan-gpt .*$/m, 'seat plan-gpt claude critic -') },
     'up: mission layout': { steps: [['up']], conf: SMALL, env: { MOCK_WIDTH: '240' } },
     'up: focus layout, --fresh': { steps: [['up', '--fresh']], conf: SMALL, env: { MOCK_WIDTH: '100' } },
