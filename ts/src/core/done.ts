@@ -8,28 +8,23 @@ import { readsExit } from './heavy.ts';
 const records = (text: string): string[] => { const r = text.split('\n'); if (r[r.length - 1] === '') r.pop(); return r; };
 const lower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
-// report_rows: "<number> <result>" from the report's acceptance table (all: every such row below an acceptance heading, the headings from the record <from> on); the result is one word
-export function reportRows(report: string, all = false, from = 0): [string, string][] {
+// report_rows: "<number> <result>" from the report's acceptance table; the result is one word. From a line on (from, 0-based):
+// every numbered row below it that has a result, in any table, so a failed one is never lost
+export function reportRows(report: string, from = -1): [string, string][] {
   const out: [string, string][] = [];
-  let on = false, table = false, h = 6, level = 0; // h: the level of the newest heading; level: that of the section, which a deeper heading does not end (a title of the file that has the word gives way to the first real one)
-  let code = ''; // a "# comment" in a code block is no heading; a row there counts, so a failed one is never lost
-  for (const [i, rec] of records(report).entries()) {
-    if (i === from) { on = false; out.length = 0; }
-    const f = all ? /^ *(```+|~~~+)(.*)$/s.exec(rec) : null; // a block ends with its own kind of line, at least as long
-    if (f) { if (code === '') { if (f[1]!.startsWith('~') || !f[2]!.includes('`')) code = f[1]!; } else if (f[1]!.startsWith(code) && /^[ \t\r]*$/.test(f[2]!)) code = ''; }
-    const depth = code !== '' ? undefined : /^(#+)([ \t\r]|$)/.exec(rec)?.[1]!.length;
-    if (depth !== undefined) { h = depth; if (all && h <= level) on = false; }
-    if (/^#+ .*[Aa]cceptance/.test(rec) || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/.test(rec)) { if (!on || level === 1) level = h; on = true; continue; }
+  let on = from >= 0, table = false;
+  for (const rec of records(report).slice(Math.max(from, 0))) {
+    if (/^#+ .*[Aa]cceptance/.test(rec) || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/.test(rec)) { on = true; continue; }
     if (on && /^\| *[0-9]+ *\|/.test(rec)) {
       const a = rec.split('|');
       const n = (a[1] ?? '').replace(/ /g, '');
       let r = lower(a[2] ?? '').replace(/[*`_]/g, '').replace(/^ +| +$/g, '');
       r = /^(not met|not-met|fail|failed)( |$)/.test(r) ? 'fail' : /^(met|pass|passed)( |$)/.test(r) ? 'pass' : /^pending( |$)/.test(r) ? 'pending'
         : /^unavailable( |$)/.test(r) ? 'unavailable' : /^inconclusive( |$)/.test(r) ? 'inconclusive' : 'unknown';
-      out.push([n, r]);
+      if (from < 0 || r !== 'unknown') out.push([n, r]);
       continue;
     }
-    if (on && table && !rec.startsWith('|') && !all) break;
+    if (on && table && !rec.startsWith('|') && from < 0) break;
     if (on && rec.startsWith('|')) table = true;
   }
   return out;

@@ -7,7 +7,11 @@ evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdi
   local head i n tst=" " revs=" " dvs=" " miss
   head=${TASK_HEAD:-}; [ -n "$head" ] || return 0   # no task branch: there is no commit to approve
   n=$(seat_count); for ((i = 0; i < n; i++)); do case "${S_ROLE[$i]}" in tester) tst="$tst${S_NAME[$i]} " ;; reviewer) revs="$revs${S_NAME[$i]} " ;; dev) dvs="$dvs${S_NAME[$i]} " ;; esac; done
-  miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" -v devs="$dvs" -v once="$TEST_ONCE" "$LEDGER_AWK"'D !~ / / || (K "") != (t "") { next }
+  miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" -v devs="$dvs" -v once="$TEST_ONCE" "$LEDGER_AWK"'D !~ / / { next }
+    # a candidate that failed on the task: a FAIL too. Its SENT_BACK can come later, after the dev has reported again
+    once == "on" && E == "CANDIDATE_FAIL" && $A == "task=" t { f = c[K] = 1 }
+    (K "") != (t "") { next }
+    once == "on" && E == "SENT_BACK" { x = arg("from"); if (!(x in c)) f = c[x] = 1 }
     (E == "PASS" || E == "FAIL") && index(tst, " " S " ") { p = (E == "PASS" && arg("head") == h); if (E == "FAIL" || p) f = !p }
     E == "DONE" && index(devs, " " S " ") { if (f && once == "on") r = 0; f = 0 }   # the verdict from before the FAIL did not see it
     (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") && arg("head") == h { r = 1 }
@@ -47,16 +51,13 @@ once_check() { # <CANDIDATE-n>: a candidate built with test_once: each of its ta
   while IFS= read -r t; do
     t=${t%%:*}; r="$TEAM_DIR/reports/$t-test.md"
     [ -f "$r" ] || { echo "$t is tested in $c, and its report is missing: write $r."; return 1; }
-    # the newest line and what is below it: an older run in the same file proves nothing
-    at=$(tr -d '*`' <"$r" | sed -nE "/Tested: *(candidate\/)?$c *(@|at) *[0-9a-f]{7,40}([^0-9a-f]|\$)/{
-=
-s/.*Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\3/p
-}" | tail -2)
-    named=${at#*$'\n'}
+    # the newest line and what is below it: an older run in the same file, or a newer one of another commit, proves nothing
+    at=$(tr -d '*`\r' <"$r" | grep -nE 'Tested: *[^ ]+ *(@|at) *[0-9a-f]{7,40}([^0-9a-f]|$)' | tail -1 || true)
+    named=$(sed -nE "s/^.*Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\3/p" <<<"$at")
     [ -n "$named" ] && [ "${sha#"$named"}" != "$sha" ] || { echo "$r does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: $c @ ${sha:0:12}'."; return 1; }
     v=$(tr -d ' *`\r' <"$r" | grep '^RESULT:' | tail -1 || true)
     case "$v" in ""|RESULT:PASS|"RESULT:PASS("*) ;; *) echo "the last RESULT line of $r is not 'RESULT: PASS': a candidate passes only when each of its tasks does. A task that fails goes back: report FAIL with --task $t."; return 1 ;; esac
-    rows=$(report_rows "$TEAM_DIR/tasks/$t.md" all 2>/dev/null | cut -d' ' -f1 || true); results=$(report_rows "$r" all "${at%%$'\n'*}")
+    rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(report_rows "$r" "${at%%:*}")
     [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
     for n in $(printf '%s\n' "$rows" "$results" | awk 'NF { print $1 + 0 }' | sort -un); do   # the rows of the report too: the contract can add one
       v=$(awk -v n="$n" '$1 == n { v = v (c++ ? ", " : "") $2 } END { print (c > 1 ? "listed " c " times (" v ")" : v) }' <<<"$results")
@@ -86,15 +87,9 @@ acceptance_rows() { # <brief> -> the row numbers of its acceptance table
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; gsub(/ /, "", n); print n }' "$1"
 }
 
-report_rows() { # <report> [all [<line>]] -> "<number> <result>" from its acceptance table (all: every such row below an acceptance heading, the headings from <line> on); result is one word
-  # h: the level of the newest heading; lv: the level of the section (a bold line belongs to the heading above it), which a deeper heading does not end
-  # (a title of the file that has the word gives way to the first real one).
-  # A "# comment" in a code block is no heading; a row there counts, so a failed one is never lost
-  awk -v all="${2:-}" -v from="${3:-0}" 'BEGIN { h = 6 } NR == from { on = 0 } all != "" && match($0, /^ *(```+|~~~+)/) {   # a block ends with its own kind of line, at least as long
-         w = substr($0, 1, RLENGTH); gsub(/ /, "", w); x = substr($0, RLENGTH + 1)
-         if (code == "") { if (w ~ /~/ || x !~ /`/) code = w } else if (index(w, code) == 1 && x ~ /^[ \t\r]*$/) code = "" }
-       code == "" && /^#+([ \t\r]|$)/ { match($0, /^#+/); h = RLENGTH; if (all != "" && h <= lv) on = 0 }
-       /^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/ { if (!on || lv == 1) lv = h; on = 1; next }
+report_rows() { # <report> [<line>] -> "<number> <result>" from its acceptance table; result is one word. With a line: every numbered row below it that has a result, in any table, so a failed one is never lost
+  awk -v from="${2:-0}" 'NR < from { next } from { on = 1 }
+       /^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/ { on = 1; next }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; r = tolower(a[3]); gsub(/ /, "", n); gsub(/[*`_]/, "", r); gsub(/^ +| +$/, "", r)
          if (r ~ /^(not met|not-met|fail|failed)( |$)/) r = "fail"
          else if (r ~ /^(met|pass|passed)( |$)/) r = "pass"
@@ -102,8 +97,8 @@ report_rows() { # <report> [all [<line>]] -> "<number> <result>" from its accept
          else if (r ~ /^unavailable( |$)/) r = "unavailable"
          else if (r ~ /^inconclusive( |$)/) r = "inconclusive"
          else r = "unknown"
-         if (NR >= from) print n, r; next }
-       on && seen_table && !/^\|/ && all == "" { exit }
+         if (!from || r != "unknown") print n, r; next }
+       on && seen_table && !/^\|/ && !from { exit }
        on && /^\|/ { seen_table = 1 }' "$1"
 }
 

@@ -41,8 +41,13 @@ export function evidenceGate(lines: readonly Line[], team: Team, task: string, h
     else if (s.role === 'dev') devs += `${s.name} `;
   }
   let p = false, r = false, failed = false;
+  const cands = new Set<string>(); // the candidates that failed on the task
   for (const l of lines) {
-    if (l.intent || !dated(l) || l.task !== task) continue;
+    if (l.intent || !dated(l)) continue;
+    // a candidate that failed on the task: a FAIL too. Its SENT_BACK can come later, after the dev has reported again
+    if (once && l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) { failed = true; cands.add(l.task); }
+    if (l.task !== task) continue;
+    if (once && l.event === 'SENT_BACK' && !cands.has(arg(l, 'from'))) { failed = true; cands.add(arg(l, 'from')); }
     if ((l.event === 'PASS' || l.event === 'FAIL') && tst.includes(` ${l.seat} `)) { p = l.event === 'PASS' && arg(l, 'head') === head; if (l.event === 'FAIL' || p) failed = !p; }
     if (l.event === 'DONE' && devs.includes(` ${l.seat} `)) { if (failed && once) r = false; failed = false; } // the verdict from before the FAIL did not see it
     if ((l.event === 'APPROVE' || l.event === 'CHANGES') && revs.includes(` ${l.seat} `) && arg(l, 'head') === head) r = true;
