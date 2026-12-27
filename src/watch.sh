@@ -553,7 +553,8 @@ ready_tick() { # ticket 061: a merge that nobody starts
     cur != "" && K == cur && E ~ /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/ { cur = ""; end = D
       if (E == "CANDIDATE_MERGED") { built = ""; for (k in inc) delete ok[k] }
       next }
-    S == l && E == "APPROVE" && K ~ ID { add(K); next }
+    built != "" && K == built && E == "PASS" { cur = K; next }   # also after its FAIL or WITHDRAWN: it waits for its merge
+    S == l && E == "APPROVE" && K ~ ID && arg("head") != "" { add(K); next }   # with no commit it has no branch, and no candidate can take it
     E == "CANDIDATE_FAIL" { if (K == built) { k = arg("task"); delete ok[k]; delete took[k]; delete us[k]; delete uo[k]; delete ut[k] } next }
     E ~ /^(MERGE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && index(devs, " " S " ")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) {
       if (E == "DISPATCH") { us[K] = S; delete uo[K]; delete ut[K]; if (K in ok) uo[K] = ok[K]; if (K in took) ut[K] }

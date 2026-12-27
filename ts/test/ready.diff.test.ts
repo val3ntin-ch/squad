@@ -20,9 +20,9 @@ const SWAP = driver('[() { local rc=0; builtin [ "$@" || rc=$?; case "$1 $2" in 
 const p2 = (n: number): string => String(n).padStart(2, '0');
 const ago = (min: number): string => { const d = new Date(Date.now() - min * 60_000); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
 
-interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: (key: string) => string; last?: boolean; dir?: boolean; pipe?: boolean; waitPipe?: boolean; link?: boolean; loop?: boolean; trap?: boolean; cleared?: boolean }
+interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: (key: string) => string; last?: boolean; dir?: boolean; pipe?: boolean; waitPipe?: boolean; link?: boolean; loop?: boolean; cleared?: boolean }
 
-function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; herdr: string; file: string; kept: string[]; ran: boolean; owner: string } {
+function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; herdr: string; file: string; kept: string[]; ran: boolean } {
   const repo = teamRepo(c.conf ?? TEAM, log), root = join(repo, '..', `${repo.split('/').pop()}-bin`), f = join(repo, '.team/observer/.ready'), kept = join(repo, '.team/observer/.lead-lines');
   try {
     mkdirSync(join(root, 'bin'), { recursive: true });
@@ -36,19 +36,16 @@ function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; h
     if (c.link) { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(`${f}.other`, '1 0\nSECRET\n'); symlinkSync('.ready.other', f); }
     if (c.loop) { mkdirSync(join(f, '..'), { recursive: true }); symlinkSync('.ready', f); }
     if (c.cleared) { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(join(f, '../.lead-clear'), `going x ${Math.floor(Date.now() / 1000)} x\n`); }
-    const env = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), OWNER: join(root, 'owner'), ...(c.deaf ? { MOCK_FAIL_PROMPT: 'lead' } : {}) };
-    // exec keeps the process number, so the link has the name of the temp file that the tick will write
-    const TRAP = ['-c', 'mkdir -p .team/observer; ln -s "$OWNER" ".team/observer/.tmp.$$..ready"; exec "$@"', 'x'];
-    if (c.trap) writeFileSync(env.OWNER, 'mine\n');
-    const look = (...w: string[]) => { const [p = '', ...a] = c.trap ? ['bash', ...TRAP, ...w] : w; return spawnSync(p, a, { cwd: repo, encoding: 'latin1', env, timeout: 30_000 }); };
+    const env = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), ...(c.deaf ? { MOCK_FAIL_PROMPT: 'lead' } : {}) };
+    const look = (...w: string[]) => { const [p = '', ...a] = w; return spawnSync(p, a, { cwd: repo, encoding: 'latin1', env, timeout: 30_000 }); };
     const r = cmd === 'bash' ? look('bash', DRIVE) : [1, 2].map(() => look('node', TS, '_tick', 'ready'))[1]!;
     const herdr = existsSync(join(root, 'log')) ? herdrLog(readFileSync(join(root, 'log'), 'latin1')).replaceAll(repo.split('/').pop()!, 'REPO').replaceAll(`${process.execPath} ${TS}`, 'squad') : ''; // squad-ts names itself
-    return { code: r.status, herdr, file: existsSync(f) && !c.dir && !c.pipe ? readFileSync(f, 'latin1').replace(/ [0-9]{10}$/m, ' AT') : '', kept: existsSync(kept) ? readdirSync(kept) : [], ran: existsSync(join(repo, 'ran')), owner: c.trap ? readFileSync(env.OWNER, 'latin1') : 'mine\n' };
+    return { code: r.status, herdr, file: existsSync(f) && !c.dir && !c.pipe ? readFileSync(f, 'latin1').replace(/ [0-9]{10}$/m, ' AT') : '', kept: existsSync(kept) ? readdirSync(kept) : [], ran: existsSync(join(repo, 'ran')) };
   } finally { rmSync(repo, { recursive: true, force: true }); rmSync(root, { recursive: true, force: true }); }
 }
 
 test('approved work that waits with no candidate in test is told to the lead, by both programs', () => {
-  const now = Math.floor(Date.now() / 1000), ok = (m: number, t = 'T-1'): string => `${ago(m)} lead ${t} APPROVE report=x\n`;
+  const now = Math.floor(Date.now() / 1000), ok = (m: number, t = 'T-1'): string => `${ago(m)} lead ${t} APPROVE report=x head=abc\n`;
   const built = (m: number, n: number, tasks: string): string => `${ago(m)} lead CANDIDATE-${n} CANDIDATE sha=a base=b tasks=${tasks}\n`;
   const cases: Record<string, Case> = {
     'approved 11 min ago: told': { log: ok(11), told: 'T-1' },
@@ -102,7 +99,6 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'a pipe stands where the wait for the owner is kept: it is no wait, and nothing reads it': { log: ok(60), told: 'T-1', waitPipe: true, file: (k) => `1 AT\n${k}\n` },
     'a pipe stands where the count is kept: the tick ends': { log: ok(60), told: '', pipe: true },
     'a link to a file stands there: the lead is told, and the count takes its place': { log: ok(60), told: 'T-1', link: true, file: (k) => `1 AT\n${k}\n` },
-    'a link of a seat stands where the temp file goes: the file behind it is not written': { log: ok(60), told: 'T-1', trap: true, file: (k) => `1 AT\n${k}\n` },
     'sent back to its dev, which did not start: it still waits': { log: ok(60) + `${ago(20)} dev-a T-1 DISPATCH round=2\n${ago(19)} dev-a T-1 DISPATCH_NOT_STARTED no running turn\n`, told: 'T-1' },
     'sent back to its dev, which started; a later send fails: silent': { log: ok(60) + `${ago(20)} dev-a T-1 DISPATCH round=2\n${ago(18)} dev-a T-1 DONE report=x\n${ago(17)} dev-a T-1 DISPATCH_FAILED not at its prompt\n`, told: '' },
     'a link to a file stands there and the lead is being cleared: nothing of that file is written': { log: ok(60), told: '', link: true, cleared: true, file: () => '' },
@@ -112,6 +108,11 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'an approval whose task is no task id: it is not put into a command for the lead': { log: ok(60) + ok(50, 'T-2;touch${IFS}ran') + ok(50, '$(touch${IFS}ran)'), told: 'T-1' },
     'its candidate failed on it, and the next one takes it as it is and is withdrawn: it waits again': { log: ok(90) + ok(80, 'T-2') + built(60, 1, 'T-1 T-2') + `${ago(50)} tester CANDIDATE-1 FAIL\n${ago(50)} tester CANDIDATE-1 CANDIDATE_FAIL task=T-1\n` + built(40, 2, 'T-1').replace(' tasks=', ' from=CANDIDATE-1 without=T-2 tasks=') + `${ago(39)} lead T-2 WITHDRAWN\n${ago(11)} lead CANDIDATE-2 WITHDRAWN\n`, told: 'T-1' },
     'its candidate fails while a send of it to its dev waits, and the send does not start: it waits again': { log: ok(90) + built(60, 1, 'T-1') + `${ago(30)} dev-a T-1 DISPATCH round=2\n${ago(20)} tester CANDIDATE-1 FAIL\n${ago(19)} dev-a T-1 DISPATCH_NOT_STARTED no running turn\n`, told: 'T-1' },
+    'an approval with no commit has no branch for a candidate: silent': { log: `${ago(60)} lead T-1 APPROVE report=x\n`, told: '' },
+    'beside a task with a commit, only that one is named': { log: ok(60) + `${ago(50)} lead T-2 APPROVE report=x\n`, told: 'T-1' },
+    'a candidate that failed, then passed in the same turn: it waits for its merge, silent': { log: ok(90) + built(60, 1, 'T-1') + `${ago(40)} tester CANDIDATE-1 FAIL\n${ago(30)} tester CANDIDATE-1 PASS\n`, told: '' },
+    'a candidate that was withdrawn while it ran, and passed: silent': { log: ok(90) + built(60, 1, 'T-1') + `${ago(40)} lead CANDIDATE-1 WITHDRAWN\n${ago(30)} tester CANDIDATE-1 PASS\n`, told: '' },
+    'it failed, passed and merged 5 min ago: another task waits its 10 minutes': { log: ok(90) + built(60, 1, 'T-1') + ok(50, 'T-2') + `${ago(40)} tester CANDIDATE-1 FAIL\n${ago(30)} tester CANDIDATE-1 PASS\n${ago(5)} lead T-1 MERGE a\n${ago(5)} lead CANDIDATE-1 CANDIDATE_MERGED a\n`, told: '' },
     'a candidate that passed and is not merged: silent': { log: ok(90) + built(60, 1, 'T-1') + `${ago(30)} tester CANDIDATE-1 PASS\n`, told: '' },
     'a time with more behind it: that text is not put into a command for the lead': { log: ok(60) + ok(50, 'T-2').replace(' lead', ';touch${IFS}ran lead'), told: 'T-1' },
     'one of two tasks of a candidate goes to its dev and does not start: the order stays': { log: `${ago(60)} lead CANDIDATE-1 CANDIDATE sha=a base=b tasks=T-1 T-2\n${ago(40)} lead CANDIDATE-1 WITHDRAWN\n${ago(30)} dev-a T-1 DISPATCH round=2\n${ago(29)} dev-a T-1 DISPATCH_NOT_STARTED no running turn\n`, told: 'T-1 T-2' },
@@ -126,14 +127,14 @@ test('approved work that waits with no candidate in test is told to the lead, by
     const m = /agent prompt lead \[squad\] approved and in no candidate: (.*?) \(/.exec(b.herdr);
     assert.equal(m?.[1] ?? '', c.told, `${name}: what the lead was told (${b.herdr})`);
     assert.equal((b.herdr.match(/agent prompt lead/g) ?? []).length, c.told === '' ? 0 : 1, `${name}: the lines of two looks`);
-    assert.deepEqual([b.ran, b.kept, b.owner], [false, [], 'mine\n'], `${name}: nothing ran from the tick's file, no line is kept, the owner's file is as it was`);
+    assert.deepEqual([b.ran, b.kept], [false, []], `${name}: nothing ran from the tick's file, no line is kept`);
     if (c.file !== undefined) assert.equal(b.file, c.file(`${(c.last ? c.log.trimEnd().split('\n').at(-1)! : c.log).slice(0, 19)} T-1`), `${name}: the tick's file`);
     assert.deepEqual(t, b, `${name}: squad-ts as bash`);
   }
 });
 
 test('a pipe that takes the place of the count after the look at its type does not hold the tick of bash (061)', () => {
-  const repo = teamRepo(TEAM, `${ago(60)} lead T-1 APPROVE report=x\n`), f = join(repo, '.team/observer/.ready');
+  const repo = teamRepo(TEAM, `${ago(60)} lead T-1 APPROVE report=x head=abc\n`), f = join(repo, '.team/observer/.ready');
   try {
     mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, '1 1\nx\n');
     const r = spawnSync('bash', [SWAP], { cwd: repo, encoding: 'utf8', timeout: 20_000, env: { ...process.env, LC_ALL: 'C' } });

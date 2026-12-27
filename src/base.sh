@@ -183,14 +183,14 @@ ago_min() { # <"YYYY-MM-DD HH:MM:SS"> -> minutes since, as "12m" or "3h05"
 
 # A state file is written whole (a hidden temp file, then mv), so a reader never sees half of it; a number is
 # read with a default, so a missing, empty or damaged file never stops the watch on an arithmetic error.
-# perl makes the temp file new (O_EXCL) and renames over a link: a link or a pipe that a seat put at either place is not opened or followed.
+# The temp file has a name that nobody knows before, and perl makes it new (O_EXCL) and renames over a link: what a seat put at either place is not opened or followed.
 put() { # <file> <line...>
-  local f=$1 t; shift; t="$(dirname "$f")/.tmp.$$.$(basename "$f")"
-  if ! command -v perl >/dev/null 2>&1; then   # mktemp: a new file under a name that nobody knows before
-    { [ ! -d "$f" ] || [ -L "$f" ]; } && t=$(mktemp "$(dirname "$f")/.tmp.XXXXXXXX") || return 1
+  local f=$1 t; shift; t="$(dirname "$f")/.tmp"
+  if ! command -v perl >/dev/null 2>&1; then   # mktemp does the same
+    { [ ! -d "$f" ] || [ -L "$f" ]; } && t=$(mktemp "$t.XXXXXXXX") || return 1
     chmod "$(printf '%o' $((0666 & ~0$(umask))))" "$t" && printf '%s\n' "$@" >"$t" && { [ ! -L "$f" ] || rm -f "$f"; } && mv "$t" "$f" || { rm -f "$t"; return 1; }; return 0
   fi
-  LC_ALL=C perl -MFcntl -e 'my ($h, $f, $t) = (undef, splice @ARGV, 0, 2); unlink $t;
+  LC_ALL=C perl -MFcntl -e 'my ($h, $f, $t) = (undef, splice @ARGV, 0, 2); $t .= "." . int(rand(1e12));
     sysopen($h, $t, O_WRONLY | O_CREAT | O_EXCL, 0666) && print($h map { "$_\n" } @ARGV) && close($h) && rename($t, $f) or do { print STDERR "squad: cannot write $f: $!\n"; unlink $t; exit 1 }' -- "$f" "$t" "$@"
 }
 # In $(( )) bash runs a command that stands in an array index, and a sandboxed seat can write the team's folder.

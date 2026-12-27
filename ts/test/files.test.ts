@@ -8,35 +8,37 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { putFile } from '../src/shell/files.ts';
 
-test('putFile writes the file and leaves alone what a link at its temp file points to (061)', () => {
-  const d = mkdtempSync(join(tmpdir(), 'sqts-'));
-  try {
-    writeFileSync(join(d, 'owner'), 'mine\n'); symlinkSync('owner', join(d, `.tmp.${process.pid}.f`));
-    putFile(join(d, 'f'), 'text\n');
-    assert.deepEqual([readFileSync(join(d, 'owner'), 'utf8'), readFileSync(join(d, 'f'), 'utf8'), readdirSync(d).sort()], ['mine\n', 'text\n', ['f', 'owner']]);
-    mkdirSync(join(d, 'dir')); assert.throws(() => putFile(join(d, 'dir'), 'x')); assert.deepEqual([readdirSync(join(d, 'dir')), readdirSync(d).sort()], [[], ['dir', 'f', 'owner']], 'a folder at its place: refused, no temp file stays');
-  } finally { rmSync(d, { recursive: true, force: true }); }
+// what a seat can put where the temp file was when its name had only the process number: a link, a pipe, a folder
+const PLANTS = ['ln -s owner "$t"', 'mkfifo "$t"', 'mkdir "$t"'];
+
+test('putFile writes the file whatever lies at a name of its process number (061)', () => {
+  for (const plant of PLANTS) {
+    const d = mkdtempSync(join(tmpdir(), 'sqts-'));
+    try { // in a process of its own: an opened pipe would wait for ever
+      writeFileSync(join(d, 'owner'), 'mine\n');
+      const mod = new URL('../src/shell/files.ts', import.meta.url).href;
+      const code = `import { spawnSync } from 'node:child_process'; import { putFile } from '${mod}'; spawnSync('sh', ['-c', 't=$1; ${plant}', 'x', '.tmp.' + process.pid + '.f']); putFile('f', 'text\\n');`;
+      const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: d, encoding: 'utf8', timeout: 10_000 });
+      assert.equal(r.status, 0, `${plant}: ${r.stderr}`); assert.ok(lstatSync(join(d, 'f')).isFile());
+      assert.deepEqual([readFileSync(join(d, 'f'), 'utf8'), readFileSync(join(d, 'owner'), 'utf8'), readdirSync(d).length], ['text\n', 'mine\n', 3], plant);
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  }
 });
 
-test('putFile opens no pipe at the place of its temp file (061)', () => {
+test('putFile refuses a folder at its place, and leaves no temp file (061)', () => {
   const d = mkdtempSync(join(tmpdir(), 'sqts-'));
-  try { // in a process of its own: an opened pipe would wait for ever
-    const mod = new URL('../src/shell/files.ts', import.meta.url).href;
-    const code = `import { spawnSync } from 'node:child_process'; import { putFile } from '${mod}'; spawnSync('mkfifo', ['.tmp.' + process.pid + '.f']); putFile('f', 'text\\n');`;
-    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: d, encoding: 'utf8', timeout: 10_000 });
-    assert.equal(r.status, 0, r.stderr); assert.ok(lstatSync(join(d, 'f')).isFile()); assert.deepEqual([readFileSync(join(d, 'f'), 'utf8'), readdirSync(d)], ['text\n', ['f']]);
-  } finally { rmSync(d, { recursive: true, force: true }); }
+  try { mkdirSync(join(d, 'dir')); assert.throws(() => putFile(join(d, 'dir'), 'x')); assert.deepEqual([readdirSync(join(d, 'dir')), readdirSync(d)], [[], ['dir']]); } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
 test("bash's put opens no link or pipe at its temp file, and replaces a link to a folder at its place (061)", () => {
   const base = readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'), put = /^put\(\) \{[\s\S]*?^\}$/m.exec(base)![0];
-  for (const perl of ['', 'command() { return 1; }; ']) for (const trap of ['ln -s owner "$t"', 'mkfifo "$t"', 'ln -s out f']) { // the second: a machine without perl
+  for (const perl of ['', 'command() { return 1; }; ']) for (const trap of [...PLANTS, 'ln -s out f']) { // the second: a machine without perl
     const d = mkdtempSync(join(tmpdir(), 'sqts-'));
     try {
       writeFileSync(join(d, 'owner'), 'mine\n'); mkdirSync(join(d, 'out'));
       const r = spawnSync('bash', ['-c', `set -euo pipefail\n${put}\nt=.tmp.$$.f; ${trap}; ${perl}put f 'a b' '' '%s\\n'`], { cwd: d, encoding: 'utf8', timeout: 10_000 });
-      assert.deepEqual([r.status, r.stderr, readFileSync(join(d, 'owner'), 'utf8'), readdirSync(join(d, 'out')), readdirSync(d).sort().filter((n) => perl === '' || !n.startsWith('.tmp.'))], [0, '', 'mine\n', [], ['f', 'out', 'owner']], trap); // without perl the name is another one, and what lies there stays
-      if (perl) assert.equal(readdirSync(d).filter((n) => n.startsWith('.tmp.')).length, trap.includes('$t') ? 1 : 0, trap);
+      assert.deepEqual([r.status, r.stderr, readFileSync(join(d, 'owner'), 'utf8'), readdirSync(join(d, 'out')), readdirSync(d).filter((n) => !n.startsWith('.tmp.')).sort()], [0, '', 'mine\n', [], ['f', 'out', 'owner']], trap);
+      assert.equal(readdirSync(d).filter((n) => n.startsWith('.tmp.')).length, trap.includes('$t') ? 1 : 0, `${trap}: only what the seat put there`);
       assert.ok(lstatSync(join(d, 'f')).isFile(), trap); assert.equal(readFileSync(join(d, 'f'), 'utf8'), 'a b\n\n%s\\n\n', trap);
     } finally { rmSync(d, { recursive: true, force: true }); }
   }

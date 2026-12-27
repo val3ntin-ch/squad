@@ -22,4 +22,7 @@ test('each squad command that a role file names has a rule for Codex, or a reaso
   assert.ok(named.has('candidate') && named.has('dispatch') && named.has('done'), [...named].join(' '));
   assert.deepEqual([...named].filter((c) => !rules.includes(c) && !(c in ASKS)), []);
   assert.deepEqual(rules.filter((c) => c in ASKS), []);
+  // squad doctor names the ones that an agent runs
+  const told = /without asking \((.*) ask\)/.exec(read('src/config.sh'))![1]!;
+  for (const c of ['candidate', 'plan', 'nightly', 'timed']) assert.ok(told.includes(`squad ${c}`), `${c}: ${told}`);
 });

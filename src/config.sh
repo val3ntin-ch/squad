@@ -612,7 +612,7 @@ cmd_doctor() {
   if command -v codex >/dev/null 2>&1; then
     local missing; missing=$(codex_missing)
     if [ -z "$missing" ]; then
-      say "ok       codex may run the squad commands of its seats without asking (squad candidate, squad plan and squad nightly ask)"
+      say "ok       codex may run the squad commands of its seats without asking (squad candidate, squad plan, squad nightly and any other squad timed ask)"
     else
       say "note     Codex seats will ask before these squad commands: $missing; run: squad permissions"
     fi

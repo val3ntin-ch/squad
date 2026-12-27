@@ -71,7 +71,7 @@ test('one look of the whole watch: squad-ts does what bash does', () => {
       files: () => ({ 'observer/.notices/T-1.dev-a': `${ago(50)} 2 dev-a DONE T-1\n[squad] dev-a DONE T-1\n`, 'observer/.lead-lines/1765000001-1-1': '[squad] kept\n', 'observer/.seen/dev-b': `${ago(20)}\n`, 'observer/.idle/dev-a': `${ago(40)}\n` }),
       env: { MOCK_AGENTS: busy },
     },
-    'approved work that waits (061)': { args: ['--once'], log: () => `${day(11)} lead T-1 APPROVE report=x\n`, env: { MOCK_AGENTS: busy } },
+    'approved work that waits (061)': { args: ['--once'], log: () => `${day(11)} lead T-1 APPROVE report=x head=abc\n`, env: { MOCK_AGENTS: busy } },
     'a quiet team': { args: ['--once'], log: () => '', env: { MOCK_AGENTS: agents({ lead: 'working', 'dev-a': 'working', 'dev-b': 'working', tester: 'idle', observer: 'idle' }) } },
     'the observer look': { args: ['--once', '--observe'], log: () => `${day(60)} dev-a T-1 DISPATCH round=1\n${day(30)} lead T-1 MERGE abc\n`, env: { MOCK_AGENTS: agents({ lead: 'idle', 'dev-a': 'idle', 'dev-b': 'idle', tester: 'idle', observer: 'idle' }) } },
   };

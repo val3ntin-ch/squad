@@ -38,7 +38,7 @@ export function doctor(o: Out, conf: Conf | undefined | '', self: readonly strin
   }
   if (has('codex')) {
     const missing = codexMissing(self);
-    o.say(missing.length === 0 ? 'ok       codex may run the squad commands of its seats without asking (squad candidate, squad plan and squad nightly ask)' : missingNote(missing));
+    o.say(missing.length === 0 ? 'ok       codex may run the squad commands of its seats without asking (squad candidate, squad plan, squad nightly and any other squad timed ask)' : missingNote(missing));
     const c = `${codexHome()}/config.toml`;
     if ((cat(c) ?? '').split('\n').some((l) => /^check_for_update_on_startup *= *false/.test(l))) o.say('ok       codex update check off (no update dialog blocking seats)');
     else { o.say('note     codex may show an update dialog that blocks a seat on start; to avoid it add'); o.say(`         check_for_update_on_startup = false   to ${c}`); }
