@@ -18,6 +18,7 @@ import { sq } from './self.ts';
 
 const bytes = (s: string): Buffer => Buffer.from(s, 'latin1');
 const read = (f: string): string | undefined => { try { return readFileSync(bytes(f)).toString('latin1'); } catch { return undefined; } };
+const isFile = (f: string): boolean => { try { return statSync(bytes(f)).isFile(); } catch { return false; } };
 const isLink = (f: string): boolean => { try { return lstatSync(bytes(f)).isSymbolicLink(); } catch { return false; } };
 const setting = (t: Team, k: string, d: string): string => t.conf.settings.get(k) ?? d;
 const log = (t: Team, seat: string, task: string, event: string, detail = ''): void => Effect.runSync(logEvent(t.teamDir, t.conf, seat, task, event, detail));
@@ -40,7 +41,7 @@ const repoName = (t: Team): string => basename(dirname(t.teamDir));
 export function ownerWaitTick(t: Team): void {
   const f = `${t.teamDir}/owner-wait`;
   const now = nowS();
-  const text = read(f);
+  const text = isFile(f) ? read(f) : undefined; // a read of a pipe never ends
   if (text === undefined) return;
   const w = readOwnerWait(text);
   if (w === undefined) return;
@@ -59,7 +60,7 @@ export function ownerWaitTick(t: Team): void {
 // ready_tick (ticket 061): approved work with no candidate in test: the lead is told after 10 minutes, then every 30, 3 times for one list
 export function readyTick(t: Team): void {
   const f = `${t.teamDir}/observer/.ready`, now = nowS();
-  if (!t.conf.seats.some((s) => s.role === 'tester') || read(`${t.teamDir}/owner-wait`) !== undefined) return;
+  if (!t.conf.seats.some((s) => s.role === 'tester') || isFile(`${t.teamDir}/owner-wait`)) return;
   const r = readyTasks(readLines(t.teamDir), t.conf.lead, t.conf.seats.filter((s) => s.role === 'dev').map((s) => s.name));
   if (r === '') { rmSync(bytes(f), { force: true }); return; }
   const at = Math.floor(new Date(r.slice(0, 19).replace(' ', 'T')).getTime() / 1000);

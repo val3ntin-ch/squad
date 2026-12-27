@@ -47,6 +47,16 @@ test("bash's put opens no link or pipe at its temp file, and replaces a link to 
   } finally { rmSync(d, { recursive: true, force: true }); } }
 });
 
+test("bash's put without perl leaves no temp file when the move fails (061)", () => {
+  const put = /^put\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))![0];
+  const d = mkdtempSync(join(tmpdir(), 'sqts-put-'));
+  try {
+    writeFileSync(join(d, 'f'), 'old\n');
+    const r = spawnSync('bash', ['-c', `${put}\ncommand() { return 1; }; mv() { return 1; }; put f x`], { cwd: d, encoding: 'utf8', timeout: 10_000 });
+    assert.deepEqual([r.status, readFileSync(join(d, 'f'), 'utf8'), readdirSync(d)], [1, 'old\n', ['f']]);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
 test("bash's put is silent under a locale that is not installed (061)", () => {
   const put = /^put\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))![0];
   const d = mkdtempSync(join(tmpdir(), 'sqts-put-'));

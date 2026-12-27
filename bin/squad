@@ -187,7 +187,7 @@ ago_min() { # <"YYYY-MM-DD HH:MM:SS"> -> minutes since, as "12m" or "3h05"
 put() { # <file> <line...>
   local f=$1 t; shift; t="$(dirname "$f")/.tmp.$$.$(basename "$f")"
   if ! command -v perl >/dev/null 2>&1; then   # set -C: as O_EXCL, but it opens a pipe that comes after the rm
-    rm -f "$t" && { [ ! -d "$f" ] || [ -L "$f" ]; } && ( set -C; printf '%s\n' "$@" >"$t" ) && { [ ! -L "$f" ] || rm -f "$f"; } && mv "$t" "$f"; return
+    rm -f "$t" && { [ ! -d "$f" ] || [ -L "$f" ]; } && ( set -C; printf '%s\n' "$@" >"$t" ) && { [ ! -L "$f" ] || rm -f "$f"; } && mv "$t" "$f" || { rm -f "$t"; return 1; }; return 0
   fi
   LC_ALL=C perl -MFcntl -e 'my ($h, $f, $t) = (undef, splice @ARGV, 0, 2); unlink $t;
     sysopen($h, $t, O_WRONLY | O_CREAT | O_EXCL, 0666) && print($h map { "$_\n" } @ARGV) && close($h) && rename($t, $f) or do { print STDERR "squad: cannot write $f: $!\n"; unlink $t; exit 1 }' -- "$f" "$t" "$@"

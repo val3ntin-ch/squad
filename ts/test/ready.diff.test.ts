@@ -18,7 +18,7 @@ const DRIVE = driver('ready_tick; ready_tick || true\n'); // two looks: the seco
 const p2 = (n: number): string => String(n).padStart(2, '0');
 const ago = (min: number): string => { const d = new Date(Date.now() - min * 60_000); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
 
-interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: (key: string) => string; last?: boolean; dir?: boolean; pipe?: boolean; link?: boolean; loop?: boolean; trap?: boolean; cleared?: boolean }
+interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: (key: string) => string; last?: boolean; dir?: boolean; pipe?: boolean; waitPipe?: boolean; link?: boolean; loop?: boolean; trap?: boolean; cleared?: boolean }
 
 function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; herdr: string; file: string; kept: string[]; ran: boolean; owner: string } {
   const repo = teamRepo(c.conf ?? TEAM, log), root = join(repo, '..', `${repo.split('/').pop()}-bin`), f = join(repo, '.team/observer/.ready'), kept = join(repo, '.team/observer/.lead-lines');
@@ -27,6 +27,7 @@ function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; h
     writeFileSync(join(root, 'bin/herdr'), `${HERDR}\n`); chmodSync(join(root, 'bin/herdr'), 0o755);
     if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime'));
     if (c.ownerWait) writeFileSync(join(repo, '.team/owner-wait'), '1 1 1\nthe logo\n');
+    if (c.waitPipe) spawnSync('mkfifo', [join(repo, '.team/owner-wait')]);
     if (c.ready) { mkdirSync(join(repo, '.team/observer'), { recursive: true }); writeFileSync(f, c.ready(`${log.slice(0, 19)} T-1`)); }
     if (c.dir) mkdirSync(f, { recursive: true });
     if (c.pipe) { mkdirSync(join(f, '..'), { recursive: true }); spawnSync('mkfifo', [f]); }
@@ -96,6 +97,7 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'the tick file holds a number that bash reads as octal: the count starts again': { log: ok(60), told: 'T-1', ready: (k) => `1 0899999999\n${k}\n`, file: (k) => `1 AT\n${k}\n` },
     'the tick file holds a time ahead of the clock: the lead is told': { log: ok(60), told: 'T-1', ready: (k) => `0 9999999999\n${k}\n`, file: (k) => `1 AT\n${k}\n` },
     'the count cannot be stored: the lead is not told at each look': { log: ok(60), told: '', dir: true },
+    'a pipe stands where the wait for the owner is kept: it is no wait, and nothing reads it': { log: ok(60), told: 'T-1', waitPipe: true, file: (k) => `1 AT\n${k}\n` },
     'a pipe stands where the count is kept: the tick ends': { log: ok(60), told: '', pipe: true },
     'a link to a file stands there: the lead is told, and the count takes its place': { log: ok(60), told: 'T-1', link: true, file: (k) => `1 AT\n${k}\n` },
     'a link of a seat stands where the temp file goes: the file behind it is not written': { log: ok(60), told: 'T-1', trap: true, file: (k) => `1 AT\n${k}\n` },
