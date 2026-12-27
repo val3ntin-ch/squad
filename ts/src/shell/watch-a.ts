@@ -1,6 +1,7 @@
 // The watch's ticks (ticket 048d2), as bash's src/*.sh runs them: the lost-requests check, the watchdog, the herdr view.
 import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
+import { isPlain } from './files.ts';
 import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { seatState, limitNow } from '../core/seat.ts';
 import { candidateTasks, clip, lastTeamEvent, limitShown, lostDelivered, lostText, planState, queuedBefore, resetsText, roundOf, seatFollow, seatPhase, taskTitle, tasksDone, waitingForLead, weekPercent } from '../core/watch-a.ts';
@@ -206,7 +207,7 @@ export function watchdogTick(t: Team): string {
     last = CLOCK.epoch(lastev) ?? now;
     agents = agentList(t.teamDir);
     const min = Math.trunc((now - last) / 60);
-    if (min >= stallMin && !heavyHeld() && !existsSync(B(`${t.teamDir}/owner-wait`)) && !anyWorking(agents)) {
+    if (min >= stallMin && !heavyHeld() && !isPlain(`${t.teamDir}/owner-wait`) && !anyWorking(agents)) {
       const wait = waitingForLead(log), key = `${mk}/stall-${last}`;
       if (wait !== '' && !existsSync(B(key))) {
         if (!existsSync(B(`${key}.logged`))) { touch(`${key}.logged`); event(t, t.conf.lead, '-', 'STALLED', `no event for ${min} min while waiting: ${wait}`); }

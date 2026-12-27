@@ -194,8 +194,11 @@ put() { # <file> <line...>
   LC_ALL=C perl -MFcntl -e 'my ($h, $f, $t) = (undef, splice @ARGV, 0, 2); $t .= "." . int(rand(1e12));
     sysopen($h, $t, O_WRONLY | O_CREAT | O_EXCL, 0666) && print($h map { "$_\n" } @ARGV) && close($h) && rename($t, $f) or do { print STDERR "squad: cannot write $f: $!\n"; unlink $t; exit 1 }' -- "$f" "$t" "$@"
 }
-plain() { # <file> -> its text, or nothing when it is no plain file. One open that follows no link, waits for no pipe and makes no file: a seat can swap it after a look
-  if ! command -v perl >/dev/null 2>&1; then { [ ! -f "$1" ] || [ -L "$1" ]; } || cat "$1" 2>/dev/null || true; return 0; fi
+plain() { # <file> -> its text, or nothing when it is no plain file. With perl: one open that follows no link, waits for no pipe and makes no file: a seat can swap it after a look
+  if ! command -v perl >/dev/null 2>&1; then   # two steps here, so what comes between them can be a pipe: cat gets 2 seconds
+    [ -f "$1" ] && [ ! -L "$1" ] || return 0
+    ( cat "$1" & c=$!; ( sleep 2; kill "$c" ) >/dev/null & k=$!; wait "$c" || true; kill "$k" || true ) 2>/dev/null; return 0
+  fi
   LC_ALL=C perl -MFcntl -e 'my $h; sysopen($h, $ARGV[0], O_RDONLY | O_NONBLOCK | O_NOFOLLOW) && -f $h or exit; print while <$h>' -- "$1"
 }
 # In $(( )) bash runs a command that stands in an array index, and a sandboxed seat can write the team's folder.

@@ -18,7 +18,7 @@ const DRIVE = driver('ready_tick; ready_tick || true\n'); // two looks: the seco
 const p2 = (n: number): string => String(n).padStart(2, '0');
 const ago = (min: number): string => { const d = new Date(Date.now() - min * 60_000); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
 
-interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: (key: string) => string; last?: boolean; dir?: boolean; pipe?: boolean; waitPipe?: boolean; link?: boolean; loop?: boolean; cleared?: boolean }
+interface Case { log: string; told: string; conf?: string; ownerWait?: boolean; ready?: (key: string) => string; deaf?: boolean; file?: (key: string) => string; last?: boolean; dir?: boolean; pipe?: boolean; waitPipe?: boolean; waitLink?: boolean; link?: boolean; loop?: boolean; cleared?: boolean }
 
 function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; herdr: string; file: string; kept: string[]; ran: boolean } {
   const repo = teamRepo(c.conf ?? TEAM, log), root = join(repo, '..', `${repo.split('/').pop()}-bin`), f = join(repo, '.team/observer/.ready'), kept = join(repo, '.team/observer/.lead-lines');
@@ -28,6 +28,7 @@ function run(cmd: 'bash' | 'ts', c: Case, log: string): { code: number | null; h
     if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime'));
     if (c.ownerWait) writeFileSync(join(repo, '.team/owner-wait'), '1 1 1\nthe logo\n');
     if (c.waitPipe) spawnSync('mkfifo', [join(repo, '.team/owner-wait')]);
+    if (c.waitLink) { writeFileSync(join(repo, '.team/other'), '1 1 1\nx\n'); symlinkSync('other', join(repo, '.team/owner-wait')); }
     if (c.ready) { mkdirSync(join(repo, '.team/observer'), { recursive: true }); writeFileSync(f, c.ready(`${log.slice(0, 19)} T-1`)); }
     if (c.dir) mkdirSync(f, { recursive: true });
     if (c.pipe) { mkdirSync(join(f, '..'), { recursive: true }); spawnSync('mkfifo', [f]); }
@@ -105,6 +106,7 @@ test('approved work that waits with no candidate in test is told to the lead, by
     'the tick file holds a time ahead of the clock: the lead is told': { log: ok(60), told: 'T-1', ready: (k) => `0 9999999999\n${k}\n`, file: (k) => `1 AT\n${k}\n` },
     'the count cannot be stored: the lead is not told at each look': { log: ok(60), told: '', dir: true },
     'a pipe stands where the wait for the owner is kept: it is no wait, and nothing reads it': { log: ok(60), told: 'T-1', waitPipe: true, file: (k) => `1 AT\n${k}\n` },
+    'a link to a file stands there: the owner is not reminded of it, so it is no wait here either': { log: ok(60), told: 'T-1', waitLink: true, file: (k) => `1 AT\n${k}\n` },
     'a pipe stands where the count is kept: the tick ends': { log: ok(60), told: '', pipe: true },
     'a link to a file stands there: the lead is told, and the count takes its place': { log: ok(60), told: 'T-1', link: true, file: (k) => `1 AT\n${k}\n` },
     'sent back to its dev, which did not start: it still waits': { log: ok(60) + `${ago(20)} dev-a T-1 DISPATCH round=2\n${ago(19)} dev-a T-1 DISPATCH_NOT_STARTED no running turn\n`, told: 'T-1' },
@@ -135,6 +137,7 @@ test('approved work that waits with no candidate in test is told to the lead, by
     const m = /agent prompt lead \[squad\] approved and in no candidate: (.*?) \(/.exec(b.herdr);
     assert.equal(m?.[1] ?? '', c.told, `${name}: what the lead was told (${b.herdr})`);
     assert.equal((b.herdr.match(/agent prompt lead/g) ?? []).length, c.told === '' ? 0 : 1, `${name}: the lines of two looks`);
+    if (c.told !== '') assert.match(b.herdr, /\(Notification: first finish what you were doing\.\)/, `${name}: the lead may be in the middle of something`);
     assert.deepEqual([b.ran, b.kept], [false, []], `${name}: nothing ran from the tick's file, no line is kept`);
     if (c.file !== undefined) assert.equal(b.file, c.file(`${(c.last ? c.log.trimEnd().split('\n').at(-1)! : c.log).slice(0, 19)} T-1`), `${name}: the tick's file`);
     assert.deepEqual(t, b, `${name}: squad-ts as bash`);

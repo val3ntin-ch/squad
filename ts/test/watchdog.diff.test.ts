@@ -48,7 +48,7 @@ function minutes(s: string): { text: string; mins: number[] } {
   return { text: s.replace(/([Nn]o event for )([0-9]+)( min)/g, (_m, a: string, n: string, b: string) => { mins.push(Number(n)); return `${a}AGE${b}`; }), mins };
 }
 
-interface Case { conf?: string; log: () => string; files?: Record<string, string>; env?: Record<string, string>; lock?: boolean; usage?: object }
+interface Case { conf?: string; log: () => string; files?: Record<string, string>; env?: Record<string, string>; lock?: boolean; usage?: object; waitLink?: boolean; waitPipe?: boolean }
 interface Out { code: number | null; herdr: string; events: string; left: string[] }
 function run(cmd: 'bash' | 'ts', c: Case, log: string): Out {
   const repo = teamRepo(c.conf ?? CONF, log);
@@ -59,6 +59,8 @@ function run(cmd: 'bash' | 'ts', c: Case, log: string): Out {
     writeFileSync(join(root, 'bin/herdr'), WRAP); chmodSync(join(root, 'bin/herdr'), 0o755);
     if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime'));
     for (const [n, text] of Object.entries(c.files ?? {})) { const p = join(repo, '.team', n); mkdirSync(join(p, '..'), { recursive: true }); writeFileSync(p, text); }
+    if (c.waitLink) { writeFileSync(join(repo, '.team/other'), '1 1 1\nx\n'); symlinkSync('other', join(repo, '.team/owner-wait')); }
+    if (c.waitPipe) spawnSync('mkfifo', [join(repo, '.team/owner-wait')]);
     if (c.lock) { mkdirSync(join(root, 'heavy')); symlinkSync(`dev-b@x:1:${Math.floor(Date.now() / 1000)}`, join(root, 'heavy/lock')); }
     if (c.usage) writeFileSync(join(root, 'cache/squad/claude-usage.json'), JSON.stringify(c.usage));
     const pane = join(root, 'pane');
@@ -87,6 +89,8 @@ test('the watchdog: squad-ts does what bash does', () => {
     'no stall yet': { log: waits(10) },
     'a seat at work is no stall': { log: waits(), env: { MOCK_AGENTS: agents({ lead: 'idle', 'dev-a': 'working', 'dev-b': 'idle' }) } },
     'the owner is waited for: no stall': { log: waits(), files: { 'owner-wait': 'x\n' } },
+    'a link stands where the wait for the owner is kept: it is no wait, a stall': { log: waits(), waitLink: true },
+    'a pipe stands there: a stall': { log: waits(), waitPipe: true },
     'the heavy lock is held: no stall': { log: waits(), lock: true },
     'nothing waits for the lead; an old alert ends': { log: () => `${ago(50)} dev-a T-1 DISPATCH round=1\n`, files: { 'observer/.watchdog/held-stall-123': '1 1765000000\n' } },
     'an approved task with a candidate run after it waits for nobody': { log: () => `${ago(60)} reviewer T-1 APPROVE ok\n${ago(55)} tester CANDIDATE-1 DISPATCH c\n` },
@@ -128,5 +132,5 @@ test('the watchdog: squad-ts does what bash does', () => {
     seen.FALLBACK += (b.events.match(/ FALLBACK /g) ?? []).length; seen.week += (b.herdr.match(/Claude week/g) ?? []).length;
     seen.notThrough += (b.herdr.match(/did not go through/g) ?? []).length;
   }
-  assert.deepEqual(seen, { STALLED: 3, LIMIT: 8, FALLBACK: 2, week: 1, notThrough: 1 }, 'what bash did in these cases'); // the test is not empty
+  assert.deepEqual(seen, { STALLED: 5, LIMIT: 8, FALLBACK: 2, week: 1, notThrough: 1 }, 'what bash did in these cases'); // the test is not empty
 });
