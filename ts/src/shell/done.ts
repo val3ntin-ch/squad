@@ -124,8 +124,9 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
       });
       if (why !== '') return yield* refuse(`PASS refused: ${why}`);
       // as it was built: the setting can have changed since
-      const each = kv(readOr(rec) ?? '', 'once') !== 'on' ? '' : onceCheck(task, readOr(rec) ?? '', teamDir, fileOr);
-      if (each !== '') return yield* refuse(`PASS refused: ${each}`);
+      const each = kv(readOr(rec) ?? '', 'once') !== 'on' ? undefined : onceCheck(task, readOr(rec) ?? '', teamDir, fileOr, seat, (t) => lastRunStopped(readLines(teamDir), seat, t, task));
+      if (each?.why) return yield* refuse(`PASS refused: ${each.why}`);
+      if (each?.open.length) { note = `the tester left open: ${each.open.join(' ')}. Look at each of them yourself before the merge`; untested = each.open.map((x) => x.replace(/\([a-z]*\)/, '')).join(','); }
     }
     const gate = doneGate(task, status, role, brief, isFile(brief) ? readOr(brief) ?? '' : undefined, report, isFile(report) ? readOr(report) ?? '' : undefined, lastRunStopped(readLines(teamDir), seat, task) ? seat : '');
     if ('why' in gate) return yield* refuse(gate.why);
@@ -145,7 +146,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
         return yield* refuse(`${status} refused: the dev check failed (${gate.devCheck}). Full output: ${log}`);
       }
     }
-    note = gate.note; untested = gate.untested;
+    if (gate.note) { note = gate.note; untested = gate.untested; }
   }
   if (role === 'dev' && status === 'DONE') { // ticket 030: a passed, whole 'squad heavy' run of each done_check on the task's commit
     const checks = t.conf.doneChecks;

@@ -45,8 +45,8 @@ candidate_check() { # <CANDIDATE-n>: its record, the runner's receipt and today'
   return 0
 }
 
-once_check() { # <CANDIDATE-n>: a candidate built with test_once: each of its tasks has a report for its commit, with every row passed; prints why not
-  local c=$1 rec="$TEAM_DIR/candidates/$1" sha t r at named rows results n v
+once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each of its tasks has a report for its commit, and no row failed; prints why not, or the rows that the tester left open (<task>:<row>(<result>))
+  local c=$1 rec="$TEAM_DIR/candidates/$1" sha t r at named rows results n v o open=""
   sha=$(sed -n 's/^sha=//p' "$rec" | head -1)
   while IFS= read -r t; do
     t=${t%%:*}; r="$TEAM_DIR/reports/$t-test.md"
@@ -58,14 +58,19 @@ once_check() { # <CANDIDATE-n>: a candidate built with test_once: each of its ta
     at=$(tr -d '*`\r' <"$r" | grep -nE "Tested: *(candidate/)?$c *(@|at) *${sha:0:7}" | sed -n '1s/:.*//p')
     v=$(tr -d ' *`\r#>_-' <"$r" | tr '[:lower:]' '[:upper:]' | grep '^RESULT:' | tail -1 || true)
     case "$v" in RESULT:PASS|"RESULT:PASS("*) ;; *) echo "the last RESULT line of $r is not 'RESULT: PASS': a candidate passes only when each of its tasks does. A task that fails goes back: report FAIL with --task $t."; return 1 ;; esac
-    rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(report_rows "$r" "$at")
+    o=""; rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(task_rows "$r" "$at")
     [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
     for n in $(printf '%s\n' "$rows" "$results" | awk 'NF { print $1 + 0 }' | sort -un); do   # the rows of the report too: the contract can add one
       v=$(awk -v n="$n" '$1 == n { v = v (c++ ? ", " : "") $2 } END { print (c > 1 ? "listed " c " times (" v ")" : v) }' <<<"$results")
-      [ "$v" = pass ] || { echo "row $n of $t is ${v:-without a result} in $r: a candidate passes only when every row of its tasks passes. A task whose row fails goes back: report FAIL with --task $t."; return 1; }
+      # as in the PASS of a single task: the lead looks at a row that the tester could not prove
+      case "$v" in pass) continue ;; pending|unavailable|inconclusive) o="$o $t:$n($v)"; continue ;; esac
+      { [ "$n" != 0 ] || n="with no number"; echo "row $n of $t is ${v:-without a result} in $r: a candidate passes only when each row of its tasks has a result, once, and none failed. A task whose row fails goes back: report FAIL with --task $t."; return 1; }
     done
+    # a command of a row that is not in the check list ran under the task's own ID, so no receipt proves it
+    case "$o" in *"(inconclusive)"*) ;; *) ! run_stopped "$2" "$t" "$c" || { echo "a run for $t was stopped before it ended, and no run of $2 for $t passed after it: run it again with 'squad heavy $2 $t', or report FAIL and name the run."; return 1; } ;; esac
+    open="$open$o"
   done < <(sed -n 's/^task=//p' "$rec")
-  return 0
+  echo "${open# }"
 }
 
 plan_gate() { # <task>: dies when the task's plan is not approved (in a team with a planner, or with 'plan required')
@@ -88,9 +93,8 @@ acceptance_rows() { # <brief> -> the row numbers of its acceptance table
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; gsub(/ /, "", n); print n }' "$1"
 }
 
-report_rows() { # <report> [<line>] -> "<number> <result>" from its acceptance table; result is one word. With a line: every numbered row below it, in any table and however its number is written, so a failed one is never lost
-  awk -v from="${2:-0}" 'NR < from { next } from { on = 1; sub(/^[ \t>]*\|?/, "|"); n = $0; sub(/^\|/, "", n); if (index(n, "|")) { r = substr(n, index(n, "|")); n = substr(n, 1, index(n, "|") - 1); gsub(/[ \t*_`#.()]/, "", n); if (n ~ /^[0-9]+$/) $0 = "|" n r } }
-       /^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/ { on = 1; next }
+report_rows() { # <report> -> "<number> <result>" from its acceptance table; result is one word
+  awk '/^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/ { on = 1; next }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; r = tolower(a[3]); gsub(/ /, "", n); gsub(/[*`_]/, "", r); gsub(/^ +| +$/, "", r)
          if (r ~ /^(not met|not-met|fail|failed)( |$)/) r = "fail"
          else if (r ~ /^(met|pass|passed)( |$)/) r = "pass"
@@ -99,8 +103,27 @@ report_rows() { # <report> [<line>] -> "<number> <result>" from its acceptance t
          else if (r ~ /^inconclusive( |$)/) r = "inconclusive"
          else r = "unknown"
          print n, r; next }
-       on && seen_table && !/^\|/ && !from { exit }
+       on && seen_table && !/^\|/ { exit }
        on && /^\|/ { seen_table = 1 }' "$1"
+}
+
+task_rows() { # <report> <line> -> as report_rows, from every table below the line: a numbered row however its number is written, and as row 0 a row with another label that failed
+  awk -v from="$2" 'BEGIN { print "## Acceptance" } NR < from { next }
+    { gsub(/\r/, ""); sub(/^[ \t>]*/, ""); t = sub(/^\|/, ""); i = index($0, "|"); if (!i) next
+      n = substr($0, 1, i - 1); r = substr($0, i); gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n); c = tolower(r); sub(/^[ \t|*_`]*/, "", c)
+      if (n ~ /^[0-9]+$/) print "| " n " " r
+      else if (t && c ~ /^(not met|not-met|fail|failed)([^a-z]|$)/) print "| 0 " r }' "$1" | report_rows -
+}
+
+run_stopped() { # <seat> <task> [<candidate>]: the seat's last run for the task was stopped (rc=124), and none passed after it; with a candidate: since it was built
+  [ -n "$(awk -v s="$1" -v t="$2" -v c="${3:-}" "$LEDGER_AWK"'
+      c != "" && (K "") == (c "") && E == "CANDIDATE" { stopped = ""; next }
+      D ~ / / && (S "") == (s "") && (K "") == (t "") && E == "HEAVY_END" { x = arg("rc"); ok = x == "0"; y = arg("step")
+        if (y != "") {   # a batch passes as a whole; a step that ran again counts with its last result
+          split(y, p, "/"); if (p[1] == 1) before = 1; else if (p[1] != k) before = before && last
+          k = p[1]; last = ok; ok = ok && before && p[1] == p[2] }
+        if (x == "124") stopped = 1; if (ok) stopped = "" }
+      END { print stopped }' "$TEAM_DIR/events.log" 2>/dev/null)" ]
 }
 
 dev_check_cmd() { # <brief> -> the first `command` under "## Dev check", or nothing
@@ -118,7 +141,10 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
       [ "$(grep -m1 '^RESULT:' "$report" | tr -d ' ')" = "RESULT:PASS" ] || die "PASS refused: $report does not say RESULT: PASS."
       local why; why=$(candidate_check "$task") || die "PASS refused: $why"
       # as it was built: the setting can have changed since
-      ! grep -qx once=on "$TEAM_DIR/candidates/$task" || why=$(once_check "$task") || die "PASS refused: $why"
+      if grep -qx once=on "$TEAM_DIR/candidates/$task"; then
+        why=$(once_check "$task" "${S_NAME[$i]}") || die "PASS refused: $why"
+        [ -z "$why" ] || { DONE_NOTE="the tester left open: $why. Look at each of them yourself before the merge"; DONE_UNTESTED=$(sed 's/([a-z]*)//g; s/ /,/g' <<<"$why"); }
+      fi
     fi ;;
   esac
   [ -f "$brief" ] || { DONE_NOTE="no brief $brief: gate skipped"; return 0; }
@@ -140,13 +166,7 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
   # a run that was stopped (rc=124) proves nothing: a later one has to pass, or a row of the report says so.
   # squad does not judge what a run proves; a candidate's PASS has its receipt (candidate_check).
-  if case "$task:$status:$open" in CANDIDATE-*:PASS:*|*"(inconclusive)"*) false ;; esac && [ -n "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'
-      D ~ / / && (S "") == (s "") && (K "") == (t "") && E == "HEAVY_END" { x = arg("rc"); ok = x == "0"; y = arg("step")
-        if (y != "") {   # a batch passes as a whole; a step that ran again counts with its last result
-          split(y, p, "/"); if (p[1] == 1) before = 1; else if (p[1] != k) before = before && last
-          k = p[1]; last = ok; ok = ok && before && p[1] == p[2] }
-        if (x == "124") stopped = 1; if (ok) stopped = "" }
-      END { print stopped }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
+  if case "$task:$status:$open" in CANDIDATE-*:PASS:*|*"(inconclusive)"*) false ;; esac && run_stopped "${S_NAME[$i]}" "$task"; then
     die "$status refused: a run for $task was stopped before it ended, no run of ${S_NAME[$i]} for $task passed after it, and no row says inconclusive. Run it again with 'squad heavy ${S_NAME[$i]} $task', whole or in parts that each fit the time limit, or $([ "$status" = PASS ] && echo "report FAIL and name the run" || echo "give the row that it should prove the result inconclusive")."
   fi
   if [ "${S_ROLE[$i]}" = dev ]; then

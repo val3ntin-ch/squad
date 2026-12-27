@@ -3,7 +3,7 @@
 // Pure: the files' texts, their hashes and the log come in; a reason, the events or a plan go out.
 import { arg, type Line } from './codec.ts';
 import type { Event } from './dispatch.ts';
-import { reportRows } from './done.ts';
+import { taskRows } from './done.ts';
 import { acceptanceRows } from './guards.ts';
 import { checkLines, readsExit } from './heavy.ts';
 export { approvalEnded, leadVerdict } from './guards.ts'; // bash's one lead_verdict and approval_ended
@@ -56,26 +56,32 @@ export function candidateCheck(c: string, f: CandidateFiles): string {
   return '';
 }
 
-// once_check: a candidate built with test_once: each of its tasks has a report for its commit, with every row passed; or why not
-export function onceCheck(c: string, record: string, teamDir: string, read: (path: string) => string | undefined): string {
+// once_check: a candidate built with test_once: each of its tasks has a report for its commit, and no row failed; why not, or the rows that the tester left open
+export function onceCheck(c: string, record: string, teamDir: string, read: (path: string) => string | undefined, tester: string, stopped: (task: string) => boolean): { readonly why: string; readonly open: string[] } {
+  const open: string[] = [], no = (why: string) => ({ why, open: [] });
   const sha = kv(record, 'sha');
   for (const rt of recordTasks(record)) {
     const task = rt.split(':')[0]!, r = `${teamDir}/reports/${task}-test.md`, b = `${teamDir}/tasks/${task}.md`, text = read(r);
-    if (text === undefined) return `${task} is tested in ${c}, and its report is missing: write ${r}.`;
+    if (text === undefined) return no(`${task} is tested in ${c}, and its report is missing: write ${r}.`);
     // the newest line has to name this candidate and commit; its rows are read from the first line that does, so a partial retest hides no failed row
     const text1 = text.replace(/[*`\r]/g, '').split('\n'), at = text1.findLastIndex((l) => /Tested: *[^ ]+ *(@|at) *[0-9a-f]{7,40}([^0-9a-f]|$)/.test(l));
     const named = new RegExp(`^.*Tested: *(?:candidate/)?${c} *(?:@|at) *([0-9a-f]{7,40})(?:[^0-9a-f].*)?$`).exec(text1[at] ?? '')?.[1];
-    if (named === undefined || !sha.startsWith(named)) return `${r} does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: ${c} @ ${sha.slice(0, 12)}'.`;
+    if (named === undefined || !sha.startsWith(named)) return no(`${r} does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: ${c} @ ${sha.slice(0, 12)}'.`);
     const result = text.replace(/[ *`\r#>_-]/g, '').toUpperCase().split('\n').findLast((l) => l.startsWith('RESULT:'));
-    if (!/^RESULT:PASS(\(|$)/.test(result ?? '')) return `the last RESULT line of ${r} is not 'RESULT: PASS': a candidate passes only when each of its tasks does. A task that fails goes back: report FAIL with --task ${task}.`;
-    const results = reportRows(text, text1.findIndex((l) => new RegExp(`Tested: *(candidate/)?${c} *(@|at) *${sha.slice(0, 7)}`).test(l))), rows = acceptanceRows(read(b) ?? '');
-    if (rows.length === 0) return `the brief ${b} has no acceptance rows, so nothing says that ${task} was tested: ask the lead to add them.`;
+    if (!/^RESULT:PASS(\(|$)/.test(result ?? '')) return no(`the last RESULT line of ${r} is not 'RESULT: PASS': a candidate passes only when each of its tasks does. A task that fails goes back: report FAIL with --task ${task}.`);
+    const results = taskRows(text, text1.findIndex((l) => new RegExp(`Tested: *(candidate/)?${c} *(@|at) *${sha.slice(0, 7)}`).test(l))), rows = acceptanceRows(read(b) ?? '');
+    if (rows.length === 0) return no(`the brief ${b} has no acceptance rows, so nothing says that ${task} was tested: ask the lead to add them.`);
+    const left: string[] = [];
     for (const n of new Set([...rows, ...results.map(([x]) => x)].map(Number).sort((a, b) => a - b))) { // the rows of the report too: the contract can add one
       const all = results.filter(([x]) => Number(x) === n).map(([, r1]) => r1), v = all.length > 1 ? `listed ${all.length} times (${all.join(', ')})` : all[0] ?? '';
-      if (v !== 'pass') return `row ${n} of ${task} is ${v || 'without a result'} in ${r}: a candidate passes only when every row of its tasks passes. A task whose row fails goes back: report FAIL with --task ${task}.`;
+      if (/^(pending|unavailable|inconclusive)$/.test(v)) { left.push(`${task}:${n}(${v})`); continue; } // as in the PASS of a single task: the lead looks at a row that the tester could not prove
+      if (v !== 'pass') return no(`row ${n || 'with no number'} of ${task} is ${v || 'without a result'} in ${r}: a candidate passes only when each row of its tasks has a result, once, and none failed. A task whose row fails goes back: report FAIL with --task ${task}.`);
     }
+    // a command of a row that is not in the check list ran under the task's own ID, so no receipt proves it
+    if (!left.some((x) => x.endsWith('(inconclusive)')) && stopped(task)) return no(`a run for ${task} was stopped before it ended, and no run of ${tester} for ${task} passed after it: run it again with 'squad heavy ${tester} ${task}', or report FAIL and name the run.`);
+    open.push(...left);
   }
-  return '';
+  return { why: '', open };
 }
 
 // The tester's newest PASS or FAIL of the candidate is a PASS of this build (awk's index($0, " build=" b) > 0)

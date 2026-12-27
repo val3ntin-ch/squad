@@ -8,13 +8,11 @@ import { readsExit } from './heavy.ts';
 const records = (text: string): string[] => { const r = text.split('\n'); if (r[r.length - 1] === '') r.pop(); return r; };
 const lower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
-// report_rows: "<number> <result>" from the report's acceptance table; the result is one word. From a line on (from, 0-based):
-// every numbered row below it that has a result, in any table, so a failed one is never lost
-export function reportRows(report: string, from = -1): [string, string][] {
+// report_rows: "<number> <result>" from the report's acceptance table; the result is one word
+export function reportRows(report: string): [string, string][] {
   const out: [string, string][] = [];
-  let on = from >= 0, table = false;
-  for (const line of records(report).slice(Math.max(from, 0))) {
-    const m = from < 0 ? null : /^[ \t>]*\|?([^|]*)(\|.*)$/.exec(line), nr = (m?.[1] ?? '').replace(/[ \t*_`#.()]/g, ''), rec = m && /^[0-9]+$/.test(nr) ? `|${nr}${m[2]}` : line; // however its number is written
+  let on = false, table = false;
+  for (const rec of records(report)) {
     if (/^#+ .*[Aa]cceptance/.test(rec) || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/.test(rec)) { on = true; continue; }
     if (on && /^\| *[0-9]+ *\|/.test(rec)) {
       const a = rec.split('|');
@@ -25,10 +23,22 @@ export function reportRows(report: string, from = -1): [string, string][] {
       out.push([n, r]);
       continue;
     }
-    if (on && table && !rec.startsWith('|') && from < 0) break;
+    if (on && table && !rec.startsWith('|')) break;
     if (on && rec.startsWith('|')) table = true;
   }
   return out;
+}
+
+// task_rows: as reportRows, from every table from the line on (0-based): a numbered row however its number is written, and as row 0 a row with another label that failed
+export function taskRows(report: string, from: number): [string, string][] {
+  const rows = report.replace(/\r/g, '').split('\n').slice(from).flatMap((line) => {
+    const [, bar, label = '', rest] = /^[ \t>]*(\|?)([^|]*)(\|.*)$/.exec(line) ?? [];
+    if (rest === undefined) return [];
+    const n = label.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, '');
+    if (/^[0-9]+$/.test(n)) return [`| ${n} ${rest}`];
+    return bar && /^(not met|not-met|fail|failed)([^a-z]|$)/.test(lower(rest).replace(/^[ \t|*_`]*/, '')) ? [`| 0 ${rest}`] : [];
+  });
+  return reportRows(['## Acceptance', ...rows, ''].join('\n'));
 }
 
 // dev_check_cmd: the first `command` under "## Dev check"
@@ -78,9 +88,10 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
 
 // a heavy run of the seat for the task was stopped, and none passed after it. squad does not judge what a run proves; a
 // candidate's PASS has its receipt (candidateCheck)
-export function lastRunStopped(log: readonly Line[], seat: string, task: string): boolean {
+export function lastRunStopped(log: readonly Line[], seat: string, task: string, cand = ''): boolean { // with a candidate: since it was built
   let stopped = false, step = '', before = false, last = false;
   for (const l of log) {
+    if (cand !== '' && l.task === cand && l.event === 'CANDIDATE') stopped = false;
     if (l.intent || !l.date.includes(' ') || l.seat !== seat || l.task !== task || l.event !== 'HEAVY_END') continue;
     const rc = arg(l, 'rc'), of = arg(l, 'step');
     let ok = rc === '0';

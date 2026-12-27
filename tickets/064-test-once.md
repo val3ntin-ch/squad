@@ -17,7 +17,7 @@ prove what is merged, and the second run repeats most of the first.
   2. The candidate takes the approved tasks, at most 2.
   3. The tester tests the candidate and writes the report of each of its tasks too (`reports/<ID>-test.md`, the same table as
      today, with the line `Tested: CANDIDATE-<n> @ <sha>`). `squad done` refuses the candidate's PASS when a task of it has no
-     such report for this commit, or a row of its brief has no result or is not `pass`.
+     such report for this commit, or a row of its brief has no result or failed.
   4. A FAIL names the task, as today; the others go into the next candidate.
 - Out: fewer checks; a test on GitHub; a change for a team without the setting. The lead can still send one task to the tester
   before its candidate, for example a risky one.
@@ -27,12 +27,15 @@ prove what is merged, and the second run repeats most of the first.
 - A setting, off when it is missing: a running team changes only when its `team.conf` says so.
 - Not in the presets yet: `squad up` copies a preset's settings that `team.conf` lacks, so it would turn on in every running
   team. The presets get it after the measurement on a live team.
+- A row that the tester left `pending`, `unavailable` or `inconclusive` does not refuse the candidate's PASS (27 Dec 2026; the
+  first text of this ticket refused it). Measured on a live team: many tasks have such a row, most of them a visual check of
+  the lead or the owner, and their single PASS takes it today. squad names each one to the lead, who looks before the merge.
 - The reports stay one file for each task: the dev who gets a task back reads the file that it reads today.
 
 ## Done when
 - [ ] With `test_once on`: the lead's APPROVE is taken with the reviewer's verdict and no PASS; without the setting it is refused as today.
 - [ ] With `test_once on`: a candidate's PASS is refused for each of these: a task without a report, a report for another
-      commit, a row without a result, a row that is not `pass`. It is taken when every row of every task has passed.
+      commit, a row without a result, a row that failed. It is taken when no row failed, and squad names each open row to the lead.
 - [ ] A candidate of 3 tasks is refused with the setting.
 - [ ] `squad-ts` does the same (differential tests). Each test fails without its part of the change.
 - [ ] The role files say the same as the code, for both settings.
