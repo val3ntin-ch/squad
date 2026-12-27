@@ -124,7 +124,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
       });
       if (why !== '') return yield* refuse(`PASS refused: ${why}`);
       // as it was built: the setting can have changed since
-      const each = kv(readOr(rec) ?? '', 'once') !== 'on' ? undefined : onceCheck(task, readOr(rec) ?? '', teamDir, fileOr, seat, (t) => lastRunStopped(readLines(teamDir), seat, t, task));
+      const each = kv(readOr(rec) ?? '', 'once') !== 'on' ? undefined : onceCheck(task, readOr(rec) ?? '', teamDir, fileOr, seat, (t) => lastRunStopped(readLines(teamDir), seat, t, task), isFile);
       if (each?.why) return yield* refuse(`PASS refused: ${each.why}`);
       if (each?.open.length) { note = `the tester left open: ${each.open.join(' ')}. Look at each of them yourself before the merge`; untested = each.open.map((x) => x.replace(/\([a-z]*\)/, '')).join(','); }
     }

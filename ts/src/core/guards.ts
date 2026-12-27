@@ -82,10 +82,14 @@ export function contractRows(contract: string): { readonly rows: string[]; reado
   let on = 0;
   for (const [i, raw] of contract.split('\n').entries()) {
     const line = raw.replace(/\r$/, '');
-    if (!/^ *\|/.test(line)) { on = 0; continue; }
+    if (!/^[ \t]*\|/.test(line)) {
+      if (on > 0 && /[^ \t]/.test(line)) return no(`line ${i + 1} is text right below a table`);
+      if ((/^[ \t:|-]+$/.test(line) && line.includes('|') && line.includes('-')) || /<(table|tr|td|th)[ >]/i.test(line)) return no(`line ${i + 1} belongs to a table of another form`);
+      on = 0; continue;
+    }
     if (on === 0) { on = 1; continue; }
-    if (on === 1) { on = 2; if (!/^[ |:-]+$/.test(line)) return no(`line ${i + 1} is no |---| line below the heads`); continue; }
-    const name = line.split('|')[1]!.replaceAll('*', '').replace(/^ +| +$/g, '');
+    if (on === 1) { on = 2; if (!/^[ \t|:-]+$/.test(line)) return no(`line ${i + 1} is no |---| line below the heads`); continue; }
+    const name = line.split('|')[1]!.replaceAll('*', '').replace(/^[ \t]+|[ \t]+$/g, '');
     if (!/^[A-Za-z0-9.-]+$/.test(name) || rows.has(name)) return no(`line ${i + 1} has no name of its own`);
     rows.add(name);
   }

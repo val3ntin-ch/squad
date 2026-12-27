@@ -55,7 +55,7 @@ cmd_done() {
   DONE_NOTE=""
   # one look at the task's commit: the one that the guard checks is the one that a verdict records
   local head=""; TASK_HEAD=$(git -C "$REPO" rev-parse -q --verify "refs/heads/task/$task" 2>/dev/null || true)
-  local saw=0; [ ! -f "$TEAM_DIR/events.log" ] || saw=$(awk 'END { print NR }' "$TEAM_DIR/events.log")
+  local saw=0; [ ! -f "$TEAM_DIR/events.log" ] || saw=$(awk "$LEDGER_AWK"'END { print NR }' "$TEAM_DIR/events.log")
   task_guards "$role" "$status" "$task"
   pass_refused() { # <why>: the seat may stop here (30 Nov 2026: nobody heard of a candidate that passed), so the refusal is on record and the lead knows
     log_event "$seat" "$task" PASS_REFUSED "$1"

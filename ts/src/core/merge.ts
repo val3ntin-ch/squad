@@ -56,15 +56,15 @@ export function candidateCheck(c: string, f: CandidateFiles): string {
 }
 
 // once_check: a candidate built with test_once: each of its tasks has its results for this commit, and no row failed; why not, or the rows that the tester left open
-export function onceCheck(c: string, record: string, teamDir: string, read: (path: string) => string | undefined, tester: string, stopped: (task: string) => boolean): { readonly why: string; readonly open: string[] } {
+export function onceCheck(c: string, record: string, teamDir: string, read: (path: string) => string | undefined, tester: string, stopped: (task: string) => boolean, isFile: (path: string) => boolean): { readonly why: string; readonly open: string[] } {
   const open: string[] = [], no = (why: string) => ({ why, open: [] });
   const sha = kv(record, 'sha');
   for (const rt of recordTasks(record)) {
     const task = rt.split(':')[0]!, r = `${teamDir}/reports/${task}-test.rows`, b = `${teamDir}/tasks/${task}.md`, text = read(r), rows = acceptanceRows(read(b) ?? '');
     const form = `Write it new: '${c} @ ${sha.slice(0, 12)}' on the first line, then a line '<row> <result>' for each row of the brief and the contract (pass, fail, pending, unavailable or inconclusive), and nothing else. A task with a failed row goes back: report FAIL with --task ${task}.`;
     if (rows.length === 0) return no(`the brief ${b} has no acceptance rows, so nothing says that ${task} was tested: ask the lead to add them.`);
-    const path = `${teamDir}/reports/${task}-contract.md`, contract = read(path), added = contract === undefined ? { rows: [], why: '' } : contractRows(contract);
-    if (added.why !== '') return no(`${path}: ${added.why}. Each row of its tables needs one word of its own in the first cell (1, 2, C1), below the heads and a |---| line: correct it, and give each row a result in ${r}.`);
+    const path = `${teamDir}/reports/${task}-contract.md`, contract = read(path) ?? (isFile(path) ? '' : undefined), added = contract === undefined ? { rows: [], why: '' } : contractRows(contract);
+    if (added.why !== '') return no(`${path}: ${added.why}. Each row of its tables needs one word of its own in the first cell (1, 2, C1), below the heads and a |---| line, and each line of a table starts with a |: correct it, and give each row a result in ${r}.`);
     if (text === undefined) return no(`${task} is tested in ${c}, and ${r} is missing. ${form}`);
     // one fixed form, and no search in the report: in free text a failed row can be written in endless ways
     const refuse = (why: string) => no(`${r}: ${why}. ${form}`), seen = new Set<string>(), left: string[] = [];
