@@ -183,7 +183,28 @@ ago_min() { # <"YYYY-MM-DD HH:MM:SS"> -> minutes since, as "12m" or "3h05"
 
 # A state file is written whole (a hidden temp file, then mv), so a reader never sees half of it; a number is
 # read with a default, so a missing, empty or damaged file never stops the watch on an arithmetic error.
-put() { local f=$1 t; shift; t="$(dirname "$f")/.tmp.$$.$(basename "$f")"; printf '%s\n' "$@" >"$t" && mv "$t" "$f"; }   # <file> <line...>
+# The temp file has a name that nobody knows before, and perl makes it new (O_EXCL) and renames over a link: what a seat put at either place is not opened or followed.
+soon() { # <command...> -> its exit code; it is killed after 2 seconds, for an open of a pipe waits for ever
+  ( "$@" & c=$!; ( sleep 2; kill -9 "$c" ) >/dev/null & k=$!; r=0; wait "$c" || r=$?; kill "$k" || true; exit "$r" ) 2>/dev/null
+}
+put() { # <file> <line...>
+  local f=$1 t; shift; t="$(dirname "$f")/.tmp"
+  if ! command -v perl >/dev/null 2>&1; then   # the same: mktemp only makes the name, set -C opens it new (but also a pipe or a device: so -f), and mv follows no link (GNU -T, BSD -h)
+    { [ ! -d "$f" ] || [ -L "$f" ]; } && t=$(mktemp -u "$t.XXXXXXXX") || return 1
+    fresh() { set -C; exec 3>"$t" && [ -f /dev/fd/3 ] || exit 1; printf '%s\n' "$@" >&3 || { rm -f "$t"; exit 1; }; }   # when the open fails, what stands there is not ours
+    soon fresh "$@" || { echo "squad: cannot write $f" >&2; return 1; }
+    mv -fT "$t" "$f" 2>/dev/null || mv -fh "$t" "$f" 2>/dev/null || { rm -f "$t"; return 1; }; return 0
+  fi
+  LC_ALL=C perl -MFcntl -e 'my ($h, $f, $t) = (undef, splice @ARGV, 0, 2); $t .= "." . int(rand(1e12));
+    sysopen($h, $t, O_WRONLY | O_CREAT | O_EXCL, 0666) && print($h map { "$_\n" } @ARGV) && close($h) && rename($t, $f) or do { print STDERR "squad: cannot write $f: $!\n"; unlink $t; exit 1 }' -- "$f" "$t" "$@"
+}
+plain() { # <file> -> its text, or nothing when it is no plain file. With perl: one open that follows no link, waits for no pipe and makes no file: a seat can swap it after a look
+  if ! command -v perl >/dev/null 2>&1; then   # two steps here, so what comes between them can be a pipe
+    [ -f "$1" ] && [ ! -L "$1" ] || return 0
+    soon cat "$1" || true; return 0
+  fi
+  LC_ALL=C perl -MFcntl -e 'my $h; sysopen($h, $ARGV[0], O_RDONLY | O_NONBLOCK | O_NOFOLLOW) && -f $h or exit; print while <$h>' -- "$1"
+}
 # In $(( )) bash runs a command that stands in an array index, and a sandboxed seat can write the team's folder.
 digits() { local _v; for _v; do [[ "${!_v:-}" =~ ^(0|[1-9][0-9]{0,17})$ ]] || printf -v "$_v" 0; done; }   # <variable...>: what is no plain number becomes 0; before each $(( )) with a text from a file
 past() { local _t _n; _n=$(($(date +%s) + 60)); digits "$@"; for _t; do [ "${!_t}" -le "$_n" ] || printf -v "$_t" 0; done; }   # <variable...>: digits, for the time of something that was: one ahead of the clock would never be over, so it is 0

@@ -50,25 +50,27 @@ cmd_start_seat() { # <seat>: start one seat in the running team (a seat added to
   fi
 }
 
-TM_P="" TM_W="" TM_FLAG=""
+TM_P="" TM_W=""
 cmd_timed() { # <seconds> -- <command...>: run it, stop it (its whole process group) after the seconds
-  local secs=${1:-} rc=0
+  local secs=${1:-} rc=0 hit=""
   [[ "$secs" =~ ^[1-9][0-9]{0,4}$ ]] || die "usage: squad timed <seconds> -- <command...>"
   shift; [ "${1:-}" = -- ] && shift
   [ $# -gt 0 ] || die "usage: squad timed <seconds> -- <command...>"
   command -v perl >/dev/null 2>&1 || die "squad timed needs perl (it gives the command its own process group, so all of it can be stopped)."
-  TM_FLAG=$(mktemp); rm -f "$TM_FLAG"
   # globals: the trap runs after this function's locals are gone
-  trap '[ -z "$TM_P" ] || ! group_alive "$TM_P" || stop_group "$TM_P"; [ -z "$TM_W" ] || kill_tree "$TM_W" KILL; [ -z "$TM_FLAG" ] || rm -f "$TM_FLAG"' EXIT
+  trap '[ -z "$TM_P" ] || ! group_alive "$TM_P" || stop_group "$TM_P"; [ -z "$TM_W" ] || kill_tree "$TM_W" KILL' EXIT
   trap 'exit 130' INT TERM HUP
   ( run_in_group "$(pwd -P)" "$@" ) & TM_P=$!
-  ( sleep "$secs"; : >"$TM_FLAG"; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5; kill -KILL -- "-$TM_P" 2>/dev/null || true ) & TM_W=$!
-  disown "$TM_W" 2>/dev/null || true   # no "Killed" notice when it is stopped
+  # the timer answers on a pipe: its process id first, then a line when the time is over.
+  # Its sleeps hold no output: one that is left would keep the last read, or the caller, waiting. PIPE is ignored: it stops the command also when squad itself was killed
+  exec 9< <(trap '' PIPE; sh -c 'echo $PPID'; sleep "$secs" >/dev/null 2>&1; echo stopped 2>/dev/null || true; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5 >/dev/null 2>&1; kill -KILL -- "-$TM_P" 2>/dev/null)
+  read -r TM_W <&9
   wait "$TM_P" || rc=$?
   if group_alive "$TM_P"; then stop_group "$TM_P"; fi   # a child that ignored TERM ends too
   kill_tree "$TM_W" KILL; TM_W=""
-  if [ -e "$TM_FLAG" ]; then say "squad timed: stopped after $secs s"; rc=124; fi
-  rm -f "$TM_FLAG"; TM_P=""
+  read -r hit <&9 || true; exec 9<&-   # after the group is gone: the time can end while its last child does
+  if [ -n "$hit" ]; then say "squad timed: stopped after $secs s"; rc=124; fi
+  TM_P=""
   return "$rc"
 }
 
@@ -703,6 +705,7 @@ cmd_up() {
   load_conf
   local s; for s in ${SQUAD_FRESH_SEATS:-}; do seat_index "$s" >/dev/null || die "squad up --fresh: '$s' is not a seat of this team."; done
   release_pin_here
+  [ -n "${SQUAD_HEADLESS:-}" ] || codex_note   # headless: the 'squad up' in the owner's terminal has said it
   if [ "${HERDR_ENV:-}" != 1 ]; then up_from_outside; return; fi
   require_herdr
   check_session

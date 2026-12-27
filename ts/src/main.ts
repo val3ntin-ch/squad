@@ -28,7 +28,7 @@ import { renderTeamFiles } from './shell/render.ts';
 import { selfScript, squadHome } from './shell/self.ts';
 import { ownerFilter } from './core/render.ts';
 import { machineId } from './shell/mutex.ts';
-import { doctor, permissions, toolLines, uiSetup } from './shell/machine.ts';
+import { codexNote, doctor, permissions, toolLines, uiSetup } from './shell/machine.ts';
 import type { Conf } from './core/conf.ts';
 
 // a command that says as it goes and stops with a Die: its output, or the Die with what it said before
@@ -55,7 +55,7 @@ import { readLines, transactSync } from './shell/ledger.ts';
 import { hookNeedsTeam, seatHook, sessionId, waitAlert } from './shell/hook.ts';
 import { ownerAlert } from './shell/alert.ts';
 import { agentList } from './shell/herdr.ts';
-import { nightly, nightlyTick, observeTick, ownerWaitTick } from './shell/watch-b.ts';
+import { nightly, nightlyTick, observeTick, ownerWaitTick, readyTick } from './shell/watch-b.ts';
 import { lostRequestsTick, uiSyncTick, watchdogTick } from './shell/watch-a.ts';
 import { envL, toOs } from './shell/bytes.ts';
 
@@ -195,7 +195,7 @@ const program = (argv: readonly string[]) => {
     const r = ownerFilter(readFileSync(0).toString('latin1'), rest[0] || 'visual');
     return r.error === undefined ? r.out : yield* Effect.fail(new Die({ message: r.error.replace(/^squad: /, ''), code: 1, out: r.out }));
   });
-  if (cmd === '_render') return Effect.gen(function* () { const { t } = yield* team; return yield* io((o) => renderCmd(o, t.teamDir, t.conf, self)); });
+  if (cmd === '_render') return Effect.gen(function* () { const { t } = yield* team; return yield* io((o) => { renderCmd(o, t.teamDir, t.conf, self); codexNote(o, t.conf, self); }); });
   if (cmd === 'up') return Effect.gen(function* () {
     const repo = yield* findRepo;
     let end: number | Promise<number> = 0;
@@ -305,6 +305,7 @@ const program = (argv: readonly string[]) => {
   if (cmd === '_tick' && rest[0] === 'seats') return Effect.gen(function* () { const { repo, t } = yield* team; seatsTick(t, repo, agentList(t.teamDir), self); return ''; });
   if (cmd === '_tick' && rest[0] === 'notices') return Effect.gen(function* () { const { t } = yield* team; noticesTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'owner-wait') return Effect.gen(function* () { const { t } = yield* team; ownerWaitTick(t); return ''; });
+  if (cmd === '_tick' && rest[0] === 'ready') return Effect.gen(function* () { const { t } = yield* team; readyTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'nightly') return Effect.gen(function* () { const { t } = yield* team; nightlyTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'observe') return Effect.gen(function* () { const { t } = yield* team; observeTick(t); return ''; });
   if (cmd === '_tick' && rest[0] === 'lead-clear') return Effect.gen(function* () { const { repo, t } = yield* team; leadClearTick(t, repo); return ''; });

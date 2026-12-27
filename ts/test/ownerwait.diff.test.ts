@@ -7,7 +7,7 @@ import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { driver, teamRepo } from './bashlib.ts';
 
@@ -15,6 +15,8 @@ const TS = join(import.meta.dirname, '../dist/squad-ts.mjs');
 const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFileSync(join(import.meta.dirname, '../../test/smoke.sh'), 'utf8'))![1]!;
 const CONF = 'seat lead claude lead\nseat dev-a claude dev\nnotify_os off\n';
 const DRIVE = driver('owner_wait_tick\n');
+// 'squad wait-owner --done' removes the file right after bash has looked at it
+const ENDED = driver('[() { local rc=0; builtin [ "$@" || rc=$?; case "$1 $2" in "-f "*/owner-wait) rm -f "$2" ;; esac; return $rc; }; owner_wait_tick\n');
 const D = '2026-12-01 10:00:00';
 const SHOWN = '{"result":{"reason":"shown"}}';
 
@@ -85,4 +87,25 @@ test('the owner-wait tick: squad-ts does what bash does', () => {
   }
   assert.equal(reminded, 8, 'bash reminded the owner in 8 cases'); // the test is not empty
   assert.equal(ended, 2, 'bash ended 2 waits');
+});
+
+test('a pipe where the wait for the owner is kept does not hold the watch (061)', () => {
+  for (const cmd of ['bash', 'ts'] as const) {
+    const repo = teamRepo(CONF, `${D} lead T-1 WAIT_OWNER the logo\n`), pipe = join(repo, '.team/owner-wait');
+    try {
+      if (cmd === 'ts') symlinkSync('squad-ts', join(repo, '.team/.runtime'));
+      assert.equal(spawnSync('mkfifo', [pipe]).status, 0);
+      const r = cmd === 'bash' ? spawnSync('bash', [DRIVE], { cwd: repo, timeout: 20_000 }) : spawnSync('node', [TS, '_tick', 'owner-wait'], { cwd: repo, timeout: 20_000 });
+      assert.deepEqual([r.status, statSync(pipe).isFIFO()], [0, true], cmd);
+    } finally { rmSync(repo, { recursive: true, force: true }); }
+  }
+});
+
+test('a wait that ends right after the look of the tick does not come back (061)', () => {
+  const repo = teamRepo(CONF, `${D} lead T-1 WAIT_OWNER the logo\n`), f = join(repo, '.team/owner-wait');
+  try {
+    writeFileSync(f, '1 1 1\nthe logo\n');
+    const r = spawnSync('bash', [ENDED], { cwd: repo, encoding: 'utf8', timeout: 20_000 });
+    assert.deepEqual([r.status, existsSync(f)], [0, false], r.stderr);
+  } finally { rmSync(repo, { recursive: true, force: true }); }
 });

@@ -31,7 +31,7 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
      own state of the seat?) needs a trial with real agents, so squad does not guess.
   2. The lead pushes outside the lane, for at most 90 seconds (`squad timed`); a push that needs longer goes through the lane.
      Most pushes end in seconds, because their checks are in the cache. Some run real tests for long, so no push skips
-     the lane without a limit.
+     the lane without a limit. A Codex lead has a rule for exactly this command; `squad candidate`, `squad plan`, `squad nightly` and any other `squad timed` ask on purpose.
   3. `squad heavy` refuses a command (also a step of a batch; `squad candidate` refuses a check list with one) that
      reads `$?` or `PIPESTATUS`: squad records the exit code, so no command needs it. A test that may fail: `<test> || true`. Limits: honest commands are refused too (`rc=$?; ...; exit $rc`; write
      the test alone: squad shows its output and records its exit code), and a test that hides its failure without reading the code (`test; echo done`), or reads `$status` of zsh or fish, is not
@@ -60,7 +60,9 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
   12. When the lead has approved work and no candidate is in test for 10 minutes, squad tells the lead, then every 30 minutes, 3
      times for one list of tasks. An approved task that the last candidate left out was left out on purpose; the tasks of a candidate that
      failed or was withdrawn wait again. Only the newest candidate counts: a FAIL of an older one after a newer build is not seen,
-     and a candidate that was built and never sent to the tester counts as in test.
+     and a candidate that was built and never sent to the tester counts as in test. A task that waits in its dev's queue is not named.
+     Limits: a failed candidate that is queued again for more than 10 minutes can give one reminder too many; a seat that can write the team's folder can forge an APPROVE;
+     a task approved again while its old candidate still fails on it is named, also when `squad candidate` first asks for a new review of it.
 - Out: a second test lane; refusing wrong moves of the state machine (039c); a change to the 15 minutes of ticket 060.
 
 ## Pull requests
@@ -72,7 +74,7 @@ proved the task, and a mark is read less often than a refusal.
 
 ## Done when
 - [ ] For each item, a test in `test/smoke.sh` or in `ts/test/` (those run `bin/squad` and `squad-ts` side by side) that fails without the fix.
-  Done for items 1, 5, 6 and 11 (the first pull request) and 3, 4, 7, 8 and 9 (the second). A copy of a task that moved to another seat (item 5) was already removed on `main` (`REASSIGNED`, read at each look), and
+  Done for items 1, 5, 6 and 11 (the first pull request) and 3, 4, 7, 8 and 9 (the second), 2 and 12 (the third). A copy of a task that moved to another seat (item 5) was already removed on `main` (`REASSIGNED`, read at each look), and
   item 10 came with ticket 060.
 - [ ] The reviews of the dual-review rule on the final diff: every finding fixed with a test or answered.
 - [ ] On a live team after the update, for one day: no item of the table seen again in its event log.

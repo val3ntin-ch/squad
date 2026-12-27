@@ -186,6 +186,7 @@ check "up remembers the session's socket" sh -c "HERDR_SOCKET_PATH=/s/x.sock '$s
 check "squad herdr uses the team's socket, not the caller's" sh -c "HERDR_SOCKET_PATH=/other.sock '$squad' herdr agent list >/dev/null; tail -1 '$MOCK_LOG' | grep -q 'sock=/s/x.sock'"
 check "squad herdr works from a team worktree" sh -c "cd '$tmp/proj-team/dev-a' && '$squad' herdr agent list >/dev/null"
 check "role files send git writes through squad git" grep -qF "$squad_abs git switch -c task/" .team/roles/dev.md
+check "061: the lead pushes outside the test lane for 90 seconds, then through it" sh -c "grep -qF '$squad_abs timed 90 -- $squad_abs git push' .team/roles/lead.md && grep -qF '$squad_abs heavy <your seat name> PUSH -- $squad_abs git push' .team/roles/lead.md"
 check "061: the tester splits a long run into runs that fit the limit, and hides no exit code" sh -c "grep -q 'runs as several .*heavy. runs that each fit the time limit' .team/roles/tester.md && grep -qF 'Never end a command with \`echo \$?\`' .team/roles/tester.md"
 check "061: a stopped candidate runs its whole list again" sh -c "grep -q 'a candidate: run its whole check list again' .team/roles/tester.md && grep -q 'A candidate is stricter' .team/PROTOCOL.md"
 check "the lead merges through squad merge" grep -qF "$squad_abs merge CANDIDATE-<n>" .team/roles/lead.md
@@ -212,6 +213,16 @@ git -C "$tmp/proj-team/integration" -c user.name=t -c user.email=t@t tag -a v-pr
 git config push.followTags true
 check "022: squad git push pushes the integration branch" sh -c "cd '$tmp/proj-team/integration' && '$squad' git push >/dev/null 2>&1"
 git config --unset push.followTags
+# 061: the same push outside the test lane, then a push check that takes too long, then through the lane
+git -C "$tmp/origin.git" update-ref -d refs/heads/team/integration
+check "061: a timed push refuses an argument" refuses sh -c "cd '$tmp/proj-team/integration' && '$squad' timed 90 -- '$squad' git push --force"
+printf '#!/bin/sh\necho $$ >"%s"\nexec sleep 60\n' "$tmp/push.pid" >.git/hooks/pre-push; chmod +x .git/hooks/pre-push
+check "061: a push check that takes too long: 124" sh -c "cd '$tmp/proj-team/integration' && { '$squad' timed 10 -- '$squad' git push >/dev/null 2>&1; [ \$? = 124 ]; }"
+check "061: that push check is stopped, and nothing was pushed" sh -c "grep -qx '[0-9][0-9]*' '$tmp/push.pid' && ! kill -0 \"\$(cat '$tmp/push.pid')\" 2>/dev/null && [ -z \"\$(git -C '$tmp/origin.git' for-each-ref)\" ]"
+printf '#!/bin/sh\nexit 0\n' >.git/hooks/pre-push
+check "061: the push through the lane" sh -c "cd '$tmp/proj-team/integration' && '$squad' heavy lead PUSH -- '$squad' git push >/dev/null 2>&1 && git -C '$tmp/origin.git' rev-parse -q --verify refs/heads/team/integration"
+git -C "$tmp/origin.git" update-ref -d refs/heads/team/integration; rm .git/hooks/pre-push
+check "061: the timed push" sh -c "cd '$tmp/proj-team/integration' && '$squad' timed 90 -- '$squad' git push >/dev/null 2>&1"
 check "022: origin has the integration branch, and only it" test "$(git -C "$tmp/origin.git" for-each-ref --format='%(refname)')" = refs/heads/team/integration
 check "squad git refuses force" refuses sh -c "cd '$tmp/proj-team/dev-a' && '$squad' git switch -f t-probe"
 for g53 in 'switch -qf t-probe' 'switch --forc t-probe' 'switch --discard-changes t-probe' 'switch -C t-probe' 'branch -Dq t-probe' 'branch --del t-probe' 'branch --forc t-probe' 'rebase --exec true HEAD' 'rebase -qx true HEAD' 'rebase --strategy -- --exec true HEAD' 'switch --conflict -- -f t-probe' 'rebase --strategy --message --exec true HEAD' 'branch --format -u -D t-probe' 'rebase --keep-base -X -X -x true HEAD' 'rebase --no-ff HEAD' 'rebase --update-refs HEAD' 'stash clear' 'stash export --to-ref refs/heads/t-probe'; do
@@ -269,6 +280,7 @@ check "permissions sets Claude's status line when none is set" sh -c "CODEX_HOME
 mkdir -p "$tmp/cl2" && echo '{"statusLine":{"type":"command","command":"mine"},"model":"opus"}' >"$tmp/cl2/settings.json"
 check "permissions keeps an existing Claude status line" sh -c "CODEX_HOME='$codex_home' CLAUDE_CONFIG_DIR='$tmp/cl2' '$squad' permissions >/dev/null; jq -e '.statusLine.command == \"mine\" and .model == \"opus\"' '$tmp/cl2/settings.json'"
 check "squad done tells the lead to finish its current step first" grep -q 'first finish what you were doing' "$MOCK_LOG"
+check "061: permissions allows the lead's push after a merge, and no other timed run" sh -c "test \$(grep -c timed '$codex_home/rules/default.rules') = 1 && grep -qF '\"$squad_abs\", \"timed\", \"90\", \"--\", \"$squad_abs\", \"git\", \"push\"]' '$codex_home/rules/default.rules'"
 check "permissions also allows squad git" grep -qF "\"$squad_abs\", \"git\"" "$codex_home/rules/default.rules"
 
 check "a seat that fails to start stops before briefing" refuses env MOCK_FAIL=dev-b "$squad" up
@@ -420,6 +432,11 @@ check "--limit gives a candidate step its own time limit" sh -c "'$squad' heavy 
 check "--limit is refused for a dev" refuses "$squad" heavy dev-a T-6 --limit 30 -- true
 check "squad timed stops a command that hangs (exit 124)" sh -c "start=\$(date +%s); '$squad' timed 1 -- sleep 30 >/dev/null 2>&1; rc=\$?; test \$rc = 124 && test \$(( \$(date +%s) - start )) -lt 15"
 check "squad timed passes a command's own exit code" sh -c "'$squad' timed 10 -- sh -c 'exit 7'; test \$? = 7"
+check "061: the time still stops the command when squad timed itself was killed" sh -c "'$squad' timed 10 -- sh -c 'trap \"\" HUP; echo \$\$ >\"$tmp/tl.pid\"; exec sleep 60' >/dev/null 2>&1 & p=\$!; for k in 1 2 3 4 5 6 7 8; do test -s '$tmp/tl.pid' && break; sleep 1; done; sleep 0.5; kill -KILL \$p; c=\$(cat '$tmp/tl.pid'); kill -0 \$c || exit 1; for k in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do kill -0 \$c 2>/dev/null || exit 0; sleep 1; done; kill -KILL \$c; exit 1"
+mkdir -p "$tmp/tl"; printf '#!/bin/sh\nexit 1\n' >"$tmp/tl/pgrep"; chmod +x "$tmp/tl/pgrep"
+check "061: squad timed returns when its command ends, also where pgrep finds nothing" sh -c "start=\$(date +%s); PATH='$tmp/tl':\"\$PATH\" o=\$('$squad' timed 30 -- sleep 1 2>&1) && test \$(( \$(date +%s) - start )) -lt 15"
+check "061: squad timed ends a command that ignores TERM, and says 124" sh -c "start=\$(date +%s); o=\$('$squad' timed 1 -- sh -c 'trap : TERM; while :; do sleep 1; done' 2>&1); test \$? = 124 && test \$(( \$(date +%s) - start )) -lt 20 && printf '%s' \"\$o\" | grep -q 'stopped after 1 s'"
+check "061: the time ends while a child of the command that ended is stopped: 124" sh -c "'$squad' timed 1 -- sh -c 'trap \"\" TERM; sleep 30 & exit 0' >/dev/null 2>&1; test \$? = 124"
 # a stopped wrapper frees the lock only after its command is gone
 "$squad" heavy dev-a T-6 -- sh -c "sleep 31.4159" >/dev/null 2>&1 & hp=$!
 sleep 1.5; kill -TERM "$hp"; wait "$hp" 2>/dev/null || true
@@ -4090,6 +4107,10 @@ check "040: squad upgrade switches to the tag" "$q40" upgrade v1.10.0
 check "040: only this team: another team of the machine keeps its release" test "$(v40 p40)$(v40 q40)" = "squad v1.10.0squad v1.0.0"
 check "040: a seat's worktree runs its team's release" sh -c "cd '$tmp/p40-team/dev-a' && test \"\$('$q40' version)\" = 'squad v1.10.0'"
 check "040: the seats' instruction files are written again" grep -q 'A rule of v1.10.0' .team/seats/dev-a.md
+mkdir -p "$tmp/c40"; printf '#!/bin/sh\n' >"$tmp/c40/codex"; chmod +x "$tmp/c40/codex"; cp .team/team.conf "$tmp/conf40"; echo 'seat dev-c codex dev -' >>.team/team.conf
+check "061: an upgrade names the commands that a Codex seat has no rule for" sh -c "PATH='$tmp/c40':\"\$PATH\" '$q40' upgrade v1.10.0 | grep -q 'Codex seats will ask before these squad commands: .*timed 90 -- squad git push; run: squad permissions'"
+check "061: and says nothing of it when the rules are there" sh -c "export PATH='$tmp/c40':\"\$PATH\" CODEX_HOME='$tmp/cx40'; '$q40' permissions >/dev/null && o=\$('$q40' upgrade v1.10.0) && case \"\$o\" in *'Codex seats'*) exit 1 ;; *updated*) ;; *) exit 1 ;; esac"
+cp "$tmp/conf40" .team/team.conf
 ( cd "$tmp/q40" && "$q40" upgrade v1.10.0 >/dev/null 2>&1 && "$q40" upgrade v1.0.0 >/dev/null 2>&1 )
 check "040: the second team has its own events, and its rollback leaves the first team" sh -c "test \"\$(grep -c ' squad - UPGRADE ' '$tmp/q40/.team/events.log')\" = 2 && test \"\$('$q40' version)\" = 'squad v1.10.0'"
 check "040: it logs the upgrade, once" test "$(grep -c ' squad - UPGRADE from=v1.0.0 to=v1.10.0$' .team/events.log)" = 1

@@ -343,19 +343,45 @@ TOML
   say "herdr's sidebar and status line now show squad (backup: $bak)."
 }
 
+# the squad commands that a Codex seat runs, one a line, and the rule that lets it: squad permissions writes them, squad doctor looks for them
+CODEX_SUBS="herdr git done heavy dispatch queue merge notify consult decisions report wait-owner seen push"
+codex_rule() { # <command> <program> -> sub (its name for the reader) and rule
+  local pat="\"$1\""; sub=$1
+  # the lead's push after a merge (061): this one command, for timed runs any
+  [ "$1" != push ] || { sub="timed 90 -- squad git push"; pat="\"timed\", \"90\", \"--\", \"$2\", \"git\", \"push\""; }
+  rule="prefix_rule(pattern=[\"$2\", $pat], decision=\"allow\")"
+}
+
+codex_missing() { # the squad commands with no rule in Codex's file, joined by a comma; empty: none, or no codex here
+  local rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules" c sub rule missing="" prog
+  command -v codex >/dev/null 2>&1 || return 0
+  prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
+  for c in $CODEX_SUBS; do
+    codex_rule "$c" "$prog"
+    grep -qxF "$rule" "$rules" 2>/dev/null || missing="$missing${missing:+, }$sub"
+  done
+  printf '%s' "$missing"
+}
+
+codex_note() { # a team with a Codex seat hears of a missing rule before the seat's prompt does (up, upgrade)
+  local missing; case " ${S_KIND[*]} " in *" codex "*) ;; *) return 0 ;; esac
+  missing=$(codex_missing)
+  [ -z "$missing" ] || say "note     Codex seats will ask before these squad commands: $missing; run: squad permissions, then start the team again (a running Codex keeps the rules it started with)"
+}
+
 # squad permissions — one-time machine setup: Claude Code's status line set to
 # 'squad statusline' (plan usage) unless you already have one. On a machine
 # with Codex it also adds the rules so 'squad herdr', 'squad git' and
 # 'squad done' never ask.
 cmd_permissions() {
   local rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules"
-  local sub rule prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
+  local c sub rule prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
   # Codex rules only on a machine that has Codex (a team may still seat it)
   command -v codex >/dev/null 2>&1 || rules=""
   [ -z "$rules" ] || mkdir -p "$(dirname "$rules")"
-  for sub in herdr git "done" heavy dispatch queue merge notify consult decisions report wait-owner seen; do
+  for c in $CODEX_SUBS; do
     [ -n "$rules" ] || break
-    rule="prefix_rule(pattern=[\"$prog\", \"$sub\"], decision=\"allow\")"
+    codex_rule "$c" "$prog"
     if grep -qxF "$rule" "$rules" 2>/dev/null; then say "ok       Codex may run 'squad $sub' ($rules)"; continue; fi
     printf '%s\n' "$rule" >>"$rules"
     say "Added to $rules:"
@@ -584,15 +610,11 @@ cmd_doctor() {
     fi
   fi
   if command -v codex >/dev/null 2>&1; then
-    local codex_rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules"
-    local sub missing="" prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
-    for sub in herdr git "done" heavy; do
-      grep -qF "\"$prog\", \"$sub\"" "$codex_rules" 2>/dev/null || missing="$missing $sub"
-    done
+    local missing; missing=$(codex_missing)
     if [ -z "$missing" ]; then
-      say "ok       codex may run the squad commands of its seats without asking"
+      say "ok       codex may run the squad commands of its seats without asking (squad candidate, squad plan, squad nightly and any other squad timed ask)"
     else
-      say "note     Codex seats will ask before 'squad herdr' / 'squad git' calls; run: squad permissions"
+      say "note     Codex seats will ask before these squad commands: $missing; run: squad permissions, then start the team again (a running Codex keeps the rules it started with)"
     fi
   fi
   # Codex shows an "Update available" dialog on start that blocks a seat
