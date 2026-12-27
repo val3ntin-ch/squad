@@ -63,17 +63,16 @@ export function onceCheck(c: string, record: string, teamDir: string, read: (pat
   for (const rt of recordTasks(record)) {
     const task = rt.split(':')[0]!, r = `${teamDir}/reports/${task}-test.md`, b = `${teamDir}/tasks/${task}.md`, text = read(r);
     if (text === undefined) return no(`${task} is tested in ${c}, and its report is missing: write ${r}.`);
-    // the newest line has to name this candidate and commit; its rows are read from the first line that does, so a partial retest hides no failed row
-    const text1 = text.replace(/[*`\r]/g, '').split('\n'), at = text1.findLastIndex((l) => /Tested: *[^ ]+ *(@|at) *[0-9a-f]{7,40}([^0-9a-f]|$)/.test(l));
-    const named = new RegExp(`^.*Tested: *(?:candidate/)?${c} *(?:@|at) *([0-9a-f]{7,40})(?:[^0-9a-f].*)?$`).exec(text1[at] ?? '')?.[1];
-    if (named === undefined || !sha.startsWith(named)) return no(`${r} does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: ${c} @ ${sha.slice(0, 12)}'.`);
+    // every one of them: a line of another commit, or a quoted one, would say what other rows are about
+    const at = text.replace(/[*`\r]/g, '').split('\n').flatMap((l) => l.match(/Tested: *[^ ]+ *(@|at) *[0-9a-f]{7,40}([^0-9a-f]|$)/g) ?? []), name = new RegExp(`^Tested: *(?:candidate/)?${c} *(?:@|at) *([0-9a-f]{7,40})(?:[^0-9a-f].*)?$`);
+    if (at.length === 0 || at.some((l) => !sha.startsWith(name.exec(l)?.[1] ?? 'none'))) return no(`${r} does not say that it tested this candidate, or names another commit too: test every row on this commit and write the report new, with 'Tested: ${c} @ ${sha.slice(0, 12)}' and no other Tested: line.`);
     // every one of them: a PASS that is quoted, or of a retest, would hide the FAIL above it
-    const said = text.replace(/[ *`\r#>_-]/g, '').toUpperCase().split('\n').filter((l) => l.startsWith('RESULT:'));
+    const said = text.replace(/[ \t*`\r#>_-]/g, '').replace(/^[0-9+.)]*RESULT:/gim, 'RESULT:').toUpperCase().split('\n').filter((l) => l.startsWith('RESULT:'));
     if (said.length === 0 || said.some((l) => !/^RESULT:PASS(\(|$)/.test(l))) return no(`${r} needs 'RESULT: PASS', and no RESULT line that says something else: a candidate passes only when each of its tasks does. After a retest write the report new. A task that fails goes back: report FAIL with --task ${task}.`);
-    const results = taskRows(text, text1.findIndex((l) => new RegExp(`Tested: *(candidate/)?${c} *(@|at) *${sha.slice(0, 7)}`).test(l))), rows = acceptanceRows(read(b) ?? '');
+    const results = taskRows(text), rows = acceptanceRows(read(b) ?? '');
     if (rows.length === 0) return no(`the brief ${b} has no acceptance rows, so nothing says that ${task} was tested: ask the lead to add them.`);
     const left: string[] = [], isOpen = (x: string): boolean => /^(pending|unavailable|inconclusive)$/.test(x), other = results.filter(([x]) => x === 'x').map(([, r1]) => r1), numbered = results.filter(([x]) => x !== 'x');
-    const refuse = (row: string, v: string) => no(`row ${row} of ${task} is ${v || 'without a result'} in ${r}: a candidate passes only when each row of its tasks has a result, once, and none failed. Write each result as the one word pass, fail, pending, unavailable or inconclusive, in the one Result column that each table below the Tested: line needs; other figures go into a list. A task whose row fails goes back: report FAIL with --task ${task}.`);
+    const refuse = (row: string, v: string) => no(`row ${row} of ${task} is ${v || 'without a result'} in ${r}: a candidate passes only when each row of its tasks has a result, once, and none failed. Write each result as the one word pass, fail, pending, unavailable or inconclusive, in the one Result column that each table of the report needs; other figures go into a list. A task whose row fails goes back: report FAIL with --task ${task}.`);
     for (const n of new Set([...rows, ...numbered.map(([x]) => x)].map(Number).sort((a, b) => a - b))) { // the rows of the report too: the contract can add one
       const all = numbered.filter(([x]) => Number(x) === n).map(([, r1]) => r1), v = all.length > 1 ? `listed ${all.length} times (${all.join(', ')})` : all[0] ?? '';
       if (isOpen(v)) left.push(`${task}:${n}(${v})`); // as in the PASS of a single task: the lead looks at a row that the tester could not prove

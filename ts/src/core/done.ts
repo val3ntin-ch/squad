@@ -29,9 +29,9 @@ export function reportRows(report: string): [string, string][] {
   return out;
 }
 
-// task_rows: as reportRows, from every table from the line on (0-based): each row counts, a numbered one however its number is written, another
+// task_rows: as reportRows, from every table of the report: each row counts, a numbered one however its number is written, another
 // one as row x. A table with a heading has one Result column, else each of its rows is unknown: no word is searched in other tables
-export function taskRows(report: string, from: number): [string, string][] {
+export function taskRows(report: string): [string, string][] {
   const out: string[] = [], dash = /^[ \t|:-]*-[ \t|:-]*$/, trim = (x = ''): string => lower(x).replace(/^[ \t*_`]+|[ \t*_`]+$/g, '');
   let table: string[] = [], bar = false;
   const flush = (): void => { // a table as a whole: its first line is a heading when a line of dashes follows
@@ -41,14 +41,14 @@ export function taskRows(report: string, from: number): [string, string][] {
       const cells = line.split('|');
       if (dash.test(line) || cells.length < 2) continue;
       const n = cells[at === 0 ? 1 : 0]!.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, ''), raw = trim(cells[at]), c = at < 0 || /^(met|pass|passed)[^a-z]/.test(raw) ? '?' : raw; // pass (partly) is no pass
-      if (c === '' && cells.slice(0, at).every((x) => trim(x) === '')) continue; // more text of the row above
+      if (n === '' && c === '' && cells.slice(0, at).every((x) => trim(x) === '')) continue; // more text of the row above
       const row = bar || head || (cells.length > 2 && /^[a-z]*[0-9]+([.][0-9]+)*$/.test(lower(n))); // no table, but three cells and an ID first
       if (/^[0-9]+$/.test(n)) { if (row || /^((met|pass|passed)$|(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$))/.test(c)) out.push(`| 1${n} | ${c} |`); } // a line of code can start with its number and a pipe
       else if (row || /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/.test(c)) out.push(`| 2 | ${c} |`);
     }
     table = [];
   };
-  for (const raw of report.replace(/\r/g, '').replaceAll('\\|', '/').split('\n').slice(from)) {
+  for (const raw of report.replace(/\r/g, '').replaceAll('\\|', '/').split('\n')) {
     const text = raw.replace(/^[ \t>]*/, ''), line: string = !bar && text.lastIndexOf('|') === 0 ? '' : text, b: boolean = line.startsWith('|');
     if ((b && !bar) || !line.includes('|')) { flush(); bar = b; } // the mark below a line of code (one pipe, at its start) is no table; a line with no pipe at its start, right below a row, is a row of that table
     if (table.length > 1 && dash.test(b ? line.slice(1) : line) && !dash.test(table[1]!)) { const last = table.pop()!; flush(); table = [last]; } // a heading right below another line with a pipe
