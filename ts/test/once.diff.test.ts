@@ -37,7 +37,7 @@ const two = table(['pass', 'pass']);
 const tested = (sha: string): string => `Tested: CANDIDATE-1 @ ${sha.slice(0, 12)}`;
 const own = (...rows: string[]): string => `\n${[rows[0]!, rows[0]!.replace(/[^|]+/g, '---'), ...rows.slice(1)].map((r) => `| ${r} |\n`).join('')}`; // a table of its own
 const below = (why: RegExp | '', cases: Record<string, string>): Record<string, { more: string; why: RegExp | '' }> => Object.fromEntries(Object.entries(cases).map(([k, more]) => [k, { more, why }]));
-const row = (n: string) => (r: string): RegExp => new RegExp(`row ${n} of T-2 is ${r} .* Write each result as pass, fail, pending, unavailable or inconclusive, in the one Result column that each table below the Tested: line needs; other figures go into a list\\.`), other = row('with no number'), row3 = row('3');
+const row = (n: string) => (r: string): RegExp => new RegExp(`row ${n} of T-2 is ${r} .* Write each result as the one word pass, fail, pending, unavailable or inconclusive, in the one Result column that each table below the Tested: line needs; other figures go into a list\\.`), other = row('with no number'), row3 = row('3');
 
 test('the candidate\'s PASS needs a report of each of its tasks for its commit, every row passed', () => {
   // each case: what T-2's report says (undefined: none), whole or below its Tested: line (more: also below the rows 1 and 2, passed), and what the refusal says ('' none)
@@ -76,6 +76,8 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     ...Object.fromEntries(['3 | error', 'C1 | not run', '1.1 | wraps'].map((x) => [`no table, one line: ${x}`, { more: `\n${x} | x\n`, why: x.startsWith('3') ? row3('unknown') : other('unknown') }])),
     'text with pipes': { more: `\n- step 8: 6 failed | 272 passed | 278\n2 failed | 7 passed\n`, why: '' },
     'no table, one line with a label and a result': { more: `\nC1 | fail | x\n`, why: other('fail') },
+    ...Object.fromEntries(['pass (2 of 5 failed)', 'passed except Safari', '**pass**, partly'].map((x) => [`a pass with more text: ${x}`, { more: `| 3 | ${x} | x |\n`, why: row3('unknown') }])),
+    'no heading, the second cell starts with pass': { more: `\n| C1 | pass criteria shown | fail |\n`, why: other('unknown') },
     'no Result column, a numbered row': { more: own('Row | Requirement | Status', '3 | wraps | pass'), why: row3('unknown') },
     'no heading, the result of a numbered row is the word Result': { more: `\n| 3 | Result | not tested yet |\n`, why: row3('unknown') },
     'no heading: the second cell is the result': { more: `\n| C1 | wraps | fail |\n`, why: other('unknown') },

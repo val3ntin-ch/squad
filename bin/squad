@@ -2673,7 +2673,7 @@ once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each 
   sha=$(sed -n 's/^sha=//p' "$rec" | head -1)
   while IFS= read -r t; do
     t=${t%%:*}; r="$TEAM_DIR/reports/$t-test.md"
-    no="in $r: a candidate passes only when each row of its tasks has a result, once, and none failed. Write each result as pass, fail, pending, unavailable or inconclusive, in the one Result column that each table below the Tested: line needs; other figures go into a list. A task whose row fails goes back: report FAIL with --task $t."
+    no="in $r: a candidate passes only when each row of its tasks has a result, once, and none failed. Write each result as the one word pass, fail, pending, unavailable or inconclusive, in the one Result column that each table below the Tested: line needs; other figures go into a list. A task whose row fails goes back: report FAIL with --task $t."
     [ -f "$r" ] || { echo "$t is tested in $c, and its report is missing: write $r."; return 1; }
     # the newest line has to name this candidate and commit; its rows are read from the first line that does, so a partial retest hides no failed row
     at=$(tr -d '*`\r' <"$r" | grep -nE 'Tested: *[^ ]+ *(@|at) *[0-9a-f]{7,40}([^0-9a-f]|$)' | tail -1 || true)
@@ -2743,6 +2743,7 @@ task_rows() { # <report> <line> -> as report_rows, from every table below the li
       for (i = rc ? head + 1 : 1; i <= m; i++) {   # with no single Result column the heading is unknown too: it can be a row
         k = split(T[i], h, "|"); if (T[i] ~ dash || k < 2) continue
         n = h[rc == 1 ? 2 : 1]; gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n); c = !rc ? "?" : rc > k ? "" : trim(h[rc])
+        if (c ~ /^(met|pass|passed)[^a-z]/) c = "?"   # pass (partly) is no pass
         if (n == "" && c == "") continue   # more text of the row above
         row = bar || head || (k > 2 && tolower(n) ~ /^[a-z]*[0-9]+([.][0-9]+)*$/)   # no table, but three cells and an ID first
         if (n ~ /^[0-9]+$/) { if (row || c ~ /^((met|pass|passed)$|(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$))/) print "| 1" n " | " c " |" }   # a line of code can start with its number and a pipe
