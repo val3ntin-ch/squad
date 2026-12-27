@@ -167,7 +167,7 @@ Keep every dev busy: when a dev is free and a task is ready, dispatch it at once
 **Candidates.** An approved task reaches `$TEAM_BASE` only in a candidate, also when it is the only one. Put every task that is approved now into one candidate and send the tester one run for all of them. A PASS merges every task of the candidate. On a FAIL the tester names the task that failed; it goes back, the others go into the next candidate with one command.
 <!-- /test_once:off -->
 <!-- test_once:on -->
-**Candidates.** An approved task reaches `$TEAM_BASE` only in a candidate, also when it is the only one. Put the approved tasks into a candidate, at most two, and build it as soon as one is approved and the tester is free: a task that fails holds the other one back for a run. The tester tests each task in the candidate and writes its report (`reports/<ID>-test.md`); squad takes the candidate's PASS only when every row of each brief passed. A PASS merges every task of the candidate. On a FAIL the tester names the task that failed; it goes back, the others go into the next candidate with one command.
+**Candidates.** An approved task reaches `$TEAM_BASE` only in a candidate, also when it is the only one. Put the approved tasks into a candidate, at most two, and build it as soon as one is approved and the tester is free: a task that fails holds the other one back for a run. The tester tests each task in the candidate and writes its report (`reports/<ID>-test.md`); squad takes the candidate's PASS only when each row of each brief has a result and none failed. It names each row that the tester left open: look at it yourself before the merge. A PASS merges every task of the candidate. On a FAIL the tester names the task that failed; it goes back, the others go into the next candidate with one command.
 <!-- /test_once:on -->
 
 - An approved task goes into the next candidate when the tester is free. Join it with another task only when that task is approved too; never hold an approved task for a task still in review. A task whose proof needs another task is rebased on the merged one.
@@ -207,11 +207,12 @@ Keep every dev busy: when a dev is free and a task is ready, dispatch it at once
 | dev `BLOCKED` | read the report; fix the brief or decide (a real issue: consult), and send the dev back |
 | tester `PASS` on a task | dispatch the reviewer seat if the roster has one, else review it yourself |
 | tester `FAIL` on a task | dispatch the dev again; the line points it at the test report |
-| tester `PASS` on `CANDIDATE-<n>` | `squad merge CANDIDATE-<n>` |
 <!-- test_once:off -->
+| tester `PASS` on `CANDIDATE-<n>` | `squad merge CANDIDATE-<n>` |
 | tester `FAIL` on `CANDIDATE-<n>` | `squad candidate CANDIDATE-<m> --from CANDIDATE-<n> --without <ID>` and dispatch the tester on it; dispatch the task the tester names to its dev again (its ID, not the candidate's). With no task left, the command builds nothing: dispatch each task to its dev, then build a plain new candidate from the approved fixes. A task that was sent back needs a reviewer's APPROVE of its new commit before `squad candidate` takes it again: after its dev's DONE, dispatch the tester, then the reviewer on it (a reviewer seat that is down: the task waits for it; a team with no reviewer seat: the tester's PASS and your own APPROVE) |
 <!-- /test_once:off -->
 <!-- test_once:on -->
+| tester `PASS` on `CANDIDATE-<n>` | look at each row that the message names as left open, then `squad merge CANDIDATE-<n>`; a row that is wrong or that nobody proved: `squad candidate CANDIDATE-<m> --from CANDIDATE-<n> --without <ID>`, and dispatch that task to its dev |
 | tester `FAIL` on `CANDIDATE-<n>` | `squad candidate CANDIDATE-<m> --from CANDIDATE-<n> --without <ID>` and dispatch the tester on it; dispatch the task the tester names to its dev again (its ID, not the candidate's). With no task left, the command builds nothing: dispatch each task to its dev, then build a plain new candidate from the approved fixes. A task that was sent back needs a reviewer's APPROVE of its new commit before `squad candidate` takes it again: after its dev's DONE, dispatch the reviewer on it (a reviewer seat that is down: the task waits for it; a team with no reviewer seat: your own APPROVE); the tester tests it in its next candidate |
 <!-- /test_once:on -->
 | `[squad] The nightly run … failed` | read the failed jobs; write a fix task for each failure and dispatch it before new work |

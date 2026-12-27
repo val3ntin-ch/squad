@@ -32,7 +32,7 @@ const table = (rows: readonly string[]): string => `## Acceptance\n| # | Result 
 
 test('the candidate\'s PASS needs a report of each of its tasks for its commit, every row passed', () => {
   // each case: what T-2's report says (undefined: none), and what the refusal says ('' none)
-  const cases: Record<string, { once?: boolean; now?: boolean; brief?: string; report?: (sha: string) => string; first?: (sha: string) => string; noResult?: boolean; runs?: string[]; open?: [string, string]; why: RegExp | '' }> = {
+  const cases: Record<string, { once?: boolean; now?: boolean; brief?: string; report?: (sha: string) => string; first?: (sha: string) => string; noResult?: boolean; runs?: string[]; open?: [string, string]; locale?: string; why: RegExp | '' }> = {
     'every row passed': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: '' },
     'the branch\'s name and the whole commit': { report: (s) => `Task: T-2  Tested: \`candidate/CANDIDATE-1 @ ${s}\`\n${table(['pass', 'pass'])}`, why: '' },
     'no report': { why: /T-2 is tested in CANDIDATE-1, and its report is missing/ },
@@ -41,6 +41,10 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     'a report of the task alone': { report: (s) => `Tested: task/T-2 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: /does not say that it tested this candidate/ },
     'a row without a result': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass'])}`, why: /row 2 of T-2 is without a result/ },
     'open rows: the lead is told each of them': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pending', 'unavailable', 'pass', 'inconclusive'])}`, why: '', open: ['T-2:1(pending) T-2:2(unavailable) T-2:4(inconclusive)', 'T-2:1,T-2:2,T-2:4'] },
+    'open rows in both tasks': { first: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pending', 'pass'])}`, report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'unavailable'])}`, why: '', open: ['T-1:1(pending) T-2:2(unavailable)', 'T-1:1,T-2:2'] },
+    'the heading of a table of numbers says Failed': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n| Suite | Failed | Passed |\n|---|:-:|---|\n| unit | 0 | 12 |\n`, why: '' },
+    'a failed row below a letter that is cut in half (macOS)': { locale: 'en_US.UTF-8', report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}caf\xe9\n| 3 | fail | x |\n`, why: /row 3 of T-2 is fail/ },
+    'a failed row with another label at the end, with no line after it': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| C1 | fail | x |`, why: /row with no number of T-2 is fail/ },
     'an open row and a failed one': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pending', 'fail'])}`, why: /row 2 of T-2 is fail/ },
     'an open row that is there twice': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pending', 'pass'])}| 1 | pass | x |\n`, why: /row 1 of T-2 is listed 2 times/ },
     'a stopped run that a row calls inconclusive': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'inconclusive'])}`, runs: ['tester T-2 HEAVY_END rc=124 25m'], why: '', open: ['T-2:2(inconclusive)', 'T-2:2'] },
@@ -119,10 +123,11 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
       if (c.brief) writeFileSync(join(t.repo, '.team/tasks/T-2.md'), c.brief);
       writeFileSync(join(dir, 'T-1-test.md'), `RESULT: PASS\nTested: CANDIDATE-1 @ ${sha.slice(0, 7)}\n${table(['pass', 'pass'])}`);
       const text = c.report?.(sha), full = (x: string): string => /result:/i.test(x) || c.noResult ? x : `RESULT: PASS\n${x}`;
-      if (text !== undefined) writeFileSync(join(dir, 'T-2-test.md'), full(text));
+      if (text !== undefined) writeFileSync(join(dir, 'T-2-test.md'), full(text), 'latin1');
       if (c.first !== undefined) writeFileSync(join(dir, 'T-1-test.md'), full(c.first(sha)));
       writeFileSync(join(dir, 'CANDIDATE-1-test.md'), `RESULT: PASS\n${table(['pass', 'pass', 'pass'])}`);
       if (c.runs) appendFileSync(join(t.repo, '.team/events.log'), c.runs.map((e) => `${D} ${e}\n`).join(''));
+      if (c.locale) t.env.LC_ALL = c.locale;
       const o = run('tester', 'done', 'tester', 'CANDIDATE-1', 'PASS');
       if (name === 'every row passed') { // the record with once=on is one that squad merge takes
         const m = run('lead', 'merge', 'CANDIDATE-1'); assert.equal(m.code, 0, m.err);
@@ -267,4 +272,14 @@ test('a task that was sent back: no text names a test run of the task alone with
 test('a value of test_once that is not on or off is refused', () => {
   const r = both((t, run) => { conf(t, 'test_once maybe'); return run('lead', 'candidate', 'CANDIDATE-2', 'T-1'); });
   assert.notEqual(r.code, 0); assert.match(r.err, /'test_once' is on or off/);
+});
+
+test('a task sent back from a candidate that passed: that candidate does not merge any more', () => {
+  const r = both((t, run) => {
+    writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.md'), `# CANDIDATE-2\n${table(['a'])}`); writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.checks'), 'true\n');
+    const o = run('lead', 'candidate', 'CANDIDATE-2', '--from', 'CANDIDATE-1', '--without', 'T-2'); assert.equal(o.code, 0, o.err);
+    const m = run('lead', 'merge', 'CANDIDATE-1');
+    return { ...m, merged: / MERGE /.test(log(t)) };
+  });
+  assert.equal(r.code, 1); assert.match(r.err, /merge refused: T-2 was sent back to its dev from CANDIDATE-1\. Build a candidate without it, or with its fix\./); assert.equal(r.merged, false);
 });

@@ -120,8 +120,9 @@ test('the herdr view: squad-ts does what bash does', async () => {
 });
 
 test('a finished task waits for its review with test_once, and for its test without (064)', async () => {
-  for (const [once, phase] of [['on', 'WAITS FOR REVIEW'], ['off', 'WAITS FOR TEST']] as const) {
-    const args = [`${dates().D} dev-a T-1 DONE x\n`, { 'team.conf': `${CONF}test_once ${once}\n` }, { MOCK_AGENTS: ALL }] as const;
+  for (const [once, later, phase] of [['on', '', 'WAITS FOR REVIEW'], ['off', '', 'WAITS FOR TEST'], ['on', 'reviewer T-1 APPROVE', 'APPROVED'],
+    ['on', 'reviewer T-1 CHANGES', 'CHANGES ASKED'], ['on', 'lead T-1 SENT_BACK', 'SENT BACK'], ['on', 'lead T-1 MERGE', 'MERGED']] as const) {
+    const args = [`${dates().D} dev-a T-1 DONE x\n${later && `${dates().D} ${later} x\n`}`, { 'team.conf': `${CONF}test_once ${once}\n` }, { MOCK_AGENTS: ALL }] as const;
     const b = await run('bash', ...args), t = await run('ts', ...args);
     assert.ok(b.herdr[0]!.includes(`phase=${phase}`), b.herdr[0]); assert.equal(t.herdr[0], b.herdr[0]);
   }

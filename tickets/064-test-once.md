@@ -24,6 +24,7 @@ prove what is merged, and the second run repeats most of the first.
 - The price: a task that fails holds the others of its candidate back for one more run. That is why a candidate has at most 2.
 
 ## Decided (design choices are delegated)
+- The limit of 2 does not hold for `--from`: a candidate from before the setting can hold more, and its good tasks go on.
 - A setting, off when it is missing: a running team changes only when its `team.conf` says so.
 - Not in the presets yet: `squad up` copies a preset's settings that `team.conf` lacks, so it would turn on in every running
   team. The presets get it after the measurement on a live team.

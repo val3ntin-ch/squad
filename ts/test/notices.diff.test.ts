@@ -79,6 +79,8 @@ test('the notices tick: squad-ts does what bash does', () => {
       'a BLOCKED, and the lead waits for the owner': () => ({ log: `${D} dev-a T-1 BLOCKED why\n${D} lead - WAIT_OWNER x\n`, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'BLOCKED', 'T-1') } }),
       "a candidate's FAIL, then a dispatch of one of its tasks": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1 T-2\n${D} tester CANDIDATE-1 FAIL x\n${D} dev-a T-2 DISPATCH round=2\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'FAIL', 'CANDIDATE-1') } }),
       "a candidate's FAIL, no action": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1 T-2\n${D} tester CANDIDATE-1 FAIL x\n${D} dev-a T-3 DISPATCH round=1\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'FAIL', 'CANDIDATE-1') } }),
+      "a candidate's PASS, then its only task is sent back (064)": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1\n${D} tester CANDIDATE-1 PASS x\n${D} lead T-1 SENT_BACK from=CANDIDATE-1\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'PASS', 'CANDIDATE-1') } }),
+      "a candidate's PASS, and a task sent back from another one (064)": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1\n${D} tester CANDIDATE-1 PASS x\n${D} lead T-1 SENT_BACK from=CANDIDATE-11\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'PASS', 'CANDIDATE-1') } }),
       'another watch holds the tick': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') }, tick: 'live' }),
       'a tick lock whose watch is gone': () => ({ log: done, files: { 'T-1.dev-a': notice(ago(16), 1, 'dev-a', 'DONE', 'T-1') }, tick: 'dead' }),
       'a broken notice file is skipped': () => ({ log: done, files: { 'T-1.dev-a': 'only one line\n' } }),
@@ -88,6 +90,7 @@ test('the notices tick: squad-ts does what bash does', () => {
     for (const [name, make] of Object.entries(cases)) {
       const c = make();
       const b = run('bash', c, sleeper.pid!);
+      if (name.includes("PASS, ")) assert.equal(b.left.some((l) => l.startsWith('CANDIDATE-1.tester:')), name.includes('another one'), name);
       const t = run('ts', c, sleeper.pid!);
       assert.equal(t.code, b.code, `${name}: exit`);
       assert.equal(t.herdr, b.herdr, `${name}: herdr calls`);

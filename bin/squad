@@ -2617,6 +2617,7 @@ candidate_check() { # <CANDIDATE-n>: its record, the runner's receipt and today'
 
 once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each of its tasks has a report for its commit, and no row failed; prints why not, or the rows that the tester left open (<task>:<row>(<result>))
   local c=$1 rec="$TEAM_DIR/candidates/$1" sha t r at named rows results n v o open=""
+  export LC_ALL=C   # in a subshell: macOS's tr and awk stop at a byte that is no UTF-8, and a failed row below it would not be seen
   sha=$(sed -n 's/^sha=//p' "$rec" | head -1)
   while IFS= read -r t; do
     t=${t%%:*}; r="$TEAM_DIR/reports/$t-test.md"
@@ -2679,10 +2680,12 @@ report_rows() { # <report> -> "<number> <result>" from its acceptance table; res
 
 task_rows() { # <report> <line> -> as report_rows, from every table below the line: a numbered row however its number is written, and as row 0 a row with another label that failed
   awk -v from="$2" 'BEGIN { print "## Acceptance" } NR < from { next }
+    held != "" { if ($0 !~ /^[ \t>]*\|?[ \t|:-]*-[ \t\r|:-]*$/) print held; held = "" }   # the heading of a table is no row
     { gsub(/\r/, ""); sub(/^[ \t>]*/, ""); t = sub(/^\|/, ""); i = index($0, "|"); if (!i) next
       n = substr($0, 1, i - 1); r = substr($0, i); gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n); c = tolower(r); sub(/^[ \t|*_`]*/, "", c)
       if (n ~ /^[0-9]+$/) print "| " n " " r
-      else if (t && c ~ /^(not met|not-met|fail|failed)([^a-z]|$)/) print "| 0 " r }' "$1" | report_rows -
+      else if (t && c ~ /^(not met|not-met|fail|failed)([^a-z]|$)/) held = "| 0 " r }
+    END { if (held != "") print held }' "$1" | report_rows -
 }
 
 run_stopped() { # <seat> <task> [<candidate>]: the seat's last run for the task was stopped (rc=124), and none passed after it; with a candidate: since it was built
@@ -3856,6 +3859,8 @@ merge_passed() { # <candidate> <record> <testers>: the tester's newest verdict i
 merge_approved() { # <candidate> <task>:<commit>: the lead's newest verdict approves that commit
   [ "$(lead_verdict "${2%%:*}")" = "APPROVE ${2#*:}" ] || die "merge refused: the lead's newest verdict on ${2%%:*} does not approve the commit in $1."
   local e; e=$(approval_ended "${2%%:*}"); [ "$e" != MERGE ] || die "merge refused: ${2%%:*} is merged already. Build a candidate without it, or approve its new commit first."; [ -z "$e" ] || die "merge refused: ${2%%:*} has a $e after the lead's approval. Build a candidate without it, or approve it again."
+  # the lead can send a task back from a candidate that passed: its approval still names this commit
+  ! awk -v t="${2%%:*}" -v c="$1" "$LEDGER_AWK"'D ~ / / && K == t && E == "SENT_BACK" && arg("from") == c { x = 1 } END { exit !x }' "$TEAM_DIR/events.log" 2>/dev/null || die "merge refused: ${2%%:*} was sent back to its dev from $1. Build a candidate without it, or with its fix."
 }
 cmd_merge() { # squad merge CANDIDATE-<n>: the tested candidate becomes the integration branch, exactly (ticket 018)
   find_repo; load_conf
@@ -4766,7 +4771,7 @@ notices_tick_1() {
     # the lead acted on the task after the notice: its own event for it (a verdict, a merge, 'squad seen', a candidate
     # that holds it), a new dispatch of it (not a contract request to another seat: squad sends those itself), or, for
     # a BLOCKED, a wait for the owner. A candidate's notice: the lead's event for it (CANDIDATE_MERGED, a new build of
-    # it, 'squad seen'), any newer candidate build, or, after a FAIL, a dispatch of the candidate or of one of its tasks.
+    # it, 'squad seen'), any newer candidate build, or, after a FAIL, a dispatch of the candidate or of one of its tasks, or, after a PASS, a task sent back from it.
     # (a dispatch that was in the queue before the notice is older than it)
     if awk -v n="$nr" -v l="$LEAD" -v t="$task" -v st="$status" -v s="$seat" "$LEDGER_AWK$ASKED_AWK"'
          D !~ / / { next }
@@ -4775,7 +4780,7 @@ notices_tick_1() {
          { disp = ((E == "DISPATCH" && asked > n) || E == "DISPATCH_QUEUED") }
          S == l && K == t && E != "ILLEGAL_TRANSITION" && E != "QUEUE_FIRST" { f = 1 }   # a warning, or a move in a queue, is no action
          t ~ /^CANDIDATE-/ {
-           if (S == l && E == "CANDIDATE") f = 1
+           if (S == l && (E == "CANDIDATE" || (st == "PASS" && E == "SENT_BACK" && arg("from") == t))) f = 1   # sent back with no task left: no new candidate
            if (st == "FAIL" && disp && (K == t || index(mine, " " K " "))) f = 1
            next }
          disp && K == t && (index($0, "contract=1") == 0 || S == s) { f = 1 }

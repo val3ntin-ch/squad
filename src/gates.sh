@@ -47,6 +47,7 @@ candidate_check() { # <CANDIDATE-n>: its record, the runner's receipt and today'
 
 once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each of its tasks has a report for its commit, and no row failed; prints why not, or the rows that the tester left open (<task>:<row>(<result>))
   local c=$1 rec="$TEAM_DIR/candidates/$1" sha t r at named rows results n v o open=""
+  export LC_ALL=C   # in a subshell: macOS's tr and awk stop at a byte that is no UTF-8, and a failed row below it would not be seen
   sha=$(sed -n 's/^sha=//p' "$rec" | head -1)
   while IFS= read -r t; do
     t=${t%%:*}; r="$TEAM_DIR/reports/$t-test.md"
@@ -109,10 +110,12 @@ report_rows() { # <report> -> "<number> <result>" from its acceptance table; res
 
 task_rows() { # <report> <line> -> as report_rows, from every table below the line: a numbered row however its number is written, and as row 0 a row with another label that failed
   awk -v from="$2" 'BEGIN { print "## Acceptance" } NR < from { next }
+    held != "" { if ($0 !~ /^[ \t>]*\|?[ \t|:-]*-[ \t\r|:-]*$/) print held; held = "" }   # the heading of a table is no row
     { gsub(/\r/, ""); sub(/^[ \t>]*/, ""); t = sub(/^\|/, ""); i = index($0, "|"); if (!i) next
       n = substr($0, 1, i - 1); r = substr($0, i); gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n); c = tolower(r); sub(/^[ \t|*_`]*/, "", c)
       if (n ~ /^[0-9]+$/) print "| " n " " r
-      else if (t && c ~ /^(not met|not-met|fail|failed)([^a-z]|$)/) print "| 0 " r }' "$1" | report_rows -
+      else if (t && c ~ /^(not met|not-met|fail|failed)([^a-z]|$)/) held = "| 0 " r }
+    END { if (held != "") print held }' "$1" | report_rows -
 }
 
 run_stopped() { # <seat> <task> [<candidate>]: the seat's last run for the task was stopped (rc=124), and none passed after it; with a candidate: since it was built

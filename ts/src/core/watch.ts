@@ -56,6 +56,7 @@ export function noticeActed(log: readonly Line[], n: Notice, lead: string): bool
     if (l.seat === lead && l.task === t && l.event !== 'ILLEGAL_TRANSITION' && l.event !== 'QUEUE_FIRST') return true; // a warning, or a move in a queue, is no action
     if (t.startsWith('CANDIDATE-')) {
       if (l.seat === lead && l.event === 'CANDIDATE') return true;
+      if (n.status === 'PASS' && l.seat === lead && l.event === 'SENT_BACK' && l.fields.slice(l.argStart - 1).includes(`from=${t}`)) return true; // sent back with no task left: no new candidate
       if (n.status === 'FAIL' && disp && (l.task === t || mine.includes(` ${l.task} `))) return true;
       continue;
     }

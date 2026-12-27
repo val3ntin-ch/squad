@@ -31,11 +31,12 @@ export function reportRows(report: string): [string, string][] {
 
 // task_rows: as reportRows, from every table from the line on (0-based): a numbered row however its number is written, and as row 0 a row with another label that failed
 export function taskRows(report: string, from: number): [string, string][] {
-  const rows = report.replace(/\r/g, '').split('\n').slice(from).flatMap((line) => {
+  const rows = report.replace(/\r/g, '').split('\n').slice(from).flatMap((line, i, all) => {
     const [, bar, label = '', rest] = /^[ \t>]*(\|?)([^|]*)(\|.*)$/.exec(line) ?? [];
     if (rest === undefined) return [];
     const n = label.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, '');
     if (/^[0-9]+$/.test(n)) return [`| ${n} ${rest}`];
+    if (/^[ \t>]*\|?[ \t|:-]*-[ \t|:-]*$/.test(all[i + 1] ?? '')) return []; // the heading of a table is no row
     return bar && /^(not met|not-met|fail|failed)([^a-z]|$)/.test(lower(rest).replace(/^[ \t|*_`]*/, '')) ? [`| 0 ${rest}`] : [];
   });
   return reportRows(['## Acceptance', ...rows, ''].join('\n'));
