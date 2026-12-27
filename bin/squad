@@ -194,8 +194,11 @@ put() { # <file> <line...>
   LC_ALL=C perl -MFcntl -e 'my ($h, $f, $t) = (undef, splice @ARGV, 0, 2); $t .= "." . int(rand(1e12));
     sysopen($h, $t, O_WRONLY | O_CREAT | O_EXCL, 0666) && print($h map { "$_\n" } @ARGV) && close($h) && rename($t, $f) or do { print STDERR "squad: cannot write $f: $!\n"; unlink $t; exit 1 }' -- "$f" "$t" "$@"
 }
-plain() { # <file> -> its text, or nothing when it is no plain file. One open that follows no link, waits for no pipe and makes no file: a seat can swap it after a look
-  if ! command -v perl >/dev/null 2>&1; then { [ ! -f "$1" ] || [ -L "$1" ]; } || cat "$1" 2>/dev/null || true; return 0; fi
+plain() { # <file> -> its text, or nothing when it is no plain file. With perl: one open that follows no link, waits for no pipe and makes no file: a seat can swap it after a look
+  if ! command -v perl >/dev/null 2>&1; then   # two steps here, so what comes between them can be a pipe: cat gets 2 seconds
+    [ -f "$1" ] && [ ! -L "$1" ] || return 0
+    ( cat "$1" & c=$!; ( sleep 2; kill "$c" ) >/dev/null & k=$!; wait "$c" || true; kill "$k" || true ) 2>/dev/null; return 0
+  fi
   LC_ALL=C perl -MFcntl -e 'my $h; sysopen($h, $ARGV[0], O_RDONLY | O_NONBLOCK | O_NOFOLLOW) && -f $h or exit; print while <$h>' -- "$1"
 }
 # In $(( )) bash runs a command that stands in an array index, and a sandboxed seat can write the team's folder.
@@ -4908,7 +4911,7 @@ owner_wait_tick() {
 READY_MINUTES=10   # approved work with no candidate in test: the lead is told after this long, then every 30 minutes, 3 times for one list
 ready_tick() { # ticket 061: a merge that nobody starts
   local f="$TEAM_DIR/observer/.ready" r r1="" at n=0 last=0 key="" now; now=$(date +%s)
-  has_role tester && [ ! -f "$TEAM_DIR/owner-wait" ] || return 0
+  has_role tester && { [ ! -f "$TEAM_DIR/owner-wait" ] || [ -L "$TEAM_DIR/owner-wait" ]; } || return 0
   # ok: the approved tasks, also those of the candidate in test (then nothing is told); one that its candidate failed on leaves, and waits again with the next candidate that takes it
   r=$(awk -v l="$LEAD" -v devs=" $(dev_seats) " "$LEDGER_AWK"'
     function add(k) { if (!(k in ok)) { ok[k] = D; ord[++n] = k; pos[k] = n } }
@@ -4949,7 +4952,7 @@ ready_tick() { # ticket 061: a merge that nobody starts
   # stored before it is sent: without a count the lead would get the line at each look
   { [ ! -e "$f" ] || [ -f "$f" ]; } && mkdir -p "$TEAM_DIR/observer" && put "$f" "$((n + 1)) $now" "$r" || return 0
   # a line that was not typed (2, 3) is not kept and not counted: the next look reads the list again. 1: herdr can have typed it, so it counts
-  local rc=0; tell_lead "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}" || rc=$?
+  local rc=0; tell_lead "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}. (Notification: first finish what you were doing.)" || rc=$?
   [ "$rc" -lt 2 ] || { if [ -n "$r1" ]; then put "$f" "$r1" "$key"; else rm -f "$f"; fi; }
 }
 
@@ -5032,7 +5035,7 @@ watchdog_tick() {
   if [ -n "$lastev" ]; then
     last=$(date -j -f '%Y-%m-%d %H:%M:%S' "$lastev" +%s 2>/dev/null || date -d "$lastev" +%s 2>/dev/null || echo "$now")
     agents=$(herdr_team agent list 2>/dev/null || echo '{"result":{"agents":[]}}')
-    if [ $(( (now - last) / 60 )) -ge "$STALL_ALERT_MINUTES" ] && [ -z "$(heavy_owner)" ] && [ ! -f "$TEAM_DIR/owner-wait" ] \
+    if [ $(( (now - last) / 60 )) -ge "$STALL_ALERT_MINUTES" ] && [ -z "$(heavy_owner)" ] && { [ ! -f "$TEAM_DIR/owner-wait" ] || [ -L "$TEAM_DIR/owner-wait" ]; } \
        && ! jq -e '.result.agents[] | select(.agent_status == "working")' <<<"$agents" >/dev/null 2>&1; then
       # waiting for the lead: a task whose newest event is a verdict, a DONE or a test result, with no
       # queued dispatch after it, and (for an approved task) no candidate run started after it

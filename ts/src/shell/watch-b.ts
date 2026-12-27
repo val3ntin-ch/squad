@@ -1,5 +1,5 @@
 // The watch's ticks for the owner's wait, the nightly run and the observer's passes (ticket 048d2), as src/watch.sh.
-import { putFile, readPlain } from './files.ts';
+import { isPlain, putFile, readPlain } from './files.ts';
 import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -18,7 +18,6 @@ import { sq } from './self.ts';
 
 const bytes = (s: string): Buffer => Buffer.from(s, 'latin1');
 const read = (f: string): string | undefined => { try { return readFileSync(bytes(f)).toString('latin1'); } catch { return undefined; } };
-const isFile = (f: string): boolean => { try { return statSync(bytes(f)).isFile(); } catch { return false; } };
 const isLink = (f: string): boolean => { try { return lstatSync(bytes(f)).isSymbolicLink(); } catch { return false; } };
 const setting = (t: Team, k: string, d: string): string => t.conf.settings.get(k) ?? d;
 const log = (t: Team, seat: string, task: string, event: string, detail = ''): void => Effect.runSync(logEvent(t.teamDir, t.conf, seat, task, event, detail));
@@ -58,7 +57,7 @@ export function ownerWaitTick(t: Team): void {
 // ready_tick (ticket 061): approved work with no candidate in test: the lead is told after 10 minutes, then every 30, 3 times for one list
 export function readyTick(t: Team): void {
   const f = `${t.teamDir}/observer/.ready`, now = nowS();
-  if (!t.conf.seats.some((s) => s.role === 'tester') || isFile(`${t.teamDir}/owner-wait`)) return;
+  if (!t.conf.seats.some((s) => s.role === 'tester') || isPlain(`${t.teamDir}/owner-wait`)) return;
   const r = readyTasks(readLines(t.teamDir), t.conf.lead, t.conf.seats.filter((s) => s.role === 'dev').map((s) => s.name));
   if (r === '') { rmSync(bytes(f), { force: true }); return; }
   const at = Math.floor(new Date(r.slice(0, 19).replace(' ', 'T')).getTime() / 1000);
@@ -73,7 +72,7 @@ export function readyTick(t: Team): void {
   // stored before it is sent: without a count the lead would get the line at each look
   try { mkdirSync(bytes(`${t.teamDir}/observer`), { recursive: true }); put(f, `${n + 1} ${now}`, r); } catch { return; }
   // a line that was not typed (2) is not kept and not counted: the next look reads the list again. 1: herdr can have typed it, so it counts
-  if (seatSend(t, 'message', t.conf.lead, `[squad] approved and in no candidate: ${r.slice(20)} (since ${fmtHm(at)}), and no candidate is in test. Build one: ${sq()} candidate CANDIDATE-<n> ${r.slice(20)}`) > 1) { if (row) put(f, head, key); else rmSync(bytes(f), { force: true }); }
+  if (seatSend(t, 'message', t.conf.lead, `[squad] approved and in no candidate: ${r.slice(20)} (since ${fmtHm(at)}), and no candidate is in test. Build one: ${sq()} candidate CANDIDATE-<n> ${r.slice(20)}. (Notification: first finish what you were doing.)`) > 1) { if (row) put(f, head, key); else rmSync(bytes(f), { force: true }); }
 }
 
 const onPath = (cmd: string): boolean => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', toOs(cmd)], { stdio: 'ignore' }).status === 0;

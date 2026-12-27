@@ -128,3 +128,14 @@ test("bash's plain reads a plain file, and nothing else: it waits for no pipe an
     }
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
+
+test("bash's plain without perl gives up on a pipe that takes the file's place after the look (061)", () => {
+  const plain = /^plain\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))![0];
+  const d = mkdtempSync(join(tmpdir(), 'sqts-'));
+  try {
+    writeFileSync(join(d, 'f'), 'text\n'); spawnSync('mkfifo', [join(d, 'pipe')]);
+    // the look says "a plain file, no link" for both
+    const r = spawnSync('bash', ['-c', `set -euo pipefail\n${plain}\ncommand() { return 1; }; [() { case "$*" in *-L*) [[ $1 == ! ]];; *) [[ $1 != ! ]];; esac; }\nfor f in f pipe; do plain "$f"; echo "<$f>"; done`], { cwd: d, encoding: 'utf8', timeout: 10_000 });
+    assert.deepEqual([r.status, r.stdout, r.stderr], [0, 'text\n<f>\n<pipe>\n', '']);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
