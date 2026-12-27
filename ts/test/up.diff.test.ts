@@ -118,6 +118,10 @@ test("a team's life: squad-ts does what bash does", () => {
     'up: a Gemini seat': { steps: [['up']], conf: SMALL.replace(/^seat plan-gpt .*$/m, 'seat plan-gpt gemini critic -') },
     'up: a new team (init, worktrees, layout, starts, brief)': { steps: [['up']] },
     'up: the small team, its workspace running with every seat': { steps: [['up']], conf: SMALL, ws: true, panes: [...smallSeats, 'watch', 'report'], agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])) },
+    'up: herdr restored every seat without its options (066)': { steps: [['up']], conf: SMALL, ...FULL, files: talks, agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])), env: { MOCK_CMDLINE: 'claude codex --resume x' } },
+    'up: herdr restored every seat, and squad up runs in a pane of that workspace (066)': { steps: [['up']], conf: SMALL, ...FULL, files: talks, agents: Object.fromEntries(smallSeats.map((s) => [s, 'w1'])), env: { MOCK_CMDLINE: 'claude codex --resume x', HERDR_PANE_ID: 'w1:p7' } },
+    'up: herdr restored every seat, and one is at work (066)': { steps: [['up']], conf: SMALL, ...FULL, files: talks, env: { ...agents(smallSeats.map((name, i) => ({ name, pane_id: `w1:p${i + 1}`, ...(name === 'dev-a' ? { agent_status: 'working' } : {}) }))), MOCK_CMDLINE: 'claude codex --resume x' } },
+    'up: only the lead runs, without its options (066)': { steps: [['up']], conf: SMALL, ...FULL, files: talks, agents: { lead: 'w1' }, env: { MOCK_CMDLINE: 'claude codex --resume x' } },
     'up: the workspace runs, two panes missing': { steps: [['up']], conf: SMALL, ws: true, panes: ['lead', 'dev-a', 'tester'], agents: { lead: 'w1' } },
     'up: a Codex seat, its rules in place (061)': { steps: [['up']], conf: SMALL, codexRules: true },
     'up: a Codex seat, no rules (061)': { steps: [['up']], conf: SMALL },
@@ -162,6 +166,8 @@ test("a team's life: squad-ts does what bash does", () => {
     assert.deepEqual(t.events, b.events, `${name}: events`);
     assert.deepEqual(t.files, b.files, `${name}: files`);
     if (b.herdr.includes('agent prompt lead squad restarted')) { notes += 1; assert.match(b.herdr, /agent prompt lead squad restarted .* first follow "After a restart" in \S*lead\.md\./, name); }
+    if (name === 'up: herdr restored every seat without its options (066)') { assert.deepEqual(b.code, [0], b.err); assert.match(b.herdr, /workspace close w1\n[^]*workspace create /); assert.match(b.out, /  resumed lead \(claude, conversation id-lead\)[^]*  resumed plan-gpt \(codex, conversation id-gpt\)/); assert.doesNotMatch(b.out, /runs without its squad options/); assert.ok(b.events.some((e) => /^squad - RESTART resumed: lead dev-a plan-gpt/.test(e)), b.events.join('\n')); }
+    else if (name.endsWith('(066)')) { assert.doesNotMatch(b.herdr, /workspace (close|create)/, name); assert.match(b.out, /  lead runs without its squad options/, name); if (name.includes('in a pane')) assert.match(b.out, /Run 'squad up' from a terminal outside herdr: it starts them all again/); }
     if (name.startsWith('brief: the mark')) { assert.match(b.herdr, /agent prompt lead /); assert.doesNotMatch(b.files.join('\n'), /\.lead-clear/); }
     if (name === 'up: the observe pane is gone') { assert.match(b.herdr, /pane run \S+ PROG watch --observe\n/); assert.match(b.out, /added the observe pane/); }
     if (name === 'up: the observe pane is gone, herdr refuses its name') { assert.deepEqual(b.code, [0]); assert.match(b.herdr, /pane close /); assert.doesNotMatch(b.herdr, /watch --observe/); }

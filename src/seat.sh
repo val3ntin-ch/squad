@@ -331,6 +331,18 @@ seat_options() { # <agents json> <index> -> yes | no | nothing (not known): the 
   return 0
 }
 
+team_restored() { # <agents json>: true when herdr restored the team after its session stopped: the lead and another seat run, none has its squad options and none is at work
+  local i names run="" lead=""
+  ! jq -e 'any(.result.agents[]; .agent_status == "working")' <<<"$1" >/dev/null 2>&1 || return 1
+  names=$(jq -r '.result.agents[].name // empty' <<<"$1" 2>/dev/null) || return 1
+  for ((i = 0; i < $(seat_count); i++)); do
+    grep -qxF -- "${S_NAME[$i]}" <<<"$names" && loads_role "${S_KIND[$i]}" || continue
+    run="$run $i"; [ "${S_ROLE[$i]}" != lead ] || lead=1
+  done
+  case "$lead:$run" in 1:*" "*" "*) ;; *) return 1 ;; esac
+  for i in $run; do [ "$(seat_options "$1" "$i")" = no ] || return 1; done
+}
+
 bare_seat() { # <agents json> <index>: true when the seat's agent runs without its squad options (said): it gets no brief and no note
   loads_role "${S_KIND[$2]}" && [ "$(seat_options "$1" "$2")" = no ] || return 1
   say "  ${S_NAME[$2]} runs without its squad options: herdr restored it. End its agent in its pane when its work is finished, then run 'squad up' again. To stop this for good: resume_agents_on_restore = false in herdr's config.toml ([session])."

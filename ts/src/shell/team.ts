@@ -275,6 +275,14 @@ function reviveHelpers(t: Team, o: Out, panesJson: string, self: readonly string
   }
 }
 
+// team_restored: herdr restored the team after its session stopped: the lead and another seat run, none has its squad options and none is at work
+function teamRestored(t: Team, agents: string): boolean {
+  if (list(json(agents), 'result', 'agents').some((a) => at(a, 'agent_status') === 'working')) return false;
+  const names = new Set(list(json(agents), 'result', 'agents').map((a) => at(a, 'name')));
+  const run = t.conf.seats.filter((s) => names.has(s.name) && loadsRole(s.kind));
+  return run.length >= 2 && run.some((s) => s.role === 'lead') && run.every((s) => seatOptions(t, agents, s.name, s.kind) === 'no');
+}
+
 function bareSeat(t: Team, o: Out, agents: string, s: Seat): boolean {
   if (!(loadsRole(s.kind) && seatOptions(t, agents, s.name, s.kind) === 'no')) return false;
   o.say(`  ${s.name} runs without its squad options: herdr restored it. End its agent in its pane when its work is finished, then run 'squad up' again. To stop this for good: resume_agents_on_restore = false in herdr's config.toml ([session]).`);
@@ -335,13 +343,21 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
   // herdr agent names are unique per herdr session, not per workspace
   const al = plain(['agent', 'list']); if (!al.ok) throw fail(o, "herdr did not answer 'agent list'.");
   const wl = plain(['workspace', 'list']); if (!wl.ok) throw fail(o, "herdr did not answer 'workspace list'.");
-  const agents = al.out.replace(/\n+$/, '');
+  let agents = al.out.replace(/\n+$/, '');
   let ws = str(at(list(json(wl.out), 'result', 'workspaces').find((w) => at(w, 'label') === label(repo)), 'workspace_id'));
-  const A = list(json(agents), 'result', 'agents');
+  let A = list(json(agents), 'result', 'agents');
   for (const s of conf.seats) {
     const other = str(at(A.find((a) => at(a, 'name') === s.name && at(a, 'workspace_id') !== ws), 'pane_id'));
     const dash = Buffer.from('\u2014', 'utf8').toString('latin1');
     if (A.some((a) => at(a, 'name') === s.name && at(a, 'workspace_id') !== ws)) throw fail(o, `an agent named '${s.name}' already runs in another workspace of this herdr session (pane ${other}) ${dash} probably another project's team. Run this team in its own session: herdr --session ${basename(repo)}`);
+  }
+  if (ws !== '' && teamRestored(t, agents)) {
+    if ((process.env.HERDR_PANE_ID ?? '').startsWith(`${ws}:`)) o.say("herdr restored the seats without their squad options. Run 'squad up' from a terminal outside herdr: it starts them all again."); // the close would end this command too
+    else {
+      o.say('herdr restored the seats without their squad options (its session had stopped): each one starts again in its conversation.');
+      if (!plain(['workspace', 'close', ws]).ok) throw fail(o, `herdr could not close workspace ${ws}.`);
+      ws = ''; agents = '{"result":{"agents":[]}}'; A = [];
+    }
   }
   const panes = new Map<string, string>();
   if (ws === '') {

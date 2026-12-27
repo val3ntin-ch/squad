@@ -754,6 +754,15 @@ cmd_up() {
     [ -z "$other" ] || die "an agent named '${S_NAME[$i]}' already runs in another workspace of this herdr session (pane $other) — probably another project's team. Run this team in its own session: herdr --session $(basename "$REPO")"
   done
 
+  if [ -n "$ws" ] && team_restored "$agents_json"; then
+    case "${HERDR_PANE_ID:-}" in
+      "$ws":*) say "herdr restored the seats without their squad options. Run 'squad up' from a terminal outside herdr: it starts them all again." ;;   # the close would end this command too
+      *) say "herdr restored the seats without their squad options (its session had stopped): each one starts again in its conversation."
+         herdr workspace close "$ws" >/dev/null || die "herdr could not close workspace $ws."
+         ws=""; agents_json='{"result":{"agents":[]}}' ;;
+    esac
+  fi
+
   local lead_i=0 p_lead pane
   for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = lead ] && lead_i=$i; done
   local PANES=()
