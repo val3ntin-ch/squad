@@ -183,7 +183,21 @@ ago_min() { # <"YYYY-MM-DD HH:MM:SS"> -> minutes since, as "12m" or "3h05"
 
 # A state file is written whole (a hidden temp file, then mv), so a reader never sees half of it; a number is
 # read with a default, so a missing, empty or damaged file never stops the watch on an arithmetic error.
-put() { local f=$1 t; shift; t="$(dirname "$f")/.tmp.$$.$(basename "$f")"; printf '%s\n' "$@" >"$t" && mv "$t" "$f"; }   # <file> <line...>
+# The temp file has a name that nobody knows before, and perl makes it new (O_EXCL) and renames over a link: what a seat put at either place is not opened or followed.
+put() { # <file> <line...>
+  local f=$1 t; shift; t="$(dirname "$f")/.tmp"
+  if ! command -v perl >/dev/null 2>&1; then   # the same: mktemp only makes the name, set -C opens it new, and mv follows no link (GNU -T, BSD -h)
+    { [ ! -d "$f" ] || [ -L "$f" ]; } && t=$(mktemp -u "$t.XXXXXXXX") || return 1
+    ( set -C; exec 3>"$t" || exit 1; printf '%s\n' "$@" >&3 || { rm -f "$t"; exit 1; } ) || return 1   # when the open fails, what stands there is not ours
+    mv -fT "$t" "$f" 2>/dev/null || mv -fh "$t" "$f" 2>/dev/null || { rm -f "$t"; return 1; }; return 0
+  fi
+  LC_ALL=C perl -MFcntl -e 'my ($h, $f, $t) = (undef, splice @ARGV, 0, 2); $t .= "." . int(rand(1e12));
+    sysopen($h, $t, O_WRONLY | O_CREAT | O_EXCL, 0666) && print($h map { "$_\n" } @ARGV) && close($h) && rename($t, $f) or do { print STDERR "squad: cannot write $f: $!\n"; unlink $t; exit 1 }' -- "$f" "$t" "$@"
+}
+plain() { # <file> -> its text, or nothing when it is no plain file. One open that follows no link, waits for no pipe and makes no file: a seat can swap it after a look
+  if ! command -v perl >/dev/null 2>&1; then { [ ! -f "$1" ] || [ -L "$1" ]; } || cat "$1" 2>/dev/null || true; return 0; fi
+  LC_ALL=C perl -MFcntl -e 'my $h; sysopen($h, $ARGV[0], O_RDONLY | O_NONBLOCK | O_NOFOLLOW) && -f $h or exit; print while <$h>' -- "$1"
+}
 # In $(( )) bash runs a command that stands in an array index, and a sandboxed seat can write the team's folder.
 digits() { local _v; for _v; do [[ "${!_v:-}" =~ ^(0|[1-9][0-9]{0,17})$ ]] || printf -v "$_v" 0; done; }   # <variable...>: what is no plain number becomes 0; before each $(( )) with a text from a file
 past() { local _t _n; _n=$(($(date +%s) + 60)); digits "$@"; for _t; do [ "${!_t}" -le "$_n" ] || printf -v "$_t" 0; done; }   # <variable...>: digits, for the time of something that was: one ahead of the clock would never be over, so it is 0
@@ -540,19 +554,45 @@ TOML
   say "herdr's sidebar and status line now show squad (backup: $bak)."
 }
 
+# the squad commands that a Codex seat runs, one a line, and the rule that lets it: squad permissions writes them, squad doctor looks for them
+CODEX_SUBS="herdr git done heavy dispatch queue merge notify consult decisions report wait-owner seen push"
+codex_rule() { # <command> <program> -> sub (its name for the reader) and rule
+  local pat="\"$1\""; sub=$1
+  # the lead's push after a merge (061): this one command, for timed runs any
+  [ "$1" != push ] || { sub="timed 90 -- squad git push"; pat="\"timed\", \"90\", \"--\", \"$2\", \"git\", \"push\""; }
+  rule="prefix_rule(pattern=[\"$2\", $pat], decision=\"allow\")"
+}
+
+codex_missing() { # the squad commands with no rule in Codex's file, joined by a comma; empty: none, or no codex here
+  local rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules" c sub rule missing="" prog
+  command -v codex >/dev/null 2>&1 || return 0
+  prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
+  for c in $CODEX_SUBS; do
+    codex_rule "$c" "$prog"
+    grep -qxF "$rule" "$rules" 2>/dev/null || missing="$missing${missing:+, }$sub"
+  done
+  printf '%s' "$missing"
+}
+
+codex_note() { # a team with a Codex seat hears of a missing rule before the seat's prompt does (up, upgrade)
+  local missing; case " ${S_KIND[*]} " in *" codex "*) ;; *) return 0 ;; esac
+  missing=$(codex_missing)
+  [ -z "$missing" ] || say "note     Codex seats will ask before these squad commands: $missing; run: squad permissions, then start the team again (a running Codex keeps the rules it started with)"
+}
+
 # squad permissions — one-time machine setup: Claude Code's status line set to
 # 'squad statusline' (plan usage) unless you already have one. On a machine
 # with Codex it also adds the rules so 'squad herdr', 'squad git' and
 # 'squad done' never ask.
 cmd_permissions() {
   local rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules"
-  local sub rule prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
+  local c sub rule prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
   # Codex rules only on a machine that has Codex (a team may still seat it)
   command -v codex >/dev/null 2>&1 || rules=""
   [ -z "$rules" ] || mkdir -p "$(dirname "$rules")"
-  for sub in herdr git "done" heavy dispatch queue merge notify consult decisions report wait-owner seen; do
+  for c in $CODEX_SUBS; do
     [ -n "$rules" ] || break
-    rule="prefix_rule(pattern=[\"$prog\", \"$sub\"], decision=\"allow\")"
+    codex_rule "$c" "$prog"
     if grep -qxF "$rule" "$rules" 2>/dev/null; then say "ok       Codex may run 'squad $sub' ($rules)"; continue; fi
     printf '%s\n' "$rule" >>"$rules"
     say "Added to $rules:"
@@ -781,15 +821,11 @@ cmd_doctor() {
     fi
   fi
   if command -v codex >/dev/null 2>&1; then
-    local codex_rules="${CODEX_HOME:-$HOME/.codex}/rules/default.rules"
-    local sub missing="" prog; prog=$(printf '%s' "$SQUAD_HOME/bin/squad" | str_esc)
-    for sub in herdr git "done" heavy; do
-      grep -qF "\"$prog\", \"$sub\"" "$codex_rules" 2>/dev/null || missing="$missing $sub"
-    done
+    local missing; missing=$(codex_missing)
     if [ -z "$missing" ]; then
-      say "ok       codex may run the squad commands of its seats without asking"
+      say "ok       codex may run the squad commands of its seats without asking (squad candidate, squad plan, squad nightly and any other squad timed ask)"
     else
-      say "note     Codex seats will ask before 'squad herdr' / 'squad git' calls; run: squad permissions"
+      say "note     Codex seats will ask before these squad commands: $missing; run: squad permissions, then start the team again (a running Codex keeps the rules it started with)"
     fi
   fi
   # Codex shows an "Update available" dialog on start that blocks a seat
@@ -1724,25 +1760,27 @@ cmd_start_seat() { # <seat>: start one seat in the running team (a seat added to
   fi
 }
 
-TM_P="" TM_W="" TM_FLAG=""
+TM_P="" TM_W=""
 cmd_timed() { # <seconds> -- <command...>: run it, stop it (its whole process group) after the seconds
-  local secs=${1:-} rc=0
+  local secs=${1:-} rc=0 hit=""
   [[ "$secs" =~ ^[1-9][0-9]{0,4}$ ]] || die "usage: squad timed <seconds> -- <command...>"
   shift; [ "${1:-}" = -- ] && shift
   [ $# -gt 0 ] || die "usage: squad timed <seconds> -- <command...>"
   command -v perl >/dev/null 2>&1 || die "squad timed needs perl (it gives the command its own process group, so all of it can be stopped)."
-  TM_FLAG=$(mktemp); rm -f "$TM_FLAG"
   # globals: the trap runs after this function's locals are gone
-  trap '[ -z "$TM_P" ] || ! group_alive "$TM_P" || stop_group "$TM_P"; [ -z "$TM_W" ] || kill_tree "$TM_W" KILL; [ -z "$TM_FLAG" ] || rm -f "$TM_FLAG"' EXIT
+  trap '[ -z "$TM_P" ] || ! group_alive "$TM_P" || stop_group "$TM_P"; [ -z "$TM_W" ] || kill_tree "$TM_W" KILL' EXIT
   trap 'exit 130' INT TERM HUP
   ( run_in_group "$(pwd -P)" "$@" ) & TM_P=$!
-  ( sleep "$secs"; : >"$TM_FLAG"; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5; kill -KILL -- "-$TM_P" 2>/dev/null || true ) & TM_W=$!
-  disown "$TM_W" 2>/dev/null || true   # no "Killed" notice when it is stopped
+  # the timer answers on a pipe: its process id first, then a line when the time is over.
+  # Its sleeps hold no output: one that is left would keep the last read, or the caller, waiting. PIPE is ignored: it stops the command also when squad itself was killed
+  exec 9< <(trap '' PIPE; sh -c 'echo $PPID'; sleep "$secs" >/dev/null 2>&1; echo stopped 2>/dev/null || true; kill -TERM -- "-$TM_P" 2>/dev/null || kill -TERM "$TM_P" 2>/dev/null; sleep 5 >/dev/null 2>&1; kill -KILL -- "-$TM_P" 2>/dev/null)
+  read -r TM_W <&9
   wait "$TM_P" || rc=$?
   if group_alive "$TM_P"; then stop_group "$TM_P"; fi   # a child that ignored TERM ends too
   kill_tree "$TM_W" KILL; TM_W=""
-  if [ -e "$TM_FLAG" ]; then say "squad timed: stopped after $secs s"; rc=124; fi
-  rm -f "$TM_FLAG"; TM_P=""
+  read -r hit <&9 || true; exec 9<&-   # after the group is gone: the time can end while its last child does
+  if [ -n "$hit" ]; then say "squad timed: stopped after $secs s"; rc=124; fi
+  TM_P=""
   return "$rc"
 }
 
@@ -2377,6 +2415,7 @@ cmd_up() {
   load_conf
   local s; for s in ${SQUAD_FRESH_SEATS:-}; do seat_index "$s" >/dev/null || die "squad up --fresh: '$s' is not a seat of this team."; done
   release_pin_here
+  [ -n "${SQUAD_HEADLESS:-}" ] || codex_note   # headless: the 'squad up' in the owner's terminal has said it
   if [ "${HERDR_ENV:-}" != 1 ]; then up_from_outside; return; fi
   require_herdr
   check_session
@@ -4849,7 +4888,7 @@ cmd_wait_owner() {
 owner_wait_tick() {
   local f="$TEAM_DIR/owner-wait" at nr last what now r; now=$(date +%s)
   [ -f "$f" ] || return 0
-  { read -r at nr last && IFS= read -r what; } <"$f" || return 0
+  { read -r at nr last && IFS= read -r what; } < <(plain "$f") || return 0
   past at last
   # squad sends a deferred contract itself (dispatch): it is no answer. When that one failed in the queue, a later one is the lead's
   if [ -n "$(awk -v n="$nr" "$LEDGER_AWK$ASKED_AWK"'E == "CONTRACT_DEFERRED" { own[K] = 1 }
@@ -4865,6 +4904,55 @@ owner_wait_tick() {
   put "$f.reminded" "$now"
   v_notify "squad: $(basename "$REPO") still waits for you" "$what (since $(fmt_hm "$at"))"
 }
+
+READY_MINUTES=10   # approved work with no candidate in test: the lead is told after this long, then every 30 minutes, 3 times for one list
+ready_tick() { # ticket 061: a merge that nobody starts
+  local f="$TEAM_DIR/observer/.ready" r r1="" at n=0 last=0 key="" now; now=$(date +%s)
+  has_role tester && [ ! -f "$TEAM_DIR/owner-wait" ] || return 0
+  # ok: the approved tasks, also those of the candidate in test (then nothing is told); one that its candidate failed on leaves, and waits again with the next candidate that takes it
+  r=$(awk -v l="$LEAD" -v devs=" $(dev_seats) " "$LEDGER_AWK"'
+    function add(k) { if (!(k in ok)) { ok[k] = D; ord[++n] = k; pos[k] = n } }
+    BEGIN { ID = "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+    D !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/ { next }   # a seat can write the log, and the text after the time goes into a command
+    (K in us) && E !~ /^(DISPATCH|SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/ { delete us[K] }   # a finding of the watch about the seat is not its next event
+    E == "DISPATCH_QUEUED" && index(devs, " " S " ") { q[K] = S; next }   # it goes back to its dev as soon as the seat is free
+    (K in q) && q[K] == S && E ~ /^DISPATCH(_LOST|_DROPPED|_FAILED)?$/ { delete q[K] }
+    (K in us) && us[K] == S && E ~ /^DISPATCH_(FAILED|NOT_STARTED)$/ { delete us[K]   # that dispatch did not start: as before it
+      if (K == built) cur = uc; else { if (K in uo) ok[K] = uo[K]; if (K in ut) took[K] }
+      next }
+    S == l && E == "CANDIDATE" { cur = built = K; split("", inc); names = $0; if (!sub(/^.* tasks=/, "", names)) names = ""; m = split(names, a, " ")
+      for (i = 1; i <= m; i++) if (a[i] ~ ID) { inc[a[i]]; took[a[i]]; add(a[i]) }
+      # left out on purpose, but not when --from fixed the list, nor a task that a candidate took before
+      if (arg("from") == "") for (k in ok) if (!(k in took)) delete ok[k]
+      next }
+    built != "" && K == built && E == "DISPATCH" { us[K] = S; uc = cur; cur = K; next }
+    cur != "" && K == cur && E ~ /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/ { cur = ""; end = D
+      if (E == "CANDIDATE_MERGED") { built = ""; for (k in inc) delete ok[k] }
+      next }
+    built != "" && K == built && E == "PASS" { cur = K; next }   # also after its FAIL or WITHDRAWN: it waits for its merge
+    S == l && E == "APPROVE" && K ~ ID && arg("head") != "" { add(K); delete q[K]; next }   # with no commit it has no branch, and no candidate can take it
+    E == "CANDIDATE_FAIL" { if (K == built) { k = arg("task"); if (k in took) delete ok[k]; delete took[k]; delete us[k]; delete uo[k]; delete ut[k] } next }
+    E ~ /^(MERGE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && index(devs, " " S " ")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) {
+      if (E == "DISPATCH") { us[K] = S; delete uo[K]; delete ut[K]; if (K in ok) uo[K] = ok[K]; if (K in took) ut[K] }
+      delete ok[K]; delete took[K] }
+    END { if (cur != "") exit
+      for (i = 1; i <= n; i++) { k = ord[i]; if (!(k in ok) || (k in q) || pos[k] != i) continue; if (since == "" || ok[k] < since) since = ok[k]; t = t " " k }
+      if (t != "") print (end > since ? end : since) t }' "$TEAM_DIR/events.log" 2>/dev/null) || return 0
+  [ -n "$r" ] || { rm -f "$f"; return 0; }
+  at=$(day_epoch "${r:0:19}") || return 0
+  [ $((now - at)) -ge $((READY_MINUTES * 60)) ] || return 0
+  { IFS= read -r r1 && IFS= read -r key; } < <(plain "$f") || true
+  [[ "$r1" =~ ^([0-3])\ (0|[1-9][0-9]{0,9})$ ]] && { n=${BASH_REMATCH[1]}; last=${BASH_REMATCH[2]}; } || r1=""   # a seat can write this file, and $(( )) runs a command in it
+  [ "$last" -le "$now" ] || { n=0; last=0; }   # a time ahead (the clock was wrong) would keep the lead waiting
+  [ "$key" = "$r" ] || n=0   # another list counts from 0, but the 30 minutes hold
+  [ "$n" -lt 3 ] && [ $((now - last)) -ge 1800 ] || return 0
+  # stored before it is sent: without a count the lead would get the line at each look
+  { [ ! -e "$f" ] || [ -f "$f" ]; } && mkdir -p "$TEAM_DIR/observer" && put "$f" "$((n + 1)) $now" "$r" || return 0
+  # a line that was not typed (2, 3) is not kept and not counted: the next look reads the list again. 1: herdr can have typed it, so it counts
+  local rc=0; tell_lead "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}" || rc=$?
+  [ "$rc" -lt 2 ] || { if [ -n "$r1" ]; then put "$f" "$r1" "$key"; else rm -f "$f"; fi; }
+}
+
 # ---- squad nightly: the night's full run on GitHub (ticket 029) ----------------
 # Each candidate runs the fast checks; the full suite runs once a night in GitHub Actions (the team's own workflow,
 # team.conf "nightly_workflow <file name>"). squad reads the newest scheduled run of that workflow through gh.
@@ -5009,6 +5097,7 @@ watchdog_tick() {
   notices_tick || true
   lead_lines_tick || true
   owner_wait_tick || true
+  ready_tick || true
   nightly_tick || true
   return 0
 }
@@ -5895,6 +5984,7 @@ cmd_render() { # the role files of this release, for a running team
   find_repo; load_conf; render_team_files; write_roster
   local i n; n=$(seat_count); for ((i = 0; i < n; i++)); do [ ! -f "$TEAM_DIR/seats/${S_NAME[$i]}.md" ] || write_seat_file "$i" >/dev/null; done
   say "  updated  .team/PROTOCOL.md, .team/roles/, .team/tasks/_TEMPLATE.md and the seats' instruction files"
+  codex_note
 }
 
 # ==== main: the commands ==============================================================================

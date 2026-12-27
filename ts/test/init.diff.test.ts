@@ -35,7 +35,7 @@ function walk(root: string, d = ''): string[] {
 function run(cmd: 'bash' | 'ts', c: Case): Out {
   const root = mkdtempSync(join(tmpdir(), 'sqts-init-'));
   const repo = join(root, 'proj');
-  const norm = (s: string): string => s.replaceAll(`${process.execPath} ${TS}`, 'PROG').replaceAll(SQ, 'PROG').replaceAll(repo, 'REPO').replaceAll(`${root}/home/`, '~/').replaceAll(root, 'ROOT')
+  const norm = (s: string): string => s.replaceAll(cmd === 'ts' ? 'run: squad-ts permissions' : 'run: squad permissions', 'PERMISSIONS').replaceAll(`${process.execPath} ${TS}`, 'PROG').replaceAll(SQ, 'PROG').replaceAll(repo, 'REPO').replaceAll(`${root}/home/`, '~/').replaceAll(root, 'ROOT')
     .replace(/on [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}/g, 'on DATE');
   try {
     mkdirSync(join(root, 'home'));

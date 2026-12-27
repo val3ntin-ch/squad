@@ -12,6 +12,7 @@ import { init, markNew, updateConfIO, writeRoster } from './init.ts';
 import { transactSync } from './ledger.ts';
 import { mutex } from './mutex.ts';
 import { exec } from './passthrough.ts';
+import { codexNote } from './machine.ts';
 import { renderTeamFiles } from './render.ts';
 import { SEAT_NOW, seatSend, type Team } from './seat.ts';
 import { roleFile, seatOptions, restartNote } from './seats.ts';
@@ -292,6 +293,7 @@ export function up(o: Out, repo: string, args: readonly string[], self: readonly
   if (isFile(`${teamDir}/team.conf`)) updateConfIO(o, teamDir, repo); else init(o, repo, [], self, () => 'squad-ts');
   let conf = load(o, teamDir);
   for (const s of (process.env.SQUAD_FRESH_SEATS ?? '').split(/\s+/).filter((x) => x !== '')) if (!conf.seats.some((x) => x.name === s)) throw fail(o, `squad up --fresh: '${s}' is not a seat of this team.`);
+  if (!process.env.SQUAD_HEADLESS) codexNote(o, conf, self); // headless: the 'up' in the owner's terminal has said it
   if (process.env.HERDR_ENV !== '1') return upFromOutside(o, conf, repo, teamDir, self);
   requireHerdr(o);
   const here = envL('HERDR_SOCKET_PATH') ?? '';

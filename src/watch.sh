@@ -514,7 +514,7 @@ cmd_wait_owner() {
 owner_wait_tick() {
   local f="$TEAM_DIR/owner-wait" at nr last what now r; now=$(date +%s)
   [ -f "$f" ] || return 0
-  { read -r at nr last && IFS= read -r what; } <"$f" || return 0
+  { read -r at nr last && IFS= read -r what; } < <(plain "$f") || return 0
   past at last
   # squad sends a deferred contract itself (dispatch): it is no answer. When that one failed in the queue, a later one is the lead's
   if [ -n "$(awk -v n="$nr" "$LEDGER_AWK$ASKED_AWK"'E == "CONTRACT_DEFERRED" { own[K] = 1 }
@@ -530,6 +530,55 @@ owner_wait_tick() {
   put "$f.reminded" "$now"
   v_notify "squad: $(basename "$REPO") still waits for you" "$what (since $(fmt_hm "$at"))"
 }
+
+READY_MINUTES=10   # approved work with no candidate in test: the lead is told after this long, then every 30 minutes, 3 times for one list
+ready_tick() { # ticket 061: a merge that nobody starts
+  local f="$TEAM_DIR/observer/.ready" r r1="" at n=0 last=0 key="" now; now=$(date +%s)
+  has_role tester && [ ! -f "$TEAM_DIR/owner-wait" ] || return 0
+  # ok: the approved tasks, also those of the candidate in test (then nothing is told); one that its candidate failed on leaves, and waits again with the next candidate that takes it
+  r=$(awk -v l="$LEAD" -v devs=" $(dev_seats) " "$LEDGER_AWK"'
+    function add(k) { if (!(k in ok)) { ok[k] = D; ord[++n] = k; pos[k] = n } }
+    BEGIN { ID = "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+    D !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/ { next }   # a seat can write the log, and the text after the time goes into a command
+    (K in us) && E !~ /^(DISPATCH|SEAT_|STALLED$|IDLE$|ILLEGAL_TRANSITION$)/ { delete us[K] }   # a finding of the watch about the seat is not its next event
+    E == "DISPATCH_QUEUED" && index(devs, " " S " ") { q[K] = S; next }   # it goes back to its dev as soon as the seat is free
+    (K in q) && q[K] == S && E ~ /^DISPATCH(_LOST|_DROPPED|_FAILED)?$/ { delete q[K] }
+    (K in us) && us[K] == S && E ~ /^DISPATCH_(FAILED|NOT_STARTED)$/ { delete us[K]   # that dispatch did not start: as before it
+      if (K == built) cur = uc; else { if (K in uo) ok[K] = uo[K]; if (K in ut) took[K] }
+      next }
+    S == l && E == "CANDIDATE" { cur = built = K; split("", inc); names = $0; if (!sub(/^.* tasks=/, "", names)) names = ""; m = split(names, a, " ")
+      for (i = 1; i <= m; i++) if (a[i] ~ ID) { inc[a[i]]; took[a[i]]; add(a[i]) }
+      # left out on purpose, but not when --from fixed the list, nor a task that a candidate took before
+      if (arg("from") == "") for (k in ok) if (!(k in took)) delete ok[k]
+      next }
+    built != "" && K == built && E == "DISPATCH" { us[K] = S; uc = cur; cur = K; next }
+    cur != "" && K == cur && E ~ /^(CANDIDATE_MERGED|FAIL|WITHDRAWN)$/ { cur = ""; end = D
+      if (E == "CANDIDATE_MERGED") { built = ""; for (k in inc) delete ok[k] }
+      next }
+    built != "" && K == built && E == "PASS" { cur = K; next }   # also after its FAIL or WITHDRAWN: it waits for its merge
+    S == l && E == "APPROVE" && K ~ ID && arg("head") != "" { add(K); delete q[K]; next }   # with no commit it has no branch, and no candidate can take it
+    E == "CANDIDATE_FAIL" { if (K == built) { k = arg("task"); if (k in took) delete ok[k]; delete took[k]; delete us[k]; delete uo[k]; delete ut[k] } next }
+    E ~ /^(MERGE|FAIL|SENT_BACK)$/ || (E == "DISPATCH" && index(devs, " " S " ")) || (S == l && E ~ /^(CHANGES|WITHDRAWN)$/) {
+      if (E == "DISPATCH") { us[K] = S; delete uo[K]; delete ut[K]; if (K in ok) uo[K] = ok[K]; if (K in took) ut[K] }
+      delete ok[K]; delete took[K] }
+    END { if (cur != "") exit
+      for (i = 1; i <= n; i++) { k = ord[i]; if (!(k in ok) || (k in q) || pos[k] != i) continue; if (since == "" || ok[k] < since) since = ok[k]; t = t " " k }
+      if (t != "") print (end > since ? end : since) t }' "$TEAM_DIR/events.log" 2>/dev/null) || return 0
+  [ -n "$r" ] || { rm -f "$f"; return 0; }
+  at=$(day_epoch "${r:0:19}") || return 0
+  [ $((now - at)) -ge $((READY_MINUTES * 60)) ] || return 0
+  { IFS= read -r r1 && IFS= read -r key; } < <(plain "$f") || true
+  [[ "$r1" =~ ^([0-3])\ (0|[1-9][0-9]{0,9})$ ]] && { n=${BASH_REMATCH[1]}; last=${BASH_REMATCH[2]}; } || r1=""   # a seat can write this file, and $(( )) runs a command in it
+  [ "$last" -le "$now" ] || { n=0; last=0; }   # a time ahead (the clock was wrong) would keep the lead waiting
+  [ "$key" = "$r" ] || n=0   # another list counts from 0, but the 30 minutes hold
+  [ "$n" -lt 3 ] && [ $((now - last)) -ge 1800 ] || return 0
+  # stored before it is sent: without a count the lead would get the line at each look
+  { [ ! -e "$f" ] || [ -f "$f" ]; } && mkdir -p "$TEAM_DIR/observer" && put "$f" "$((n + 1)) $now" "$r" || return 0
+  # a line that was not typed (2, 3) is not kept and not counted: the next look reads the list again. 1: herdr can have typed it, so it counts
+  local rc=0; tell_lead "[squad] approved and in no candidate: ${r:20} (since $(fmt_hm "$at")), and no candidate is in test. Build one: squad candidate CANDIDATE-<n> ${r:20}" || rc=$?
+  [ "$rc" -lt 2 ] || { if [ -n "$r1" ]; then put "$f" "$r1" "$key"; else rm -f "$f"; fi; }
+}
+
 # ---- squad nightly: the night's full run on GitHub (ticket 029) ----------------
 # Each candidate runs the fast checks; the full suite runs once a night in GitHub Actions (the team's own workflow,
 # team.conf "nightly_workflow <file name>"). squad reads the newest scheduled run of that workflow through gh.
@@ -674,6 +723,7 @@ watchdog_tick() {
   notices_tick || true
   lead_lines_tick || true
   owner_wait_tick || true
+  ready_tick || true
   nightly_tick || true
   return 0
 }

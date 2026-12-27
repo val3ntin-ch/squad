@@ -66,4 +66,5 @@ cmd_render() { # the role files of this release, for a running team
   find_repo; load_conf; render_team_files; write_roster
   local i n; n=$(seat_count); for ((i = 0; i < n; i++)); do [ ! -f "$TEAM_DIR/seats/${S_NAME[$i]}.md" ] || write_seat_file "$i" >/dev/null; done
   say "  updated  .team/PROTOCOL.md, .team/roles/, .team/tasks/_TEMPLATE.md and the seats' instruction files"
+  codex_note
 }
