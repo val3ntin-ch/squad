@@ -18,7 +18,7 @@ prove what is merged, and the second run repeats most of the first.
   3. The tester tests the candidate and writes the report of each of its tasks too (`reports/<ID>-test.md`, for people), and its
      results in one fixed form for squad (`reports/<ID>-test.rows`): `CANDIDATE-<n> @ <sha>` on the first line, then a line
      `<row> <result>` for each row. `squad done` refuses the candidate's PASS when a task of it has no such file for this
-     commit, a row of its brief or its contract has no result, a row failed, or a line has another form.
+     commit, a row of its brief or its contract has no result (each row of the contract's tables has one word of its own in its first cell; squad refuses a contract in another form and names the line), a row failed, or a line has another form.
   4. A FAIL names the task, as today; the others go into the next candidate.
 - Out: fewer checks; a test on GitHub; a change for a team without the setting. The lead can still send one task to the tester
   before its candidate, for example a risky one.

@@ -185,7 +185,8 @@ lead_verdict() { # <task> -> "APPROVE <head>" or "CHANGES <head>": the lead's ne
 
 approval_ended() { # <task> -> "WITHDRAWN", "MERGE" or "FAIL": what ended the lead's newest APPROVE (its own withdrawal, the merge, or a FAIL of a tester); nothing while it holds
   awk -v l="$LEAD" -v t="$1" -v roles=" $(task_roles) " "$LEDGER_AWK"'D ~ / / && K == t {
-      if (S == l && E == "APPROVE") x = ""; else if ((S == l && E == "WITHDRAWN") || E == "MERGE" || (E == "FAIL" && index(roles, " " S "=tester "))) x = E } END { print x }' "$TEAM_DIR/events.log" 2>/dev/null || true
+      if (S == l && E == "APPROVE") { q = arg("seen"); if (x != "FAIL" || q == "" || f <= q + 0) x = "" }   # a FAIL that came while it was made still counts
+      else if ((S == l && E == "WITHDRAWN") || E == "MERGE" || (E == "FAIL" && index(roles, " " S "=tester "))) { x = E; f = NR } } END { print x }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 
 sent_back_from() { # <task> [on] -> "<candidate> <line>": the newest failed candidate that names the task (SENT_BACK, or the tester's
@@ -199,7 +200,7 @@ sent_back_from() { # <task> [on] -> "<candidate> <line>": the newest failed cand
 }
 task_returned() { # <task>: it went back to its dev after the lead's newest approval: a SENT_BACK, or the FAIL of a candidate that names it and did not pass later
   awk -v l="$LEAD" -v t="$1" "$LEDGER_AWK"'D !~ / / { next } E == "CANDIDATE_FAIL" && $A == "task=" t { c[K] = NR } E == "PASS" { delete c[K] }
-    K == t { if (E == "SENT_BACK") b = 1; else if (S == l && E == "APPROVE") { b = 0; q = arg("seen"); for (k in c) if (q == "" || c[k] <= q + 0) delete c[k] } } END { for (k in c) b = 1; exit !b }' "$TEAM_DIR/events.log" 2>/dev/null
+    K == t { if (E == "SENT_BACK") b = NR; else if (S == l && E == "APPROVE") { q = arg("seen"); if (q == "" || b <= q + 0) b = 0; for (k in c) if (q == "" || c[k] <= q + 0) delete c[k] } } END { for (k in c) b = 1; exit !b }' "$TEAM_DIR/events.log" 2>/dev/null
 }
 reviewer_approved() { # <task> <commit> <line>: the newest reviewer verdict on the task after that line is APPROVE of exactly this commit
   local i n revs=""; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done

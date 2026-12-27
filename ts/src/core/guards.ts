@@ -76,19 +76,20 @@ export function acceptanceRows(brief: string): string[] {
   return out;
 }
 
-// contract_rows: the names of the rows of the contract's tables: the first word of the first cell that has a digit, else its first word
-export function contractRows(contract: string): string[] {
-  const out: string[] = [];
-  let on = false;
-  for (const raw of contract.split('\n')) {
+// contract_rows: the names in the first cells of the contract's tables, or why it cannot be read: a guess at a free text would lose a row
+export function contractRows(contract: string): { readonly rows: string[]; readonly why: string } {
+  const rows = new Set<string>(), no = (why: string) => ({ rows: [], why });
+  let on = 0;
+  for (const [i, raw] of contract.split('\n').entries()) {
     const line = raw.replace(/\r$/, '');
-    if (!/^ *\|/.test(line)) { on = false; continue; }
-    if (/^[ |:-]+$/.test(line)) { on = true; continue; } // the line below the heads
-    const words = on ? line.split('|')[1]!.split(/[^A-Za-z0-9.-]+/).filter((w) => /[A-Za-z0-9]/.test(w)) : [];
-    const name = words.find((w) => /[0-9]/.test(w)) ?? words[0];
-    if (name !== undefined) out.push(name);
+    if (!/^ *\|/.test(line)) { on = 0; continue; }
+    if (on === 0) { on = 1; continue; }
+    if (on === 1) { on = 2; if (!/^[ |:-]+$/.test(line)) return no(`line ${i + 1} is no |---| line below the heads`); continue; }
+    const name = line.split('|')[1]!.replaceAll('*', '').replace(/^ +| +$/g, '');
+    if (!/^[A-Za-z0-9.-]+$/.test(name) || rows.has(name)) return no(`line ${i + 1} has no name of its own`);
+    rows.add(name);
   }
-  return out;
+  return rows.size === 0 ? no('it has no table rows') : { rows: [...rows], why: '' };
 }
 
 // A dev's DONE: its brief says what done means
@@ -172,24 +173,24 @@ export function leadVerdict(lines: readonly Line[], lead: string, task: string):
 
 // "WITHDRAWN", "MERGE" or "FAIL": what ended the lead's newest APPROVE (its own withdrawal, the merge, or a FAIL of a tester); '' while it holds
 export function approvalEnded(lines: readonly Line[], team: { readonly lead: string; readonly seats: readonly { readonly name: string; readonly role: string }[] }, task: string): string {
-  let x = '';
+  let x = '', at = 0;
   for (const l of lines) {
     if (l.intent || !dated(l) || l.task !== task) continue;
-    if (l.seat === team.lead && l.event === 'APPROVE') x = '';
-    else if ((l.seat === team.lead && l.event === 'WITHDRAWN') || l.event === 'MERGE' || (l.event === 'FAIL' && team.seats.some((s) => s.name === l.seat && s.role === 'tester'))) x = l.event;
+    if (l.seat === team.lead && l.event === 'APPROVE') { const seen = arg(l, 'seen'); if (x !== 'FAIL' || seen === '' || at <= Number(seen)) x = ''; } // a FAIL that came while it was made still counts
+    else if ((l.seat === team.lead && l.event === 'WITHDRAWN') || l.event === 'MERGE' || (l.event === 'FAIL' && team.seats.some((s) => s.name === l.seat && s.role === 'tester'))) { x = l.event; at = l.nr; }
   }
   return x;
 }
 
 // task_returned: it went back to its dev after the lead's newest approval: a SENT_BACK, or the FAIL of a candidate that names it and did not pass later
 export function taskReturned(lines: readonly Line[], lead: string, task: string): boolean {
-  let back = false; const failed = new Map<string, number>();
+  let back = 0; const failed = new Map<string, number>();
   for (const l of lines) {
     if (l.intent || !dated(l)) continue;
     if (l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) failed.set(l.task, l.nr); else if (l.event === 'PASS') failed.delete(l.task);
-    if (l.task === task && l.event === 'SENT_BACK') back = true; else if (l.task === task && l.seat === lead && l.event === 'APPROVE') { back = false; const seen = arg(l, 'seen'); for (const [c, nr] of failed) if (seen === '' || nr <= Number(seen)) failed.delete(c); }
+    if (l.task === task && l.event === 'SENT_BACK') back = l.nr; else if (l.task === task && l.seat === lead && l.event === 'APPROVE') { const seen = arg(l, 'seen'); if (seen === '' || back <= Number(seen)) back = 0; for (const [c, nr] of failed) if (seen === '' || nr <= Number(seen)) failed.delete(c); }
   }
-  return back || failed.size > 0;
+  return back > 0 || failed.size > 0;
 }
 
 // "<candidate> <line>": the newest failed candidate that names the task (SENT_BACK, or the tester's CANDIDATE_FAIL
