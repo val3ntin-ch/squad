@@ -59,7 +59,7 @@ once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each 
     [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
     o=$(contract_rows "$TEAM_DIR/reports/$t-contract.md") || { echo "$TEAM_DIR/reports/$t-contract.md: $o. Each row of its tables needs one word of its own in the first cell (1, 2, C1), below the heads and a |---| line, and each line of a table starts with a |: correct it, and give each row a result in $r."; return 1; }
     rows="$rows${o//$'\n'/ }"
-    [ -f "$r" ] || { echo "$t is tested in $c, and $r is missing. $form"; return 1; }
+    [ -f "$r" ] && [ -r "$r" ] || { echo "$t is tested in $c, and $r is missing or cannot be read. $form"; return 1; }
     # one fixed form, and no search in the report: in free text a failed row can be written in endless ways
     o=$(tr '\000' '?' <"$r" | awk -v head="$c @ $sha" -v min="$((${#c} + 10))" -v t="$t" -v want="$rows" '
       function no(why) { print why; bad = 1; exit 1 }
@@ -103,14 +103,16 @@ contract_rows() { # <contract> -> the names in the first cells of its tables; or
     { sub(/\r$/, "") }
     !/^[ \t]*\|/ {
       if (on && /[^ \t]/) no("line " NR " is text right below a table")
-      if ((/^[ \t:|-]+$/ && /\|/ && /-/) || tolower($0) ~ /<(table|tr|td|th)[ >]/) no("line " NR " belongs to a table of another form")
+      # the second line of each Markdown table is only bars and dashes, behind spaces and > at most
+      if ((!/[A-Za-z0-9]/ && /\|/ && /-/) || tolower($0) ~ /<(table|tr|td|th)([ \t>]|$)/) no("line " NR " belongs to a table of another form")
+      if (on == 1) no("line " (NR - 1) " has no |---| line below it")
       on = 0; next }
     on == 0 { on = 1; next }
     on == 1 { on = 2; if ($0 !~ /^[ \t|:-]+$/) no("line " NR " is no |---| line below the heads"); next }
     { split($0, a, "|"); x = a[2]; gsub(/\*/, "", x); gsub(/^[ \t]+|[ \t]+$/, "", x)
       if (x !~ /^[A-Za-z0-9.-]+$/ || (x in seen)) no("line " NR " has no name of its own")
       seen[x] = 1; names = names x "\n" }
-    END { if (bad) exit 1; if (names == "") { print "it has no table rows"; exit 1 } printf "%s", names }'
+    END { if (bad) exit 1; if (on == 1) no("line " NR " has no |---| line below it"); if (names == "") { print "it has no table rows"; exit 1 } printf "%s", names }'
 }
 
 report_rows() { # <report> -> "<number> <result>" from its acceptance table; result is one word

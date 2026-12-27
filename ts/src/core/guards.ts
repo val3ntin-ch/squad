@@ -84,7 +84,9 @@ export function contractRows(contract: string): { readonly rows: string[]; reado
     const line = raw.replace(/\r$/, '');
     if (!/^[ \t]*\|/.test(line)) {
       if (on > 0 && /[^ \t]/.test(line)) return no(`line ${i + 1} is text right below a table`);
-      if ((/^[ \t:|-]+$/.test(line) && line.includes('|') && line.includes('-')) || /<(table|tr|td|th)[ >]/i.test(line)) return no(`line ${i + 1} belongs to a table of another form`);
+      // the second line of each Markdown table is only bars and dashes, behind spaces and > at most
+      if ((!/[A-Za-z0-9]/.test(line) && line.includes('|') && line.includes('-')) || /<(table|tr|td|th)([ \t>]|$)/i.test(line)) return no(`line ${i + 1} belongs to a table of another form`);
+      if (on === 1) return no(`line ${i} has no |---| line below it`);
       on = 0; continue;
     }
     if (on === 0) { on = 1; continue; }
@@ -93,6 +95,7 @@ export function contractRows(contract: string): { readonly rows: string[]; reado
     if (!/^[A-Za-z0-9.-]+$/.test(name) || rows.has(name)) return no(`line ${i + 1} has no name of its own`);
     rows.add(name);
   }
+  if (on === 1) return no(`line ${contract.split('\n').length} has no |---| line below it`); // the file ends without a line end
   return rows.size === 0 ? no('it has no table rows') : { rows: [...rows], why: '' };
 }
 

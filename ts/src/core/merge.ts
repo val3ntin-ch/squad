@@ -65,7 +65,7 @@ export function onceCheck(c: string, record: string, teamDir: string, read: (pat
     if (rows.length === 0) return no(`the brief ${b} has no acceptance rows, so nothing says that ${task} was tested: ask the lead to add them.`);
     const path = `${teamDir}/reports/${task}-contract.md`, contract = read(path) ?? (isFile(path) ? '' : undefined), added = contract === undefined ? { rows: [], why: '' } : contractRows(contract);
     if (added.why !== '') return no(`${path}: ${added.why}. Each row of its tables needs one word of its own in the first cell (1, 2, C1), below the heads and a |---| line, and each line of a table starts with a |: correct it, and give each row a result in ${r}.`);
-    if (text === undefined) return no(`${task} is tested in ${c}, and ${r} is missing. ${form}`);
+    if (text === undefined) return no(`${task} is tested in ${c}, and ${r} is missing or cannot be read. ${form}`);
     // one fixed form, and no search in the report: in free text a failed row can be written in endless ways
     const refuse = (why: string) => no(`${r}: ${why}. ${form}`), seen = new Set<string>(), left: string[] = [];
     for (const [i, raw] of text.replace(/\n$/, '').split('\n').entries()) {

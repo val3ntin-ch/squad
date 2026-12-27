@@ -37,14 +37,15 @@ const rows = (...results: string[]): string => results.map((r, i) => `${i + 1} $
 
 test('the candidate\'s PASS needs the results of each of its tasks for its commit, no row failed', () => {
   // each case: what T-2-test.rows holds (undefined: no file), whole or below its first line, and what the refusal says ('' none)
-  interface Case { contract?: string; locked?: boolean; once?: boolean; now?: boolean; brief?: string; file?: (sha: string) => string; body?: string; first?: string; runs?: string[]; open?: [string, string]; locale?: string; why: RegExp | '' }
+  interface Case { contract?: string; locked?: string; once?: boolean; now?: boolean; brief?: string; file?: (sha: string) => string; body?: string; first?: string; runs?: string[]; open?: [string, string]; locale?: string; why: RegExp | '' }
   const head = /T-2-test\.rows: its first line does not name this candidate and its commit\. Write it new: 'CANDIDATE-1 @ [0-9a-f]{12}' on the first line/;
   const each = (why: (x: string) => RegExp | '', bodies: string[]): Record<string, Case> => Object.fromEntries(bodies.map((x) => [`below the two rows: ${JSON.stringify(x)}`, { body: `${rows('pass', 'pass')}${x}`, why: why(x) }]));
   const cases: Record<string, Case> = {
     'every row passed': { body: rows('pass', 'pass'), why: '' },
     'the whole commit': { file: (s) => `CANDIDATE-1 @ ${s}\n${rows('pass', 'pass')}`, why: '' },
     'CRLF, an empty line, no line break at the end': { file: (s) => `CANDIDATE-1 @ ${s.slice(0, 7)}\r\n\r\n1 pass\r\n2  pass`, why: '' },
-    'no file': { why: /T-2 is tested in CANDIDATE-1, and \S*\/reports\/T-2-test\.rows is missing\. Write it new: / },
+    'no file': { why: /T-2 is tested in CANDIDATE-1, and \S*\/reports\/T-2-test\.rows is missing or cannot be read\. Write it new: / },
+    'results that cannot be read': { locked: 'T-2-test.rows', body: rows('pass', 'pass'), why: /T-2-test\.rows is missing or cannot be read\. Write it new: / },
     'an empty file': { file: () => '', why: /row 1 has no result/ },
     'another commit': { file: () => `CANDIDATE-1 @ 1234567\n${rows('pass', 'pass')}`, why: head },
     'another candidate': { file: (s) => `CANDIDATE-11 @ ${s}\n${rows('pass', 'pass')}`, why: head },
@@ -70,12 +71,12 @@ test('the candidate\'s PASS needs the results of each of its tasks for its commi
     ...Object.fromEntries(([['| 1 | a |\n| 3 | added |\n', '3'], ['| 1 | a |\r\n| C1 | b |\r\n', 'C1'], ['| **3** | a |', '3'], ['| D | the dev check |\n', 'D'], ['| 1 | a |\n\n| # | Requirement |\n|---|---|\n| 5 | in a second table |\n', '5']] as const)
       .map(([contract, x]) => [`the contract added a row: ${JSON.stringify(contract)}`, { contract, body: rows('pass', 'pass'), why: new RegExp(`T-2-test\\.rows: row ${x} has no result\\. `) }])),
     ...Object.fromEntries(([['| Login works | a |\n', 'line 4 has no name of its own'], ['| 1 | a |\n| added 8 | b |\n', 'line 5 has no name of its own'], ['| | a |\n', 'line 4 has no name of its own'], ['| caf\xe9 | a |\n', 'line 4 has no name of its own'], ['| C1 | a |\n| C1 | b |\n', 'line 5 has no name of its own'],
-      ['| 1 | a |\n\n| 5 | a table without heads |\n| 6 | b |\n', 'line 7 is no \\|---\\| line below the heads'], ['', 'it has no table rows'],
-      ['| 1 | a |\nC1 | b |\n', 'line 5 is text right below a table'], ['| 1 | a |\nC1\n', 'line 5 is text right below a table'], ['| 1 | a |\n\n# | Check\n---|---\nC1 | b\n', 'line 7 belongs to a table of another form'], ['| 1 | a |\n\n<table>\n<tr><td>C1</td></tr>\n</table>\n', 'line 6 belongs to a table of another form']] as const)
+      ['| 1 | a |\n\n| 5 | a table without heads |\n| 6 | b |\n', 'line 7 is no \\|---\\| line below the heads'], ['| 1 | a |\n\n| C1 | a table of one line |\n', 'line 6 has no \\|---\\| line below it'], ['| 1 | a |\n\n| C1 | the last line |', 'line 6 has no \\|---\\| line below it'], ['| 1 | a |\n\n| C1 | b |\n\nmore\n', 'line 6 has no \\|---\\| line below it'], ['', 'it has no table rows'],
+      ['| 1 | a |\nC1 | b |\n', 'line 5 is text right below a table'], ['| 1 | a |\nC1\n', 'line 5 is text right below a table'], ['| 1 | a |\n\n# | Check\n---|---\nC1 | b\n', 'line 7 belongs to a table of another form'], ['| 1 | a |\n\n> | # | Check |\n> |---|---|\n> | C1 | b |\n', 'line 7 belongs to a table of another form'], ['| 1 | a |\n\n>> # | Check\n>> :-|-:\n>> C1 | b\n', 'line 7 belongs to a table of another form'], ['| 1 | a |\n\n- | # | Check |\n  |---|---|\n  | C1 | b |\n', 'line 8 is no \\|---\\| line below the heads'], ['| 1 | a |\n\n<td\n>C1</td>\n', 'line 6 belongs to a table of another form'], ['| 1 | a |\n\n<table>\n<tr><td>C1</td></tr>\n</table>\n', 'line 6 belongs to a table of another form']] as const)
       .map(([contract, x]) => [`a contract in another form: ${JSON.stringify(contract)}`, { contract, body: rows('pass', 'pass'), why: new RegExp(`PASS refused: \\S*/reports/T-2-contract\\.md: ${x}\\. Each row of its tables needs one word of its own in the first cell`) }])),
     'a row of the contract behind a tab': { contract: '| 1 | a |\n\t| C1 | b |\n', body: rows('pass', 'pass'), why: /row C1 has no result/ },
     'a pipe in the text of the contract is no table': { contract: '| 1 | a |\n\nI run `a | b` and `lint|test`.\n', body: rows('pass', 'pass'), why: '' },
-    'a contract that cannot be read': { contract: '| C1 | a |\n', locked: true, body: rows('pass', 'pass'), why: /T-2-contract\.md: it has no table rows/ },
+    'a contract that cannot be read': { contract: '| C1 | a |\n', locked: 'T-2-contract.md', body: rows('pass', 'pass'), why: /T-2-contract\.md: it has no table rows/ },
     'the contract names no more rows': { contract: '| 1 | a |\n\nChanges I propose to the brief:\n- 7: a row\n', body: rows('pass', 'pass'), why: '' },
     'a brief without rows': { brief: '# T-2\n', body: rows('pass'), why: /T-2\.md has no acceptance rows/ },
     'without the setting no file is asked': { once: false, why: '' },
@@ -83,17 +84,18 @@ test('the candidate\'s PASS needs the results of each of its tasks for its commi
     'built with the setting, which is off now: its files are asked': { now: false, why: /T-2 is tested in CANDIDATE-1, and \S* is missing/ },
   };
   for (const [name, c] of Object.entries(cases)) {
+    if (c.locked && process.getuid?.() === 0) continue; // root reads it
     const r = both((t, run) => {
       if (c.now !== undefined) writeFileSync(join(t.repo, '.team/team.conf'), readFileSync(join(t.repo, '.team/team.conf'), 'utf8').replace(/^test_once .*\n/m, '') + (c.now ? 'test_once on\n' : ''));
       const sha = /^sha=(.*)$/m.exec(readFileSync(join(t.repo, '.team/candidates/CANDIDATE-1'), 'latin1'))![1]!, dir = join(t.repo, '.team/reports');
       mkdirSync(dir, { recursive: true });
       for (const k of ['T-1', 'T-2']) writeFileSync(join(t.repo, `.team/tasks/${k}.md`), `# ${k}\n${table(['a', 'b'])}`);
       if (c.contract !== undefined) writeFileSync(join(dir, 'T-2-contract.md'), `CONTRACT: T-2\n| # | Requirement | How I check it | Pass when |\n|---|:-:|---|---|\n${c.contract}`, 'latin1');
-      if (c.locked) chmodSync(join(dir, 'T-2-contract.md'), 0);
       if (c.brief) writeFileSync(join(t.repo, '.team/tasks/T-2.md'), c.brief);
       writeFileSync(join(dir, 'T-1-test.rows'), `CANDIDATE-1 @ ${sha.slice(0, 7)}\n${c.first ?? rows('pass', 'pass')}`);
       const text = c.file?.(sha) ?? (c.body === undefined ? undefined : `CANDIDATE-1 @ ${sha.slice(0, 12)}\n${c.body}`);
       if (text !== undefined) writeFileSync(join(dir, 'T-2-test.rows'), text, 'latin1');
+      if (c.locked) chmodSync(join(dir, c.locked), 0);
       writeFileSync(join(dir, 'CANDIDATE-1-test.md'), `RESULT: PASS\n${table(['pass', 'pass', 'pass'])}`);
       if (c.runs) addLog(t, c.runs.map((e) => `${D} ${e}\n`).join(''));
       if (c.locale) t.env.LC_ALL = c.locale;
