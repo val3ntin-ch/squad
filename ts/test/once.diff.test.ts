@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BASH, D, TS, sh, team, tsTeam, type Team } from './mergeteam.ts';
 
@@ -49,9 +50,16 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     'the same as the only row of its table': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n| C1 | fail | x |\n---\n`, why: /row with no number of T-2 is fail/ },
     'a failed row with another label above a row of dashes': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| C1 | fail | x |\n| - | - | - |\n`, why: /row with no number of T-2 is fail/ },
     'open rows with another label: the lead is told, once for each result': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| C1 | pending | x |\n| C2 | Pending (needs a device) | x |\n| 1.1 | unavailable | x |\n`, why: '', open: ['T-2:other(pending) T-2:other(unavailable)', 'T-2:other,T-2:other'] },
-    'an open row with another label, and a failed one': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| C1 | pending | x |\n| C2 | fail | x |\n`, why: /row with no number of T-2 is listed 2 times \(pending, fail\)/ },
+    'an open row with another label, and a failed one': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| C1 | pending | x |\n| C2 | fail | x |\n`, why: /row with no number of T-2 is fail/ },
     'a blocked row with another label': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| C1 | blocked | x |\n`, why: /row with no number of T-2 is unknown/ },
     'a table whose heading says Pending': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n| Suite | Pending |\n|---|---|\n| unit | 0 |\n`, why: '' },
+    'a row with another label in the table of the rows, its result "error"': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| C1 | error | x |\n`, why: /row with no number of T-2 is unknown/ },
+    'a row with another label in the table of the rows, its result "3 failed"': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| C1 | 3 failed | x |\n`, why: /row with no number of T-2 is unknown/ },
+    'a row with another label in the table of the rows, its result "not passed"': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| C1 | not passed | x |\n`, why: /row with no number of T-2 is unknown/ },
+    'a row with another label in the table of the rows, its result "not run"': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| C1 | not run | x |\n`, why: /row with no number of T-2 is unknown/ },
+    'a row with another label in the table of the rows, its result ""': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| C1 |  | x |\n`, why: /row with no number of T-2 is unknown/ },
+    'the same in a table of its own with a Result column': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n| Row | Result |\n|---|---|\n| C1 | error |\n`, why: /row with no number of T-2 is unknown/ },
+    'rows with other labels that passed, and a line of the table with no label': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| C1 | pass | x |\n| C2 | pass | x |\n| | more about C2 | |\n`, why: '' },
     'an open row and a failed one': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pending', 'fail'])}`, why: /row 2 of T-2 is fail/ },
     'an open row that is there twice': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pending', 'pass'])}| 1 | pass | x |\n`, why: /row 1 of T-2 is listed 2 times/ },
     'a stopped run that a row calls inconclusive': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'inconclusive'])}`, runs: ['tester T-2 HEAVY_END rc=124 25m'], why: '', open: ['T-2:2(inconclusive)', 'T-2:2'] },
@@ -74,7 +82,7 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     'a row with another label that failed: "| Row 3 | failed | x |"': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| Row 3 | failed | x |\n`, why: /row with no number of T-2 is fail/ },
     'a row with another label that failed: "| 1.1 | fail | x |"': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| 1.1 | fail | x |\n`, why: /row with no number of T-2 is fail/ },
     'other tables, and a row 1.1 beside row 11': { brief: `# T-2\n${table(Array(11).fill('a'))}`, report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(Array(11).fill('pass'))}| 1.1 | pass | x |\n\n| Check | Failures |\n|---|---|\n| unit | 0 failed |\ncat x | fail\n`, why: '' },
-    'a table of dates is no row': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}| 2026-01-02 | run |\n10:32 | run\n`, why: '' },
+    'a table of dates is no row': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}\n| 2026-01-02 | run |\n10:32 | run\n`, why: '' },
     'a partial retest on the same commit, which leaves out a failed row': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass', 'fail'])}\nTested: CANDIDATE-1 @ ${s}\n${table(['pass', 'pass'])}`, why: /row 1 of T-2 is listed 2 times/ },
     'the result is "## RESULT: FAIL"': { report: (s) => `RESULT: PASS\n## RESULT: FAIL\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: /is not 'RESULT: PASS'/ },
     'the result is "- RESULT: FAIL"': { report: (s) => `RESULT: PASS\n- RESULT: FAIL\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'pass'])}`, why: /is not 'RESULT: PASS'/ },
@@ -277,6 +285,26 @@ test('a task that was sent back: no text names a test run of the task alone with
   assert.match(sent(false, '', false).line ?? '', /its candidate CANDIDATE-1 failed/, 'without the setting: as before');
   assert.match(on.hint ?? '', /: dispatch rev-gpt on it before the next candidate/);
   assert.match(off.hint ?? '', /: dispatch tester, then rev-gpt on it before the next candidate/);
+});
+
+test('the role files of a team follow its test_once: on, off, and off when the line is missing', () => {
+  // the program with a role file that has a section for each setting
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'sqts-home-'))), root = join(BASH, '../..');
+  try {
+    mkdirSync(join(home, 'ts/dist'), { recursive: true });
+    for (const d of ['bin', 'templates', 'presets']) cpSync(join(root, d), join(home, d), { recursive: true });
+    cpSync(TS, join(home, 'ts/dist/squad-ts.mjs'));
+    appendFileSync(join(home, 'templates/roles/tester.md'), '<!-- test_once:on -->\nONCE-ON\n<!-- /test_once:on -->\n<!-- test_once:off -->\nONCE-OFF\n<!-- /test_once:off -->\n');
+    for (const [line, want] of [['test_once on', ['ONCE-ON']], ['test_once off', ['ONCE-OFF']], ['', ['ONCE-OFF']]] as const) for (const prog of ['bash', 'ts']) {
+      const t = prog === 'ts' ? tsTeam(team()) : team();
+      try {
+        conf(t, line);
+        const r = spawnSync(prog === 'ts' ? process.execPath : 'bash', [join(home, prog === 'ts' ? 'ts/dist/squad-ts.mjs' : 'bin/squad'), '_render'], { cwd: t.repo, env: t.env, encoding: 'latin1', timeout: 60_000 });
+        assert.equal(r.status, 0, r.stderr);
+        assert.deepEqual(readFileSync(join(t.repo, '.team/roles/tester.md'), 'latin1').match(/ONCE-\w+/g), want, `${prog}: '${line}'`);
+      } finally { rmSync(t.root, { recursive: true, force: true }); }
+    }
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
 test('a value of test_once that is not on or off is refused', () => {

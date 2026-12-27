@@ -29,18 +29,27 @@ export function reportRows(report: string): [string, string][] {
   return out;
 }
 
-// task_rows: as reportRows, from every table from the line on (0-based): a numbered row however its number is written, and as row 0 a row with another label that failed or is open
+// task_rows: as reportRows, from every table from the line on (0-based): a numbered row however its number is written, and as row 0
+// a row with another label: each one of a table with numbered rows or a Result column, else one that failed or is open
 export function taskRows(report: string, from: number): [string, string][] {
-  const rows = report.replace(/\r/g, '').split('\n').slice(from).flatMap((line, i, all) => {
-    const [, bar, label = '', rest] = /^[ \t>]*(\|?)([^|]*)(\|.*)$/.exec(line) ?? [];
-    if (rest === undefined) return [];
-    const n = label.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, '');
-    if (/^[0-9]+$/.test(n)) return [`| ${n} ${rest}`];
-    const next = all[i + 1] ?? '';
-    if (!/^[ \t>]*\|/.test(all[i - 1] ?? '') && next.includes('|') && /^[ \t>]*\|?[ \t|:-]*-[ \t|:-]*$/.test(next)) return []; // the heading of a table is no row
-    return bar && /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/.test(lower(rest).replace(/^[ \t|*_`]*/, '')) ? [`| 0 ${rest}`] : [];
-  });
-  return reportRows(['## Acceptance', ...rows, ''].join('\n'));
+  const out: string[] = [];
+  let rows: { text: string; label: boolean; none: boolean; word: boolean }[] = [], all = false, lines = 0;
+  const flush = (): void => { out.push(...rows.filter((x) => !x.label || x.word || (all && !x.none)).map((x) => x.text)); rows = []; all = false; lines = 0; };
+  for (const raw of report.replace(/\r/g, '').split('\n').slice(from)) {
+    const line = raw.replace(/^[ \t>]*/, ''), bar = line.startsWith('|');
+    if (!bar) flush();
+    if (bar && /^[ \t|:-]*-[ \t|:-]*$/.test(line)) { if (lines === 1 && rows.length === 1 && rows[0]!.label) rows = []; lines++; continue; } // the heading of a table is no row
+    if (bar) lines++;
+    const [, label = '', rest] = /^\|?([^|]*)(\|.*)$/.exec(line) ?? [];
+    if (rest === undefined) continue;
+    const n = label.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, ''), cell = lower(rest).replace(/^[ \t|*_`]*/, '');
+    if (/^[0-9]+$/.test(n)) { if (bar) { rows.push({ text: `| ${n} ${rest}`, label: false, none: false, word: false }); all = true; } else out.push(`| ${n} ${rest}`); continue; }
+    if (!bar) continue;
+    if (/^results?[ \t*_`]*(\||$)/.test(cell)) { all = true; continue; }
+    rows.push({ text: `| 0 ${rest}`, label: true, none: n === '', word: /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/.test(cell) });
+  }
+  flush();
+  return reportRows(['## Acceptance', ...out, ''].join('\n'));
 }
 
 // dev_check_cmd: the first `command` under "## Dev check"

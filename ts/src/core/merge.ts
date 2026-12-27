@@ -75,8 +75,9 @@ export function onceCheck(c: string, record: string, teamDir: string, read: (pat
     for (const n of new Set([...rows, ...results.map(([x]) => x)].map(Number).sort((a, b) => a - b))) { // the rows of the report too: the contract can add one
       const isOpen = (x: string): boolean => /^(pending|unavailable|inconclusive)$/.test(x);
       const all = results.filter(([x]) => Number(x) === n).map(([, r1]) => r1);
-      if (n === 0 && all.length > 0 && all.every(isOpen)) { left.push(...[...new Set(all)].map((x) => `${task}:other(${x})`)); continue; }
-      const v = all.length > 1 ? `listed ${all.length} times (${all.join(', ')})` : all[0] ?? '';
+      const bad = n === 0 ? all.find((x) => x !== 'pass' && !isOpen(x)) : undefined; // row 0: the rows with another label
+      if (n === 0 && all.length > 0 && bad === undefined) { left.push(...[...new Set(all.filter(isOpen))].map((x) => `${task}:other(${x})`)); continue; }
+      const v = bad ?? (all.length > 1 ? `listed ${all.length} times (${all.join(', ')})` : all[0] ?? '');
       if (isOpen(v)) { left.push(`${task}:${n}(${v})`); continue; } // as in the PASS of a single task: the lead looks at a row that the tester could not prove
       if (v !== 'pass') return no(`row ${n || 'with no number'} of ${task} is ${v || 'without a result'} in ${r}: a candidate passes only when each row of its tasks has a result, once, and none failed. A task whose row fails goes back: report FAIL with --task ${task}.`);
     }
