@@ -146,7 +146,7 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
       // ticket 033: the fix of a task that failed in a candidate is reviewed before the next candidate
       const r = sentBackFrom(lines, task);
       if (r !== '' && conf.seats.some((s) => s.role === 'reviewer') && !reviewerApproved(lines, conf, task, h.out, Number(r.slice(r.indexOf(' ') + 1)))) {
-        return yield* die(`${task} was sent back from ${r.split(' ')[0]}, and no reviewer has approved its commit ${h.out.slice(0, 12)}: dispatch ${once ? '' : 'the tester, then '}the reviewer first (squad dispatch ${conf.seats.find((s) => s.role === 'reviewer')!.name} ${task}), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)`);
+        return yield* die(`${task} was sent back from ${r.split(' ')[0]}, and no reviewer has approved its commit ${h.out.slice(0, 12)}: dispatch ${conf.settings.get('test_once') === 'on' ? '' : 'the tester, then '}the reviewer first (squad dispatch ${conf.seats.find((s) => s.role === 'reviewer')!.name} ${task}), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)`);
       }
       if (from !== '') { // the same approved commits as the earlier candidate: its record names each task's commit
         const c = recTask(rec, task);

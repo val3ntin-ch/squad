@@ -87,7 +87,7 @@ acceptance_rows() { # <brief> -> the row numbers of its acceptance table
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; gsub(/ /, "", n); print n }' "$1"
 }
 
-report_rows() { # <report> [<line>] -> "<number> <result>" from its acceptance table; result is one word. With a line: every numbered row below it that has a result, in any table, so a failed one is never lost
+report_rows() { # <report> [<line>] -> "<number> <result>" from its acceptance table; result is one word. With a line: every numbered row below it, in any table, so a failed one is never lost
   awk -v from="${2:-0}" 'NR < from { next } from { on = 1 }
        /^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/ { on = 1; next }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; r = tolower(a[3]); gsub(/ /, "", n); gsub(/[*`_]/, "", r); gsub(/^ +| +$/, "", r)
@@ -97,7 +97,7 @@ report_rows() { # <report> [<line>] -> "<number> <result>" from its acceptance t
          else if (r ~ /^unavailable( |$)/) r = "unavailable"
          else if (r ~ /^inconclusive( |$)/) r = "inconclusive"
          else r = "unknown"
-         if (!from || r != "unknown") print n, r; next }
+         print n, r; next }
        on && seen_table && !/^\|/ && !from { exit }
        on && /^\|/ { seen_table = 1 }' "$1"
 }

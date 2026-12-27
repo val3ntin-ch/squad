@@ -21,7 +21,7 @@ export function reportRows(report: string, from = -1): [string, string][] {
       let r = lower(a[2] ?? '').replace(/[*`_]/g, '').replace(/^ +| +$/g, '');
       r = /^(not met|not-met|fail|failed)( |$)/.test(r) ? 'fail' : /^(met|pass|passed)( |$)/.test(r) ? 'pass' : /^pending( |$)/.test(r) ? 'pending'
         : /^unavailable( |$)/.test(r) ? 'unavailable' : /^inconclusive( |$)/.test(r) ? 'inconclusive' : 'unknown';
-      if (from < 0 || r !== 'unknown') out.push([n, r]);
+      out.push([n, r]);
       continue;
     }
     if (on && table && !rec.startsWith('|') && from < 0) break;
