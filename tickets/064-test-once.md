@@ -31,7 +31,8 @@ prove what is merged, and the second run repeats most of the first.
 - A row that the tester left `pending`, `unavailable` or `inconclusive` does not refuse the candidate's PASS (27 Dec 2026; the
   first text of this ticket refused it). Measured on a live team: many tasks have such a row, most of them a visual check of
   the lead or the owner, and their single PASS takes it today. squad names each one to the lead, who looks before the merge;
-  no other seat can merge a candidate built with the setting.
+  `squad merge` refuses every other seat for a candidate built with the setting (by TEAM_ROLE, as the other commands of the
+  lead do: a guard against a mistake, no protection from a seat that changes its environment).
   In the whole report each table with a heading has one `Result` column (with no heading the second cell is the result), and each of its rows counts, also one with a label
   that is no number (`<ID>:other`). Any other table refuses the PASS: squad does not search words in it, because a missed failure is
   not seen and a refusal is. Its figures go into a list. A pass is the word alone: `pass (partly)` refuses, its note goes beside the result. In the task reports of a live team about one in a hundred has such a table.
@@ -42,7 +43,7 @@ prove what is merged, and the second run repeats most of the first.
 - The reports stay one file for each task: the dev who gets a task back reads the file that it reads today.
 
 ## Pull requests
-Two, so that a reviewer can read each one whole: the program with its tests, and then the limit of 2 tasks (with its reminder), the role files with their sections for each setting, PROTOCOL.md and the README.
+Two, so that a reviewer can read each one whole: the program with its tests, and then the limit of 2 tasks (with its reminder), the notice of a candidate that is sent back, the role files with their sections for each setting, PROTOCOL.md and the README.
 Between them the setting works, is off, and no text names it.
 
 ## Done when

@@ -154,11 +154,11 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
     v=$(lead_verdict "$t")
     [ "${v%% *}" = APPROVE ] || die "$t is not approved by the lead (newest verdict: ${v:-none})."
     r=$(approval_ended "$t"); [ "$r" != MERGE ] || die "$t is merged already: leave it out, or approve its new commit first."; [ -z "$r" ] || die "$t has a $r after the lead's approval: leave it out, or approve it again (squad done $LEAD $t APPROVE)."
-    # ticket 033: the fix of a task that failed in a candidate is reviewed before the next candidate (a live team, 22 Nov 2026: a fix
+    # ticket 033: the fix of a task that failed in a candidate is reviewed before the next candidate (test_once: APPROVE asks for it) (a live team, 22 Nov 2026: a fix
     # approved against the review of the old commit failed the next candidate too). A team with no reviewer seat: the lead's review.
     r=$(sent_back_from "$t")
-    if [ -n "$r" ] && has_role reviewer && ! reviewer_approved "$t" "$h" "${r#* }"; then
-      die "$t was sent back from ${r%% *}, and no reviewer has approved its commit ${h:0:12}: $([ "$TEST_ONCE" = on ] && echo "wait for its dev's DONE, dispatch the reviewer" || echo "dispatch the tester, then the reviewer first") (squad dispatch $(first_role reviewer) $t),$([ "$TEST_ONCE" != on ] || echo " approve it again,") then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)"
+    if [ "$TEST_ONCE" != on ] && [ -n "$r" ] && has_role reviewer && ! reviewer_approved "$t" "$h" "${r#* }"; then
+      die "$t was sent back from ${r%% *}, and no reviewer has approved its commit ${h:0:12}: dispatch the tester, then the reviewer first (squad dispatch $(first_role reviewer) $t), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)"
     fi
     if [ -n "$from" ]; then   # the same approved commits as the earlier candidate: its record names each task's commit
       r=$(awk -v t="$t" 'index($0, "task=" t ":") == 1 { print substr($0, length(t) + 7); exit }' "$rec" 2>/dev/null || true)
@@ -168,7 +168,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
       fi
     fi
     [ "${v#* }" = "$h" ] || die "$t changed after the lead approved it: review the new commit first."
-    [ "$once" != on ] || ! task_returned "$t" || die "$t was sent back to its dev, or failed in a candidate, after the lead's approval: leave it out, or approve it again after its dev's DONE."
+    [ "$once" != on ] || ! task_returned "$t" || die "$t was sent back to its dev, or failed in a candidate, after the lead's approval: leave it out, or approve it again after its dev's DONE and a new review."
     heads+=("$t:$h")
   done
   [ -z "$norec" ] || say "$from has no record of its tasks' commits (it is from an older squad): $cand is built from today's approved commits."

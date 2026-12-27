@@ -43,7 +43,7 @@ export class QueuedAt {
 export interface Notice { readonly nr: number; readonly seat: string; readonly status: string; readonly task: string }
 
 // notices_tick's awk: the lead acted on the notice's task after the notice's own line (lines up to nr are older)
-export function noticeActed(log: readonly Line[], n: Notice, lead: string, once: boolean): boolean { // once: the candidate was built with test_once
+export function noticeActed(log: readonly Line[], n: Notice, lead: string): boolean {
   const t = n.task;
   let mine = ''; // a candidate's tasks, from its CANDIDATE line
   const asked = new QueuedAt();
@@ -56,7 +56,6 @@ export function noticeActed(log: readonly Line[], n: Notice, lead: string, once:
     if (l.seat === lead && l.task === t && l.event !== 'ILLEGAL_TRANSITION' && l.event !== 'QUEUE_FIRST') return true; // a warning, or a move in a queue, is no action
     if (t.startsWith('CANDIDATE-')) {
       if (l.seat === lead && l.event === 'CANDIDATE') return true;
-      if (once && n.status === 'PASS' && l.seat === lead && l.event === 'SENT_BACK' && l.fields.slice(l.argStart - 1).includes(`from=${t}`)) return true; // sent back with no task left: no new candidate
       if (n.status === 'FAIL' && disp && (l.task === t || mine.includes(` ${l.task} `))) return true;
       continue;
     }

@@ -37,7 +37,7 @@ const two = table(['pass', 'pass']);
 const tested = (sha: string): string => `Tested: CANDIDATE-1 @ ${sha.slice(0, 12)}`;
 const own = (...rows: string[]): string => `\n${[rows[0]!, rows[0]!.replace(/[^|]+/g, '---'), ...rows.slice(1)].map((r) => `| ${r} |\n`).join('')}`; // a table of its own
 const below = (why: RegExp | '', cases: Record<string, string>): Record<string, { more: string; why: RegExp | '' }> => Object.fromEntries(Object.entries(cases).map(([k, more]) => [k, { more, why }]));
-const row = (n: string) => (r: string): RegExp => new RegExp(`row ${n} of T-2 is ${r} .* Write each result as the one word pass, fail, pending, unavailable or inconclusive, in the one Result column that each table of the report needs; other figures go into a list\\.`), other = row('with no number'), row3 = row('3');
+const row = (n: string) => (r: string): RegExp => new RegExp(`row ${n} of T-2 is ${r} .* one word \\(pass, fail, pending, unavailable or inconclusive\\) in the one Result column of its table; other figures go into a list\\.`), other = row('with no number'), row3 = row('3');
 
 test('the candidate\'s PASS needs a report of each of its tasks for its commit, every row passed', () => {
   // each case: what T-2's report says (undefined: none), whole or below its Tested: line (more: also below the rows 1 and 2, passed), and what the refusal says ('' none)
@@ -47,7 +47,7 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
       'rows with other labels that passed, and a line of the table with no label': `| C1 | pass | x |\n| C2 | pass | x |\n| | | more about C2 |\n`,
       'Result is the third column, every row passed': own('Row | Requirement | Result', 'C1 | a failed load | pass', '3 | fail text is red | pass'),
       'a Status column before the Result column': own('Row | Status | Result', 'C1 | blocked before | pass'),
-      'a line with one pipe is no row': `| fail\n| pending\n`,
+      'a line with one pipe is no row': `\n| fail\n| pending\n`,
       'lines of code with their numbers': `\n~~~\n  41 | it(x)\n> 42 | expect(y)\n   3 | pass(z)\n~~~\n`,
     }),
     'the branch\'s name and the whole commit': { report: (s) => `Task: T-2  Tested: \`candidate/CANDIDATE-1 @ ${s}\`\n${two}`, why: '' },
@@ -83,6 +83,9 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     'no heading: the second cell is the result': { more: `\n| C1 | wraps | fail |\n`, why: other('unknown') },
     'a row with no label, its result is another word': { more: `| | not run | x |\n`, why: other('unknown') },
     'a row with a label and no pipe at its start, right below the table': { more: `C1 | fail | x\n`, why: other('fail') },
+    'a row with one cell and no pipe at its end': { more: `\n| Result |\n| --- |\n| fail\n`, why: other('fail') },
+    'the same, and the heading too': { more: `\n| Result\n| ---\n| fail\n`, why: other('fail') },
+    'a row with only its number': { more: `| 3\n`, why: row3('unknown') },
     ...below(other('unknown'), {
       'Result is the third column, a row ends before it': own('Row | Requirement | Result', 'C1 | wraps'),
       'a row whose first cell is empty has no result': own('Area | Row | Result', 'Login | C1 | pass', ' | C2 | '),
@@ -101,24 +104,22 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
       'a failed row below a block on one line and a real one': `\n${'```'}cmd${'```'}\n~~~\n# run\n~~~\n| 3 | fail | x |\n`,
     }),
     ...Object.fromEntries(['Failed check', 'Pass criteria'].map((x) => [`the heading is "Result | ${x}", a row failed`, { more: own(`Result | ${x}`, 'fail | C1'), why: other('fail') }])),
-    'row 0 is there twice': { more: `| 0 | pass | x |\n| 0 | pass | x |\n`, why: /row 0 of T-2 is listed 2 times/ },
-    'an open row and a failed one': { body: table(['pending', 'fail']), why: /row 2 of T-2 is fail/ },
     'a stopped run that a row calls inconclusive': { body: table(['pass', 'inconclusive']), runs: ['tester T-2 HEAVY_END rc=124 25m'], why: '', open: ['T-2:2(inconclusive)', 'T-2:2'] },
     'a failed row': { body: table(['fail', 'pass']), why: /row 1 of T-2 is fail .*report FAIL with --task T-2/ },
     'a row twice, passed and failed': { more: `| 1 | fail | x |\n`, why: /row 1 of T-2 is listed 2 times \(pass, fail\)/ },
     'a failed row that the brief does not have (from the contract)': { body: table(['pass', 'pass', 'fail']), why: row3('fail') },
-    'a retest written below, now failed': { report: (s) => `Tested: task/T-2 @ 1234567\n${two}\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${table(['pass', 'fail'])}`, why: /T-2-test\.md does not say that it tested this candidate, or names another commit too: .* and no other Tested: line/ },
+    'a retest written below, now failed': { report: (s) => `Tested: task/T-2 @ 1234567\n${two}\n${tested(s)}\n${table(['pass', 'fail'])}`, why: /T-2-test\.md does not say that it tested this candidate, or names another commit too: .* and no other Tested: line/ },
     ...Object.fromEntries(['Not Tested: CANDIDATE-1 @ SHA', 'Task: T-2 Not Tested: CANDIDATE-1 @ SHA', 'Tested: CANDIDATE-1 @ SHA\nTested: task T-2 @ 1234567', 'Tested: CANDIDATE-1 @ SHA\nTested: commit 1234567', 'Tested: CANDIDATE-1 @ SHA Tested: task/T-2 @ 1234567', 'Tested: CANDIDATE-1 @ SHAX'].map((x) => [`the line is "${x}"`, { report: (s: string) => `${x.replace('SHA', s.slice(0, 12))}\n${two}`, why: /does not say that it tested this candidate, or names another commit too/ }])),
     ...Object.fromEntries(['- Task: T-2 (round 2)  Tested: CANDIDATE-1 @ SHA (T-2 @ 1234567)', '>\t**Tested:** CANDIDATE-1 @ SHA. Not tested: a phone'].map((x) => [`the line is "${x}"`, { report: (s: string) => `${x.replace('SHA', s.slice(0, 12))}\n${two}`, why: '' }])),
     'a failed row above the Tested: line': { report: (s) => `${table(['pass', 'pass', 'fail'])}\n${tested(s)}\n${two}`, why: /row 1 of T-2 is listed 2 times/ },
     'another candidate was tested, and the line of this one is quoted below': { report: (s) => `Tested: CANDIDATE-2 @ 1234567\n${table(['fail', 'pass'])}\n\`\`\`\n${tested(s)}\n${two}\`\`\`\n`, why: /or names another commit too/ },
-    'a retest written below, now passed': { report: (s) => `Tested: CANDIDATE-1 @ 1234567\n${table(['pass', 'fail'])}\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${two}`, why: /or names another commit too/ },
+    'a retest written below, now passed': { report: (s) => `Tested: CANDIDATE-1 @ 1234567\n${table(['pass', 'fail'])}\n${tested(s)}\n${two}`, why: /or names another commit too/ },
     ...Object.fromEntries(['| **3** | fail | x |', '  | 3 | fail | x |', '> | 3. | fail | x |', '3 | fail | x', '| #3 | fail | x |'].map((x) => [`a failed row written as "${x}"`, { more: `${x}\n`, why: row3('fail') }])),
     ...Object.fromEntries(['| **3** | fail | x |', '  | 3 | fail | x |', '> | 3. | fail | x |', '3 | fail | x', '| 3: | FAIL: timeout | x |'].map((x) => [`CRLF, a row written as "${x}"`, { more: `${x}\n`, crlf: true, why: row3(x.includes('FAIL:') ? 'unknown' : 'fail') }])),
     ...Object.fromEntries(['| C1 | fail | x |', '| Row 3 | failed | x |', '| 1.1 | fail | x |'].map((x) => [`a row with another label that failed: "${x}"`, { more: `${x}\n`, why: other('fail') }])),
     'a line of a command with a pipe, and a row 1.1 beside row 11': { brief: `# T-2\n${table(Array(11).fill('a'))}`, body: `${table(Array(11).fill('pass'))}| 1.1 | pass | x |\n\ncat x | sort\n`, why: '' },
     'a partial retest on the same commit, which leaves out a failed row': { report: (s) => `${tested(s)}\n${table(['pass', 'pass', 'fail'])}\nTested: CANDIDATE-1 @ ${s}\n${two}`, why: /row 1 of T-2 is listed 2 times/ },
-    ...Object.fromEntries(['## RESULT: FAIL', '- RESULT: FAIL', '> Result: FAIL', '__RESULT: FAIL__', '\tRESULT: FAIL', '1. RESULT: FAIL', '+ RESULT: FAIL'].map((x) => [`the result is "${x}"`, { report: (s: string) => `RESULT: PASS\n${x}\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${two}`, why: /needs 'RESULT: PASS'/ }])),
+    ...Object.fromEntries(['## RESULT: FAIL', '- RESULT: FAIL', '> Result: FAIL', '__RESULT: FAIL__', '\tRESULT: FAIL', '1. RESULT: FAIL', '+ RESULT: FAIL'].map((x) => [`the result is "${x}"`, { report: (s: string) => `RESULT: PASS\n${x}\n${tested(s)}\n${two}`, why: /needs 'RESULT: PASS'/ }])),
     'no result line': { noResult: true, more: '', why: /needs 'RESULT: PASS'/ },
     'a run of a command of its own was stopped': { more: '', runs: ['tester T-2 HEAVY_END rc=124 25m'], why: /a run for T-2 was stopped before it ended, and no run of tester for T-2 passed after it/ },
     'it passed when it ran again': { more: '', runs: ['tester T-2 HEAVY_END rc=124 25m', 'tester T-2 HEAVY_END rc=0 1m'], why: '' },
@@ -126,20 +127,20 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     'a run of its dev was stopped': { more: '', runs: ['dev-a T-2 HEAVY_END rc=124 25m'], why: '' },
     'the first task has a failed row': { more: '', first: (s) => `${tested(s)}\n${table(['fail', 'pass'])}`, why: /row 1 of T-1 is fail/ },
     'the report of the first task is about another commit': { more: '', first: () => `Tested: CANDIDATE-1 @ 1234567\n${two}`, why: /T-1-test\.md does not say that it tested this candidate/ },
-    'every row passed, and the result is FAIL': { report: (s) => `RESULT: FAIL\nTask: T-2  Tested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${two}`, why: /T-2-test\.md needs 'RESULT: PASS'/ },
-    'the result line is not filled in': { report: (s) => `RESULT: PASS | FAIL\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${two}`, why: /needs 'RESULT: PASS'/ },
-    'the result line is another word': { report: (s) => `RESULT: PASS-WITH-FAILURES\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${two}`, why: /needs 'RESULT: PASS'/ },
-    'the result line has a note': { report: (s) => `RESULT: PASS (retest)\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${two}`, why: '' },
+    'every row passed, and the result is FAIL': { report: (s) => `RESULT: FAIL\nTask: T-2  ${tested(s)}\n${two}`, why: /T-2-test\.md needs 'RESULT: PASS'/ },
+    'the result line is not filled in': { report: (s) => `RESULT: PASS | FAIL\n${tested(s)}\n${two}`, why: /needs 'RESULT: PASS'/ },
+    'the result line is another word': { report: (s) => `RESULT: PASS-WITH-FAILURES\n${tested(s)}\n${two}`, why: /needs 'RESULT: PASS'/ },
+    'the result line has a note': { report: (s) => `RESULT: PASS (retest)\n${tested(s)}\n${two}`, why: '' },
     'row numbers with a zero, one failed': { brief: '# T-2\n## Acceptance\n| 01 | a |\n| 02 | b |\n', body: `## Acceptance\n| 01 | fail | x |\n| 02 | pass | x |\n`, why: /row 1 of T-2 is fail/ },
-    'the result was FAIL, and is PASS in the retest below': { report: (s) => `**RESULT:** FAIL\n${tested(s)}\n${two}\n**RESULT: PASS**\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${two}`, why: /needs 'RESULT: PASS'/ },
-    'the result is FAIL, and a PASS is quoted below': { report: (s) => `RESULT: FAIL\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${two}\n\`\`\`\nRESULT: PASS\n\`\`\`\n`, why: /needs 'RESULT: PASS'/ },
-    'the commit is named under a heading, then a bold line, and a failed row under a deeper heading': { report: (s) => `## Result\nTested: CANDIDATE-1 @ ${s.slice(0, 12)}\n${two.replace('## Acceptance', '**Acceptance**')}\n### Rows from the contract\n| 3 | fail | x |\n`, why: row3('fail') },
+    'the result was FAIL, and is PASS in the retest below': { report: (s) => `**RESULT:** FAIL\n${tested(s)}\n${two}\n**RESULT: PASS**\n${tested(s)}\n${two}`, why: /needs 'RESULT: PASS'/ },
+    'the result is FAIL, and a PASS is quoted below': { report: (s) => `RESULT: FAIL\n${tested(s)}\n${two}\n\`\`\`\nRESULT: PASS\n\`\`\`\n`, why: /needs 'RESULT: PASS'/ },
+    'the commit is named under a heading, then a bold line, and a failed row under a deeper heading': { report: (s) => `## Result\n${tested(s)}\n${two.replace('## Acceptance', '**Acceptance**')}\n### Rows from the contract\n| 3 | fail | x |\n`, why: row3('fail') },
     'a numbered table of other values: no result, so refused': { more: `\n## Evidence\n| 1 | 3.2 px |\n`, why: /row 1 of T-2 is listed 2 times \(pass, unknown\)/ },
     ...Object.fromEntries(['FAIL: timeout', 'failed.', 'blocked', '3 failed', ''].map((x) => [`a row of the contract with the result "${x}"`, { more: `| 3 | ${x} | x |\n`, why: row3('unknown') }])),
     'a newer run of another candidate below, with every row passed': { body: `stopped\nTested: CANDIDATE-2 @ 1234567\n${two}`, why: /does not say that it tested this candidate/ },
     'a brief without rows': { brief: '# T-2\n', body: table(['pass']), why: /T-2\.md has no acceptance rows/ },
     'a numbered table of the brief under its next heading is no acceptance row, as everywhere in squad': { brief: `# T-2\n${table(['a', 'b'])}\n### Visual\n| 3 | c |\n`, more: '', why: '' },
-    'CRLF, with text after the commit': { report: (s) => `Tested: CANDIDATE-1 @ ${s.slice(0, 12)} (retest)\r\n${two.replaceAll('\n', '\r\n')}`, why: '' },
+    'CRLF, with text after the commit': { report: (s) => `${tested(s)} (retest)\r\n${two.replaceAll('\n', '\r\n')}`, why: '' },
     'without the setting no report is asked': { once: false, why: '' },
     'built before the setting came on: no report is asked': { once: false, now: true, why: '' },
     'built with the setting, which is off now: its reports are asked': { now: false, why: /T-2 is tested in CANDIDATE-1, and its report is missing/ },
@@ -199,6 +200,10 @@ test('the lead\'s APPROVE needs the reviewer\'s verdict and no PASS of the teste
   assert.match(approve(true, (h) => [bad, 'dev-a T-1 DONE', review(h), 'lead T-1 SENT_BACK from=CANDIDATE-10']).err, needsDone);
   assert.match(approve(true, (h) => ['tester CANDIDATE-9 FAIL', bad, 'dev-a T-1 DONE', review(h), 'tester CANDIDATE-9 FAIL', back, review(h)]).err, needsDone, 'that candidate ran and failed again: the SENT_BACK is a new one');
   for (const e of [bad, back]) assert.match(approve(true, (h) => [review(h), e, 'dev-a T-1 DONE', review(h), 'tester CANDIDATE-9 PASS', back]).err, needsDone, `${e}: sent back again from that candidate, which passed when it ran again`);
+  const rerun = 'tester CANDIDATE-9 PASS'; // it passes when it runs again: its own FAIL is over, a send-back is not
+  assert.equal(approve(true, (h) => [bad, rerun, review(h)]).code, 0);
+  assert.match(approve(true, () => [bad, rerun]).err, /APPROVE refused: a reviewer's verdict of/);
+  for (const e of [[bad, back], [back, bad], ['tester T-1 FAIL', bad]]) assert.match(approve(true, (h) => [...e, rerun, review(h)]).err, needsDone, `${e}`);
   assert.match(approve(true, (h) => [back, 'dev-a T-1 DONE', review(h), 'tester CANDIDATE-9 PASS', bad, review(h)]).err, needsDone, 'a PASS between them: the FAIL is a new one');
   assert.match(approve(true, () => [back, 'dev-a T-1 DONE', 'tester CANDIDATE-9 PASS', bad], false).err, needsDone, 'the same with no reviewer seat');
   assert.equal(approve(true, (h) => [back, 'dev-a T-1 DONE', bad, review(h)]).code, 0, 'the CANDIDATE_FAIL of a send-back that the dev has answered already');
@@ -287,7 +292,7 @@ test('a task that was sent back: no text names a test run of the task alone with
   });
   const on = sent(true), off = sent(false);
   assert.deepEqual(on.codes, [0, 0], on.errs.join('')); assert.deepEqual(off.codes, [0, 0], off.errs.join(''));
-  assert.match(on.refused, /T-1 was sent back from CANDIDATE-1, .*: wait for its dev's DONE, dispatch the reviewer \(squad dispatch rev-gpt T-1\), approve it again, then build/);
+  assert.match(on.refused, /T-1 was sent back to its dev, or failed in a candidate, .*approve it again after its dev's DONE and a new review/);
   assert.match(off.refused, /: dispatch the tester, then the reviewer first/);
   assert.match(sent(false, 'once=on').refused, /: dispatch the tester, then the reviewer first/, 'approved with the setting, which is off now: APPROVE asks for a PASS');
   assert.match(on.line ?? '', /if ROOT\/repo\/\.team\/reports\/T-1-test\.md is about CANDIDATE-1, read its rows that are not pass; else, or when each row passed, ask the lead/);
@@ -346,7 +351,8 @@ test('a task sent back from another candidate, or named in its FAIL: it is merge
   const go = (fixed: boolean, e = 'lead T-2 SENT_BACK from=CANDIDATE-11', off = false) => both((t, run) => {
     if (off) { addLog(t, `${D} lead T-2 APPROVE head=${rev(t, 'task/T-2')} once=on\n`); writeFileSync(join(t.repo, '.team/team.conf'), readFileSync(join(t.repo, '.team/team.conf'), 'utf8').replace(/^test_once .*\n/m, '')); } // approved with the setting, which is off now
     addLog(t, `${D} ${e}\n`); brief(t, 2);
-    const b = run('lead', 'candidate', 'CANDIDATE-2', 'T-2'); if (!fixed) { assert.match(b.err, /T-2 was sent back to its dev, or failed in a candidate, after the lead's approval: leave it out/); assert.ok(!existsSync(join(t.repo, '.team/candidates/CANDIDATE-2'))); }
+    if (/PASS/.test(e)) conf(t, 'seat rev-gpt codex reviewer dev-a');
+    const b = run('lead', 'candidate', 'CANDIDATE-2', 'T-2'); if (/PASS/.test(e)) assert.equal(b.code, 0, b.err); if (!fixed) { assert.match(b.err, /T-2 was sent back to its dev, or failed in a candidate, after the lead's approval: leave it out/); assert.ok(!existsSync(join(t.repo, '.team/candidates/CANDIDATE-2'))); }
     if (fixed) addLog(t, `${D} dev-a T-2 DISPATCH round=2\n${D} dev-a T-2 DONE\n${D} lead T-2 APPROVE head=${rev(t, 'task/T-2')}\n`);
     if (fixed) assert.match(run('dev-a', 'merge', 'CANDIDATE-1').err, /merge refused: only lead merges CANDIDATE-1, after a look at each row that the tester left open/);
     return { ...run('lead', 'merge', 'CANDIDATE-1'), merged: (log(t).match(/ T-[12] MERGE /g) ?? []).length };

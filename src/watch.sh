@@ -430,7 +430,7 @@ D ~ / / { asked = NR
     if ((S, K, qc) in qat) asked = qat[S, K, qc]; delete qat[S, K, qc] } }
 '
 notices_tick_1() {
-  local d="$TEAM_DIR/observer/.notices" f b at nr raw seat status task line now sent once; now=$(date +%s)
+  local d="$TEAM_DIR/observer/.notices" f b at nr raw seat status task line now sent; now=$(date +%s)
   for f in "$d"/*; do
     [ -f "$f" ] || continue
     b=${f##*/}
@@ -441,15 +441,14 @@ notices_tick_1() {
     # a BLOCKED, a wait for the owner. A candidate's notice: the lead's event for it (CANDIDATE_MERGED, a new build of
     # it, 'squad seen'), any newer candidate build, or, after a FAIL, a dispatch of the candidate or of one of its tasks.
     # (a dispatch that was in the queue before the notice is older than it)
-    once=""; case "$task" in CANDIDATE-*) case $'\n'"$(plain "$TEAM_DIR/candidates/$task")"$'\n' in *$'\n'once=on$'\n'*) once=on ;; esac ;; esac
-    if awk -v n="$nr" -v l="$LEAD" -v t="$task" -v st="$status" -v s="$seat" -v once="$once" "$LEDGER_AWK$ASKED_AWK"'
+    if awk -v n="$nr" -v l="$LEAD" -v t="$task" -v st="$status" -v s="$seat" "$LEDGER_AWK$ASKED_AWK"'
          D !~ / / { next }
          K == t && E == "CANDIDATE" { mine = $0; sub(/.*tasks=/, "", mine); mine = " " mine " " }   # a candidate: its tasks
          NR <= n { next }
          { disp = ((E == "DISPATCH" && asked > n) || E == "DISPATCH_QUEUED") }
          S == l && K == t && E != "ILLEGAL_TRANSITION" && E != "QUEUE_FIRST" { f = 1 }   # a warning, or a move in a queue, is no action
          t ~ /^CANDIDATE-/ {
-           if (S == l && (E == "CANDIDATE" || (once == "on" && st == "PASS" && E == "SENT_BACK" && arg("from") == t))) f = 1   # test_once: a task sent back from it, with no task left for a new candidate
+           if (S == l && E == "CANDIDATE") f = 1
            if (st == "FAIL" && disp && (K == t || index(mine, " " K " "))) f = 1
            next }
          disp && K == t && (index($0, "contract=1") == 0 || S == s) { f = 1 }

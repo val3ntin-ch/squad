@@ -1,5 +1,5 @@
 // The watch's ticks (ticket 048d2), as bash's src/watch.sh runs them. The core decides; this shell reads and acts.
-import { putFile, readPlain } from './files.ts';
+import { putFile } from './files.ts';
 import { num, pastTime } from '../core/seat.ts';
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { intentEnd, intentLostText, NOTICE_RESENDS, noticeActed, noticeAgainText, openIntents } from '../core/watch.ts';
@@ -91,8 +91,7 @@ function noticesTick1(t: Team, d: string): void {
     const task = head.slice(4).join(' ');
     const line = rows[1]!;
     const at = pastTime(at0, now); const nr = Number(nr0);
-    const once = task.startsWith('CANDIDATE-') && readPlain(`${t.teamDir}/candidates/${task}`).split('\n').includes('once=on');
-    if (noticeActed(readLines(t.teamDir), { nr, seat, status, task }, lead, once)) {
+    if (noticeActed(readLines(t.teamDir), { nr, seat, status, task }, lead)) {
       // squad done can replace the notice meanwhile (a newer report): that one stays, with its marks
       let cur: string | undefined; try { cur = readFileSync(bytes(f)).toString('latin1'); } catch { /* gone */ }
       if (cur === text) for (const x of [b, `.sent-${b}`, `.owner-${b}`, `.unsent-${b}`]) rmSync(bytes(`${d}/${x}`), { force: true });

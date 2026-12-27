@@ -40,27 +40,27 @@ export function evidenceGate(lines: readonly Line[], team: Team, task: string, h
     else if (s.role === 'reviewer') revs += `${s.name} `;
     else if (s.role === 'dev') devs += `${s.name} `;
   }
-  let p = false, r = false, failed = false;
+  let p = false, r = false; const open = new Map<string, boolean>(); // the failures of the task; true: only its dev or a PASS of the task ends it
   const cands = new Set<string>(), backs = new Set<string>(); // the candidates that failed on the task, and those it was sent back from before they failed
   for (const l of lines) {
     if (l.intent || !dated(l)) continue;
     // a candidate that failed on the task: a FAIL too. Its first SENT_BACK is the same FAIL, whichever of the two comes first, also when the dev has reported again between them; the review comes after both, as for squad candidate
-    if (once && l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) { r = false; if (!backs.delete(l.task)) { failed = true; cands.add(l.task); } }
-    if (l.event === 'PASS' && tst.includes(` ${l.seat} `)) { cands.delete(l.task); backs.delete(l.task); }
+    if (once && l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) { r = false; if (!backs.delete(l.task)) { cands.add(l.task); if (!open.has(l.task)) open.set(l.task, false); } }
+    if (l.event === 'PASS' && tst.includes(` ${l.seat} `)) { cands.delete(l.task); backs.delete(l.task); if (open.get(l.task) === false) open.delete(l.task); } // it passes now, and nobody sent the task back
     if (l.event === 'FAIL' && tst.includes(` ${l.seat} `)) cands.delete(l.task); // it ran again: a SENT_BACK after this is a new failure
     if (l.task !== task) continue;
-    if (once && l.event === 'SENT_BACK') { r = false; if (!cands.delete(arg(l, 'from'))) { failed = true; backs.add(arg(l, 'from')); } }
+    if (once && l.event === 'SENT_BACK') { const x = arg(l, 'from'), named = cands.delete(x); r = false; if (!named) backs.add(x); if (!named || open.has(x)) open.set(x, true); }
     if (l.event === 'APPROVE' && l.seat === team.lead) backs.clear();
-    if ((l.event === 'PASS' || l.event === 'FAIL') && tst.includes(` ${l.seat} `)) { p = l.event === 'PASS' && arg(l, 'head') === head; if (l.event === 'FAIL' || p) failed = !p; }
-    if (l.event === 'DONE' && devs.includes(` ${l.seat} `)) { if (failed && once) r = false; failed = false; } // the verdict from before the FAIL did not see it
+    if ((l.event === 'PASS' || l.event === 'FAIL') && tst.includes(` ${l.seat} `)) { p = l.event === 'PASS' && arg(l, 'head') === head; if (p) open.clear(); else if (l.event === 'FAIL') open.set(task, true); }
+    if (l.event === 'DONE' && devs.includes(` ${l.seat} `)) { if (open.size > 0 && once) r = false; open.clear(); } // the verdict from before the FAIL did not see it
     if ((l.event === 'APPROVE' || l.event === 'CHANGES') && revs.includes(` ${l.seat} `) && arg(l, 'head') === head) r = true;
   }
-  if (once) p = !failed;
+  if (once) p = open.size === 0;
   const miss: string[] = [];
   if (tst !== ' ' && !p) miss.push(once ? "the dev's DONE after the tester's FAIL or the send-back" : "the tester's PASS");
   if (revs !== ' ' && !r) miss.push("a reviewer's verdict");
   if (miss.length === 0) return '';
-  const next = !once ? 'the tester on it again, then the reviewer' : failed && tst !== ' ' ? `the dev, then ${revs !== ' ' ? 'the reviewer on' : 'review'} its new commit` : 'the reviewer on it again';
+  const next = !once ? 'the tester on it again, then the reviewer' : !p && tst !== ' ' ? `the dev, then ${revs !== ' ' ? 'the reviewer on' : 'review'} its new commit` : 'the reviewer on it again';
   return `APPROVE refused: ${miss.join(' and ')} of ${head.slice(0, 7)}, the commit of task/${task}, is not on record. A PASS or a verdict counts for the commit its report names ("Tested: task/${task} @ <sha>", "Reviewed: ${ELLIPSIS}"); one with no commit (an older squad, or no such line) does not: dispatch ${next}.`;
 }
 
