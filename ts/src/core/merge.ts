@@ -3,7 +3,6 @@
 // Pure: the files' texts, their hashes and the log come in; a reason, the events or a plan go out.
 import { arg, type Line } from './codec.ts';
 import type { Event } from './dispatch.ts';
-import { taskRows } from './done.ts';
 import { acceptanceRows } from './guards.ts';
 import { checkLines, readsExit } from './heavy.ts';
 export { approvalEnded, leadVerdict } from './guards.ts'; // bash's one lead_verdict and approval_ended
@@ -56,31 +55,30 @@ export function candidateCheck(c: string, f: CandidateFiles): string {
   return '';
 }
 
-// once_check: a candidate built with test_once: each of its tasks has a report for its commit, and no row failed; why not, or the rows that the tester left open
+// once_check: a candidate built with test_once: each of its tasks has its results for this commit, and no row failed; why not, or the rows that the tester left open
 export function onceCheck(c: string, record: string, teamDir: string, read: (path: string) => string | undefined, tester: string, stopped: (task: string) => boolean): { readonly why: string; readonly open: string[] } {
   const open: string[] = [], no = (why: string) => ({ why, open: [] });
   const sha = kv(record, 'sha');
   for (const rt of recordTasks(record)) {
-    const task = rt.split(':')[0]!, r = `${teamDir}/reports/${task}-test.md`, b = `${teamDir}/tasks/${task}.md`, text = read(r);
-    if (text === undefined) return no(`${task} is tested in ${c}, and its report is missing: write ${r}.`);
-    // every one of them: a line of another commit, or a quoted one, would say what other rows are about
-    const at = text.replace(/[*`\r]/g, '').replaceAll('\t', ' ').split('\n').filter((l) => l.includes('Tested:')), name = new RegExp(`^(?!.*Tested:.*Tested:)[ >#_-]*(?:Task: *[^ ]+ *(?:\\([^)]*\\) *)?)?Tested: *(?:candidate/)?${c} *(?:@|at) *([0-9a-f]{7,40})(?:[^0-9A-Za-z].*)?$`);
-    if (at.length === 0 || at.some((l) => !sha.startsWith(name.exec(l)?.[1] ?? 'none'))) return no(`${r} does not say that it tested this candidate, or names another commit too: test every row on this commit and write the report new, with 'Tested: ${c} @ ${sha.slice(0, 12)}' and no other Tested: line.`);
-    // every one of them: a PASS that is quoted, or of a retest, would hide the FAIL above it
-    const said = text.replace(/[ \t*`\r#>_-]/g, '').split('\n').filter((l) => l.includes('RESULT:') || /^([^a-z]|\[x\])*RESULT:/i.test(l));
-    if (said.length === 0 || said.some((l) => !/^([^a-z]|\[x\])*RESULT:PASS(\(|$)/i.test(l) || /RESULT:.*RESULT:/i.test(l))) return no(`${r} needs 'RESULT: PASS', and no RESULT line that says something else. After a retest write the report new. A task that fails goes back: report FAIL with --task ${task}.`);
-    const results = taskRows(text), rows = acceptanceRows(read(b) ?? '');
+    const task = rt.split(':')[0]!, r = `${teamDir}/reports/${task}-test.rows`, b = `${teamDir}/tasks/${task}.md`, text = read(r), rows = acceptanceRows(read(b) ?? '');
+    const form = `Write it new: '${c} @ ${sha.slice(0, 12)}' on the first line, then a line '<row> <result>' for each row of the brief and the contract (pass, fail, pending, unavailable or inconclusive), and nothing else. A task with a failed row goes back: report FAIL with --task ${task}.`;
     if (rows.length === 0) return no(`the brief ${b} has no acceptance rows, so nothing says that ${task} was tested: ask the lead to add them.`);
-    const left: string[] = [], isOpen = (x: string): boolean => /^(pending|unavailable|inconclusive)$/.test(x), other = results.filter(([x]) => x === 'x').map(([, r1]) => r1), numbered = results.filter(([x]) => x !== 'x');
-    const refuse = (row: string, v: string) => no(`row ${row} of ${task} is ${v || 'without a result'} in ${r}: every row needs a result, once: one word (pass, fail, pending, unavailable or inconclusive) in the one Result column of its table; other figures go into a list. A task whose row fails goes back: report FAIL with --task ${task}.`);
-    for (const n of new Set([...rows, ...numbered.map(([x]) => x)].map(Number).sort((a, b) => a - b))) { // the rows of the report too: the contract can add one
-      const all = numbered.filter(([x]) => Number(x) === n).map(([, r1]) => r1), v = all.length > 1 ? `listed ${all.length} times (${all.join(', ')})` : all[0] ?? '';
-      if (isOpen(v)) left.push(`${task}:${n}(${v})`); // as in the PASS of a single task: the lead looks at a row that the tester could not prove
-      else if (v !== 'pass') return refuse(String(n), v);
+    if (text === undefined) return no(`${task} is tested in ${c}, and ${r} is missing. ${form}`);
+    // one fixed form, and no search in the report: in free text a failed row can be written in endless ways
+    const refuse = (why: string) => no(`${r}: ${why}. ${form}`), seen = new Set<string>(), left: string[] = [];
+    for (const [i, raw] of text.replace(/\n$/, '').split('\n').entries()) {
+      const line = raw.replace(/\r$/, '');
+      if (text !== '' && i === 0) { if (line.length < c.length + 10 || !`${c} @ ${sha}`.startsWith(line)) return refuse('its first line does not name this candidate and its commit'); continue; }
+      if (/^ *$/.test(line)) continue;
+      const [, row = '', result = ''] = /^([A-Za-z0-9.-]+) +(pass|fail|pending|unavailable|inconclusive)$/.exec(line) ?? [];
+      if (row === '') return refuse(`line ${i + 1} is no <row> <result>`);
+      if (seen.has(row)) return refuse(`row ${row} is there twice`);
+      seen.add(row);
+      if (result === 'fail') return refuse(`row ${row} failed`);
+      if (result !== 'pass') left.push(`${task}:${row}(${result})`);
     }
-    const bad = other.find((x) => x !== 'pass' && !isOpen(x));
-    if (bad !== undefined) return refuse('with no number', bad);
-    left.push(...[...new Set(other.filter(isOpen))].map((x) => `${task}:other(${x})`));
+    const missing = rows.find((x) => !seen.has(x));
+    if (missing !== undefined) return refuse(`row ${missing} has no result`);
     // a command of a row that is not in the check list ran under the task's own ID, so no receipt proves it
     if (!left.some((x) => x.endsWith('(inconclusive)')) && stopped(task)) return no(`a run for ${task} was stopped before it ended, and no run of ${tester} for ${task} passed after it: run it again with 'squad heavy ${tester} ${task}', or report FAIL and name the run.`);
     open.push(...left);

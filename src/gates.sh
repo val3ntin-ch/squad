@@ -48,31 +48,26 @@ candidate_check() { # <CANDIDATE-n>: its record, the runner's receipt and today'
   return 0
 }
 
-once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each of its tasks has a report for its commit, and no row failed; prints why not, or the rows that the tester left open (<task>:<row>(<result>))
-  local c=$1 rec="$TEAM_DIR/candidates/$1" sha t r at named rows results n v o no open=""
-  export LC_ALL=C   # in a subshell: macOS's tr and awk stop at a byte that is no UTF-8, and a failed row below it would not be seen
+once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each of its tasks has its results for this commit, and no row failed; prints why not, or the rows that the tester left open (<task>:<row>(<result>))
+  local c=$1 rec="$TEAM_DIR/candidates/$1" sha t r rows o form open=""
+  export LC_ALL=C   # in a subshell: macOS's awk stops at a byte that is no UTF-8
   sha=$(sed -n 's/^sha=//p' "$rec" | head -1)
   while IFS= read -r t; do
-    t=${t%%:*}; r="$TEAM_DIR/reports/$t-test.md"
-    no="in $r: every row needs a result, once: one word (pass, fail, pending, unavailable or inconclusive) in the one Result column of its table; other figures go into a list. A task whose row fails goes back: report FAIL with --task $t."
-    [ -f "$r" ] || { echo "$t is tested in $c, and its report is missing: write $r."; return 1; }
-    # every one of them: a line of another commit, or a quoted one, would say what other rows are about
-    at=$(tr -d '*`\r' <"$r" | tr '\t' ' ' | grep 'Tested:' || true)
-    named=$(sed -nE "/Tested:.*Tested:/d; s/^[ >#_-]*(Task: *[^ ]+ *(\([^)]*\) *)?)?Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9A-Za-z].*)?\$/\5/p" <<<"$at")
-    [ "$(wc -l <<<"$at")" = "$(wc -l <<<"$named")" ] && awk -v s="$sha" '$0 == "" || index(s, $0) != 1 { exit 1 }' <<<"$named" || { echo "$r does not say that it tested this candidate, or names another commit too: test every row on this commit and write the report new, with 'Tested: $c @ ${sha:0:12}' and no other Tested: line."; return 1; }
-    # every one of them: a PASS that is quoted, or of a retest, would hide the FAIL above it
-    tr -d ' \t*`\r#>_-' <"$r" | awk '{ u = toupper($0) } /RESULT:/ || u ~ /^([^A-Z]|\[X\])*RESULT:/ { n++; if (u !~ /^([^A-Z]|\[X\])*RESULT:PASS(\(|$)/ || u ~ /RESULT:.*RESULT:/) bad = 1 } END { exit (!n || bad) }' || { echo "$r needs 'RESULT: PASS', and no RESULT line that says something else. After a retest write the report new. A task that fails goes back: report FAIL with --task $t."; return 1; }
-    o=""; rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(task_rows "$r")
+    t=${t%%:*}; r="$TEAM_DIR/reports/$t-test.rows"
+    form="Write it new: '$c @ ${sha:0:12}' on the first line, then a line '<row> <result>' for each row of the brief and the contract (pass, fail, pending, unavailable or inconclusive), and nothing else. A task with a failed row goes back: report FAIL with --task $t."
+    rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null | tr '\n' ' ' || true)
     [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
-    for n in $(printf '%s\n' "$rows" "$results" | awk 'NF && $1 != "x" { print $1 + 0 }' | sort -un); do   # the rows of the report too: the contract can add one
-      v=$(awk -v n="$n" '$1 == n { v = v (c++ ? ", " : "") $2 } END { print (c > 1 ? "listed " c " times (" v ")" : v) }' <<<"$results")
-      # as in the PASS of a single task: the lead looks at a row that the tester could not prove
-      case "$v" in pass) continue ;; pending|unavailable|inconclusive) o="$o $t:$n($v)"; continue ;; esac
-      { echo "row $n of $t is ${v:-without a result} $no"; return 1; }
-    done
-    v=$(awk '$1 == "x" && $2 !~ /^(pass|pending|unavailable|inconclusive)$/ { print $2; exit }' <<<"$results")
-    [ -z "$v" ] || { echo "row with no number of $t is $v $no"; return 1; }
-    o="$o$(awk -v t="$t" '$1 == "x" && $2 != "pass" && !($2 in s) { s[$2]; printf " %s:other(%s)", t, $2 }' <<<"$results")"
+    [ -f "$r" ] || { echo "$t is tested in $c, and $r is missing. $form"; return 1; }
+    # one fixed form, and no search in the report: in free text a failed row can be written in endless ways
+    o=$(tr '\000' '?' <"$r" | awk -v head="$c @ $sha" -v min="$((${#c} + 10))" -v t="$t" -v want="$rows" '
+      function no(why) { print why; bad = 1; exit 1 }
+      { sub(/\r$/, "") }
+      NR == 1 { if (length($0) < min || index(head, $0) != 1) no("its first line does not name this candidate and its commit"); next }
+      /^ *$/ { next }
+      !/^[A-Za-z0-9.-]+ +(pass|fail|pending|unavailable|inconclusive)$/ { no("line " NR " is no <row> <result>") }
+      ($1 in seen) { no("row " $1 " is there twice") }
+      { seen[$1] = 1; if ($2 == "fail") no("row " $1 " failed"); if ($2 != "pass") open = open " " t ":" $1 "(" $2 ")" }
+      END { if (bad) exit 1; n = split(want, w, " "); for (i = 1; i <= n; i++) if (!(w[i] in seen)) { print "row " w[i] " has no result"; exit 1 }; print open }') || { echo "$r: $o. $form"; return 1; }
     # a command of a row that is not in the check list ran under the task's own ID, so no receipt proves it
     case "$o" in *"(inconclusive)"*) ;; *) ! run_stopped "$2" "$t" "$c" || { echo "a run for $t was stopped before it ended, and no run of $2 for $t passed after it: run it again with 'squad heavy $2 $t', or report FAIL and name the run."; return 1; } ;; esac
     open="$open$o"
@@ -112,29 +107,6 @@ report_rows() { # <report> -> "<number> <result>" from its acceptance table; res
          print n, r; next }
        on && seen_table && !/^\|/ { exit }
        on && /^\|/ { seen_table = 1 }' "$1"
-}
-
-task_rows() { # <report> -> as report_rows, from every table of the report: each row counts, a numbered one however its number is written, another one as row x. A table with a heading has one Result column, else each of its rows is unknown: no word is searched in other tables
-  awk '
-    function trim(x) { x = tolower(x); gsub(/^[ \t*_`]+|[ \t*_`]+$/, "", x); return x }
-    function flush(  i, k, q, head, rc, n, c, h, row, v) {   # a table as a whole: its first line is a heading when a line of dashes follows
-      head = (m > 1 && T[2] ~ dash); rc = head ? 0 : 2; n = 0   # rc: the cell of the result, the second one when there is no heading
-      if (head) { k = split(T[1], h, "|"); for (q = 1; q <= k; q++) if (trim(h[q]) ~ res) { rc = q; n++ }; if (n != 1) rc = 0 }
-      for (i = rc ? head + 1 : 1; i <= m; i++) {   # with no single Result column the heading is unknown too: it can be a row
-        k = split(T[i], h, "|"); if (T[i] ~ dash || (k < 2 && !head)) continue
-        n = h[rc == 1 ? 2 : 1]; gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n); c = !rc ? "?" : rc > k ? "" : trim(h[rc])
-        if (c ~ /^(met|pass|passed)[^a-z]/) c = "?"   # pass (partly) is no pass
-        v = c; for (q = 1; q <= k; q++) v = v trim(h[q]); if (v == "") continue   # an empty row
-        row = bar || head || (k > 2 && tolower(n) ~ /^[a-z]*[0-9]+([.][0-9]+)*$/)   # no table, but three cells and an ID first
-        if (n ~ /^[0-9]+$/) { if (row || c ~ /^((met|pass|passed)$|(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$))/) print "| 1" n " | " c " |" }   # a line of code can start with its number and a pipe
-        else if (row || c ~ /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/) print "| 2 | " c " |" }
-      m = 0 }
-    BEGIN { print "## Acceptance"; dash = "^[ \t|:-]*-[ \t|:-]*$"; res = "^results?:?( *[(].*)?$" }
-    { gsub(/\r/, ""); gsub(/\\\|/, "/"); sub(/^[ \t>]*/, ""); i = sub(/^\|/, ""); if (i && !bar && !index($0, "|") && trim($0) !~ res) i = 0   # the mark below a line of code is no table
-      if (i > bar || (!i && !index($0, "|"))) { flush(); bar = i }   # a line with no pipe at its start, right below a row, is a row of that table
-      if (m > 1 && $0 ~ dash && T[2] !~ dash) { c = T[m--]; flush(); T[m = 1] = c }   # a heading right below another line with a pipe
-      if (i || index($0, "|")) T[++m] = $0 }
-    END { flush() }' "$1" | report_rows - | sed -e 's/^2 /x /' -e 's/^1//'   # report_rows takes numbers only: 1<number>, or 2 for a label
 }
 
 run_stopped() { # <seat> <task> [<candidate>]: the seat's last run for the task was stopped (rc=124), and none passed after it; with a candidate: since it was built
