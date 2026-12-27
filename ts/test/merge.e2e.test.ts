@@ -40,7 +40,7 @@ function run(prog: readonly string[], s: Scenario): Result {
 
 const git = (t: Team, cwd: string, ...a: string[]) => sh(cwd, t.env, 'git', ...a);
 // the record names another commit or base, with a receipt and a PASS for that record
-const reseal = (t: Team, key: 'sha' | 'base', value: string): void => {
+const reseal = (t: Team, key: 'sha' | 'base' | 'checks', value: string): void => {
   const rec = join(t.repo, '.team/candidates/CANDIDATE-1'), receipt = join(t.repo, '.team/receipts/CANDIDATE-1/receipt'), log = join(t.repo, '.team/events.log');
   writeFileSync(rec, readFileSync(rec, 'latin1').replace(new RegExp(`^${key}=.*$`, 'm'), `${key}=${value}`));
   const build = createHash('sha256').update(readFileSync(rec)).digest('hex'), sha = /^sha=(.*)$/m.exec(readFileSync(rec, 'latin1'))![1]!;
@@ -54,6 +54,9 @@ const SCENARIOS: readonly Scenario[] = [
   { name: 'a candidate with no record', args: ['CANDIDATE-7'] },
   { name: 'a malformed candidate name', args: ['CANDIDATE-1x'] },
   { name: 'no PASS of the tester', before: (t) => { const p = join(t.repo, '.team/events.log'); writeFileSync(p, readFileSync(p, 'latin1').replace(/^.* PASS build=.*\n/m, '')); } },
+  { name: 'its list, passed before the rule, reads an exit code (061)', says: /merge refused: a check of CANDIDATE-1 reads the exit code of a test/, before: (t) => {
+    const list = join(t.repo, '.team/tasks/CANDIDATE-1.checks'), sum = (): string => createHash('sha256').update(readFileSync(list)).digest('hex'), old = sum(), receipt = join(t.repo, '.team/receipts/CANDIDATE-1/receipt');
+    writeFileSync(list, 'true; echo $?\n'); reseal(t, 'checks', sum()); writeFileSync(receipt, readFileSync(receipt, 'latin1').replace(old, sum())); } },
   { name: 'a FAIL after the PASS', before: (t) => appendFileSync(join(t.repo, '.team/events.log'), `${D} tester CANDIDATE-1 FAIL\n`) },
   { name: 'a task withdrawn after its approval', says: /T-2 has a WITHDRAWN after the lead's approval/, before: (t) => appendFileSync(join(t.repo, '.team/events.log'), `${D} lead T-2 WITHDRAWN\n`) },
   { name: 'a task the tester failed after its approval', says: /T-1 has a FAIL after the lead's approval/, before: (t) => appendFileSync(join(t.repo, '.team/events.log'), `${D} tester T-1 FAIL\n`) },

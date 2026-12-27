@@ -34,6 +34,7 @@ candidate_check() { # <CANDIDATE-n>: its record, the runner's receipt and today'
     || { echo "the check list of $c changed after it was built or run: build a new candidate with the next free number."; return 1; }
   [ -f "$TEAM_DIR/tasks/$c.md" ] && [ "$(kv brief "$rec")" = "$(plan_hash "$TEAM_DIR/tasks/$c.md")" ] \
     || { echo "the brief of $c changed after it was built: build a new candidate with the next free number."; return 1; }
+  while IFS= read -r r; do ! reads_exit "$r" || { echo "a check of $c reads the exit code of a test (\$? or PIPESTATUS), so its pass proves nothing: build a new candidate with a list without that. The check: $r"; return 1; }; done < <(check_lines "$TEAM_DIR/tasks/$c.checks")
   want=$(check_lines "$TEAM_DIR/tasks/$c.checks" | wc -l | tr -d ' ')
   n=$(kv steps "$rcp"); [ "${n:-0}" = "$want" ] || { echo "the receipt has ${n:-0} of $want checks: the run did not finish."; return 1; }
   for ((k = 1; k <= n; k++)); do r=$(kv "step$k" "$rcp"); [ "$r" = 0 ] || { echo "check $k of $c failed (exit ${r:-?})."; return 1; }; done
@@ -93,7 +94,7 @@ report_rows() { # <report> [all [<line>]] -> "<number> <result>" from its accept
          w = substr($0, 1, RLENGTH); gsub(/ /, "", w); x = substr($0, RLENGTH + 1)
          if (code == "") { if (w ~ /~/ || x !~ /`/) code = w } else if (index(w, code) == 1 && x ~ /^[ \t\r]*$/) code = "" }
        code == "" && /^#+([ \t\r]|$)/ { match($0, /^#+/); h = RLENGTH; if (all != "" && h <= lv) on = 0 }
-       /^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance\**:? *$/ { if (!on || lv == 1) lv = h; on = 1; next }
+       /^#+ .*[Aa]cceptance/ || /^\**[Aa]cceptance( +\([^)]*\))?:?\**:? *$/ { if (!on || lv == 1) lv = h; on = 1; next }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; r = tolower(a[3]); gsub(/ /, "", n); gsub(/[*`_]/, "", r); gsub(/^ +| +$/, "", r)
          if (r ~ /^(not met|not-met|fail|failed)( |$)/) r = "fail"
          else if (r ~ /^(met|pass|passed)( |$)/) r = "pass"
@@ -139,11 +140,23 @@ done_gate() { # <index> <task> <status> <report>: refuse what is not proven
       *) open="$open $n($r)" ;;
     esac
   done
-  [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence."
+  [ -z "$missing" ] || die "$status refused: the report has no row for acceptance row(s)$missing. Add each row with its result and evidence, in a table under the heading \"## Acceptance\"."
   [ -z "$failed" ] || die "$status refused: acceptance row(s)$failed failed. Fix them, or report BLOCKED (dev) / FAIL (tester)."
+  # a run that was stopped (rc=124) proves nothing: a later one has to pass, or a row of the report says so.
+  # squad does not judge what a run proves; a candidate's PASS has its receipt (candidate_check).
+  if case "$task:$status:$open" in CANDIDATE-*:PASS:*|*"(inconclusive)"*) false ;; esac && [ -n "$(awk -v s="${S_NAME[$i]}" -v t="$task" "$LEDGER_AWK"'
+      D ~ / / && (S "") == (s "") && (K "") == (t "") && E == "HEAVY_END" { x = arg("rc"); ok = x == "0"; y = arg("step")
+        if (y != "") {   # a batch passes as a whole; a step that ran again counts with its last result
+          split(y, p, "/"); if (p[1] == 1) before = 1; else if (p[1] != k) before = before && last
+          k = p[1]; last = ok; ok = ok && before && p[1] == p[2] }
+        if (x == "124") stopped = 1; if (ok) stopped = "" }
+      END { print stopped }' "$TEAM_DIR/events.log" 2>/dev/null)" ]; then
+    die "$status refused: a run for $task was stopped before it ended, no run of ${S_NAME[$i]} for $task passed after it, and no row says inconclusive. Run it again with 'squad heavy ${S_NAME[$i]} $task', whole or in parts that each fit the time limit, or $([ "$status" = PASS ] && echo "report FAIL and name the run" || echo "give the row that it should prove the result inconclusive")."
+  fi
   if [ "${S_ROLE[$i]}" = dev ]; then
     cmd=$(dev_check_cmd "$brief")
     if [ -n "$cmd" ] && [ "$cmd" != "-" ]; then
+      ! reads_exit "$cmd" || die "$status refused: the dev check of $brief reads the exit code of a test (\$? or PIPESTATUS), so a failed test would count as passed. Ask the lead to write it without that: $cmd"
       log="$TEAM_DIR/reports/$task-devcheck.log"
       say "squad done: running the dev check: $cmd"
       if ! ( cd "$(seat_cwd "$i")" && bash -c "$cmd" ) >"$log" 2>&1; then

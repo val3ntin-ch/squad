@@ -27,6 +27,12 @@ stop_tree() { # <pid>: the run's process group (and any child that left it): TER
   wait "$1" 2>/dev/null || true
 }
 
+# A command that reads the exit code of its test can end with another one: refused, squad records the code itself.
+# It looks at the text, not at shell syntax: a rule that knew the honest forms had a hole in each review.
+reads_exit() { # <command>
+  case "$1" in *'$?'*|*'${?'*|*PIPESTATUS*|*pipestatus*) ;; *) return 1 ;; esac
+}
+
 # run_in_group <dir> <command...> &: the command in its own process group (pgid = its pid),
 # so a stop reaches every process it started (Bazel: the runner owns the group).
 # macOS has no setsid; perl ships with it. Without perl: no group, the tree stop still works.
@@ -147,9 +153,17 @@ cmd_heavy() {
     [ "${1:-}" = -- ] || die "$usage"
     shift; [ $# -gt 0 ] || die "squad heavy: no command after --"
   fi
-  local si wt sha dirty minutes run_dir="" shard="" a
+  local si hid fixed="" crec=""
+  si=$(seat_index "$seat") || { [ -z "$bsnap" ] || rm -f "$bsnap"; die "no seat named '$seat' in this team."; }
+  if [ "${S_ROLE[$si]}" = tester ]; then
+    case "$task" in CANDIDATE-*) [ -f "$TEAM_DIR/candidates/$task" ] && crec="$TEAM_DIR/candidates/$task" ;; esac
+  fi
+  [ -z "$crec" ] || [ -z "$bsnap" ] || [ "$(plan_hash "$bsnap")" != "$(sed -n 's/^checks=//p' "$crec")" ] || fixed=" $task was built with this list, so a changed list is refused too: build a new candidate with a corrected list."
+  for hid in ${batchv[@]+"${batchv[@]}"} "$*"; do
+    ! reads_exit "$hid" || { [ -z "$bsnap" ] || rm -f "$bsnap"; die "the command reads the exit code of a test (\$? or PIPESTATUS), so it can end with another code and a failed test would count as passed. Leave that out: squad records the exit code of the run. Join several commands with &&; for a pipe use bash -o pipefail -c.$fixed The command: $hid"; }
+  done
+  local wt sha dirty minutes run_dir="" shard="" a
   local -a cmdv=()
-  si=$(seat_index "$seat") || die "no seat named '$seat' in this team."
   minutes=$HEAVY_TIMEOUT
   wt=$(seat_cwd "$si")
   if [ "${S_ROLE[$si]}" = dev ]; then
@@ -163,10 +177,7 @@ cmd_heavy() {
       die "commit first: $seat's worktree has uncommitted changes (above). A WIP commit is fine; a diagnostic variant is a commit or a separate test file, never an edit inside the run."
     fi
   fi
-  local crec="" full
-  if [ "${S_ROLE[$si]}" = tester ]; then
-    case "$task" in CANDIDATE-*) [ -f "$TEAM_DIR/candidates/$task" ] && crec="$TEAM_DIR/candidates/$task" ;; esac
-  fi
+  local full
   local cbuild="" cchecks="" csha=""
   if [ -n "$crec" ]; then   # a built candidate: its own commit and check list, as recorded now (checked out under the lock)
     cbuild=$(plan_hash "$crec"); csha=$(sed -n 's/^sha=//p' "$crec"); cchecks=$(plan_hash "$bsnap" 2>/dev/null || true)
@@ -251,7 +262,7 @@ cmd_heavy() {
     [ -d "$run_dir" ] || run_dir=$snap
     snap_name=${snap#"$WT_ROOT"/}
   fi
-  local step=0 worst=0 rcs="" changed=0 retried=0 flakes="" ldir="" failed=""
+  local stopped="" step=0 worst=0 rcs="" changed=0 retried=0 flakes="" ldir="" failed=""
   if [ -n "$crec" ]; then   # a candidate keeps each step's output beside its receipt (ticket 026); a new run starts clean
     ldir="$TEAM_DIR/receipts/$task"; [ -d "$ldir" ] || rm -f "$ldir"
     mkdir -p "$ldir"; rm -f "$ldir"/step-*.log "$ldir/receipt"
@@ -266,7 +277,7 @@ cmd_heavy() {
     ( export SQUAD_SHARD="$shard"; run_in_group "$run_dir" "${cmdv[@]}" ) >"$HV_LOG" 2>&1 & HV_CPID=$!
     HV_PGID=$HV_CPID
     printf '%s %s\n' "$HV_CPID" "$(proc_start "$HV_CPID")" >"$HEAVY_DIR/lock.pgid"
-    ( sleep "$limit"; : >"$HEAVY_DIR/stopped.$$"
+    ( sleep "$limit"; [ -e "$HEAVY_DIR/stopped.$$" ] || echo limit >"$HEAVY_DIR/stopped.$$"
       echo "squad heavy: stopped after $minutes min (heavy_timeout${HEAVY_TIMEOUT_DEV:+ / heavy_timeout_dev} in team.conf, or --limit)" >&2
       stop_tree "$HV_CPID" ) &
     HV_WPID=$!
@@ -281,9 +292,11 @@ cmd_heavy() {
     heavy_stream "$HV_LOG" || true
     if [ -n "$ldir" ]; then mv "$HV_LOG" "$ldir/step-$((step + 1)).log"; HV_LOG=""; else rm -f "$HV_LOG"; fi
     # a run that was stopped never counts as passed, whatever its exit code
-    if [ -f "$HEAVY_DIR/stopped.$$" ] || [ $(( $(date +%s) - start )) -ge "$limit" ]; then rc=124; fi
+    stopped=""
+    if [ -f "$HEAVY_DIR/stopped.$$" ]; then rc=124; ! grep -q limit "$HEAVY_DIR/stopped.$$" || stopped=" stopped=limit"   # empty: it was hung, or another run took the lock
+    elif [ $(( $(date +%s) - start )) -ge "$limit" ]; then rc=124; stopped=" stopped=limit"; fi
     rm -f "$HEAVY_DIR/stopped.$$"
-    log_event "$seat" "$task" HEAVY_END "rc=$rc $(( ($(date +%s) - start + 30) / 60 ))m${batch:+ step=$((step + 1))/$nsteps}"
+    log_event "$seat" "$task" HEAVY_END "rc=$rc $(( ($(date +%s) - start + 30) / 60 ))m${batch:+ step=$((step + 1))/$nsteps}$stopped"
     # a candidate step leaves its commit as it found it: a check that edits a tracked file proves nothing
     if [ -n "$crec" ] && { [ "$(git -C "$wt" rev-parse HEAD)" != "$full" ] || [ -n "$(wt_changes "$wt")" ]; }; then changed=1; fi
     # the flake rule (ticket 026): a failed batch step runs once more alone; a pass then is a flake, on record.
@@ -356,7 +369,7 @@ heavy_watch() { # <seat> <task> <log>
       cpu=$(tree_cpu "$HV_PGID" "$HV_CPID" || echo "?")
       [ "$cpu" = "$prev" ] || { prev=$cpu; last=$(date +%s); }
     fi
-    if [ "$silent" -gt 0 ] && [ $(( $(date +%s) - last )) -ge "$silent" ]; then
+    if [ "$silent" -gt 0 ] && [ $(( $(date +%s) - last )) -ge "$silent" ] && [ ! -e "$HEAVY_DIR/stopped.$$" ]; then   # not when the limit stops it already
       echo "squad heavy: no output and no CPU time for $(( silent / 60 )) min $(( silent % 60 )) s: stopped as hung (heavy_silent_minutes)." >&2
       : >"$HEAVY_DIR/stopped.$$"
       log_event "$seat" "$task" HUNG "no output and no CPU for ${silent}s"
