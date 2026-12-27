@@ -32,20 +32,20 @@ export function reportRows(report: string): [string, string][] {
 // task_rows: as reportRows, from every table from the line on (0-based): a numbered row however its number is written, and as row x
 // a row with another label: each one of a table with numbered rows or a Result column, else one that failed or is open
 export function taskRows(report: string, from: number): [string, string][] {
-  const out: string[] = [], dash = /^[ \t|:-]*-[ \t|:-]*$/, bad = /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/, only = /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)[ \t*_`.:]*$/, other = /^(status|outcome|verdict)([^a-z]|$)/, trim = (x = ''): string => lower(x).replace(/^[ \t*_`]*/, ''), bare = (x: string): string => lower(x).replace(/^[ \t|*_`]*/, '');
+  const out: string[] = [], dash = /^[ \t|:-]*-[ \t|:-]*$/, isResult = /^results?([^a-z]|$)/, trim = (x = ''): string => lower(x).replace(/^[ \t*_`]*/, '');
+  const bad = /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/, says = /^[^a-z0-9]*([1-9][0-9]* )?(error|not run|not passed|not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/;
   let table: string[] = [], bar = false;
   const flush = (): void => { // a table as a whole: its first line is a heading when a line of dashes follows
-    const head = table.length > 1 && dash.test(table[1]!), rows: { text: string; label: boolean; none: boolean; word: boolean }[] = [];
-    const names = head ? table[0]!.split('|').map(trim) : [], isResult = (x = ''): boolean => /^results?([^a-z]|$)/.test(x);
-    const named = names.findIndex((x, i) => i > 0 && isResult(x)), first = named < 0 && isResult(names[0]) && !/^(pass|passed|fail|failed)[ \t*_`]*([(,.:;]|$)/.test(names[1] ?? ''); // first: not a table of facts, Result | PASS
-    const col = named < 0 && !first ? names.findIndex((x, i) => i > 0 && other.test(x)) : named, second = col < 0 && other.test(names[0] ?? ''); // second: Status first
-    let all = named > 0 || first;
+    const head = table.length > 1 && dash.test(table[1]!), rows: { text: string; label: boolean; none: boolean; word: boolean }[] = [], names = head ? table[0]!.split('|').map(trim) : [];
+    const col = names.findIndex((x, i) => i > 0 && isResult.test(x)), first = col < 0 && isResult.test(names[0] ?? '') && !/^(pass|passed)[ \t*_`]*([(,.:;]|$)/.test(names[1] ?? ''); // first: not a table of facts, Result | PASS
+    const named = col > 0 || first;
+    let all = named;
     for (const line of table.slice(head ? 1 : 0)) {
-      const raw = line.split('|'), turn = second && only.test(trim(raw[0])) && !/^(0([^0-9]|$)|none|-*[ \t*_`]*$)/.test(trim(raw[1])); // failed | 0 is a count
-      const [label = '', ...cells] = first || turn ? [`${turn ? 'x' : ''}${raw[1] ?? ''}`, raw[0]!, ''] : raw; // the label is the second cell
+      const raw = line.split('|'), [label = '', ...cells] = first ? [raw[1] ?? '', raw[0]!, ''] : raw; // first: the label is the second cell
       if (dash.test(line) || cells.length === 0) continue;
-      const n = label.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, ''), at = named < 0 && only.test(trim(cells[0])) && !bad.test(trim(cells[col - 1])) ? 0 : Math.max(col, 1) - 1; // a second cell that is only failed or open counts before a Status that is not
-      const rest = `|${cells.slice(at).join('|')}`, cell = bare(rest), word = bad.test(cell); // `|`: the row ends before that column
+      const n = label.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, '');
+      let rest = `|${cells.slice(Math.max(col, 1) - 1).join('|')}`, cell = lower(rest).replace(/^[ \t|*_`]*/, ''), word = bad.test(cell); // `|`: the row ends before that column
+      if (!named && (bar || head) && raw.some((x) => says.test(trim(x))) && (head || (!word && !/^(met|pass|passed)([^a-z]|$)/.test(cell)))) { rest = '| ? |'; cell = ''; word = true; } // no Result column, and a cell says failed or open
       if (/^[0-9]+$/.test(n)) { if (bar || head || word || /^(met|pass|passed)[ \t*_`]*(\||$)/.test(cell)) { rows.push({ text: `| 1${n} ${rest}`, label: false, none: false, word }); if (bar || head) all = true; } } // a line of code can start with its number and a pipe
       else if (!bar && !head) continue;
       else if (/^results?[ \t*_`]*(\||$)/.test(cell)) all = true;

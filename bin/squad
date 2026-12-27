@@ -2669,7 +2669,7 @@ once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each 
   sha=$(sed -n 's/^sha=//p' "$rec" | head -1)
   while IFS= read -r t; do
     t=${t%%:*}; r="$TEAM_DIR/reports/$t-test.md"
-    no="in $r: a candidate passes only when each row of its tasks has a result, once, and none failed. Write each result as pass, fail, pending, unavailable or inconclusive. A task whose row fails goes back: report FAIL with --task $t."
+    no="in $r: a candidate passes only when each row of its tasks has a result, once, and none failed. Write each result as pass, fail, pending, unavailable or inconclusive, in a column with the heading Result. A task whose row fails goes back: report FAIL with --task $t."
     [ -f "$r" ] || { echo "$t is tested in $c, and its report is missing: write $r."; return 1; }
     # the newest line has to name this candidate and commit; its rows are read from the first line that does, so a partial retest hides no failed row
     at=$(tr -d '*`\r' <"$r" | grep -nE 'Tested: *[^ ]+ *(@|at) *[0-9a-f]{7,40}([^0-9a-f]|$)' | tail -1 || true)
@@ -2733,27 +2733,28 @@ report_rows() { # <report> -> "<number> <result>" from its acceptance table; res
 task_rows() { # <report> <line> -> as report_rows, from every table below the line: a numbered row however its number is written, and as row x a row with another label: each one of a table with numbered rows or a Result column, else one that failed or is open
   awk -v from="$2" '
     function trim(x) { x = tolower(x); sub(/^[ \t*_`]*/, "", x); return x }
-    function flush(  i, k, s, f, all, head, rc, q, c, n, r, h, row, lab, word) {   # a table as a whole: its first line is a heading when a line of dashes follows
+    function flush(  i, k, all, head, rc, q, c, n, r, h, x, named, row, lab, word) {   # a table as a whole: its first line is a heading when a line of dashes follows
       head = (m > 1 && T[2] ~ dash); rc = 1
-      if (head) { k = split(tolower(T[1]), h, "|"); for (q = 2; q <= k && !all; q++) { h[q] = trim(h[q]); if (h[q] ~ /^results?([^a-z]|$)/) { all = 1; s = 0; rc = q - 1 } else if (!s && h[q] ~ other) s = rc = q - 1 }
-        h[1] = trim(h[1]); f = !all && !s && h[1] ~ other; if (!all && h[1] ~ /^results?([^a-z]|$)/ && h[2] !~ /^(pass|passed|fail|failed)[ \t*_`]*([(,.:;]|$)/) { all = 1; rc = 0 } }   # not a table of facts: Result | PASS
-      k = 0
+      if (head) { k = split(T[1], h, "|"); for (q = 2; q <= k && !all; q++) if (trim(h[q]) ~ res) { all = 1; rc = q - 1 }
+        if (!all && trim(h[1]) ~ res && trim(h[2]) !~ /^(pass|passed)[ \t*_`]*([(,.:;]|$)/) { all = 1; rc = 0 } }   # not a table of facts: Result | PASS
+      named = all; k = 0
       for (i = head + 1; i <= m; i++) {
         if (T[i] ~ dash) continue
-        if (!rc) { q = split(T[i], h, "|"); T[i] = h[2] "|" h[1] "|" }   # the label is the second cell
-        if (f) { split(T[i], h, "|"); if (trim(h[1]) ~ only && trim(h[2]) !~ /^(0([^0-9]|$)|none|-*[ \t*_`]*$)/) T[i] = "x" h[2] "|" h[1] "|" }   # Status first: the same, but failed | 0 is a count
+        x = 0; q = split(T[i], h, "|"); if (!named && (bar || head)) for (; q; q--) if (trim(h[q]) ~ says) x = 1
+        if (!rc) T[i] = h[2] "|" h[1] "|"   # the label is the second cell
         q = index(T[i], "|"); if (!q) continue
         n = substr(T[i], 1, q - 1); r = substr(T[i], q); gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n)
-        split(r, h, "|"); if (!s || trim(h[2]) !~ only || trim(h[s + 1]) ~ bad) for (q = 1; q < rc; q++) sub(/^\|[^|]*/, "", r)   # a second cell that is only failed or open counts before a Status that is not
+        for (q = 1; q < rc; q++) sub(/^\|[^|]*/, "", r)
         if (r == "") r = "|"   # the row ends before that column
         c = tolower(r); sub(/^[ \t|*_`]*/, "", c); q = (c ~ bad)
+        if (x && (head || !q && c !~ /^(met|pass|passed)([^a-z]|$)/)) { r = "| ? |"; c = ""; q = 1 }   # no Result column, and a cell says failed or open
         if (n ~ /^[0-9]+$/) { if (bar || head || q || c ~ /^(met|pass|passed)[ \t*_`]*(\||$)/) { row[++k] = "| 1" n " " r; lab[k] = 0; if (bar || head) all = 1 } }   # a line of code can start with its number and a pipe
         else if (!bar && !head) continue
         else if (c ~ /^results?[ \t*_`]*(\||$)/) all = 1
         else { row[++k] = "| 2 " r; lab[k] = 1; word[k] = q ? 1 : n == "" ? 0 : 2 } }
       for (i = 1; i <= k; i++) if (!lab[i] || word[i] == 1 || (all && word[i])) print row[i]
       m = 0 }
-    BEGIN { print "## Acceptance"; dash = "^[ \t|:-]*-[ \t|:-]*$"; bad = "^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)"; only = bad "[ \t*_`.:]*$"; bad = bad "([^a-z]|$)"; other = "^(status|outcome|verdict)([^a-z]|$)" } NR < from { next }
+    BEGIN { print "## Acceptance"; dash = "^[ \t|:-]*-[ \t|:-]*$"; res = "^results?([^a-z]|$)"; bad = "(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)"; says = "^[^a-z0-9]*([1-9][0-9]* )?(error|not run|not passed|" substr(bad, 2); bad = "^" bad } NR < from { next }
     { gsub(/\r/, ""); gsub(/\\\|/, "/"); sub(/^[ \t>]*/, ""); i = sub(/^\|/, ""); if (i != bar || (!i && !index($0, "|"))) flush()
       bar = i; if (i || index($0, "|")) T[++m] = $0 }
     END { flush() }' "$1" | report_rows - | sed -e 's/^2 /x /' -e 's/^1//'   # report_rows takes numbers only: 1<number>, or 2 for a label
@@ -3932,9 +3933,9 @@ merge_passed() { # <candidate> <record> <testers>: the tester's newest verdict i
 merge_approved() { # <candidate> <task>:<commit>: the lead's newest verdict approves that commit
   [ "$(lead_verdict "${2%%:*}")" = "APPROVE ${2#*:}" ] || die "merge refused: the lead's newest verdict on ${2%%:*} does not approve the commit in $1."
   local e; e=$(approval_ended "${2%%:*}"); [ "$e" != MERGE ] || die "merge refused: ${2%%:*} is merged already. Build a candidate without it, or approve its new commit first."; [ -z "$e" ] || die "merge refused: ${2%%:*} has a $e after the lead's approval. Build a candidate without it, or approve it again."
-  # the lead can send a task back from a candidate that passed: its approval still names this commit
-  ! grep -qx once=on "$TEAM_DIR/candidates/$1" || ! awk -v l="$LEAD" -v t="${2%%:*}" -v c="$1" "$LEDGER_AWK"'D ~ / / && K == t { if (E == "SENT_BACK" && arg("from") == c) x = 1; else if (S == l && E == "APPROVE") x = 0 } END { exit !x }' "$TEAM_DIR/events.log" 2>/dev/null \
-    || die "merge refused: ${2%%:*} was sent back to its dev from $1. Build a candidate without it, or with its fix; when it needs no fix, its dev reports DONE again, then it is reviewed and you approve it again."
+  # the lead can send a task back from a candidate that passed, or from a later one: its approval still names this commit
+  ! grep -qx once=on "$TEAM_DIR/candidates/$1" || ! awk -v l="$LEAD" -v t="${2%%:*}" "$LEDGER_AWK"'D ~ / / && K == t { if (E == "SENT_BACK") x = 1; else if (S == l && E == "APPROVE") x = 0 } END { exit !x }' "$TEAM_DIR/events.log" 2>/dev/null \
+    || die "merge refused: ${2%%:*} was sent back to its dev after the lead's approval. Build a candidate without it, or with its fix; when it needs no fix, its dev reports DONE again and it is reviewed, or the tester passes its commit alone; then you approve it again."
 }
 cmd_merge() { # squad merge CANDIDATE-<n>: the tested candidate becomes the integration branch, exactly (ticket 018)
   find_repo; load_conf

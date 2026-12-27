@@ -31,9 +31,9 @@ prove what is merged, and the second run repeats most of the first.
 - A row that the tester left `pending`, `unavailable` or `inconclusive` does not refuse the candidate's PASS (27 Dec 2026; the
   first text of this ticket refused it). Measured on a live team: many tasks have such a row, most of them a visual check of
   the lead or the owner, and their single PASS takes it today. squad names each one to the lead, who looks before the merge.
-  A row with a label that is no number counts the same way (`<ID>:other`), in a table with numbered rows or a Result column (any column of the table), and in any other table when its result says that it failed or is open: the cell below the heading Status, Outcome or Verdict, or a second cell that holds only such a word.
+  A row with a label that is no number counts the same way (`<ID>:other`), in a table with numbered rows or a Result column (any column of the table), and a cell that says failed or open in any other table refuses the PASS: its result goes into a column with the heading `Result`, where the reports of the live team have it.
   Checked on the reports of a live team: what this refuses has a row that nobody checked, or says the result in another word (`match`), which the tester then writes as `pass`.
-- `squad merge` refuses a candidate built with the setting while one of its tasks is sent back from it; the lead's new approval
+- `squad merge` refuses a candidate built with the setting while one of its tasks is sent back, from it or from another candidate; the lead's new approval
   ends that. When the task needs no fix, its dev reports DONE again first, or the tester passes its commit alone: a send-back gives the task to its dev. (After that PASS alone, the log warns that the approval is a move out of order, as it does today after a FAIL; nothing is blocked.) A candidate built without the setting merges as before.
 - The reports stay one file for each task: the dev who gets a task back reads the file that it reads today.
 
