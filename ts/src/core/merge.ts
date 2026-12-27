@@ -3,7 +3,7 @@
 // Pure: the files' texts, their hashes and the log come in; a reason, the events or a plan go out.
 import { arg, type Line } from './codec.ts';
 import type { Event } from './dispatch.ts';
-import { acceptanceRows } from './guards.ts';
+import { acceptanceRows, contractRows } from './guards.ts';
 import { checkLines, readsExit } from './heavy.ts';
 export { approvalEnded, leadVerdict } from './guards.ts'; // bash's one lead_verdict and approval_ended
 
@@ -77,7 +77,7 @@ export function onceCheck(c: string, record: string, teamDir: string, read: (pat
       if (result === 'fail') return refuse(`row ${row} failed`);
       if (result !== 'pass') left.push(`${task}:${row}(${result})`);
     }
-    const missing = rows.find((x) => !seen.has(x));
+    const missing = [...rows, ...contractRows(read(`${teamDir}/reports/${task}-contract.md`) ?? '')].find((x) => !seen.has(x));
     if (missing !== undefined) return refuse(`row ${missing} has no result`);
     // a command of a row that is not in the check list ran under the task's own ID, so no receipt proves it
     if (!left.some((x) => x.endsWith('(inconclusive)')) && stopped(task)) return no(`a run for ${task} was stopped before it ended, and no run of ${tester} for ${task} passed after it: run it again with 'squad heavy ${tester} ${task}', or report FAIL and name the run.`);

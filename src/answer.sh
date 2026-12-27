@@ -55,6 +55,7 @@ cmd_done() {
   DONE_NOTE=""
   # one look at the task's commit: the one that the guard checks is the one that a verdict records
   local head=""; TASK_HEAD=$(git -C "$REPO" rev-parse -q --verify "refs/heads/task/$task" 2>/dev/null || true)
+  local saw; saw=$(awk 'END { print NR }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
   task_guards "$role" "$status" "$task"
   pass_refused() { # <why>: the seat may stop here (30 Nov 2026: nobody heard of a candidate that passed), so the refusal is on record and the lead knows
     log_event "$seat" "$task" PASS_REFUSED "$1"
@@ -80,14 +81,14 @@ cmd_done() {
   esac
   [ -z "$report" ] || [ -f "$report" ] || say "squad: note — $report does not exist yet; write the report first."
   local tag; tag=$(usage_tag)   # slow: not under the lock, where a send waits for it
-  local once=""; [ "$role:$status:$TEST_ONCE" != lead:APPROVE:on ] || once=" once=on"   # the candidate of this task has to test it
+  local once=""; [ "$role:$status:$TEST_ONCE" != lead:APPROVE:on ] || once=" once=on seen=$saw"   # the candidate of this task has to test it; a FAIL below line <seen> came while this approval was made
   local move=""; [ "$role:$status" != lead:WITHDRAWN ] || move=transact   # against the lines of a dispatch (dispatch_accept, dispatch_line)
   $move log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$tag${DONE_UNTESTED:+ untested_rows=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}$once"
   [ -z "$culprit" ] || log_event "$seat" "$task" CANDIDATE_FAIL "task=$culprit"
   [ "$seat" = "$LEAD" ] && return 0
   # ticket 033: a sent-back task's fix goes to the reviewer before the next candidate (squad candidate refuses it until then)
   if [ "$role:$status" = dev:DONE ] && has_role reviewer; then
-    local sb tst; sb=$(sent_back_from "$task"); tst=$([ "$TEST_ONCE" = on ] || first_role tester)
+    local sb tst; sb=$(sent_back_from "$task" "$TEST_ONCE"); tst=$([ "$TEST_ONCE" = on ] || first_role tester)
     [ -z "$sb" ] || hint="$hint This task was sent back from ${sb%% *}: dispatch ${tst:+$tst, then }$(first_role reviewer) on it before the next candidate."
   fi
   # Codex injects a message that arrives mid-turn into the running turn and

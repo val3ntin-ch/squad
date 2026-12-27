@@ -76,6 +76,21 @@ export function acceptanceRows(brief: string): string[] {
   return out;
 }
 
+// contract_rows: the names of the rows of the contract's tables: the first word of the first cell that has a digit, else its first word
+export function contractRows(contract: string): string[] {
+  const out: string[] = [];
+  let on = false;
+  for (const raw of contract.split('\n')) {
+    const line = raw.replace(/\r$/, '');
+    if (!/^ *\|/.test(line)) { on = false; continue; }
+    if (/^[ |:-]+$/.test(line)) { on = true; continue; } // the line below the heads
+    const words = on ? line.split('|')[1]!.split(/[^A-Za-z0-9.-]+/).filter((w) => /[A-Za-z0-9]/.test(w)) : [];
+    const name = words.find((w) => /[0-9]/.test(w)) ?? words[0];
+    if (name !== undefined) out.push(name);
+  }
+  return out;
+}
+
 // A dev's DONE: its brief says what done means
 export function rowsGate(teamDir: string, task: string, brief: string | undefined): string {
   if (brief === undefined || acceptanceRows(brief).length > 0) return '';
@@ -168,11 +183,11 @@ export function approvalEnded(lines: readonly Line[], team: { readonly lead: str
 
 // task_returned: it went back to its dev after the lead's newest approval: a SENT_BACK, or the FAIL of a candidate that names it and did not pass later
 export function taskReturned(lines: readonly Line[], lead: string, task: string): boolean {
-  let back = false; const failed = new Set<string>();
+  let back = false; const failed = new Map<string, number>();
   for (const l of lines) {
     if (l.intent || !dated(l)) continue;
-    if (l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) failed.add(l.task); else if (l.event === 'PASS') failed.delete(l.task);
-    if (l.task === task && l.event === 'SENT_BACK') back = true; else if (l.task === task && l.seat === lead && l.event === 'APPROVE') { back = false; failed.clear(); }
+    if (l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) failed.set(l.task, l.nr); else if (l.event === 'PASS') failed.delete(l.task);
+    if (l.task === task && l.event === 'SENT_BACK') back = true; else if (l.task === task && l.seat === lead && l.event === 'APPROVE') { back = false; const seen = arg(l, 'seen'); for (const [c, nr] of failed) if (seen === '' || nr <= Number(seen)) failed.delete(c); }
   }
   return back || failed.size > 0;
 }
@@ -180,15 +195,15 @@ export function taskReturned(lines: readonly Line[], lead: string, task: string)
 // "<candidate> <line>": the newest failed candidate that names the task (SENT_BACK, or the tester's CANDIDATE_FAIL
 // task=<task>), while no MERGE of the task came after it; '' when the task was never sent back
 export function sentBackFrom(lines: readonly Line[], task: string, once = false): string { // once: a FAIL is over when its candidate passes
-  const open = new Map<string, number>(), sent = new Set<string>();
+  const open = new Map<string, number>(), sent = new Map<string, number>();
   for (const l of lines) {
     if (l.intent || !dated(l)) continue;
-    if (l.task === task && l.event === 'SENT_BACK') { const x = field(l, l.argStart).replace(/^from=/, ''); open.set(x, l.nr); sent.add(x); }
+    if (l.task === task && l.event === 'SENT_BACK') { const x = field(l, l.argStart).replace(/^from=/, ''); sent.set(x, l.nr); }
     else if (l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) open.set(l.task, l.nr);
     else if (l.task === task && l.event === 'MERGE') { open.clear(); sent.clear(); }
-    else if (once && l.event === 'PASS' && !sent.has(l.task)) open.delete(l.task);
+    else if (once && l.event === 'PASS') open.delete(l.task);
   }
-  const [x, n] = [...open].reduce((a, o) => (o[1] > a[1] ? o : a), ['', 0]);
+  const [x, n] = [...open, ...sent].reduce((a, o) => (o[1] > a[1] ? o : a), ['', 0]);
   return x === '' ? '' : `${x} ${n}`;
 }
 

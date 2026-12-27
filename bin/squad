@@ -1356,15 +1356,15 @@ approval_ended() { # <task> -> "WITHDRAWN", "MERGE" or "FAIL": what ended the le
 sent_back_from() { # <task> [on] -> "<candidate> <line>": the newest failed candidate that names the task (SENT_BACK, or the tester's
   # CANDIDATE_FAIL task=<task>), while no MERGE of the task came after it; nothing when the task was never sent back. on (test_once): a FAIL is over when its candidate passes
   awk -v t="$1" -v once="${2:-}" "$LEDGER_AWK"'D ~ / / {
-      if (K == t && E == "SENT_BACK") { x = $A; sub(/^from=/, "", x); o[x] = NR; s[x] = 1 }
+      if (K == t && E == "SENT_BACK") { x = $A; sub(/^from=/, "", x); s[x] = NR }
       else if (E == "CANDIDATE_FAIL" && $A == "task=" t) o[K] = NR
       else if (K == t && E == "MERGE") { split("", o); split("", s) }
-      else if (once == "on" && E == "PASS" && !(K in s)) delete o[K] }
-    END { for (k in o) if (o[k] > n) { n = o[k]; x = k } if (n && x != "") print x, n }' "$TEAM_DIR/events.log" 2>/dev/null || true
+      else if (once == "on" && E == "PASS") delete o[K] }
+    END { for (k in o) if (o[k] > n) { n = o[k]; x = k } for (k in s) if (s[k] > n) { n = s[k]; x = k } if (n && x != "") print x, n }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 task_returned() { # <task>: it went back to its dev after the lead's newest approval: a SENT_BACK, or the FAIL of a candidate that names it and did not pass later
-  awk -v l="$LEAD" -v t="$1" "$LEDGER_AWK"'D !~ / / { next } E == "CANDIDATE_FAIL" && $A == "task=" t { c[K] = 1 } E == "PASS" { delete c[K] }
-    K == t { if (E == "SENT_BACK") b = 1; else if (S == l && E == "APPROVE") { b = 0; split("", c) } } END { for (k in c) b = 1; exit !b }' "$TEAM_DIR/events.log" 2>/dev/null
+  awk -v l="$LEAD" -v t="$1" "$LEDGER_AWK"'D !~ / / { next } E == "CANDIDATE_FAIL" && $A == "task=" t { c[K] = NR } E == "PASS" { delete c[K] }
+    K == t { if (E == "SENT_BACK") b = 1; else if (S == l && E == "APPROVE") { b = 0; q = arg("seen"); for (k in c) if (q == "" || c[k] <= q + 0) delete c[k] } } END { for (k in c) b = 1; exit !b }' "$TEAM_DIR/events.log" 2>/dev/null
 }
 reviewer_approved() { # <task> <commit> <line>: the newest reviewer verdict on the task after that line is APPROVE of exactly this commit
   local i n revs=""; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
@@ -2678,6 +2678,7 @@ once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each 
     form="Write it new: '$c @ ${sha:0:12}' on the first line, then a line '<row> <result>' for each row of the brief and the contract (pass, fail, pending, unavailable or inconclusive), and nothing else. A task with a failed row goes back: report FAIL with --task $t."
     rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null | tr '\n' ' ' || true)
     [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
+    rows="$rows$(contract_rows "$TEAM_DIR/reports/$t-contract.md" | tr '\n' ' ')"
     [ -f "$r" ] || { echo "$t is tested in $c, and $r is missing. $form"; return 1; }
     # one fixed form, and no search in the report: in free text a failed row can be written in endless ways
     o=$(tr '\000' '?' <"$r" | awk -v head="$c @ $sha" -v min="$((${#c} + 10))" -v t="$t" -v want="$rows" '
@@ -2714,6 +2715,16 @@ plan_gate() { # <task>: dies when the task's plan is not approved (in a team wit
 acceptance_rows() { # <brief> -> the row numbers of its acceptance table
   awk '/^#+ .*[Aa]cceptance/ { on = 1; next } on && /^#/ { exit }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; gsub(/ /, "", n); print n }' "$1"
+}
+
+contract_rows() { # <contract> -> the names of the rows of its tables: the first word of the first cell that has a digit, else its first word
+  [ ! -f "$1" ] || tr '\000' '?' <"$1" | awk '
+    { sub(/\r$/, "") }
+    !/^ *\|/ { on = 0; next }
+    /^[ |:-]+$/ { on = 1; next }   # the line below the heads
+    on { split($0, a, "|"); n = split(a[2], w, /[^A-Za-z0-9.-]+/); x = ""
+      for (i = 1; i <= n; i++) if (w[i] ~ /[A-Za-z0-9]/) { if (x == "") x = w[i]; if (w[i] ~ /[0-9]/) { x = w[i]; break } }
+      if (x != "") print x }'
 }
 
 report_rows() { # <report> -> "<number> <result>" from its acceptance table; result is one word
@@ -3404,6 +3415,7 @@ cmd_done() {
   DONE_NOTE=""
   # one look at the task's commit: the one that the guard checks is the one that a verdict records
   local head=""; TASK_HEAD=$(git -C "$REPO" rev-parse -q --verify "refs/heads/task/$task" 2>/dev/null || true)
+  local saw; saw=$(awk 'END { print NR }' "$TEAM_DIR/events.log" 2>/dev/null || echo 0)
   task_guards "$role" "$status" "$task"
   pass_refused() { # <why>: the seat may stop here (30 Nov 2026: nobody heard of a candidate that passed), so the refusal is on record and the lead knows
     log_event "$seat" "$task" PASS_REFUSED "$1"
@@ -3429,14 +3441,14 @@ cmd_done() {
   esac
   [ -z "$report" ] || [ -f "$report" ] || say "squad: note — $report does not exist yet; write the report first."
   local tag; tag=$(usage_tag)   # slow: not under the lock, where a send waits for it
-  local once=""; [ "$role:$status:$TEST_ONCE" != lead:APPROVE:on ] || once=" once=on"   # the candidate of this task has to test it
+  local once=""; [ "$role:$status:$TEST_ONCE" != lead:APPROVE:on ] || once=" once=on seen=$saw"   # the candidate of this task has to test it; a FAIL below line <seen> came while this approval was made
   local move=""; [ "$role:$status" != lead:WITHDRAWN ] || move=transact   # against the lines of a dispatch (dispatch_accept, dispatch_line)
   $move log_event "$seat" "$task" "$status" "${report:+report=$(basename "$report")}" "$tag${DONE_UNTESTED:+ untested_rows=$DONE_UNTESTED}${head:+ head=$head}${build:+ build=$build}$once"
   [ -z "$culprit" ] || log_event "$seat" "$task" CANDIDATE_FAIL "task=$culprit"
   [ "$seat" = "$LEAD" ] && return 0
   # ticket 033: a sent-back task's fix goes to the reviewer before the next candidate (squad candidate refuses it until then)
   if [ "$role:$status" = dev:DONE ] && has_role reviewer; then
-    local sb tst; sb=$(sent_back_from "$task"); tst=$([ "$TEST_ONCE" = on ] || first_role tester)
+    local sb tst; sb=$(sent_back_from "$task" "$TEST_ONCE"); tst=$([ "$TEST_ONCE" = on ] || first_role tester)
     [ -z "$sb" ] || hint="$hint This task was sent back from ${sb%% *}: dispatch ${tst:+$tst, then }$(first_role reviewer) on it before the next candidate."
   fi
   # Codex injects a message that arrives mid-turn into the running turn and

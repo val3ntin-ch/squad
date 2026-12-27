@@ -57,6 +57,7 @@ once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each 
     form="Write it new: '$c @ ${sha:0:12}' on the first line, then a line '<row> <result>' for each row of the brief and the contract (pass, fail, pending, unavailable or inconclusive), and nothing else. A task with a failed row goes back: report FAIL with --task $t."
     rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null | tr '\n' ' ' || true)
     [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
+    rows="$rows$(contract_rows "$TEAM_DIR/reports/$t-contract.md" | tr '\n' ' ')"
     [ -f "$r" ] || { echo "$t is tested in $c, and $r is missing. $form"; return 1; }
     # one fixed form, and no search in the report: in free text a failed row can be written in endless ways
     o=$(tr '\000' '?' <"$r" | awk -v head="$c @ $sha" -v min="$((${#c} + 10))" -v t="$t" -v want="$rows" '
@@ -93,6 +94,16 @@ plan_gate() { # <task>: dies when the task's plan is not approved (in a team wit
 acceptance_rows() { # <brief> -> the row numbers of its acceptance table
   awk '/^#+ .*[Aa]cceptance/ { on = 1; next } on && /^#/ { exit }
        on && /^\| *[0-9]+ *\|/ { split($0, a, "|"); n = a[2]; gsub(/ /, "", n); print n }' "$1"
+}
+
+contract_rows() { # <contract> -> the names of the rows of its tables: the first word of the first cell that has a digit, else its first word
+  [ ! -f "$1" ] || tr '\000' '?' <"$1" | awk '
+    { sub(/\r$/, "") }
+    !/^ *\|/ { on = 0; next }
+    /^[ |:-]+$/ { on = 1; next }   # the line below the heads
+    on { split($0, a, "|"); n = split(a[2], w, /[^A-Za-z0-9.-]+/); x = ""
+      for (i = 1; i <= n; i++) if (w[i] ~ /[A-Za-z0-9]/) { if (x == "") x = w[i]; if (w[i] ~ /[0-9]/) { x = w[i]; break } }
+      if (x != "") print x }'
 }
 
 report_rows() { # <report> -> "<number> <result>" from its acceptance table; result is one word

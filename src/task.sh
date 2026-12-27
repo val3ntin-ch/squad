@@ -191,15 +191,15 @@ approval_ended() { # <task> -> "WITHDRAWN", "MERGE" or "FAIL": what ended the le
 sent_back_from() { # <task> [on] -> "<candidate> <line>": the newest failed candidate that names the task (SENT_BACK, or the tester's
   # CANDIDATE_FAIL task=<task>), while no MERGE of the task came after it; nothing when the task was never sent back. on (test_once): a FAIL is over when its candidate passes
   awk -v t="$1" -v once="${2:-}" "$LEDGER_AWK"'D ~ / / {
-      if (K == t && E == "SENT_BACK") { x = $A; sub(/^from=/, "", x); o[x] = NR; s[x] = 1 }
+      if (K == t && E == "SENT_BACK") { x = $A; sub(/^from=/, "", x); s[x] = NR }
       else if (E == "CANDIDATE_FAIL" && $A == "task=" t) o[K] = NR
       else if (K == t && E == "MERGE") { split("", o); split("", s) }
-      else if (once == "on" && E == "PASS" && !(K in s)) delete o[K] }
-    END { for (k in o) if (o[k] > n) { n = o[k]; x = k } if (n && x != "") print x, n }' "$TEAM_DIR/events.log" 2>/dev/null || true
+      else if (once == "on" && E == "PASS") delete o[K] }
+    END { for (k in o) if (o[k] > n) { n = o[k]; x = k } for (k in s) if (s[k] > n) { n = s[k]; x = k } if (n && x != "") print x, n }' "$TEAM_DIR/events.log" 2>/dev/null || true
 }
 task_returned() { # <task>: it went back to its dev after the lead's newest approval: a SENT_BACK, or the FAIL of a candidate that names it and did not pass later
-  awk -v l="$LEAD" -v t="$1" "$LEDGER_AWK"'D !~ / / { next } E == "CANDIDATE_FAIL" && $A == "task=" t { c[K] = 1 } E == "PASS" { delete c[K] }
-    K == t { if (E == "SENT_BACK") b = 1; else if (S == l && E == "APPROVE") { b = 0; split("", c) } } END { for (k in c) b = 1; exit !b }' "$TEAM_DIR/events.log" 2>/dev/null
+  awk -v l="$LEAD" -v t="$1" "$LEDGER_AWK"'D !~ / / { next } E == "CANDIDATE_FAIL" && $A == "task=" t { c[K] = NR } E == "PASS" { delete c[K] }
+    K == t { if (E == "SENT_BACK") b = 1; else if (S == l && E == "APPROVE") { b = 0; q = arg("seen"); for (k in c) if (q == "" || c[k] <= q + 0) delete c[k] } } END { for (k in c) b = 1; exit !b }' "$TEAM_DIR/events.log" 2>/dev/null
 }
 reviewer_approved() { # <task> <commit> <line>: the newest reviewer verdict on the task after that line is APPROVE of exactly this commit
   local i n revs=""; n=$(seat_count); for ((i = 0; i < n; i++)); do [ "${S_ROLE[$i]}" = reviewer ] && revs="$revs ${S_NAME[$i]}"; done
