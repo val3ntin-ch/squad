@@ -54,7 +54,7 @@ export function evidenceGate(lines: readonly Line[], team: Team, task: string, h
   }
   if (once) p = !failed;
   const miss: string[] = [];
-  if (tst !== ' ' && !p) miss.push(once ? "the dev's DONE after the tester's FAIL" : "the tester's PASS");
+  if (tst !== ' ' && !p) miss.push(once ? "the dev's DONE after the tester's FAIL or the send-back" : "the tester's PASS");
   if (revs !== ' ' && !r) miss.push("a reviewer's verdict");
   if (miss.length === 0) return '';
   const next = !once ? 'the tester on it again, then the reviewer' : failed && tst !== ' ' ? `the dev, then ${revs !== ' ' ? 'the reviewer on' : 'review'} its new commit` : 'the reviewer on it again';
@@ -218,8 +218,13 @@ const upToSpace = (s: string): string => { const i = s.indexOf(' '); return i < 
 export function defaultTaskLine(role: string, task: string, round: number, seat: string, lines: readonly Line[], teamDir: string, files: Reports): string {
   switch (role) {
     case 'dev': {
-      let sb = '';
-      for (const l of lines) if (!l.intent && dated(l) && l.task === task && /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/.test(l.event)) sb = l.raw;
+      let sb = '', passed = '';
+      const verdict = new Map<string, string>();
+      for (const l of lines) if (!l.intent && dated(l)) {
+        if (/^(PASS|FAIL)$/.test(l.event)) verdict.set(l.task, l.event);
+        if (l.task === task && /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/.test(l.event)) { sb = l.raw; passed = files.testOnce && l.event === 'SENT_BACK' && verdict.get(arg(l, 'from')) === 'PASS' ? arg(l, 'from') : ''; }
+      }
+      if (passed !== '') return `${task} was sent back by the lead from ${passed}, which passed its test: ask the lead which row is wrong, fix it, update your report.`;
       // sent back from a candidate: the newest review is the APPROVE, so the line names the candidate and its step log
       if (sb.includes(` ${task} SENT_BACK from=`)) {
         const from = ' SENT_BACK from=';

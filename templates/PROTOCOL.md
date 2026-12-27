@@ -91,7 +91,7 @@ Not every task needs the whole check list. The kind of change decides the run.
 - **A task that changes a shared file** (configuration, tokens, a shared helper, a shared style): the whole list, once, by the tester.
 <!-- /test_once:off -->
 <!-- test_once:on -->
-- **A task that changes a shared file** (configuration, tokens, a shared helper, a shared style): the whole list, once, by the tester, in its candidate.
+- **A task that changes a shared file** (configuration, tokens, a shared helper, a shared style): the whole list, once, by the tester, in its candidate: the check list of that candidate is the whole list, also when `team.conf` names a `nightly_workflow`.
 <!-- /test_once:on -->
 <!-- test_once:on -->
 - **Each task is tested once, in its candidate** (`test_once on` in team.conf): after the dev's DONE comes the review, not a test run of the task alone. A candidate has at most two tasks, and the tester checks every row of each brief on the candidate's commit.

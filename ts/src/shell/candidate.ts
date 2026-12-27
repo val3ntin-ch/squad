@@ -40,12 +40,16 @@ export function candidateNext(t: Team, repo: string): string {
 export const failedLogs = (t: Team, c: string): string => (readOr(`${t.teamDir}/receipts/${c}/receipt`) ?? '').split('\n')
   .filter((l) => /^failed=.* log=/.test(l)).map((l) => `${t.teamDir}/receipts/${c}/${l.replace(/^failed=.* log=/, '')}`).join(',');
 
-// candidate_sent_back: each task is open for its dev again, once for one failed candidate
+// candidate_sent_back: each task is open for its dev again, once for one failed candidate; once more when that candidate passed after it
 function sentBack(t: Team, from: string, tasks: string, why: string, say: (s: string) => void): void {
   const flog = failedLogs(t, from);
   const what = /,\//.test(flog) ? 'The logs of the steps that failed' : 'The log of the step that failed';
   for (const task of tasks.split(',').filter(Boolean)) {
-    const has = readLines(t.teamDir).some((l) => !l.intent && l.date.includes(' ') && l.task === task && l.event === 'SENT_BACK' && (l.fields[l.argStart - 1] ?? '') === `from=${from}`);
+    let has = false;
+    for (const l of readLines(t.teamDir)) if (!l.intent && l.date.includes(' ')) {
+      if (l.task === task && l.event === 'SENT_BACK' && (l.fields[l.argStart - 1] ?? '') === `from=${from}`) has = true;
+      if (l.task === from && l.event === 'PASS') has = false;
+    }
     if (!has) transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat: t.conf.lead, task, event: 'SENT_BACK', detail: `from=${from}${flog ? ` log=${flog}` : ''}` }] }));
     say(flog ? `${task} is sent back to its dev: ${why}. ${what} in ${from}: ${flog.replaceAll(',/', ', /')}. Dispatch it at once: squad dispatch <dev> ${task} "<what failed, and the log>"`
       : `${task} is sent back to its dev: ${why}; no failed step is on record for ${from} (no step log). Dispatch it at once: squad dispatch <dev> ${task} "<what failed>"`);

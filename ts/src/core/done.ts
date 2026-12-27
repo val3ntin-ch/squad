@@ -36,7 +36,8 @@ export function taskRows(report: string, from: number): [string, string][] {
     if (rest === undefined) return [];
     const n = label.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, '');
     if (/^[0-9]+$/.test(n)) return [`| ${n} ${rest}`];
-    if (/^[ \t>]*\|?[ \t|:-]*-[ \t|:-]*$/.test(all[i + 1] ?? '')) return []; // the heading of a table is no row
+    const next = all[i + 1] ?? '';
+    if (!/^[ \t>]*\|/.test(all[i - 1] ?? '') && next.includes('|') && /^[ \t>]*\|?[ \t|:-]*-[ \t|:-]*$/.test(next)) return []; // the heading of a table is no row
     return bar && /^(not met|not-met|fail|failed)([^a-z]|$)/.test(lower(rest).replace(/^[ \t|*_`]*/, '')) ? [`| 0 ${rest}`] : [];
   });
   return reportRows(['## Acceptance', ...rows, ''].join('\n'));

@@ -15,7 +15,7 @@ evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdi
     (E == "PASS" || E == "FAIL") && index(tst, " " S " ") { p = (E == "PASS" && arg("head") == h); if (E == "FAIL" || p) f = !p }
     E == "DONE" && index(devs, " " S " ") { if (f && once == "on") r = 0; f = 0 }   # the verdict from before the FAIL did not see it
     (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") && arg("head") == h { r = 1 }
-    END { if (once == "on") p = !f; if (tst != " " && !p) print (once == "on" ? "the dev\047s DONE after the tester\047s FAIL" : "the tester\047s PASS"); if (revs != " " && !r) print "a reviewer\047s verdict" }' | paste -sd, - | sed 's/,/ and /')
+    END { if (once == "on") p = !f; if (tst != " " && !p) print (once == "on" ? "the dev\047s DONE after the tester\047s FAIL or the send-back" : "the tester\047s PASS"); if (revs != " " && !r) print "a reviewer\047s verdict" }' | paste -sd, - | sed 's/,/ and /')
   [ -n "$miss" ] || return 0
   local next="the tester on it again, then the reviewer"
   [ "$TEST_ONCE" != on ] || case "$miss" in *FAIL*) next="the dev, then $([ "$revs" != " " ] && echo the reviewer on || echo review) its new commit" ;; *) next="the reviewer on it again" ;; esac
@@ -110,11 +110,11 @@ report_rows() { # <report> -> "<number> <result>" from its acceptance table; res
 
 task_rows() { # <report> <line> -> as report_rows, from every table below the line: a numbered row however its number is written, and as row 0 a row with another label that failed
   awk -v from="$2" 'BEGIN { print "## Acceptance" } NR < from { next }
-    held != "" { if ($0 !~ /^[ \t>]*\|?[ \t|:-]*-[ \t\r|:-]*$/) print held; held = "" }   # the heading of a table is no row
-    { gsub(/\r/, ""); sub(/^[ \t>]*/, ""); t = sub(/^\|/, ""); i = index($0, "|"); if (!i) next
+    held != "" { if ($0 !~ /^[ \t>]*\|?[ \t|:-]*-[ \t\r|:-]*$/ || $0 !~ /\|/) print held; held = "" }   # the heading of a table is no row
+    { gsub(/\r/, ""); sub(/^[ \t>]*/, ""); in_table = t; t = sub(/^\|/, ""); i = index($0, "|"); if (!i) next
       n = substr($0, 1, i - 1); r = substr($0, i); gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n); c = tolower(r); sub(/^[ \t|*_`]*/, "", c)
       if (n ~ /^[0-9]+$/) print "| " n " " r
-      else if (t && c ~ /^(not met|not-met|fail|failed)([^a-z]|$)/) held = "| 0 " r }
+      else if (t && c ~ /^(not met|not-met|fail|failed)([^a-z]|$)/) { if (in_table) print "| 0 " r; else held = "| 0 " r } }
     END { if (held != "") print held }' "$1" | report_rows -
 }
 

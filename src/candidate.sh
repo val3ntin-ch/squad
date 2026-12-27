@@ -11,7 +11,8 @@ merge_approved() { # <candidate> <task>:<commit>: the lead's newest verdict appr
   [ "$(lead_verdict "${2%%:*}")" = "APPROVE ${2#*:}" ] || die "merge refused: the lead's newest verdict on ${2%%:*} does not approve the commit in $1."
   local e; e=$(approval_ended "${2%%:*}"); [ "$e" != MERGE ] || die "merge refused: ${2%%:*} is merged already. Build a candidate without it, or approve its new commit first."; [ -z "$e" ] || die "merge refused: ${2%%:*} has a $e after the lead's approval. Build a candidate without it, or approve it again."
   # the lead can send a task back from a candidate that passed: its approval still names this commit
-  ! awk -v t="${2%%:*}" -v c="$1" "$LEDGER_AWK"'D ~ / / && K == t && E == "SENT_BACK" && arg("from") == c { x = 1 } END { exit !x }' "$TEAM_DIR/events.log" 2>/dev/null || die "merge refused: ${2%%:*} was sent back to its dev from $1. Build a candidate without it, or with its fix."
+  ! grep -qx once=on "$TEAM_DIR/candidates/$1" || ! awk -v l="$LEAD" -v t="${2%%:*}" -v c="$1" "$LEDGER_AWK"'D ~ / / && K == t { if (E == "SENT_BACK" && arg("from") == c) x = 1; else if (S == l && E == "APPROVE") x = 0 } END { exit !x }' "$TEAM_DIR/events.log" 2>/dev/null \
+    || die "merge refused: ${2%%:*} was sent back to its dev from $1. Build a candidate without it, or with its fix; when it needs no fix, approve it again."
 }
 cmd_merge() { # squad merge CANDIDATE-<n>: the tested candidate becomes the integration branch, exactly (ticket 018)
   find_repo; load_conf
@@ -69,11 +70,11 @@ failed_logs() { # <candidate> -> the log of each failed step of its run (the rec
   printf '%s' "$out"
 }
 
-candidate_sent_back() { # <failed candidate> <tasks, joined by a comma> <why>: each task is open for its dev again, once for one failed candidate
+candidate_sent_back() { # <failed candidate> <tasks, joined by a comma> <why>: each task is open for its dev again, once for one failed candidate; once more when that candidate passed after it
   local t flog what="The log of the step that failed"
   flog=$(failed_logs "$1"); case "$flog" in *,/*) what="The logs of the steps that failed" ;; esac
   for t in ${2//,/ }; do
-    awk -v t="$t" -v f="from=$1" "$LEDGER_AWK"'D ~ / / && K == t && E == "SENT_BACK" && $A == f { n = 1 } END { exit !n }' "$TEAM_DIR/events.log" 2>/dev/null \
+    awk -v t="$t" -v f="from=$1" "$LEDGER_AWK"'D ~ / / && K == t && E == "SENT_BACK" && $A == f { n = 1 } D ~ / / && "from=" K == f && E == "PASS" { n = 0 } END { exit !n }' "$TEAM_DIR/events.log" 2>/dev/null \
       || log_event "$LEAD" "$t" SENT_BACK "from=$1${flog:+ log=$flog}"
     if [ -n "$flog" ]; then say "$t is sent back to its dev: $3. $what in $1: ${flog//,\//, /}. Dispatch it at once: squad dispatch <dev> $t \"<what failed, and the log>\""
     else say "$t is sent back to its dev: $3; no failed step is on record for $1 (no step log). Dispatch it at once: squad dispatch <dev> $t \"<what failed>\""; fi

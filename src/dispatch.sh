@@ -31,9 +31,11 @@ review_file() { # <task> <round> <seat> -> the report of the seat's next review:
 }
 default_task_line() { # <role> <task> <round> [<seat>]
   case "$1" in
-    dev) local sb; sb=$(awk -v t="$2" "$LEDGER_AWK"'D ~ / / && K == t && E ~ /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/ { l = $0 } END { print l }' "$TEAM_DIR/events.log" 2>/dev/null || true)
+    dev) local sb; sb=$(awk -v t="$2" -v once="$TEST_ONCE" "$LEDGER_AWK"'D ~ / / && E ~ /^(PASS|FAIL)$/ { v[K ""] = E }
+             D ~ / / && K == t && E ~ /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/ { l = $0; x = arg("from"); if (once == "on" && E == "SENT_BACK" && (x in v) && v[x] == "PASS") l = "passed " x } END { print l }' "$TEAM_DIR/events.log" 2>/dev/null || true)
          # sent back from a candidate: the newest review is the APPROVE, so the line names the candidate and its step log
-         if [[ "$sb" == *" $2 SENT_BACK from="* ]]; then sb=${sb#* SENT_BACK from=}; local rp="$TEAM_DIR/reports/$2-test.md" rows=""
+         if [[ "$sb" == "passed "* ]]; then echo "$2 was sent back by the lead from ${sb#passed }, which passed its test: ask the lead which row is wrong, fix it, update your report."
+         elif [[ "$sb" == *" $2 SENT_BACK from="* ]]; then sb=${sb#* SENT_BACK from=}; local rp="$TEAM_DIR/reports/$2-test.md" rows=""
            if [ "$TEST_ONCE" = on ] && [ -f "$rp" ]; then rows=" Read also the rows that are not pass in $rp, if it is about ${sb%% *}."; fi   # the step can have failed for the other task
            if [[ "$sb" == *" log="*,/* ]]; then sb="${sb%% *} ${sb#* log=}"; echo "$2 was sent back: its candidate ${sb%% *} failed. Read the logs of the steps that failed, ${sb//,\//, /}, fix what they show, update your report.$rows"
            elif [[ "$sb" == *" log="* ]]; then echo "$2 was sent back: its candidate ${sb%% *} failed. Read the log of the step that failed, ${sb#* log=}, fix what it shows, update your report.$rows"
