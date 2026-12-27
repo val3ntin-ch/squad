@@ -37,6 +37,8 @@ prove what is merged, and the second run repeats most of the first.
   not seen and a refusal is. Its figures go into a list. A pass is the word alone: `pass (partly)` refuses, its note goes beside the result. In the task reports of a live team about one in a hundred has such a table.
 - `squad merge` refuses a candidate built with the setting while one of its tasks is sent back, or named in the FAIL of another candidate, and `squad candidate` does not build with such a task; the lead's new approval
   ends that. When the task needs no fix, its dev reports DONE again first, or the tester passes its commit alone: a send-back gives the task to its dev. (After that PASS alone, the log warns that the approval is a move out of order, as it does today after a FAIL; nothing is blocked.) A candidate built without the setting merges as before.
+- The check reads a task's brief as it is at the PASS, as `squad done` does for one task: the lead can correct it while the candidate is in test. A seat that can write in `.team/` can change the brief, and also the log and
+  the candidate's record, so a hash of the brief in that record would protect nothing.
 - The reports stay one file for each task: the dev who gets a task back reads the file that it reads today.
 
 ## Pull requests

@@ -57,8 +57,8 @@ once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each 
     no="in $r: a candidate passes only when each row of its tasks has a result, once, and none failed. Write each result as the one word pass, fail, pending, unavailable or inconclusive, in the one Result column that each table of the report needs; other figures go into a list. A task whose row fails goes back: report FAIL with --task $t."
     [ -f "$r" ] || { echo "$t is tested in $c, and its report is missing: write $r."; return 1; }
     # every one of them: a line of another commit, or a quoted one, would say what other rows are about
-    at=$(tr -d '*`\r' <"$r" | grep -oE 'Tested: *[^ ]+ *(@|at) *[0-9a-f]{7,40}([^0-9a-f]|$)' || true)
-    named=$(sed -nE "s/^Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9a-f].*)?\$/\3/p" <<<"$at")
+    at=$(tr -d '*`\r' <"$r" | tr '\t' ' ' | grep 'Tested:' || true)
+    named=$(sed -nE "/Tested:.*Tested:/d; s/^[ >#_-]*(Task: *[^ ]+ *(\([^)]*\) *)?)?Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9A-Za-z].*)?\$/\5/p" <<<"$at")
     [ "$(wc -l <<<"$at")" = "$(wc -l <<<"$named")" ] && awk -v s="$sha" '$0 == "" || index(s, $0) != 1 { exit 1 }' <<<"$named" || { echo "$r does not say that it tested this candidate, or names another commit too: test every row on this commit and write the report new, with 'Tested: $c @ ${sha:0:12}' and no other Tested: line."; return 1; }
     v=$(tr -d ' \t*`\r#>_-' <"$r" | tr '[:lower:]' '[:upper:]' | sed -n 's/^[0-9+.)]*RESULT:/RESULT:/p')
     # every one of them: a PASS that is quoted, or of a retest, would hide the FAIL above it

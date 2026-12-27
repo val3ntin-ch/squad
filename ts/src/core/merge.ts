@@ -64,7 +64,7 @@ export function onceCheck(c: string, record: string, teamDir: string, read: (pat
     const task = rt.split(':')[0]!, r = `${teamDir}/reports/${task}-test.md`, b = `${teamDir}/tasks/${task}.md`, text = read(r);
     if (text === undefined) return no(`${task} is tested in ${c}, and its report is missing: write ${r}.`);
     // every one of them: a line of another commit, or a quoted one, would say what other rows are about
-    const at = text.replace(/[*`\r]/g, '').split('\n').flatMap((l) => l.match(/Tested: *[^ ]+ *(@|at) *[0-9a-f]{7,40}([^0-9a-f]|$)/g) ?? []), name = new RegExp(`^Tested: *(?:candidate/)?${c} *(?:@|at) *([0-9a-f]{7,40})(?:[^0-9a-f].*)?$`);
+    const at = text.replace(/[*`\r]/g, '').replaceAll('\t', ' ').split('\n').filter((l) => l.includes('Tested:')), name = new RegExp(`^(?!.*Tested:.*Tested:)[ >#_-]*(?:Task: *[^ ]+ *(?:\\([^)]*\\) *)?)?Tested: *(?:candidate/)?${c} *(?:@|at) *([0-9a-f]{7,40})(?:[^0-9A-Za-z].*)?$`);
     if (at.length === 0 || at.some((l) => !sha.startsWith(name.exec(l)?.[1] ?? 'none'))) return no(`${r} does not say that it tested this candidate, or names another commit too: test every row on this commit and write the report new, with 'Tested: ${c} @ ${sha.slice(0, 12)}' and no other Tested: line.`);
     // every one of them: a PASS that is quoted, or of a retest, would hide the FAIL above it
     const said = text.replace(/[ \t*`\r#>_-]/g, '').replace(/^[0-9+.)]*RESULT:/gim, 'RESULT:').toUpperCase().split('\n').filter((l) => l.startsWith('RESULT:'));
