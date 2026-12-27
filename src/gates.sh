@@ -60,9 +60,8 @@ once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each 
     at=$(tr -d '*`\r' <"$r" | tr '\t' ' ' | grep 'Tested:' || true)
     named=$(sed -nE "/Tested:.*Tested:/d; s/^[ >#_-]*(Task: *[^ ]+ *(\([^)]*\) *)?)?Tested: *(candidate\/)?$c *(@|at) *([0-9a-f]{7,40})([^0-9A-Za-z].*)?\$/\5/p" <<<"$at")
     [ "$(wc -l <<<"$at")" = "$(wc -l <<<"$named")" ] && awk -v s="$sha" '$0 == "" || index(s, $0) != 1 { exit 1 }' <<<"$named" || { echo "$r does not say that it tested this candidate, or names another commit too: test every row on this commit and write the report new, with 'Tested: $c @ ${sha:0:12}' and no other Tested: line."; return 1; }
-    v=$(tr -d ' \t*`\r#>_-' <"$r" | tr '[:lower:]' '[:upper:]' | sed -n 's/^[0-9+.)]*RESULT:/RESULT:/p')
     # every one of them: a PASS that is quoted, or of a retest, would hide the FAIL above it
-    [ -n "$v" ] && ! grep -qvE '^RESULT:PASS(\(|$)' <<<"$v" || { echo "$r needs 'RESULT: PASS', and no RESULT line that says something else. After a retest write the report new. A task that fails goes back: report FAIL with --task $t."; return 1; }
+    tr -d ' \t*`\r#>_-' <"$r" | awk '{ u = toupper($0) } /RESULT:/ || u ~ /^([^A-Z]|\[X\])*RESULT:/ { n++; if (u !~ /^([^A-Z]|\[X\])*RESULT:PASS(\(|$)/ || u ~ /RESULT:.*RESULT:/) bad = 1 } END { exit (!n || bad) }' || { echo "$r needs 'RESULT: PASS', and no RESULT line that says something else. After a retest write the report new. A task that fails goes back: report FAIL with --task $t."; return 1; }
     o=""; rows=$(acceptance_rows "$TEAM_DIR/tasks/$t.md" 2>/dev/null || true); results=$(task_rows "$r")
     [ -n "$rows" ] || { echo "the brief $TEAM_DIR/tasks/$t.md has no acceptance rows, so nothing says that $t was tested: ask the lead to add them."; return 1; }
     for n in $(printf '%s\n' "$rows" "$results" | awk 'NF && $1 != "x" { print $1 + 0 }' | sort -un); do   # the rows of the report too: the contract can add one
@@ -125,7 +124,7 @@ task_rows() { # <report> -> as report_rows, from every table of the report: each
         k = split(T[i], h, "|"); if (T[i] ~ dash || (k < 2 && !head)) continue
         n = h[rc == 1 ? 2 : 1]; gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n); c = !rc ? "?" : rc > k ? "" : trim(h[rc])
         if (c ~ /^(met|pass|passed)[^a-z]/) c = "?"   # pass (partly) is no pass
-        v = n; for (q = 1; q < rc; q++) v = v trim(h[q]); if (v == "" && c == "") continue   # more text of the row above
+        v = c; for (q = 1; q <= k; q++) v = v trim(h[q]); if (v == "") continue   # an empty row
         row = bar || head || (k > 2 && tolower(n) ~ /^[a-z]*[0-9]+([.][0-9]+)*$/)   # no table, but three cells and an ID first
         if (n ~ /^[0-9]+$/) { if (row || c ~ /^((met|pass|passed)$|(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$))/) print "| 1" n " | " c " |" }   # a line of code can start with its number and a pipe
         else if (row || c ~ /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/) print "| 2 | " c " |" }

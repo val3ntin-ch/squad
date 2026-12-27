@@ -179,14 +179,16 @@ export function taskReturned(lines: readonly Line[], lead: string, task: string)
 
 // "<candidate> <line>": the newest failed candidate that names the task (SENT_BACK, or the tester's CANDIDATE_FAIL
 // task=<task>), while no MERGE of the task came after it; '' when the task was never sent back
-export function sentBackFrom(lines: readonly Line[], task: string): string {
-  let x = '', n = 0;
+export function sentBackFrom(lines: readonly Line[], task: string, once = false): string { // once: a FAIL is over when its candidate passes
+  const open = new Map<string, number>(), sent = new Set<string>();
   for (const l of lines) {
     if (l.intent || !dated(l)) continue;
-    if (l.task === task && l.event === 'SENT_BACK') { x = field(l, l.argStart).replace(/^from=/, ''); n = l.nr; }
-    else if (l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) { x = l.task; n = l.nr; }
-    else if (l.task === task && l.event === 'MERGE') x = '';
+    if (l.task === task && l.event === 'SENT_BACK') { const x = field(l, l.argStart).replace(/^from=/, ''); open.set(x, l.nr); sent.add(x); }
+    else if (l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) open.set(l.task, l.nr);
+    else if (l.task === task && l.event === 'MERGE') { open.clear(); sent.clear(); }
+    else if (once && l.event === 'PASS' && !sent.has(l.task)) open.delete(l.task);
   }
+  const [x, n] = [...open].reduce((a, o) => (o[1] > a[1] ? o : a), ['', 0]);
   return x === '' ? '' : `${x} ${n}`;
 }
 

@@ -67,8 +67,8 @@ export function onceCheck(c: string, record: string, teamDir: string, read: (pat
     const at = text.replace(/[*`\r]/g, '').replaceAll('\t', ' ').split('\n').filter((l) => l.includes('Tested:')), name = new RegExp(`^(?!.*Tested:.*Tested:)[ >#_-]*(?:Task: *[^ ]+ *(?:\\([^)]*\\) *)?)?Tested: *(?:candidate/)?${c} *(?:@|at) *([0-9a-f]{7,40})(?:[^0-9A-Za-z].*)?$`);
     if (at.length === 0 || at.some((l) => !sha.startsWith(name.exec(l)?.[1] ?? 'none'))) return no(`${r} does not say that it tested this candidate, or names another commit too: test every row on this commit and write the report new, with 'Tested: ${c} @ ${sha.slice(0, 12)}' and no other Tested: line.`);
     // every one of them: a PASS that is quoted, or of a retest, would hide the FAIL above it
-    const said = text.replace(/[ \t*`\r#>_-]/g, '').replace(/^[0-9+.)]*RESULT:/gim, 'RESULT:').toUpperCase().split('\n').filter((l) => l.startsWith('RESULT:'));
-    if (said.length === 0 || said.some((l) => !/^RESULT:PASS(\(|$)/.test(l))) return no(`${r} needs 'RESULT: PASS', and no RESULT line that says something else. After a retest write the report new. A task that fails goes back: report FAIL with --task ${task}.`);
+    const said = text.replace(/[ \t*`\r#>_-]/g, '').split('\n').filter((l) => l.includes('RESULT:') || /^([^a-z]|\[x\])*RESULT:/i.test(l));
+    if (said.length === 0 || said.some((l) => !/^([^a-z]|\[x\])*RESULT:PASS(\(|$)/i.test(l) || /RESULT:.*RESULT:/i.test(l))) return no(`${r} needs 'RESULT: PASS', and no RESULT line that says something else. After a retest write the report new. A task that fails goes back: report FAIL with --task ${task}.`);
     const results = taskRows(text), rows = acceptanceRows(read(b) ?? '');
     if (rows.length === 0) return no(`the brief ${b} has no acceptance rows, so nothing says that ${task} was tested: ask the lead to add them.`);
     const left: string[] = [], isOpen = (x: string): boolean => /^(pending|unavailable|inconclusive)$/.test(x), other = results.filter(([x]) => x === 'x').map(([, r1]) => r1), numbered = results.filter(([x]) => x !== 'x');

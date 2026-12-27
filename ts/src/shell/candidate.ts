@@ -148,10 +148,11 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
       const ended = approvalEnded(lines, conf, task);
       if (ended === 'MERGE') return yield* die(`${task} is merged already: leave it out, or approve its new commit first.`);
       if (ended !== '') return yield* die(`${task} has a ${ended} after the lead's approval: leave it out, or approve it again (squad done ${conf.lead} ${task} APPROVE).`);
-      // ticket 033: the fix of a task that failed in a candidate is reviewed before the next candidate (test_once: APPROVE asks for it)
-      const r = sentBackFrom(lines, task);
-      if (conf.settings.get('test_once') !== 'on' && r !== '' && conf.seats.some((s) => s.role === 'reviewer') && !reviewerApproved(lines, conf, task, h.out, Number(r.slice(r.indexOf(' ') + 1)))) {
-        return yield* die(`${task} was sent back from ${r.split(' ')[0]}, and no reviewer has approved its commit ${h.out.slice(0, 12)}: dispatch the tester, then the reviewer first (squad dispatch ${conf.seats.find((s) => s.role === 'reviewer')!.name} ${task}), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)`);
+      // ticket 033: the fix of a task that failed in a candidate is reviewed before the next candidate
+      if (once && taskReturned(lines, conf.lead, task)) return yield* die(`${task} was sent back to its dev, or failed in a candidate, after the lead's approval: leave it out, or approve it again after its dev's DONE and a new review.`);
+      const asks = conf.settings.get('test_once') !== 'on', r = sentBackFrom(lines, task, !asks);
+      if (r !== '' && conf.seats.some((s) => s.role === 'reviewer') && !reviewerApproved(lines, conf, task, h.out, Number(r.slice(r.indexOf(' ') + 1)))) {
+        return yield* die(`${task} was sent back from ${r.split(' ')[0]}, and no reviewer has approved its commit ${h.out.slice(0, 12)}: dispatch ${asks ? 'the tester, then ' : ''}the reviewer first (squad dispatch ${conf.seats.find((s) => s.role === 'reviewer')!.name} ${task}), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)`);
       }
       if (from !== '') { // the same approved commits as the earlier candidate: its record names each task's commit
         const c = recTask(rec, task);
@@ -159,7 +160,6 @@ export const candidate = (t: Team, repo: string, args: readonly string[]) => Eff
         else if (vh !== c) return yield* die(`${task} is not the commit that ${from} carried: ${from} has ${c}, the lead's approval is now for ${vh}. ${cand} is not built. Build a plain new candidate from today's approved commits: squad candidate ${cand} <task> [<task>...]`);
       }
       if (vh !== h.out) return yield* die(`${task} changed after the lead approved it: review the new commit first.`);
-      if (once && taskReturned(lines, conf.lead, task)) return yield* die(`${task} was sent back to its dev, or failed in a candidate, after the lead's approval: leave it out, or approve it again after its dev's DONE and a new review.`);
       heads.push([task, h.out]);
     }
     if (norec) say(`${from} has no record of its tasks' commits (it is from an older squad): ${cand} is built from today's approved commits.`);

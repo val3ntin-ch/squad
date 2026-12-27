@@ -41,7 +41,7 @@ export function taskRows(report: string): [string, string][] {
       const cells = line.split('|');
       if (dash.test(line) || (cells.length < 2 && !head)) continue;
       const n = (cells[at === 0 ? 1 : 0] ?? '').replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, ''), raw = trim(cells[at]), c = at < 0 || /^(met|pass|passed)[^a-z]/.test(raw) ? '?' : raw; // pass (partly) is no pass
-      if (n === '' && c === '' && cells.slice(0, at).every((x) => trim(x) === '')) continue; // more text of the row above
+      if (c === '' && cells.every((x) => trim(x) === '')) continue; // an empty row
       const row = bar || head || (cells.length > 2 && /^[a-z]*[0-9]+([.][0-9]+)*$/.test(lower(n))); // no table, but three cells and an ID first
       if (/^[0-9]+$/.test(n)) { if (row || /^((met|pass|passed)$|(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$))/.test(c)) out.push(`| 1${n} | ${c} |`); } // a line of code can start with its number and a pipe
       else if (row || /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/.test(c)) out.push(`| 2 | ${c} |`);
