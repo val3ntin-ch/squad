@@ -7,12 +7,13 @@ import { acceptanceRows } from './guards.ts';
 const records = (text: string): string[] => { const r = text.split('\n'); if (r[r.length - 1] === '') r.pop(); return r; };
 const lower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
-// report_rows: "<number> <result>" from the report's acceptance table (all: every such row below an acceptance heading); the result is one word
-export function reportRows(report: string, all = false): [string, string][] {
+// report_rows: "<number> <result>" from the report's acceptance table (all: every such row below an acceptance heading, the headings from the record <from> on); the result is one word
+export function reportRows(report: string, all = false, from = 0): [string, string][] {
   const out: [string, string][] = [];
   let on = false, table = false, h = 6, level = 0; // h: the level of the newest heading; level: that of the section, which a deeper heading does not end (a title of the file that has the word gives way to the first real one)
   let code = ''; // a "# comment" in a code block is no heading; a row there counts, so a failed one is never lost
-  for (const rec of records(report)) {
+  for (const [i, rec] of records(report).entries()) {
+    if (i === from) { on = false; out.length = 0; }
     const f = all ? /^ *(```+|~~~+)(.*)$/s.exec(rec) : null; // a block ends with its own kind of line, at least as long
     if (f) { if (code === '') { if (f[1]!.startsWith('~') || !f[2]!.includes('`')) code = f[1]!; } else if (f[1]!.startsWith(code) && /^[ \t\r]*$/.test(f[2]!)) code = ''; }
     const depth = code !== '' ? undefined : /^(#+)([ \t\r]|$)/.exec(rec)?.[1]!.length;

@@ -65,7 +65,7 @@ export function onceCheck(c: string, record: string, teamDir: string, read: (pat
     if (at < 0 || !sha.startsWith(named[at]!)) return `${r} does not say that it tested this candidate: test every row on this commit and write the report new, with the line 'Tested: ${c} @ ${sha.slice(0, 12)}'.`;
     const result = text.replace(/[ *`\r]/g, '').split('\n').findLast((l) => l.startsWith('RESULT:'));
     if (result !== undefined && !/^RESULT:PASS(\(|$)/.test(result)) return `the last RESULT line of ${r} is not 'RESULT: PASS': a candidate passes only when each of its tasks does. A task that fails goes back: report FAIL with --task ${task}.`;
-    const results = reportRows(text.split('\n').slice(at).join('\n'), true), rows = reportRows(read(b) ?? '', true).map(([n]) => n);
+    const results = reportRows(text, true, at), rows = reportRows(read(b) ?? '', true).map(([n]) => n);
     if (rows.length === 0) return `the brief ${b} has no acceptance rows, so nothing says that ${task} was tested: ask the lead to add them.`;
     for (const n of new Set([...rows, ...results.map(([x]) => x)].map(Number).sort((a, b) => a - b))) { // the rows of the report too: the contract can add one
       const all = results.filter(([x]) => Number(x) === n).map(([, r1]) => r1), v = all.length > 1 ? `listed ${all.length} times (${all.join(', ')})` : all[0] ?? '';
