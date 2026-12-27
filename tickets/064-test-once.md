@@ -31,8 +31,9 @@ prove what is merged, and the second run repeats most of the first.
 - A row that the tester left `pending`, `unavailable` or `inconclusive` does not refuse the candidate's PASS (27 Dec 2026; the
   first text of this ticket refused it). Measured on a live team: many tasks have such a row, most of them a visual check of
   the lead or the owner, and their single PASS takes it today. squad names each one to the lead, who looks before the merge.
+  A row with a label that is no number counts the same way (`<ID>:other`).
 - `squad merge` refuses a candidate built with the setting while one of its tasks is sent back from it; the lead's new approval
-  ends that. When the task needs no fix, its dev reports DONE again first: a send-back gives the task to its dev. A candidate built without the setting merges as before.
+  ends that. When the task needs no fix, its dev reports DONE again first, or the tester passes its commit alone: a send-back gives the task to its dev. A candidate built without the setting merges as before.
 - The reports stay one file for each task: the dev who gets a task back reads the file that it reads today.
 
 ## Pull requests

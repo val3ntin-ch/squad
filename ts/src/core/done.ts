@@ -29,7 +29,7 @@ export function reportRows(report: string): [string, string][] {
   return out;
 }
 
-// task_rows: as reportRows, from every table from the line on (0-based): a numbered row however its number is written, and as row 0 a row with another label that failed
+// task_rows: as reportRows, from every table from the line on (0-based): a numbered row however its number is written, and as row 0 a row with another label that failed or is open
 export function taskRows(report: string, from: number): [string, string][] {
   const rows = report.replace(/\r/g, '').split('\n').slice(from).flatMap((line, i, all) => {
     const [, bar, label = '', rest] = /^[ \t>]*(\|?)([^|]*)(\|.*)$/.exec(line) ?? [];
@@ -38,7 +38,7 @@ export function taskRows(report: string, from: number): [string, string][] {
     if (/^[0-9]+$/.test(n)) return [`| ${n} ${rest}`];
     const next = all[i + 1] ?? '';
     if (!/^[ \t>]*\|/.test(all[i - 1] ?? '') && next.includes('|') && /^[ \t>]*\|?[ \t|:-]*-[ \t|:-]*$/.test(next)) return []; // the heading of a table is no row
-    return bar && /^(not met|not-met|fail|failed)([^a-z]|$)/.test(lower(rest).replace(/^[ \t|*_`]*/, '')) ? [`| 0 ${rest}`] : [];
+    return bar && /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/.test(lower(rest).replace(/^[ \t|*_`]*/, '')) ? [`| 0 ${rest}`] : [];
   });
   return reportRows(['## Acceptance', ...rows, ''].join('\n'));
 }
