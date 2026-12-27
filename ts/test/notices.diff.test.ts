@@ -22,7 +22,7 @@ const ago = (min: number): number => nowS() - min * 60 - 30; // half a minute in
 const notice = (at: number, nr: number, seat: string, status: string, task: string, line = `[squad] ${seat} ${status} ${task}`) =>
   `${at} ${nr} ${seat} ${status} ${task}\n${line}\n`;
 
-interface Case { log: string; files: Record<string, string>; env?: Record<string, string>; tick?: 'live' | 'dead'; record?: string }
+interface Case { log: string; files: Record<string, string>; env?: Record<string, string>; tick?: 'live' | 'dead'; record?: string; link?: true }
 interface Out { code: number | null; herdr: string; left: string[]; events: string[] }
 function run(cmd: 'bash' | 'ts', c: Case, livePid: number): Out {
   const repo = teamRepo(CONF, c.log);
@@ -34,7 +34,7 @@ function run(cmd: 'bash' | 'ts', c: Case, livePid: number): Out {
     const d = join(repo, '.team/observer/.notices');
     mkdirSync(d, { recursive: true });
     for (const [n, text] of Object.entries(c.files)) writeFileSync(join(d, n), text, 'latin1');
-    if (c.record) { mkdirSync(join(repo, '.team/candidates'), { recursive: true }); writeFileSync(join(repo, '.team/candidates/CANDIDATE-1'), c.record); }
+    if (c.record) { mkdirSync(join(repo, '.team/candidates'), { recursive: true }); writeFileSync(join(repo, '.team/candidates', c.link ? 'x' : 'CANDIDATE-1'), c.record); if (c.link) symlinkSync('x', join(repo, '.team/candidates/CANDIDATE-1')); }
     if (c.tick) symlinkSync(c.tick === 'live' ? String(livePid) : '999999', join(d, '.tick'));
     const e = { ...process.env, LC_ALL: 'C', PATH: `${root}/bin:${process.env.PATH}`, MOCK_LOG: join(root, 'log'), HERDR_ENV: '1', MOCK_AGENTS: IDLE, ...c.env };
     const r = cmd === 'bash'
@@ -85,6 +85,7 @@ test('the notices tick: squad-ts does what bash does', () => {
       'a broken notice file is skipped': () => ({ log: done, files: { 'T-1.dev-a': 'only one line\n' } }),
       'no notices': () => ({ log: done, files: {} }),
       "a candidate's PASS, then its only task is sent back (064)": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1\n${D} tester CANDIDATE-1 PASS x\n${D} lead T-1 SENT_BACK from=CANDIDATE-1\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'PASS', 'CANDIDATE-1') }, record: 'once=on\n' }),
+      "a candidate's PASS, then its only task is sent back; its record is a link: no action (064)": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1\n${D} tester CANDIDATE-1 PASS x\n${D} lead T-1 SENT_BACK from=CANDIDATE-1\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'PASS', 'CANDIDATE-1') }, record: 'once=on\n', link: true }),
       "a candidate's PASS, then its only task is sent back without test_once: no action (064)": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1\n${D} tester CANDIDATE-1 PASS x\n${D} lead T-1 SENT_BACK from=CANDIDATE-1\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'PASS', 'CANDIDATE-1') } }),
       "a candidate's PASS, and a task sent back from another one (064)": () => ({ log: `${D} lead CANDIDATE-1 CANDIDATE sha=x tasks=T-1\n${D} tester CANDIDATE-1 PASS x\n${D} lead T-1 SENT_BACK from=CANDIDATE-11\n`, files: { 'CANDIDATE-1.tester': notice(ago(16), 2, 'tester', 'PASS', 'CANDIDATE-1') }, record: 'once=on\n' }),
     };
