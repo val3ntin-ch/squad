@@ -35,7 +35,8 @@ test("bash's put opens no link or pipe at its temp file, and replaces a link to 
     try {
       writeFileSync(join(d, 'owner'), 'mine\n'); mkdirSync(join(d, 'out'));
       const r = spawnSync('bash', ['-c', `set -euo pipefail\n${put}\nt=.tmp.$$.f; ${trap}; ${perl}put f 'a b' '' '%s\\n'`], { cwd: d, encoding: 'utf8', timeout: 10_000 });
-      assert.deepEqual([r.status, r.stderr, readFileSync(join(d, 'owner'), 'utf8'), readdirSync(join(d, 'out')), readdirSync(d).sort()], [0, '', 'mine\n', [], ['f', 'out', 'owner']], trap);
+      assert.deepEqual([r.status, r.stderr, readFileSync(join(d, 'owner'), 'utf8'), readdirSync(join(d, 'out')), readdirSync(d).sort().filter((n) => perl === '' || !n.startsWith('.tmp.'))], [0, '', 'mine\n', [], ['f', 'out', 'owner']], trap); // without perl the name is another one, and what lies there stays
+      if (perl) assert.equal(readdirSync(d).filter((n) => n.startsWith('.tmp.')).length, trap.includes('$t') ? 1 : 0, trap);
       assert.ok(lstatSync(join(d, 'f')).isFile(), trap); assert.equal(readFileSync(join(d, 'f'), 'utf8'), 'a b\n\n%s\\n\n', trap);
     } finally { rmSync(d, { recursive: true, force: true }); }
   }
@@ -45,6 +46,27 @@ test("bash's put opens no link or pipe at its temp file, and replaces a link to 
     const r = spawnSync('bash', ['-c', `${put}\n${perl}put f x`], { cwd: d, encoding: 'utf8', timeout: 10_000 });
     assert.equal(r.status, 1); assert.deepEqual([readdirSync(join(d, 'f')), readdirSync(d)], [[], ['f']]);
   } finally { rmSync(d, { recursive: true, force: true }); } }
+});
+
+test('readPlain reads a plain file, and nothing else, without waiting (061)', () => {
+  const d = mkdtempSync(join(tmpdir(), 'sqts-'));
+  try {
+    writeFileSync(join(d, 'f'), 'text\n'); symlinkSync('f', join(d, 'link')); mkdirSync(join(d, 'dir')); spawnSync('mkfifo', [join(d, 'pipe')]);
+    const mod = new URL('../src/shell/files.ts', import.meta.url).href; // in a process of its own: a read of a pipe would wait for ever
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { readPlain } from '${mod}'; console.log(JSON.stringify(['f', 'link', 'dir', 'pipe', 'none'].map(readPlain)))`], { cwd: d, encoding: 'utf8', timeout: 10_000 });
+    assert.equal(r.stdout, '["text\\n","","","",""]\n', r.stderr);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("bash's put without perl makes a file with the mode of every other one (061)", () => {
+  const put = /^put\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))![0];
+  const d = mkdtempSync(join(tmpdir(), 'sqts-put-'));
+  try {
+    for (const mask of ['022', '077']) for (const perl of ['', 'command() { return 1; }; ']) {
+      const r = spawnSync('bash', ['-c', `${put}\numask ${mask}; ${perl}put f x`], { cwd: d, encoding: 'utf8', timeout: 10_000 });
+      assert.deepEqual([r.status, (lstatSync(join(d, 'f')).mode & 0o777).toString(8)], [0, mask === '022' ? '644' : '600'], r.stderr);
+    }
+  } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
 test("bash's put without perl leaves no temp file when the move fails (061)", () => {

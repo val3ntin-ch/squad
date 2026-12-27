@@ -1,5 +1,5 @@
 // squad's small files: written beside their place, then moved there, so a reader never sees half a file (bash: put)
-import { renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
 export function putFile(f: string, text: string): void {
@@ -9,4 +9,11 @@ export function putFile(f: string, text: string): void {
     writeFileSync(B(tmp), B(text), { flag: 'wx' }); // a seat can write the folder: a link that it put there is not followed
     renameSync(B(tmp), B(f));
   } catch (e) { try { rmSync(B(tmp), { force: true }); } catch { /* the first error counts */ } throw e; }
+}
+
+// the text of a plain file, else '': one open that follows no link and does not wait on a pipe, so nothing can change between a look and the read
+export function readPlain(f: string): string {
+  let fd: number;
+  try { fd = openSync(B(f), constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW); } catch { return ''; }
+  try { return fstatSync(fd).isFile() ? readFileSync(fd).toString('latin1') : ''; } finally { closeSync(fd); }
 }

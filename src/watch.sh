@@ -564,7 +564,7 @@ ready_tick() { # ticket 061: a merge that nobody starts
   [ -n "$r" ] || { rm -f "$f"; return 0; }
   at=$(day_epoch "${r:0:19}") || return 0
   [ $((now - at)) -ge $((READY_MINUTES * 60)) ] || return 0
-  [ ! -f "$f" ] || [ -L "$f" ] || { IFS= read -r r1 && IFS= read -r key; } <"$f" || true
+  [ ! -f "$f" ] || [ -L "$f" ] || { IFS= read -r -t 1 r1 && IFS= read -r -t 1 key; } <>"$f" || true   # <> and -t: a pipe that comes after the look at its type does not hold the watch
   [[ "$r1" =~ ^([0-3])\ (0|[1-9][0-9]{0,9})$ ]] && { n=${BASH_REMATCH[1]}; last=${BASH_REMATCH[2]}; } || r1=""   # a seat can write this file, and $(( )) runs a command in it
   [ "$last" -le "$now" ] || { n=0; last=0; }   # a time ahead (the clock was wrong) would keep the lead waiting
   [ "$key" = "$r" ] || n=0   # another list counts from 0, but the 30 minutes hold

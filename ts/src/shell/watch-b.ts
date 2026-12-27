@@ -1,5 +1,5 @@
 // The watch's ticks for the owner's wait, the nightly run and the observer's passes (ticket 048d2), as src/watch.sh.
-import { putFile } from './files.ts';
+import { putFile, readPlain } from './files.ts';
 import { Effect } from 'effect';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -66,7 +66,7 @@ export function readyTick(t: Team): void {
   const at = Math.floor(new Date(r.slice(0, 19).replace(' ', 'T')).getTime() / 1000);
   if (Number.isNaN(at) || now - at < 600) return;
   if (existsSync(bytes(f)) && !statSync(bytes(f)).isFile()) return; // a read of a pipe never ends, and a folder cannot hold the count
-  const [head = '', key = ''] = (lstatSync(bytes(f), { throwIfNoEntry: false })?.isSymbolicLink() ? '' : read(f) ?? '').split('\n');
+  const [head = '', key = ''] = readPlain(f).split('\n');
   const row = /^([0-3]) (0|[1-9][0-9]{0,9})$/.exec(head);
   let [, told = 0, last = 0] = (row ?? []).map(Number);
   if (last > now) told = last = 0; // a time ahead (the clock was wrong) would keep the lead waiting
