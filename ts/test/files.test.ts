@@ -18,6 +18,16 @@ test('putFile writes the file and leaves alone what a link at its temp file poin
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
+test('putFile opens no pipe at the place of its temp file (061)', () => {
+  const d = mkdtempSync(join(tmpdir(), 'sqts-'));
+  try { // in a process of its own: an opened pipe would wait for ever
+    const mod = new URL('../src/shell/files.ts', import.meta.url).href;
+    const code = `import { spawnSync } from 'node:child_process'; import { putFile } from '${mod}'; spawnSync('mkfifo', ['.tmp.' + process.pid + '.f']); putFile('f', 'text\\n');`;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: d, encoding: 'utf8', timeout: 10_000 });
+    assert.equal(r.status, 0, r.stderr); assert.ok(lstatSync(join(d, 'f')).isFile()); assert.deepEqual([readFileSync(join(d, 'f'), 'utf8'), readdirSync(d)], ['text\n', ['f']]);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
 test("bash's put opens no link or pipe at its temp file, and replaces a link to a folder at its place (061)", () => {
   const base = readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'), put = /^put\(\) \{[\s\S]*?^\}$/m.exec(base)![0];
   for (const perl of ['', 'command() { return 1; }; ']) for (const trap of ['ln -s owner "$t"', 'mkfifo "$t"', 'ln -s out f']) { // the second: a machine without perl

@@ -122,6 +122,7 @@ test("a team's life: squad-ts does what bash does", () => {
     'up: a Codex seat, its rules in place (061)': { steps: [['up']], conf: SMALL, codexRules: true },
     'up: a Codex seat, no rules (061)': { steps: [['up']], conf: SMALL },
     'up: from outside herdr, no rules (061)': { steps: [['up']], conf: SMALL, outside: true },
+    'up: headless, the terminal has the note (061)': { steps: [['up']], conf: SMALL, env: { SQUAD_HEADLESS: '1' } },
     'up: no rules, and no Codex seat (061)': { steps: [['up']], conf: SMALL.replace(/^seat plan-gpt .*$/m, 'seat plan-gpt claude critic -') },
     'up: mission layout': { steps: [['up']], conf: SMALL, env: { MOCK_WIDTH: '240' } },
     'up: focus layout, --fresh': { steps: [['up', '--fresh']], conf: SMALL, env: { MOCK_WIDTH: '100' } },
