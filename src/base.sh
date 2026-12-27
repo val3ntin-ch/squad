@@ -188,11 +188,15 @@ put() { # <file> <line...>
   local f=$1 t; shift; t="$(dirname "$f")/.tmp"
   if ! command -v perl >/dev/null 2>&1; then   # the same: mktemp only makes the name, set -C opens it new, and mv follows no link (GNU -T, BSD -h)
     { [ ! -d "$f" ] || [ -L "$f" ]; } && t=$(mktemp -u "$t.XXXXXXXX") || return 1
-    ( set -C; printf '%s\n' "$@" >"$t" ) || return 1   # what stands there is not ours
+    ( set -C; exec 3>"$t" || exit 1; printf '%s\n' "$@" >&3 || { rm -f "$t"; exit 1; } ) || return 1   # when the open fails, what stands there is not ours
     mv -fT "$t" "$f" 2>/dev/null || mv -fh "$t" "$f" 2>/dev/null || { rm -f "$t"; return 1; }; return 0
   fi
   LC_ALL=C perl -MFcntl -e 'my ($h, $f, $t) = (undef, splice @ARGV, 0, 2); $t .= "." . int(rand(1e12));
     sysopen($h, $t, O_WRONLY | O_CREAT | O_EXCL, 0666) && print($h map { "$_\n" } @ARGV) && close($h) && rename($t, $f) or do { print STDERR "squad: cannot write $f: $!\n"; unlink $t; exit 1 }' -- "$f" "$t" "$@"
+}
+plain() { # <file> -> its text, or nothing when it is no plain file. One open that follows no link, waits for no pipe and makes no file: a seat can swap it after a look
+  if ! command -v perl >/dev/null 2>&1; then { [ ! -f "$1" ] || [ -L "$1" ]; } || cat "$1" 2>/dev/null || true; return 0; fi
+  LC_ALL=C perl -MFcntl -e 'my $h; sysopen($h, $ARGV[0], O_RDONLY | O_NONBLOCK | O_NOFOLLOW) && -f $h or exit; print while <$h>' -- "$1"
 }
 # In $(( )) bash runs a command that stands in an array index, and a sandboxed seat can write the team's folder.
 digits() { local _v; for _v; do [[ "${!_v:-}" =~ ^(0|[1-9][0-9]{0,17})$ ]] || printf -v "$_v" 0; done; }   # <variable...>: what is no plain number becomes 0; before each $(( )) with a text from a file

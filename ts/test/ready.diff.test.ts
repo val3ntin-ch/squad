@@ -6,7 +6,7 @@ import { herdrLog } from './herdrlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { driver, teamRepo } from './bashlib.ts';
 
@@ -15,8 +15,6 @@ const HERDR = /cat >"\$tmp\/bin\/herdr" <<'EOF'\n([\s\S]*?)\nEOF\n/.exec(readFil
 const TEAM = 'seat lead claude lead\nseat dev-a claude dev\nseat tester claude tester\nnotify_os off\n';
 const TWO = `${TEAM}seat dev-b codex dev\n`;
 const DRIVE = driver('ready_tick; ready_tick || true\n'); // two looks: the second must not tell the lead again
-// a pipe takes the place of the tick's file right after bash has looked at its type
-const SWAP = driver('[() { local rc=0; builtin [ "$@" || rc=$?; case "$1 $2" in "-L "*/.ready) rm -f "$2"; mkfifo "$2" ;; esac; return $rc; }; ready_tick\n');
 const p2 = (n: number): string => String(n).padStart(2, '0');
 const ago = (min: number): string => { const d = new Date(Date.now() - min * 60_000); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
 
@@ -141,13 +139,4 @@ test('approved work that waits with no candidate in test is told to the lead, by
     if (c.file !== undefined) assert.equal(b.file, c.file(`${(c.last ? c.log.trimEnd().split('\n').at(-1)! : c.log).slice(0, 19)} T-1`), `${name}: the tick's file`);
     assert.deepEqual(t, b, `${name}: squad-ts as bash`);
   }
-});
-
-test('a pipe that takes the place of the count after the look at its type does not hold the tick of bash (061)', () => {
-  const repo = teamRepo(TEAM, `${ago(60)} lead T-1 APPROVE report=x head=abc\n`), f = join(repo, '.team/observer/.ready');
-  try {
-    mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, '1 1\nx\n');
-    const r = spawnSync('bash', [SWAP], { cwd: repo, encoding: 'utf8', timeout: 20_000, env: { ...process.env, LC_ALL: 'C' } });
-    assert.equal(r.signal, null, 'it ended by itself'); assert.ok(lstatSync(f).isFIFO(), 'the pipe was put there');
-  } finally { rmSync(repo, { recursive: true, force: true }); }
 });

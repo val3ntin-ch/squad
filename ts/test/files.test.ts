@@ -103,3 +103,28 @@ test("bash's put without perl follows no link that takes the place of its temp f
     } finally { rmSync(d, { recursive: true, force: true }); }
   }
 });
+
+test("bash's put leaves no temp file when the write fails, as on a full disk (061)", () => {
+  const put = /^put\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))![0];
+  for (const perl of ['', 'command() { return 1; }; ']) {
+    const d = mkdtempSync(join(tmpdir(), 'sqts-put-'));
+    try { // no file may grow; without the trap the signal would end the shell
+      const r = spawnSync('bash', ['-c', `${put}\n${perl}trap '' XFSZ; ulimit -f 0; put f x`], { cwd: d, encoding: 'utf8', timeout: 10_000 });
+      assert.deepEqual([r.status, readdirSync(d)], [1, []], perl);
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  }
+});
+
+test("bash's plain reads a plain file, and nothing else: it waits for no pipe and makes no file (061)", () => {
+  const plain = /^plain\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))![0];
+  const d = mkdtempSync(join(tmpdir(), 'sqts-'));
+  try {
+    writeFileSync(join(d, 'f'), 'text\xe9\n', 'latin1'); symlinkSync('f', join(d, 'link')); symlinkSync('gone', join(d, 'dangling')); mkdirSync(join(d, 'dir')); spawnSync('mkfifo', [join(d, 'pipe')]);
+    const before = readdirSync(d);
+    // the last: what a file is swapped for after a look at its type; perl opens it once, so the look tells it nothing
+    for (const sh of ['', 'command() { return 1; }; ', '[() { return 0; }; '] ) {
+      const r = spawnSync('bash', ['-c', `set -euo pipefail\n${plain}\n${sh}for f in f link dangling dir pipe none; do plain "$f"; echo "<$f>"; done`], { cwd: d, encoding: 'latin1', timeout: 10_000 });
+      assert.equal(r.stdout, 'text\xe9\n<f>\n<link>\n<dangling>\n<dir>\n<pipe>\n<none>\n', `${sh}: ${r.stderr}`); assert.deepEqual([r.status, readdirSync(d)], [0, before]);
+    }
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
