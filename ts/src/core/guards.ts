@@ -46,6 +46,7 @@ export function evidenceGate(lines: readonly Line[], team: Team, task: string, h
     if (l.intent || !dated(l)) continue;
     // a candidate that failed on the task: a FAIL too. Its SENT_BACK can come later, after the dev has reported again
     if (once && l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) { failed = true; cands.add(l.task); }
+    if (l.event === 'PASS' && tst.includes(` ${l.seat} `)) cands.delete(l.task); // it passed when it ran again: a send-back from here on is a new one
     if (l.task !== task) continue;
     if (once && l.event === 'SENT_BACK' && !cands.has(arg(l, 'from'))) { failed = true; cands.add(arg(l, 'from')); }
     if ((l.event === 'PASS' || l.event === 'FAIL') && tst.includes(` ${l.seat} `)) { p = l.event === 'PASS' && arg(l, 'head') === head; if (l.event === 'FAIL' || p) failed = !p; }

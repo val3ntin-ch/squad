@@ -168,6 +168,7 @@ test('the lead\'s APPROVE needs the reviewer\'s verdict and no PASS of the teste
   assert.match(approve(true, (h) => [review(h), bad, 'dev-a T-1 DONE']).err, /a reviewer's verdict of /);
   assert.equal(approve(true, (h) => [bad, 'dev-a T-1 DONE', review(h), back]).code, 0, 'the SENT_BACK of a candidate that the dev has answered already');
   assert.match(approve(true, (h) => [bad, 'dev-a T-1 DONE', review(h), 'lead T-1 SENT_BACK from=CANDIDATE-10']).err, /the dev's DONE after the tester's FAIL/);
+  for (const e of [bad, back]) assert.match(approve(true, (h) => [review(h), e, 'dev-a T-1 DONE', review(h), 'tester CANDIDATE-9 PASS', back]).err, /the dev's DONE after the tester's FAIL/, `${e}: sent back again from that candidate, which passed when it ran again`);
   assert.equal(approve(true, (h) => [review(h), 'tester CANDIDATE-9 CANDIDATE_FAIL task=T-11']).code, 0, 'another task');
   // only the dev's DONE or a PASS of this commit ends a FAIL
   assert.match(approve(true, (h) => ['tester T-1 FAIL', 'tester T-1 PASS head=1234567', review(h)]).err, /the dev's DONE after the tester's FAIL/);
@@ -284,18 +285,21 @@ test('a task sent back from a candidate that passed: that candidate does not mer
     writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.md'), `# CANDIDATE-2\n${table(['a'])}`); writeFileSync(join(t.repo, '.team/tasks/CANDIDATE-2.checks'), 'true\n');
     const send = (): void => { const o = run('lead', 'candidate', 'CANDIDATE-2', '--from', 'CANDIDATE-1', '--without', 'T-1', '--without', 'T-2'); assert.equal(o.code, 0, o.err); };
     const pass = / tester CANDIDATE-1 PASS .*/.exec(log(t))![0], add = (e: string): void => appendFileSync(join(t.repo, '.team/events.log'), `${D}${e}\n`);
-    const approve = (): void => { for (const k of ['T-1', 'T-2']) add(` lead ${k} APPROVE head=${sh(t.repo, t.env, 'git', 'rev-parse', `task/${k}`)}`); };
+    const ok = (o: Out): void => assert.equal(o.code, 0, o.err);
+    // the way that the refusal names; the approval alone is refused
+    const approve = (): void => { for (const k of ['T-1', 'T-2']) { assert.match(run('lead', 'done', 'lead', k, 'APPROVE').err, /the dev's DONE after the tester's FAIL or the send-back/); add(` dev-a ${k} DISPATCH round=2`); ok(run('dev-a', 'done', 'dev-a', k, 'DONE')); ok(run('lead', 'done', 'lead', k, 'APPROVE')); } };
     send(); send();
-    if (after !== 'none') { approve(); add(pass); }
+    if (after !== 'none') { if (built !== '') approve(); add(pass); }
     if (after === 'again') send();
     const sent = (log(t).match(/ T-2 SENT_BACK from=CANDIDATE-1/g) ?? []).length;
     return { ...run('lead', 'merge', 'CANDIDATE-1'), sent, merged: (log(t).match(/ T-[12] MERGE /g) ?? []).length };
   }, built);
-  const on = 'test_once on\n', no = /merge refused: T-1 was sent back to its dev from CANDIDATE-1\. Build a candidate without it, or with its fix; when it needs no fix, approve it again\./;
+  const on = 'test_once on\n', no = /merge refused: T-1 was sent back to its dev from CANDIDATE-1\. Build a candidate without it, or with its fix; when it needs no fix, its dev reports DONE again, then it is reviewed and you approve it again\./;
   const first = back(on, 'none'); assert.match(first.err, no); assert.deepEqual([first.code, first.sent, first.merged], [1, 1, 0]);
   const approved = back(on, 'approved'); assert.deepEqual([approved.code, approved.sent, approved.merged], [0, 1, 2], approved.err);
   const again = back(on, 'again'); assert.match(again.err, no); assert.deepEqual([again.code, again.sent, again.merged], [1, 2, 0]);
   const off = back('', 'none'); assert.deepEqual([off.code, off.merged], [0, 2], off.err);
+  assert.equal(back('', 'again').sent, 1, 'without the setting: once for one candidate, as before');
 });
 
 test('a task sent back from another candidate, now fixed: this one merges', () => {

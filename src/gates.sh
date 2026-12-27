@@ -10,6 +10,7 @@ evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdi
   miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" -v devs="$dvs" -v once="$TEST_ONCE" "$LEDGER_AWK"'D !~ / / { next }
     # a candidate that failed on the task: a FAIL too. Its SENT_BACK can come later, after the dev has reported again
     once == "on" && E == "CANDIDATE_FAIL" && $A == "task=" t { f = c[K] = 1 }
+    E == "PASS" && (K in c) && index(tst, " " S " ") { delete c[K] }   # it passed when it ran again: a send-back from here on is a new one
     (K "") != (t "") { next }
     once == "on" && E == "SENT_BACK" { x = arg("from"); if (!(x in c)) f = c[x] = 1 }
     (E == "PASS" || E == "FAIL") && index(tst, " " S " ") { p = (E == "PASS" && arg("head") == h); if (E == "FAIL" || p) f = !p }
