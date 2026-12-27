@@ -32,28 +32,31 @@ export function reportRows(report: string): [string, string][] {
 // task_rows: as reportRows, from every table from the line on (0-based): a numbered row however its number is written, and as row x
 // a row with another label: each one of a table with numbered rows or a Result column, else one that failed or is open
 export function taskRows(report: string, from: number): [string, string][] {
-  const out: string[] = [];
-  let rows: { text: string; label: boolean; none: boolean; word: boolean }[] = [], all = false, lines = 0, col = 0;
-  const flush = (): void => { out.push(...rows.filter((x) => !x.label || x.word || (all && !x.none)).map((x) => x.text)); rows = []; all = false; lines = col = 0; };
-  for (const raw of report.replace(/\r/g, '').replaceAll('\\|', '/').split('\n').slice(from)) {
-    const line = raw.replace(/^[ \t>]*/, ''), bar = line.startsWith('|');
-    if (!bar) flush();
-    if (bar && /^[ \t|:-]*-[ \t|:-]*$/.test(line)) { if (lines === 1 && rows.length === 1 && rows[0]!.label) rows = []; lines++; continue; } // the heading of a table is no row
-    if (bar) lines++;
-    const [, label = '', cells] = /^([^|]*)(\|.*)$/.exec(bar ? line.slice(1) : line) ?? [];
-    if (cells === undefined) continue;
-    const n = label.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, '');
-    if (bar && lines === 1 && !/^[0-9]+$/.test(n)) { // the Result column can be any one
-      col = lower(cells).split('|').findIndex((x, i) => i > 0 && /^[ \t*_`]*results?([^a-z]|$)/.test(x));
-      if (col > 0) { all = true; continue; }
+  const out: string[] = [], dash = /^[ \t|:-]*-[ \t|:-]*$/;
+  let table: string[] = [], bar = false;
+  const flush = (): void => { // a table as a whole: its first line is a heading when a line of dashes follows
+    const head = table.length > 1 && dash.test(table[1]!), rows: { text: string; label: boolean; none: boolean; word: boolean }[] = [];
+    const names = head ? lower(table[0]!).split('|').map((x) => x.replace(/^[ \t*_`]*/, '')) : [], isResult = (x = ''): boolean => /^results?([^a-z]|$)/.test(x);
+    const col = names.findIndex((x, i) => i > 0 && isResult(x)), first = col < 0 && isResult(names[0]) && !/^(pass|fail)/.test(names[1] ?? ''); // first: not a table of facts, Result | PASS
+    let all = col > 0 || first;
+    for (const line of table.slice(head ? 1 : 0)) {
+      const raw = line.split('|'), [label = '', ...cells] = first ? [raw[1] ?? '', raw[0]!, ''] : raw; // first: the label is the second cell
+      if (dash.test(line) || cells.length === 0) continue;
+      const n = label.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, ''), rest = `|${cells.slice(Math.max(col, 1) - 1).join('|')}`; // `|`: the row ends before that column
+      const cell = lower(rest).replace(/^[ \t|*_`]*/, ''), word = /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/.test(cell);
+      if (/^[0-9]+$/.test(n)) { if (bar || head || word || /^(met|pass|passed)[ \t*_`]*(\||$)/.test(cell)) { rows.push({ text: `| 1${n} ${rest}`, label: false, none: false, word }); if (bar || head) all = true; } } // a line of code can start with its number and a pipe
+      else if (!bar && !head) continue;
+      else if (/^results?[ \t*_`]*(\||$)/.test(cell)) all = true;
+      else rows.push({ text: `| 2 ${rest}`, label: true, none: n === '', word });
     }
-    const rest = `|${cells.split('|').slice(Math.max(col, 1)).join('|')}`; // `|`: the row ends before that column
-    const cell = lower(rest).replace(/^[ \t|*_`]*/, '');
-    const word = /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/.test(cell);
-    if (/^[0-9]+$/.test(n) && bar) { rows.push({ text: `| 1${n} ${rest}`, label: false, none: false, word: false }); all = true; continue; }
-    if (!bar) { if (/^[0-9]+$/.test(n) && (word || /^(met|pass|passed)[ \t*_`]*(\||$)/.test(cell))) out.push(`| 1${n} ${rest}`); continue; } // a line of code can start with its number and a pipe
-    if (/^results?[ \t*_`]*(\||$)/.test(cell)) { all = true; continue; }
-    rows.push({ text: `| 2 ${rest}`, label: true, none: n === '', word });
+    out.push(...rows.filter((x) => !x.label || x.word || (all && !x.none)).map((x) => x.text));
+    table = [];
+  };
+  for (const raw of report.replace(/\r/g, '').replaceAll('\\|', '/').split('\n').slice(from)) {
+    const line = raw.replace(/^[ \t>]*/, ''), b = line.startsWith('|');
+    if (b !== bar || !line.includes('|')) flush();
+    bar = b;
+    if (line.includes('|')) table.push(b ? line.slice(1) : line);
   }
   flush();
   // reportRows takes numbers only: 1<number>, or 2 for a label

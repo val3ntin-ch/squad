@@ -439,7 +439,7 @@ notices_tick_1() {
     # the lead acted on the task after the notice: its own event for it (a verdict, a merge, 'squad seen', a candidate
     # that holds it), a new dispatch of it (not a contract request to another seat: squad sends those itself), or, for
     # a BLOCKED, a wait for the owner. A candidate's notice: the lead's event for it (CANDIDATE_MERGED, a new build of
-    # it, 'squad seen'), any newer candidate build, or, after a FAIL, a dispatch of the candidate or of one of its tasks, or, after a PASS with test_once, a task sent back from it.
+    # it, 'squad seen'), any newer candidate build, or, after a FAIL, a dispatch of the candidate or of one of its tasks.
     # (a dispatch that was in the queue before the notice is older than it)
     once=""; case "$task" in CANDIDATE-*) [ ! -f "$TEAM_DIR/candidates/$task" ] || ! grep -qx once=on "$TEAM_DIR/candidates/$task" || once=on ;; esac
     if awk -v n="$nr" -v l="$LEAD" -v t="$task" -v st="$status" -v s="$seat" -v once="$once" "$LEDGER_AWK$ASKED_AWK"'
@@ -449,7 +449,7 @@ notices_tick_1() {
          { disp = ((E == "DISPATCH" && asked > n) || E == "DISPATCH_QUEUED") }
          S == l && K == t && E != "ILLEGAL_TRANSITION" && E != "QUEUE_FIRST" { f = 1 }   # a warning, or a move in a queue, is no action
          t ~ /^CANDIDATE-/ {
-           if (S == l && (E == "CANDIDATE" || (once == "on" && st == "PASS" && E == "SENT_BACK" && arg("from") == t))) f = 1   # sent back with no task left: no new candidate
+           if (S == l && (E == "CANDIDATE" || (once == "on" && st == "PASS" && E == "SENT_BACK" && arg("from") == t))) f = 1   # test_once: a task sent back from it, with no task left for a new candidate
            if (st == "FAIL" && disp && (K == t || index(mine, " " K " "))) f = 1
            next }
          disp && K == t && (index($0, "contract=1") == 0 || S == s) { f = 1 }

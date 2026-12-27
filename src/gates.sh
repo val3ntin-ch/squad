@@ -7,12 +7,13 @@ evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdi
   local head i n tst=" " revs=" " dvs=" " miss
   head=${TASK_HEAD:-}; [ -n "$head" ] || return 0   # no task branch: there is no commit to approve
   n=$(seat_count); for ((i = 0; i < n; i++)); do case "${S_ROLE[$i]}" in tester) tst="$tst${S_NAME[$i]} " ;; reviewer) revs="$revs${S_NAME[$i]} " ;; dev) dvs="$dvs${S_NAME[$i]} " ;; esac; done
-  miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" -v devs="$dvs" -v once="$TEST_ONCE" "$LEDGER_AWK"'D !~ / / { next }
-    # a candidate that failed on the task: a FAIL too. Its first SENT_BACK is the same FAIL, also when it comes after the dev has reported again
-    once == "on" && E == "CANDIDATE_FAIL" && $A == "task=" t { f = c[K] = 1 }
-    E == "PASS" && (K in c) && index(tst, " " S " ") { delete c[K] }
+  miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" -v devs="$dvs" -v l="$LEAD" -v once="$TEST_ONCE" "$LEDGER_AWK"'D !~ / / { next }
+    # a candidate that failed on the task: a FAIL too. Its first SENT_BACK is the same FAIL, whichever of the two comes first, also when the dev has reported again between them; the review comes after both, as for squad candidate
+    once == "on" && E == "CANDIDATE_FAIL" && $A == "task=" t { if (K in b) { delete b[K]; r = 0 } else f = c[K] = 1 }
+    E == "PASS" && (K in c) && index(tst, " " S " ") { delete c[K]; delete b[K] }
     (K "") != (t "") { next }
-    once == "on" && E == "SENT_BACK" { x = arg("from"); if (x in c) delete c[x]; else f = 1 }
+    once == "on" && E == "SENT_BACK" { x = arg("from"); if (x in c) { delete c[x]; r = 0 } else f = b[x] = 1 }
+    S == l && E == "APPROVE" { split("", b) }
     (E == "PASS" || E == "FAIL") && index(tst, " " S " ") { p = (E == "PASS" && arg("head") == h); if (E == "FAIL" || p) f = !p }
     E == "DONE" && index(devs, " " S " ") { if (f && once == "on") r = 0; f = 0 }   # the verdict from before the FAIL did not see it
     (E == "APPROVE" || E == "CHANGES") && index(revs, " " S " ") && arg("head") == h { r = 1 }
@@ -114,24 +115,27 @@ report_rows() { # <report> -> "<number> <result>" from its acceptance table; res
 
 task_rows() { # <report> <line> -> as report_rows, from every table below the line: a numbered row however its number is written, and as row x a row with another label: each one of a table with numbered rows or a Result column, else one that failed or is open
   awk -v from="$2" '
-    function flush(  i) { for (i = 1; i <= k; i++) if (!lab[i] || word[i] || (all && !none[i])) print row[i]; k = all = lines = rc = 0 }
-    BEGIN { print "## Acceptance" } NR < from { next }
-    { gsub(/\r/, ""); gsub(/\\\|/, "/"); sub(/^[ \t>]*/, ""); s = $0; bar = sub(/^\|/, ""); i = index($0, "|"); if (!bar) flush()
-      if (bar && s ~ /^[ \t|:-]*-[ \t|:-]*$/) { if (lines == 1 && k == 1 && lab[1]) k = 0; lines++; next }   # the heading of a table is no row
-      if (bar) lines++
-      if (!i) next
-      n = substr($0, 1, i - 1); r = substr($0, i); gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n)
-      if (bar && lines == 1 && n !~ /^[0-9]+$/) {   # the Result column can be any one
-        m = split(tolower(r), h, "|"); for (q = 2; q <= m && !rc; q++) { sub(/^[ \t*_`]*/, "", h[q]); if (h[q] ~ /^results?([^a-z]|$)/) rc = q - 1 }
-        if (rc) { all = 1; next } }
-      for (q = 1; q < rc; q++) sub(/^\|[^|]*/, "", r)
-      if (r == "") r = "|"   # the row ends before that column
-      c = tolower(r); sub(/^[ \t|*_`]*/, "", c)
-      w = (c ~ /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/)
-      if (n ~ /^[0-9]+$/ && bar) { row[++k] = "| 1" n " " r; lab[k] = 0; all = 1; next }
-      if (!bar) { if (n ~ /^[0-9]+$/ && (w || c ~ /^(met|pass|passed)[ \t*_`]*(\||$)/)) print "| 1" n " " r; next }   # a line of code can start with its number and a pipe
-      if (c ~ /^results?[ \t*_`]*(\||$)/) { all = 1; next }
-      row[++k] = "| 2 " r; lab[k] = 1; none[k] = (n == ""); word[k] = w }
+    function flush(  i, k, all, head, rc, q, c, n, r, h, row, lab, word) {   # a table as a whole: its first line is a heading when a line of dashes follows
+      head = (m > 1 && T[2] ~ dash); rc = 1
+      if (head) { k = split(tolower(T[1]), h, "|"); for (q = 2; q <= k && !all; q++) { sub(/^[ \t*_`]*/, "", h[q]); if (h[q] ~ /^results?([^a-z]|$)/) { all = 1; rc = q - 1 } }
+        sub(/^[ \t*_`]*/, "", h[1]); if (!all && h[1] ~ /^results?([^a-z]|$)/ && h[2] !~ /^(pass|fail)/) { all = 1; rc = 0 } }   # not a table of facts: Result | PASS
+      k = 0
+      for (i = head + 1; i <= m; i++) {
+        if (!rc) { q = split(T[i], h, "|"); T[i] = h[2] "|" h[1] "|" }   # the label is the second cell
+        q = index(T[i], "|"); if (T[i] ~ dash || !q) continue
+        n = substr(T[i], 1, q - 1); r = substr(T[i], q); gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n)
+        for (q = 1; q < rc; q++) sub(/^\|[^|]*/, "", r)
+        if (r == "") r = "|"   # the row ends before that column
+        c = tolower(r); sub(/^[ \t|*_`]*/, "", c); q = (c ~ /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/)
+        if (n ~ /^[0-9]+$/) { if (bar || head || q || c ~ /^(met|pass|passed)[ \t*_`]*(\||$)/) { row[++k] = "| 1" n " " r; lab[k] = 0; if (bar || head) all = 1 } }   # a line of code can start with its number and a pipe
+        else if (!bar && !head) continue
+        else if (c ~ /^results?[ \t*_`]*(\||$)/) all = 1
+        else { row[++k] = "| 2 " r; lab[k] = 1; word[k] = q ? 1 : n == "" ? 0 : 2 } }
+      for (i = 1; i <= k; i++) if (!lab[i] || word[i] == 1 || (all && word[i])) print row[i]
+      m = 0 }
+    BEGIN { print "## Acceptance"; dash = "^[ \t|:-]*-[ \t|:-]*$" } NR < from { next }
+    { gsub(/\r/, ""); gsub(/\\\|/, "/"); sub(/^[ \t>]*/, ""); i = sub(/^\|/, ""); if (i != bar || (!i && !index($0, "|"))) flush()
+      bar = i; if (i || index($0, "|")) T[++m] = $0 }
     END { flush() }' "$1" | report_rows - | sed -e 's/^2 /x /' -e 's/^1//'   # report_rows takes numbers only: 1<number>, or 2 for a label
 }
 

@@ -51,7 +51,7 @@ function sentBack(t: Team, from: string, tasks: string, why: string, say: (s: st
     for (const l of readLines(t.teamDir)) if (!l.intent && l.date.includes(' ')) {
       if (l.task === task && l.event === 'SENT_BACK' && (l.fields[l.argStart - 1] ?? '') === `from=${from}`) has = true;
       if (once && l.task === from && /^(PASS|FAIL)$/.test(l.event)) { passed = l.event === 'PASS'; if (passed || again) has = again = false; }
-      if (once && l.task === task && l.seat === t.conf.lead && l.event === 'APPROVE' && arg(l, 'head') === head) { if (passed) has = false; else again = true; }
+      if (once && l.task === task && l.seat === t.conf.lead && l.event === 'APPROVE' && arg(l, 'head') === head) { if (passed) has = false; else if (has) again = true; }
     }
     if (!has) transactSync(t.teamDir, t.conf, () => ({ ok: true, events: [{ seat: t.conf.lead, task, event: 'SENT_BACK', detail: `from=${from}${flog ? ` log=${flog}` : ''}` }] }));
     say(flog ? `${task} is sent back to its dev: ${why}. ${what} in ${from}: ${flog.replaceAll(',/', ', /')}. Dispatch it at once: squad dispatch <dev> ${task} "<what failed, and the log>"`
