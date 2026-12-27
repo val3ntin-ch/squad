@@ -10,7 +10,7 @@ evidence_gate() { # the lead's APPROVE: the tester's PASS and a reviewer's verdi
   miss=$({ cat "$TEAM_DIR/events.log" 2>/dev/null || true; } | awk -v t="$1" -v h="$head" -v tst="$tst" -v revs="$revs" -v devs="$dvs" -v l="$LEAD" -v once="$TEST_ONCE" "$LEDGER_AWK"'D !~ / / { next }
     # a candidate that failed on the task: a FAIL too. Its first SENT_BACK is the same FAIL, whichever of the two comes first, also when the dev has reported again between them; the review comes after both, as for squad candidate
     once == "on" && E == "CANDIDATE_FAIL" && $A == "task=" t { if (K in b) { delete b[K]; r = 0 } else f = c[K] = 1 }
-    E == "PASS" && (K in c) && index(tst, " " S " ") { delete c[K]; delete b[K] }
+    E == "PASS" && index(tst, " " S " ") { delete c[K]; delete b[K] }
     (K "") != (t "") { next }
     once == "on" && E == "SENT_BACK" { x = arg("from"); if (x in c) { delete c[x]; r = 0 } else f = b[x] = 1 }
     S == l && E == "APPROVE" { split("", b) }
@@ -48,11 +48,12 @@ candidate_check() { # <CANDIDATE-n>: its record, the runner's receipt and today'
 }
 
 once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each of its tasks has a report for its commit, and no row failed; prints why not, or the rows that the tester left open (<task>:<row>(<result>))
-  local c=$1 rec="$TEAM_DIR/candidates/$1" sha t r at named rows results n v o open=""
+  local c=$1 rec="$TEAM_DIR/candidates/$1" sha t r at named rows results n v o no open=""
   export LC_ALL=C   # in a subshell: macOS's tr and awk stop at a byte that is no UTF-8, and a failed row below it would not be seen
   sha=$(sed -n 's/^sha=//p' "$rec" | head -1)
   while IFS= read -r t; do
     t=${t%%:*}; r="$TEAM_DIR/reports/$t-test.md"
+    no="in $r: a candidate passes only when each row of its tasks has a result, once, and none failed. Write each result as pass, fail, pending, unavailable or inconclusive. A task whose row fails goes back: report FAIL with --task $t."
     [ -f "$r" ] || { echo "$t is tested in $c, and its report is missing: write $r."; return 1; }
     # the newest line has to name this candidate and commit; its rows are read from the first line that does, so a partial retest hides no failed row
     at=$(tr -d '*`\r' <"$r" | grep -nE 'Tested: *[^ ]+ *(@|at) *[0-9a-f]{7,40}([^0-9a-f]|$)' | tail -1 || true)
@@ -67,10 +68,10 @@ once_check() { # <CANDIDATE-n> <tester>: a candidate built with test_once: each 
       v=$(awk -v n="$n" '$1 == n { v = v (c++ ? ", " : "") $2 } END { print (c > 1 ? "listed " c " times (" v ")" : v) }' <<<"$results")
       # as in the PASS of a single task: the lead looks at a row that the tester could not prove
       case "$v" in pass) continue ;; pending|unavailable|inconclusive) o="$o $t:$n($v)"; continue ;; esac
-      { echo "row $n of $t is ${v:-without a result} in $r: a candidate passes only when each row of its tasks has a result, once, and none failed. A task whose row fails goes back: report FAIL with --task $t."; return 1; }
+      { echo "row $n of $t is ${v:-without a result} $no"; return 1; }
     done
     v=$(awk '$1 == "x" && $2 !~ /^(pass|pending|unavailable|inconclusive)$/ { print $2; exit }' <<<"$results")
-    [ -z "$v" ] || { echo "row with no number of $t is $v in $r: a candidate passes only when each row of its tasks has a result, once, and none failed. A task whose row fails goes back: report FAIL with --task $t."; return 1; }
+    [ -z "$v" ] || { echo "row with no number of $t is $v $no"; return 1; }
     o="$o$(awk -v t="$t" '$1 == "x" && $2 != "pass" && !($2 in s) { s[$2]; printf " %s:other(%s)", t, $2 }' <<<"$results")"
     # a command of a row that is not in the check list ran under the task's own ID, so no receipt proves it
     case "$o" in *"(inconclusive)"*) ;; *) ! run_stopped "$2" "$t" "$c" || { echo "a run for $t was stopped before it ended, and no run of $2 for $t passed after it: run it again with 'squad heavy $2 $t', or report FAIL and name the run."; return 1; } ;; esac
@@ -121,8 +122,9 @@ task_rows() { # <report> <line> -> as report_rows, from every table below the li
         sub(/^[ \t*_`]*/, "", h[1]); if (!all && h[1] ~ /^results?([^a-z]|$)/ && h[2] !~ /^(pass|fail)/) { all = 1; rc = 0 } }   # not a table of facts: Result | PASS
       k = 0
       for (i = head + 1; i <= m; i++) {
+        if (T[i] ~ dash) continue
         if (!rc) { q = split(T[i], h, "|"); T[i] = h[2] "|" h[1] "|" }   # the label is the second cell
-        q = index(T[i], "|"); if (T[i] ~ dash || !q) continue
+        q = index(T[i], "|"); if (!q) continue
         n = substr(T[i], 1, q - 1); r = substr(T[i], q); gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n)
         for (q = 1; q < rc; q++) sub(/^\|[^|]*/, "", r)
         if (r == "") r = "|"   # the row ends before that column

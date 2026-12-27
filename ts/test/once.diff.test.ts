@@ -34,7 +34,7 @@ const brief = (t: Team, n: number): void => { writeFileSync(join(t.repo, `.team/
 const rev = (t: Team, ref: string): string => sh(t.repo, t.env, 'git', 'rev-parse', ref);
 const addLog = (t: Team, text: string): void => appendFileSync(join(t.repo, '.team/events.log'), text);
 
-const other = (r: string): RegExp => new RegExp(`row with no number of T-2 is ${r}`), row3 = (r: string): RegExp => new RegExp(`row 3 of T-2 is ${r}`);
+const row = (n: string) => (r: string): RegExp => new RegExp(`row ${n} of T-2 is ${r} .* Write each result as pass, fail, pending, unavailable or inconclusive\\.`), other = row('with no number'), row3 = row('3');
 
 test('the candidate\'s PASS needs a report of each of its tasks for its commit, every row passed', () => {
   // each case: what T-2's report says (undefined: none), whole or below its Tested: line (more: also below the rows 1 and 2, passed), and what the refusal says ('' none)
@@ -73,6 +73,7 @@ test('the candidate\'s PASS needs a report of each of its tasks for its commit, 
     'the same, a numbered row failed': { more: `\nRow | Requirement | Result\n---|---|---\n3 | wraps | fail\n`, why: row3('fail') },
     'Result is the first column, a row failed': { more: `\n| Result | Check |\n|---|---|\n| fail | C1 |\n`, why: other('fail') },
     'Result is the first column, a numbered row failed and one is open': { more: `\n| Result | Row | Evidence |\n|---|---|---|\n| pending | C1 | x |\n| fail | 3 | x |\n`, why: row3('fail') },
+    'Result is the first column, a row has dashes for its result and its label': { more: `\n| Result | Row | Evidence |\n|---|---|---|\n| - | - | not tested yet |\n`, why: other('unknown') },
     'a table of facts whose heading is "Result | PASS"': { more: `\n| Result | PASS |\n|---|---|\n| Commit | abc |\n`, why: '' },
     'row 0 is there twice': { more: `| 0 | pass | x |\n| 0 | pass | x |\n`, why: /row 0 of T-2 is listed 2 times/ },
     'a line with one pipe is no row': { more: `| fail\n| pending\n`, why: '' },
@@ -183,6 +184,8 @@ test('the lead\'s APPROVE needs the reviewer\'s verdict and no PASS of the teste
   assert.match(approve(true, (h) => [bad, 'dev-a T-1 DONE', review(h), back]).err, /APPROVE refused: a reviewer's verdict of/, 'squad candidate asks for a review after it too');
   assert.match(approve(true, (h) => [bad, 'dev-a T-1 DONE', review(h), 'lead T-1 SENT_BACK from=CANDIDATE-10']).err, needsDone);
   for (const e of [bad, back]) assert.match(approve(true, (h) => [review(h), e, 'dev-a T-1 DONE', review(h), 'tester CANDIDATE-9 PASS', back]).err, needsDone, `${e}: sent back again from that candidate, which passed when it ran again`);
+  assert.match(approve(true, (h) => [back, 'dev-a T-1 DONE', review(h), 'tester CANDIDATE-9 PASS', bad, review(h)]).err, needsDone, 'a PASS between them: the FAIL is a new one');
+  assert.match(approve(true, () => [back, 'dev-a T-1 DONE', 'tester CANDIDATE-9 PASS', bad], false).err, needsDone, 'the same with no reviewer seat');
   assert.equal(approve(true, (h) => [back, 'dev-a T-1 DONE', bad, review(h)]).code, 0, 'the CANDIDATE_FAIL of a send-back that the dev has answered already');
   assert.match(approve(true, (h) => [back, 'dev-a T-1 DONE', review(h), `lead T-1 APPROVE head=${h}`, bad]).err, needsDone, 'that candidate fails after the new approval');
   assert.match(approve(true, (h) => [review(h), back, 'dev-a T-1 DONE', review(h), back]).err, needsDone, 'sent back twice from one candidate');
