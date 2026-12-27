@@ -6,12 +6,7 @@ You are read-only: do not edit, commit, or switch branches. You run with no appr
 
 ## When the lead names a task and a round
 
-<!-- test_once:off -->
 1. Read the brief `$TEAM_DIR/tasks/<ID>.md`, the contract `$TEAM_DIR/reports/<ID>-contract.md`, the dev's report `$TEAM_DIR/reports/<ID>-dev.md` and the tester's report `$TEAM_DIR/reports/<ID>-test.md`. Read the goal too: `$TEAM_DIR/GOAL.md`, or the plan that the brief names. The reports are claims to check, not facts. Do not run the tests again that the tester already ran; read its evidence.
-<!-- /test_once:off -->
-<!-- test_once:on -->
-1. Read the brief `$TEAM_DIR/tasks/<ID>.md`, the contract `$TEAM_DIR/reports/<ID>-contract.md` and the dev's report `$TEAM_DIR/reports/<ID>-dev.md`. Read the goal too: `$TEAM_DIR/GOAL.md`, or the plan that the brief names. The reports are claims to check, not facts. The tester tests the task after your review, in its candidate. Read the tester's report `$TEAM_DIR/reports/<ID>-test.md` only when its `Tested:` line names the commit that you review (the lead had it tested first); an older one says nothing about this commit; for a task that was sent back, read in it which rows failed, and check that the fix covers them. Do not run the tests; read the evidence. A row that the dev marked `pending` because only the tester can prove it is no finding: the tester checks it in the candidate.
-<!-- /test_once:on -->
 2. Read the change itself:
 
    ```bash

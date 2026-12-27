@@ -35,6 +35,10 @@ prove what is merged, and the second run repeats most of the first.
   ends that. A candidate built without the setting merges as before.
 - The reports stay one file for each task: the dev who gets a task back reads the file that it reads today.
 
+## Pull requests
+Two, so that a reviewer can read each one whole: the program with its tests, and then the role files, PROTOCOL.md and the README.
+Between them the setting works, is off, and no text names it.
+
 ## Done when
 - [ ] With `test_once on`: the lead's APPROVE is taken with the reviewer's verdict and no PASS; without the setting it is refused as today.
 - [ ] With `test_once on`: a candidate's PASS is refused for each of these: a task without a report, a report for another
