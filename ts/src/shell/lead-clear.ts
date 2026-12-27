@@ -1,9 +1,9 @@
 // The lead's clear (ticket 041), as bash's lead_clear_tick: after a merge, a lead with a large conversation writes
 // HANDOFF.md and starts again from the files.
 // observer/.lead-clear: <phase> <tokens> <since> <session> <last call>
-//   asked: HANDOFF.md is asked for. written: it is there, and the lead did nothing after it. going: /clear is typed next,
-//   and squad's other messages to the lead wait (seatSend). line: the new conversation got its first line;
-//   <last call> is then the call before that line, often none.
+//   asked: HANDOFF.md is asked for. written: it is there, and the lead did nothing after it. going: /clear is typed next.
+//   line: the new conversation got its first line; <last call> is then the call before that line, often none.
+//   In each phase squad's other messages to the lead wait, 3 minutes at most (leadHeld).
 import { putFile } from './files.ts';
 import { Effect } from 'effect';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -15,7 +15,7 @@ import { seatBusy } from './busy.ts';
 import { paneText } from './herdr.ts';
 import { logEvent, readLines } from './ledger.ts';
 import { tellLead } from './queue.ts';
-import { nowS, SEAT_NOW, seatMayTypeIO, seatSend, sleep, waitReady, waitStarted, whileClearing, type Team } from './seat.ts';
+import { leadHeld, nowS, SEAT_NOW, seatMayTypeIO, seatSend, sleep, waitReady, waitStarted, whileClearing, type Team } from './seat.ts';
 import { seatContext, toldAt } from './tokens.ts';
 
 const B = (s: string): Buffer => Buffer.from(s, 'latin1');
@@ -55,21 +55,22 @@ export function leadClearTick(t: Team, repo: string): void {
     else if (m.phase === 'written' && m.key !== call) { drop(f); return; } // it went on after the handoff: asked again
     else if (m.phase === 'asked') { if (now - m.at < 1800) return; m.phase = ''; }
   }
-  if (news(t)) return; // it has reports to act on
+  const held = leadHeld(t);
+  if (news(t) && !held) return; // it has reports to act on; those that came after the question wait for the new conversation
   if (m.phase === '') {
     if (ctx === undefined || ctx.tokens <= limit) { drop(f); return; }
     // only at its empty prompt: a /clear that was not taken can still stand there; with any text in the line the clear would not follow
     if (!seatMayTypeIO(t, 'task', lead) || !inputEmpty(paneText(td, lead))) return;
     mkdirSync(B(d), { recursive: true });
     put(d, '.lead-clear', text({ phase: 'asked', tokens: String(ctx.tokens), at: now, was: id, key: call })); // before the send: the handoff is newer than its question
-    if (!tellLead(t, `[squad] Your conversation holds ${ctx.tokens} tokens, and each step reads them again. First put what ${owner} told you where it belongs: a decision in DECISIONS.md, a requirement in SPEC.md or the brief. Then write ${td}/HANDOFF.md, about 40 lines: what ${owner} told you that is in no other file, in their own words (keep the lines of the old HANDOFF.md that still hold); what you wait for; your next step. Then end your turn: squad clears the conversation when you are free. When anything happens before that, correct HANDOFF.md before you end that turn.`)) drop(f);
+    if (!whileClearing(() => tellLead(t, `[squad] Your conversation holds ${ctx.tokens} tokens, and each step reads them again. First put what ${owner} told you where it belongs: a decision in DECISIONS.md, a requirement in SPEC.md or the brief. Then write ${td}/HANDOFF.md, about 40 lines: what ${owner} told you that is in no other file, in their own words (keep the lines of the old HANDOFF.md that still hold); what you wait for; your next step. Then end your turn: squad clears the conversation when you are free. When anything happens before that, correct HANDOFF.md before you end that turn.`))) drop(f);
     return;
   }
-  const back = { ...m, phase: 'written', at: now };
+  const back = { ...m, phase: 'written' };
   put(d, '.lead-clear', text({ ...m, phase: 'going', at: now }));
   sleep(Number(process.env.SQUAD_MODEL_WAIT || '2')); // a message that was typed just before now shows: the lead works on it
   // 2: nothing was typed. 1: herdr can have typed it all the same, and the session tells
-  if (news(t) || (seatContext(kind, id)?.call ?? '') !== m.key || !inputEmpty(paneText(td, lead)) // a text the owner is still writing: /clear would go in behind it
+  if ((news(t) && !held) || (seatContext(kind, id)?.call ?? '') !== m.key || !inputEmpty(paneText(td, lead)) // a text the owner is still writing: /clear would go in behind it
     || seatSend(t, 'command', lead, clear) === 2) { put(d, '.lead-clear', text(back)); return; }
   let next = id;
   for (let i = 0; i < WAIT() && (next = session(t)) === m.was; i++) sleep(1);

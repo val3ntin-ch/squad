@@ -98,14 +98,14 @@ export function seatMayTypeIO(t: Team, purpose: string, seat: string, agents?: s
   return seatMayType(purpose, SEAT_NOW);
 }
 
-// lead_held: the watch clears the lead's conversation now: a message would be lost with it (at most 3 minutes, when that
-// watch is gone). whileClearing: the watch's own line goes through.
+// lead_held: the watch clears the lead's conversation, or asked for its handoff: a message would be lost with it, or stop
+// the clear (at most 3 minutes). whileClearing: the watch's own line goes through.
 let clearing = false;
 export function whileClearing<A>(f: () => A): A { clearing = true; try { return f(); } finally { clearing = false; } }
 export function leadHeld(t: Team): boolean {
   if (clearing) return false;
-  const [phase, , at] = (readOr(`${t.teamDir}/observer/.lead-clear`) ?? '').split(' ');
-  return (phase === 'going' || phase === 'line') && nowS() - pastTime(at, nowS()) < 180;
+  const [phase = '', , at] = (readOr(`${t.teamDir}/observer/.lead-clear`) ?? '').split(' ');
+  return ['asked', 'written', 'going', 'line'].includes(phase) && nowS() - pastTime(at, nowS()) < 180;
 }
 
 // seat_send: the only prompt that squad types. 3: the caller's line says no; 2: SEAT_TABLE does not allow it now

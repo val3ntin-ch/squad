@@ -224,11 +224,11 @@ seat_send() { # <purpose> <seat> <text> [herdr options...]: the only prompt that
   ${SEAT_SENDING:-:} || return 3   # the caller's line in the log: after the look, before the prompt
   herdr_team agent prompt "${@:2}" >/dev/null || return 1
 }
-lead_held() { # the watch clears the lead's conversation now: a message would be lost with it (at most 3 minutes, when that watch is gone)
+lead_held() { # the watch clears the lead's conversation, or asked for its handoff: a message would be lost with it, or stop the clear (at most 3 minutes)
   local phase="" at=0
   [ -z "${LEAD_CLEARING:-}" ] || return 1
   { read -r phase _ at _ <"$TEAM_DIR/observer/.lead-clear"; } 2>/dev/null || true; past at
-  case "$phase" in going|line) [ $(($(date +%s) - at)) -lt 180 ] ;; *) return 1 ;; esac
+  case "$phase" in asked|written|going|line) [ $(($(date +%s) - at)) -lt 180 ] ;; *) return 1 ;; esac
 }
 seat_press() { # <purpose> <seat> <key>: the only key that squad presses; returns as seat_send
   seat_may_type "$1" "$2" || return 2
