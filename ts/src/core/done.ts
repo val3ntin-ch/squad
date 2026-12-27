@@ -37,19 +37,20 @@ export function taskRows(report: string, from: number): [string, string][] {
   const flush = (): void => { // a table as a whole: its first line is a heading when a line of dashes follows
     const head = table.length > 1 && dash.test(table[1]!), named = head ? table[0]!.split('|').flatMap((x, i) => (/^results?([^a-z]|$)/.test(trim(x)) ? [i] : [])) : [1];
     const at = named.length === 1 ? named[0]! : -1; // the cell of the result, the second one when there is no heading
-    for (const line of table.slice(head ? 1 : 0)) {
+    for (const line of table.slice(head && at >= 0 ? 1 : 0)) { // with no single Result column the heading is unknown too: it can be a row
       const cells = line.split('|');
       if (dash.test(line) || cells.length < 2) continue;
       const n = cells[at === 0 ? 1 : 0]!.replace(/[ \t*_`#()]/g, '').replace(/[.:]$/, ''), c = at < 0 ? '?' : trim(cells[at]);
-      if ((n === '' && c === '') || (!head && /^results?$/.test(c))) continue; // more text of the row above; a heading with no dashes
+      if (n === '' && c === '') continue; // more text of the row above
       if (/^[0-9]+$/.test(n)) { if (bar || head || /^((met|pass|passed)$|(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$))/.test(c)) out.push(`| 1${n} | ${c} |`); } // a line of code can start with its number and a pipe
-      else if (bar || head) out.push(`| 2 | ${c} |`);
+      else if (bar || head || /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/.test(c)) out.push(`| 2 | ${c} |`);
     }
     table = [];
   };
   for (const raw of report.replace(/\r/g, '').replaceAll('\\|', '/').split('\n').slice(from)) {
     const line = raw.replace(/^[ \t>]*/, ''), b = line.startsWith('|');
     if ((b && !bar) || !line.includes('|')) { flush(); bar = b; } // a line with no pipe at its start, right below a row, is a row of that table
+    if (table.length > 1 && dash.test(b ? line.slice(1) : line) && !dash.test(table[1]!)) { const last = table.pop()!; flush(); table = [last]; } // a heading right below another line with a pipe
     if (line.includes('|')) table.push(b ? line.slice(1) : line);
   }
   flush();

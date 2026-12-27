@@ -120,15 +120,16 @@ task_rows() { # <report> <line> -> as report_rows, from every table below the li
     function flush(  i, k, q, head, rc, n, c, h) {   # a table as a whole: its first line is a heading when a line of dashes follows
       head = (m > 1 && T[2] ~ dash); rc = head ? 0 : 2; n = 0   # rc: the cell of the result, the second one when there is no heading
       if (head) { k = split(T[1], h, "|"); for (q = 1; q <= k; q++) if (trim(h[q]) ~ res) { rc = q; n++ }; if (n != 1) rc = 0 }
-      for (i = head + 1; i <= m; i++) {
+      for (i = rc ? head + 1 : 1; i <= m; i++) {   # with no single Result column the heading is unknown too: it can be a row
         k = split(T[i], h, "|"); if (T[i] ~ dash || k < 2) continue
         n = h[rc == 1 ? 2 : 1]; gsub(/[ \t*_`#()]/, "", n); sub(/[.:]$/, "", n); c = !rc ? "?" : rc > k ? "" : trim(h[rc])
-        if ((n == "" && c == "") || (!head && c ~ /^results?$/)) continue   # more text of the row above; a heading with no dashes
+        if (n == "" && c == "") continue   # more text of the row above
         if (n ~ /^[0-9]+$/) { if (bar || head || c ~ /^((met|pass|passed)$|(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$))/) print "| 1" n " | " c " |" }   # a line of code can start with its number and a pipe
-        else if (bar || head) print "| 2 | " c " |" }
+        else if (bar || head || c ~ /^(not met|not-met|fail|failed|pending|unavailable|inconclusive|blocked)([^a-z]|$)/) print "| 2 | " c " |" }
       m = 0 }
     BEGIN { print "## Acceptance"; dash = "^[ \t|:-]*-[ \t|:-]*$"; res = "^results?([^a-z]|$)" } NR < from { next }
     { gsub(/\r/, ""); gsub(/\\\|/, "/"); sub(/^[ \t>]*/, ""); i = sub(/^\|/, ""); if (i > bar || (!i && !index($0, "|"))) { flush(); bar = i }   # a line with no pipe at its start, right below a row, is a row of that table
+      if (m > 1 && $0 ~ dash && T[2] !~ dash) { c = T[m--]; flush(); T[m = 1] = c }   # a heading right below another line with a pipe
       if (i || index($0, "|")) T[++m] = $0 }
     END { flush() }' "$1" | report_rows - | sed -e 's/^2 /x /' -e 's/^1//'   # report_rows takes numbers only: 1<number>, or 2 for a label
 }
