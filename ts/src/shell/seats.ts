@@ -143,7 +143,7 @@ function seatRestart(t: Team, repo: string, name: string, kind: string, task: st
     if (!(round >= 1)) round = 1;
     const sd = `${t.teamDir}/seats`;
     const reports: Reports = {
-      exists: (x) => existsSync(B(x)), isFile,
+      exists: (x) => existsSync(B(x)), isFile, testOnce: setting(t, 'test_once', 'off') === 'on',
       reviews: new Map(entries(sd).filter((n) => n.endsWith('.review') && isFile(`${sd}/${n}`)).map((n) => [n.slice(0, -'.review'.length), cat(`${sd}/${n}`) ?? ''] as const)),
     };
     note = `[squad] squad started you again at ${hm(nowS())} (${why}). Your open task: ${defaultTaskLine(seat.role, task, round, name, lines, t.teamDir, reports)}`;

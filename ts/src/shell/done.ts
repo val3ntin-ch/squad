@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { checkRan, doneGate, lastRunStopped, namedCommit } from '../core/done.ts';
-import { candidateCheck } from '../core/merge.ts';
+import { candidateCheck, kv, onceCheck } from '../core/merge.ts';
 import { candidateNext, failedLogs } from './candidate.ts';
 import { sentBackFrom, taskGuards, usageTag, type GuardInput } from '../core/guards.ts';
 import { allToOs, toOs } from './bytes.ts';
@@ -92,7 +92,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
   // one look at the task's commit: the one the guard checks is the one a verdict records
   const taskHead = git(['-C', repo, 'rev-parse', '-q', '--verify', `refs/heads/task/${task}`]);
   const gi: GuardInput = {
-    lines: readLines(teamDir), team: conf, teamDir, planMode: setting('plan', 'optional'), ownerName: setting('owner_name', 'the owner'), taskHead,
+    lines: readLines(teamDir), team: conf, testOnce: setting('test_once', 'off') === 'on', teamDir, planMode: setting('plan', 'optional'), ownerName: setting('owner_name', 'the owner'), taskHead,
     brief: isFile(`${teamDir}/tasks/${task}.md`) ? readOr(`${teamDir}/tasks/${task}.md`) ?? '' : undefined, planFile: isFile(`${teamDir}/PLAN.md`),
     approved: () => false, // no status of done has the plan gate (TASK_TABLE): only a dispatch asks
   };
@@ -123,6 +123,10 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
         checks: fileOr(checks), checksHash: hash(checks), brief: fileOr(brief), briefHash: hash(brief),
       });
       if (why !== '') return yield* refuse(`PASS refused: ${why}`);
+      // as it was built: the setting can have changed since
+      const each = kv(readOr(rec) ?? '', 'once') !== 'on' ? undefined : onceCheck(task, readOr(rec) ?? '', teamDir, fileOr, seat, (t) => lastRunStopped(readLines(teamDir), seat, t, task), isFile);
+      if (each?.why) return yield* refuse(`PASS refused: ${each.why}`);
+      if (each?.open.length) { note = `the tester left open: ${each.open.join(' ')}. Look at each of them yourself before the merge`; untested = each.open.map((x) => x.replace(/\([a-z]*\)/, '')).join(','); }
     }
     const gate = doneGate(task, status, role, brief, isFile(brief) ? readOr(brief) ?? '' : undefined, report, isFile(report) ? readOr(report) ?? '' : undefined, lastRunStopped(readLines(teamDir), seat, task) ? seat : '');
     if ('why' in gate) return yield* refuse(gate.why);
@@ -142,7 +146,7 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
         return yield* refuse(`${status} refused: the dev check failed (${gate.devCheck}). Full output: ${log}`);
       }
     }
-    note = gate.note; untested = gate.untested;
+    if (gate.note) { note = gate.note; untested = gate.untested; }
   }
   if (role === 'dev' && status === 'DONE') { // ticket 030: a passed, whole 'squad heavy' run of each done_check on the task's commit
     const checks = t.conf.doneChecks;
@@ -166,12 +170,12 @@ export const done = (t: Team, repo: string, args: readonly string[]) => Effect.g
   }
   if (report !== '' && !isFile(report)) say(`squad: note ${DASH} ${report} does not exist yet; write the report first.`);
   const tag = usageTag(usageClaude(), usageCodex()); // slow: not under the lock
-  const detail = `${report === '' ? '' : `report=${report.slice(report.lastIndexOf('/') + 1)}`} ${tag}${untested ? ` untested_rows=${untested}` : ''}${head ? ` head=${head}` : ''}${build ? ` build=${build}` : ''}`;
+  const detail = `${report === '' ? '' : `report=${report.slice(report.lastIndexOf('/') + 1)}`} ${tag}${untested ? ` untested_rows=${untested}` : ''}${head ? ` head=${head}` : ''}${build ? ` build=${build}` : ''}${role === 'lead' && status === 'APPROVE' && setting('test_once', 'off') === 'on' ? ` once=on seen=${gi.lines.at(-1)?.nr ?? 0}` : ''}`; // once: the candidate of this task has to test it; a FAIL below line <seen> came while this approval was made
   transactSync(teamDir, conf, () => ({ ok: true, events: [{ seat, task, event: status, detail }, ...(culprit ? [{ seat, task, event: 'CANDIDATE_FAIL', detail: `task=${culprit}` }] : [])] }));
   if (seat === lead) return out;
   if (role === 'dev' && status === 'DONE' && conf.seats.some((s) => s.role === 'reviewer')) { // ticket 033: a sent-back task's fix goes to the reviewer first
-    const sb = sentBackFrom(readLines(teamDir), task);
-    const tst = conf.seats.find((s) => s.role === 'tester')?.name ?? '';
+    const sb = sentBackFrom(readLines(teamDir), task, gi.testOnce);
+    const tst = setting('test_once', 'off') === 'on' ? '' : conf.seats.find((s) => s.role === 'tester')?.name ?? '';
     const rev = conf.seats.find((s) => s.role === 'reviewer')!.name;
     if (sb !== '') hint += ` This task was sent back from ${sb.split(' ')[0]}: dispatch ${tst ? `${tst}, then ` : ''}${rev} on it before the next candidate.`;
   }

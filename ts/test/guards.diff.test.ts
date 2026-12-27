@@ -103,7 +103,7 @@ function reports(c: Case): Reports {
   const rel = (p: string): string => (p.startsWith(`${TD}/`) ? p.slice(TD.length + 1) : '\0');
   const reviews = new Map<string, string>();
   for (const [p, t] of Object.entries(c.files)) if (typeof t === 'string' && /^seats\/[^/]*\.review$/.test(p)) reviews.set(p.slice(6, -7), t);
-  return { exists: (p) => rel(p) in c.files, isFile: (p) => isFile(c, rel(p)), reviews };
+  return { exists: (p) => rel(p) in c.files, isFile: (p) => isFile(c, rel(p)), testOnce: false, reviews };
 }
 
 // One bash run per conf and log: the queries, and the answers the core gives to them.
@@ -120,7 +120,7 @@ class Run {
 function guards(run: Run, lines: readonly Line[], conf: Conf, c: Case, role: string, event: string, task: string, head: string): void {
   const brief = file(c, `tasks/${task}.md`);
   run.add(`g ${role} ${event} ${task} ${u(head)}`, died(taskGuards(role, event, task, {
-    lines, team: team(conf), teamDir: TD, planMode: conf.planMode, ownerName: conf.owner, taskHead: head,
+    lines, team: team(conf), testOnce: false, teamDir: TD, planMode: conf.planMode, ownerName: conf.owner, taskHead: head,
     brief, planFile: isFile(c, 'PLAN.md'), approved: approved(c),
   })));
 }
@@ -368,6 +368,23 @@ test('default_task_line and review_file: the reports that exist and the reviews 
     }
   }
   run.check(conf, SENT, 'reports');
+});
+
+test('a task sent back for a row of its candidate: with test_once its dev reads the test report (064)', () => {
+  const log = '2026-12-01 10:00:00 lead T-1 SENT_BACK from=CANDIDATE-1\n';
+  const dir = caseDir({ files: { 'reports/T-1-test.md': 'x\n' } });
+  const files = (testOnce: boolean): Reports => ({ exists: () => true, isFile: () => true, testOnce, reviews: new Map() });
+  for (const [once, want] of [[true, /if @TD\/reports\/T-1-test\.md is about CANDIDATE-1, read its rows that are not pass; else, .*ask the lead/], [false, /ask the lead what failed/]] as const) {
+    const conf = `seat lead claude lead\nseat dev-a claude dev\n${once ? 'test_once on\n' : ''}`;
+    const line = answers(DRIVE, conf, log, [`use ${dir}`, 'dl dev T-1 1 -'])[1]!;
+    assert.match(line, want);
+    assert.equal(ans(defaultTaskLine('dev', 'T-1', 1, '', parseLog(log), '@TD', files(once)), 0), line);
+    for (const l of [' log=/x/1.log', ' log=/x/1.log,/x/2.log']) { // the step can have failed for the other task
+      const lg = log.replace('\n', `${l}\n`), both = answers(DRIVE, conf, lg, [`use ${dir}`, 'dl dev T-1 1 -'])[1]!;
+      assert.match(both, once ? /\/x\/1\.log.*update your report\. Read also the rows that are not pass in @TD\/reports\/T-1-test\.md, if it is about CANDIDATE-1\./ : /\/x\/1\.log.*update your report\.(?! Read)/);
+      assert.equal(ans(defaultTaskLine('dev', 'T-1', 1, '', parseLog(lg), '@TD', files(once)), 0), both);
+    }
+  }
 });
 
 test('request_kind, clear_cmd, seat_model_arg and usage_tag', () => {

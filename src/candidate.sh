@@ -10,6 +10,9 @@ merge_passed() { # <candidate> <record> <testers>: the tester's newest verdict i
 merge_approved() { # <candidate> <task>:<commit>: the lead's newest verdict approves that commit
   [ "$(lead_verdict "${2%%:*}")" = "APPROVE ${2#*:}" ] || die "merge refused: the lead's newest verdict on ${2%%:*} does not approve the commit in $1."
   local e; e=$(approval_ended "${2%%:*}"); [ "$e" != MERGE ] || die "merge refused: ${2%%:*} is merged already. Build a candidate without it, or approve its new commit first."; [ -z "$e" ] || die "merge refused: ${2%%:*} has a $e after the lead's approval. Build a candidate without it, or approve it again."
+  # its approval still names this commit, also when it was sent back later
+  ! grep -qx once=on "$TEAM_DIR/candidates/$1" || ! task_returned "${2%%:*}" \
+    || die "merge refused: ${2%%:*} was sent back to its dev, or failed in a candidate, after the lead's approval. Build a candidate without it, or with its fix; when it needs no fix, its dev reports DONE again, or the tester passes its commit alone; then it is reviewed again and you approve it again."
 }
 cmd_merge() { # squad merge CANDIDATE-<n>: the tested candidate becomes the integration branch, exactly (ticket 018)
   find_repo; load_conf
@@ -23,6 +26,8 @@ cmd_merge() { # squad merge CANDIDATE-<n>: the tested candidate becomes the inte
   mutex "$TEAM_DIR/.candidate.lock"; trap 'rm -f "$TEAM_DIR/.candidate.lock" 2>/dev/null || true' EXIT   # builds and promotions one at a time
   why=$(candidate_check "$cand") || die "merge refused: $why"
   rec="$TEAM_DIR/candidates/$cand"
+  # with test_once the approval comes before the test: the lead sees the rows that the tester left open only now
+  ! grep -qx once=on "$rec" || [ -z "${TEAM_ROLE:-}" ] || [ "$TEAM_ROLE" = "$LEAD" ] || die "merge refused: only $LEAD merges $cand, after a look at each row that the tester left open."
   local testers=""; for ((t = 0; t < $(seat_count); t++)); do [ "${S_ROLE[$t]}" = tester ] && testers="$testers ${S_NAME[$t]}"; done
   merge_passed "$cand" "$rec" "$testers"
   base=$(sed -n 's/^base=//p' "$rec"); sha=$(sed -n 's/^sha=//p' "$rec")
@@ -67,11 +72,14 @@ failed_logs() { # <candidate> -> the log of each failed step of its run (the rec
   printf '%s' "$out"
 }
 
-candidate_sent_back() { # <failed candidate> <tasks, joined by a comma> <why>: each task is open for its dev again, once for one failed candidate
-  local t flog what="The log of the step that failed"
+candidate_sent_back() { # <failed candidate> <tasks, joined by a comma> <why>: each task is open for its dev again, once for one failed candidate; with test_once once more when that candidate passed after it, or the lead approved the same commit again (after a FAIL: once it fails again)
+  local t flog once="" what="The log of the step that failed"
+  ! grep -qx once=on "$TEAM_DIR/candidates/$1" 2>/dev/null || once=on
   flog=$(failed_logs "$1"); case "$flog" in *,/*) what="The logs of the steps that failed" ;; esac
   for t in ${2//,/ }; do
-    awk -v t="$t" -v f="from=$1" "$LEDGER_AWK"'D ~ / / && K == t && E == "SENT_BACK" && $A == f { n = 1 } END { exit !n }' "$TEAM_DIR/events.log" 2>/dev/null \
+    awk -v t="$t" -v f="from=$1" -v once="$once" -v l="$LEAD" -v h="$(awk -v p="task=$t:" 'index($0, p) == 1 { print substr($0, length(p) + 1); exit }' "$TEAM_DIR/candidates/$1" 2>/dev/null)" "$LEDGER_AWK"'D ~ / / && K == t && E == "SENT_BACK" && $A == f { n = 1 }
+        once == "on" && D ~ / / { if ("from=" K == f && E ~ /^(PASS|FAIL)$/) { p = E == "PASS"; if (p || again) n = again = 0 } if (K == t && S == l && E == "APPROVE" && arg("head") == h) { if (p) n = 0; else if (n) again = 1 } }
+        END { exit !n }' "$TEAM_DIR/events.log" 2>/dev/null \
       || log_event "$LEAD" "$t" SENT_BACK "from=$1${flog:+ log=$flog}"
     if [ -n "$flog" ]; then say "$t is sent back to its dev: $3. $what in $1: ${flog//,\//, /}. Dispatch it at once: squad dispatch <dev> $t \"<what failed, and the log>\""
     else say "$t is sent back to its dev: $3; no failed step is on record for $1 (no step log). Dispatch it at once: squad dispatch <dev> $t \"<what failed>\""; fi
@@ -119,6 +127,10 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
   # shellcheck disable=SC2086  # the task list is split into its IDs; each is checked by valid_task below
   set -- $tasks
   v=" "; for t in "$@"; do case "$v" in *" $t "*) die "$t is named twice." ;; esac; v="$v$t "; done
+  # a task that was approved without a test of its own is tested here, also when the setting is off by now
+  local once=$TEST_ONCE
+  [ "$once" = on ] || once=$(awk -v l="$LEAD" -v ts=" $* " "$LEDGER_AWK"'D ~ / / && S == l && E == "APPROVE" { o[K] = arg("once") }
+    END { for (k in o) if (o[k] == "on" && index(ts, " " k " ")) { print "on"; exit } }' "$TEAM_DIR/events.log" 2>/dev/null || true)
   # one number is one commit (ticket 026): a number with a record, a receipt or a branch is used; checked before any git change
   if [ -e "$TEAM_DIR/candidates/$cand" ] || [ -e "$TEAM_DIR/receipts/$cand" ] || git -C "$REPO" rev-parse -q --verify "refs/heads/candidate/$cand" >/dev/null; then
     die "$cand is used already (one number is one commit): the next free number is CANDIDATE-$(candidate_next)."
@@ -144,9 +156,10 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
     r=$(approval_ended "$t"); [ "$r" != MERGE ] || die "$t is merged already: leave it out, or approve its new commit first."; [ -z "$r" ] || die "$t has a $r after the lead's approval: leave it out, or approve it again (squad done $LEAD $t APPROVE)."
     # ticket 033: the fix of a task that failed in a candidate is reviewed before the next candidate (a live team, 22 Nov 2026: a fix
     # approved against the review of the old commit failed the next candidate too). A team with no reviewer seat: the lead's review.
-    r=$(sent_back_from "$t")
+    [ "$once" != on ] || ! task_returned "$t" || die "$t was sent back to its dev, or failed in a candidate, after the lead's approval: leave it out, or approve it again after its dev's DONE and a new review."
+    r=$(sent_back_from "$t" "$TEST_ONCE")
     if [ -n "$r" ] && has_role reviewer && ! reviewer_approved "$t" "$h" "${r#* }"; then
-      die "$t was sent back from ${r%% *}, and no reviewer has approved its commit ${h:0:12}: dispatch the tester, then the reviewer first (squad dispatch $(first_role reviewer) $t), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)"
+      die "$t was sent back from ${r%% *}, and no reviewer has approved its commit ${h:0:12}: dispatch $([ "$TEST_ONCE" = on ] || printf 'the tester, then ')the reviewer first (squad dispatch $(first_role reviewer) $t), then build the candidate. A reviewer seat that is down: the task waits for it. (A team with no reviewer seat: the lead's APPROVE is enough.)"
     fi
     if [ -n "$from" ]; then   # the same approved commits as the earlier candidate: its record names each task's commit
       r=$(awk -v t="$t" 'index($0, "task=" t ":") == 1 { print substr($0, length(t) + 7); exit }' "$rec" 2>/dev/null || true)
@@ -189,7 +202,7 @@ cmd_candidate() { # squad candidate CANDIDATE-<n> <task...>: one commit from the
   sha=$(git -C "$tmp" rev-parse HEAD); git -C "$REPO" worktree remove --force "$tmp" >/dev/null 2>&1 || true
   git -C "$REPO" branch -f "candidate/$cand" "$sha" >/dev/null
   mkdir -p "$TEAM_DIR/candidates"
-  { echo "base=$base"; echo "sha=$sha"; echo "brief=$(plan_hash "$brief")"; echo "checks=$(plan_hash "$checks")"; printf 'task=%s\n' "${heads[@]}"; } >"$TEAM_DIR/candidates/$cand"
+  { echo "base=$base"; echo "sha=$sha"; echo "brief=$(plan_hash "$brief")"; echo "checks=$(plan_hash "$checks")"; [ "$once" != on ] || echo once=on; printf 'task=%s\n' "${heads[@]}"; } >"$TEAM_DIR/candidates/$cand"
   CAND_COPY_B=""; CAND_COPY_C=""   # the candidate is built: its brief and its check list stay
   log_event "$LEAD" "$cand" CANDIDATE "sha=$sha base=$base${from:+ from=$from without=$without} tasks=$*"
   say "$cand is ${sha:0:12} (candidate/$cand)${from:+, with $*}. The tester runs: squad heavy <tester> $cand --batch .team/tasks/$cand.checks"

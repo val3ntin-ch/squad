@@ -193,7 +193,7 @@ export function reportText(t: Team, repo: string): string {
   for (const s of t.conf.seats) {
     const ag = agents.filter((a) => get(a, 'name') === utf8(s.name)).map((a) => get(a, 'agent_status'))[0];
     const st = ag === undefined || ag === null || ag === false ? 'off' : typeof ag === 'string' ? u8(ag) : JSON.stringify(ag);
-    const ph = seatPhase(log, s.name, s.role);
+    const ph = seatPhase(log, s.name, s.role, t.conf.settings.get('test_once') === 'on');
     let task = ph?.task ?? '', phase = ph?.phase ?? '', when = agoMin(ph?.when ?? '');
     phase = ph === undefined ? '' : seatFollow(log, task, phase, s.role, ph.at);
     let title = task.startsWith('T-') && tasks !== undefined ? taskTitle(tasks, task) : '';

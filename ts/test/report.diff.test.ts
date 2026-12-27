@@ -6,7 +6,7 @@ import './env.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { awkReadsUtf8, teamRepo } from './bashlib.ts';
 
@@ -89,6 +89,7 @@ test('squad report: squad-ts does what bash does', () => {
   const agents = JSON.stringify({ result: { agents: [{ name: 'lead', agent_status: 'working' }, { name: 'dev-b', agent_status: 'blocked' }, { name: 'tester', agent_status: 'idle' }, { name: 'observer', agent_status: 'working' }, { name: 'planner', agent_status: 'working' }, { name: 'stranger', agent_status: 'blocked' }] } });
   const cases: Record<string, Case> = {
     'the page': { args: [] },
+    'the live view, test_once on: the task that is done waits for its review': { args: ['--live'], stdin: 'q', env: { MOCK_AGENTS: agents.replace('observer', 'dev-a') }, setup: (r) => { appendFileSync(join(r, '.team/team.conf'), 'test_once on\n'); appendFileSync(join(r, '.team/events.log'), `${D('10:50')} dev-a T-9 DISPATCH round=1\n${D('10:55')} dev-a T-9 DONE\n`); } },
     'the page, opened': { args: ['--open'] },
     'the live view: one frame': { args: ['--live'], stdin: 'q', env: { MOCK_AGENTS: agents } },
     'the live view: a wide pane, the heavy lock': { args: ['--live'], stdin: 'q', env: { MOCK_AGENTS: agents, COLUMNS: '160' }, setup: (r) => { const h = join(r, '..', `${r.split('/').pop()}-bin`, 'heavy'); mkdirSync(h, { recursive: true }); symlinkSync(`dev-a@x:1:${Math.floor(Date.now() / 1000) - 600}:1200`, join(h, 'lock')); } },
@@ -113,6 +114,7 @@ test('squad report: squad-ts does what bash does', () => {
   }
   const page = run('bash', cases['the page']!);
   assert.ok(page.html.includes('D-1') && page.html.includes('<td>T-1</td><td>yes</td>'), 'the page holds the decisions and the tasks'); // the test is not empty
+  assert.match(run('bash', cases['the live view, test_once on: the task that is done waits for its review']!).out, /WAITS FOR REVIEW/i);
   const live = run('bash', cases['the live view: one frame']!);
   assert.match(live.out, /NEEDS YOU/); assert.match(live.out, /WAITS FOR MARIA/); assert.match(live.out, /the same for 2 passes/);
   assert.match(run('bash', cases['the page, opened']!).opened, /^open \S*REPO\/\.team\/report\.html\n$/);

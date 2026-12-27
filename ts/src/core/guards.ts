@@ -24,30 +24,44 @@ export interface GuardInput {
   readonly ownerName: string; // OWNER_NAME
   readonly taskHead: string; // TASK_HEAD: the commit of task/<task>, or ''
   readonly brief: string | undefined; // tasks/<task>.md when it is a regular file ('' when it cannot be read)
+  readonly testOnce: boolean; // test_once on
   readonly planFile: boolean; // PLAN.md is a regular file
   readonly approved: (plan: string) => boolean; // plan_approved of "PLAN.md" or "plan/<F-n>.md" in TEAM_DIR
 }
 
-// The lead's APPROVE: the tester's PASS and a reviewer's verdict name the task's commit (only for the seats the team has)
-export function evidenceGate(lines: readonly Line[], team: Team, task: string, head: string): string {
+// The lead's APPROVE: the tester's PASS and a reviewer's verdict name the task's commit (only for the seats the team has).
+// test_once: no PASS, but a FAIL counts until the dev reports again or this commit passes
+export function evidenceGate(lines: readonly Line[], team: Team, task: string, head: string, once = false): string {
   if (!hasRole(team, 'tester') && !hasRole(team, 'reviewer')) return '';
   if (head === '') return ''; // no task branch: there is no commit to approve
-  let tst = ' ', revs = ' ';
+  let tst = ' ', revs = ' ', devs = ' ';
   for (const s of team.seats) {
     if (s.role === 'tester') tst += `${s.name} `;
     else if (s.role === 'reviewer') revs += `${s.name} `;
+    else if (s.role === 'dev') devs += `${s.name} `;
   }
-  let p = false, r = false;
+  let p = false, r = false; const open = new Map<string, boolean>(); // the failures of the task; true: only its dev or a PASS of the task ends it
+  const cands = new Set<string>(), backs = new Set<string>(); // the candidates that failed on the task, and those it was sent back from before they failed
   for (const l of lines) {
-    if (l.intent || !dated(l) || l.task !== task) continue;
-    if ((l.event === 'PASS' || l.event === 'FAIL') && tst.includes(` ${l.seat} `)) p = l.event === 'PASS' && arg(l, 'head') === head;
+    if (l.intent || !dated(l)) continue;
+    // a candidate that failed on the task: a FAIL too. Its first SENT_BACK is the same FAIL, whichever of the two comes first, also when the dev has reported again between them; the review comes after both, as for squad candidate
+    if (once && l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) { r = false; if (!backs.delete(l.task)) { cands.add(l.task); if (!open.has(l.task)) open.set(l.task, false); } }
+    if (l.event === 'PASS' && tst.includes(` ${l.seat} `)) { cands.delete(l.task); backs.delete(l.task); if (open.get(l.task) === false) open.delete(l.task); } // it passes now, and nobody sent the task back
+    if (l.event === 'FAIL' && tst.includes(` ${l.seat} `)) cands.delete(l.task); // it ran again: a SENT_BACK after this is a new failure
+    if (l.task !== task) continue;
+    if (once && l.event === 'SENT_BACK') { const x = arg(l, 'from'), named = cands.delete(x); r = false; if (!named) backs.add(x); if (!named || open.has(x)) open.set(x, true); }
+    if (l.event === 'APPROVE' && l.seat === team.lead) backs.clear();
+    if ((l.event === 'PASS' || l.event === 'FAIL') && tst.includes(` ${l.seat} `)) { p = l.event === 'PASS' && arg(l, 'head') === head; if (p) open.clear(); else if (l.event === 'FAIL') open.set(task, true); }
+    if (l.event === 'DONE' && devs.includes(` ${l.seat} `)) { if (open.size > 0 && once) r = false; open.clear(); } // the verdict from before the FAIL did not see it
     if ((l.event === 'APPROVE' || l.event === 'CHANGES') && revs.includes(` ${l.seat} `) && arg(l, 'head') === head) r = true;
   }
+  if (once) p = open.size === 0;
   const miss: string[] = [];
-  if (tst !== ' ' && !p) miss.push("the tester's PASS");
+  if (tst !== ' ' && !p) miss.push(once ? "the dev's DONE after the tester's FAIL or the send-back" : "the tester's PASS");
   if (revs !== ' ' && !r) miss.push("a reviewer's verdict");
   if (miss.length === 0) return '';
-  return `APPROVE refused: ${miss.join(' and ')} of ${head.slice(0, 7)}, the commit of task/${task}, is not on record. A PASS or a verdict counts for the commit its report names ("Tested: task/${task} @ <sha>", "Reviewed: ${ELLIPSIS}"); one with no commit (an older squad, or no such line) does not: dispatch the tester on it again, then the reviewer.`;
+  const next = !once ? 'the tester on it again, then the reviewer' : !p && tst !== ' ' ? `the dev, then ${revs !== ' ' ? 'the reviewer on' : 'review'} its new commit` : 'the reviewer on it again';
+  return `APPROVE refused: ${miss.join(' and ')} of ${head.slice(0, 7)}, the commit of task/${task}, is not on record. A PASS or a verdict counts for the commit its report names ("Tested: task/${task} @ <sha>", "Reviewed: ${ELLIPSIS}"); one with no commit (an older squad, or no such line) does not: dispatch ${next}.`;
 }
 
 // acceptance_rows: the row numbers of the brief's acceptance table
@@ -60,6 +74,29 @@ export function acceptanceRows(brief: string): string[] {
     if (on && /^\| *[0-9]+ *\|/.test(rec)) out.push(rec.split('|')[1]!.replace(/ /g, ''));
   }
   return out;
+}
+
+// contract_rows: the names in the first cells of the contract's tables, or why it cannot be read: a guess at a free text would lose a row
+export function contractRows(contract: string): { readonly rows: string[]; readonly why: string } {
+  const rows = new Set<string>(), no = (why: string) => ({ rows: [], why });
+  let on = 0;
+  for (const [i, raw] of contract.split('\n').entries()) {
+    const line = raw.replace(/\r$/, '');
+    if (!/^[ \t]*\|/.test(line)) {
+      if (on > 0 && /[^ \t]/.test(line)) return no(`line ${i + 1} is text right below a table`);
+      // the second line of each Markdown table is only bars and dashes, behind spaces and > at most
+      if ((!/[A-Za-z0-9]/.test(line) && line.includes('|') && line.includes('-')) || /<(table|tr|td|th)([ \t>]|$)/i.test(line)) return no(`line ${i + 1} belongs to a table of another form`);
+      if (on === 1) return no(`line ${i} has no |---| line below it`);
+      on = 0; continue;
+    }
+    if (on === 0) { on = 1; continue; }
+    if (on === 1) { on = 2; if (!/^[ \t|:-]+$/.test(line)) return no(`line ${i + 1} is no |---| line below the heads`); continue; }
+    const name = line.split('|')[1]!.replaceAll('*', '').replace(/^[ \t]+|[ \t]+$/g, '');
+    if (!/^[A-Za-z0-9.-]+$/.test(name) || rows.has(name)) return no(`line ${i + 1} has no name of its own`);
+    rows.add(name);
+  }
+  if (on === 1) return no(`line ${contract.split('\n').length} has no |---| line below it`); // the file ends without a line end
+  return rows.size === 0 ? no('it has no table rows') : { rows: [...rows], why: '' };
 }
 
 // A dev's DONE: its brief says what done means
@@ -99,7 +136,7 @@ export function taskGuards(role: string, event: string, task: string, w: GuardIn
   const want = `${role}:${event}`;
   const gs = [...new Set(TASK_TABLE.filter((r) => `${r.role}:${r.event}` === want && r.guard !== undefined).map((r) => r.guard!))].sort();
   for (const g of gs) {
-    const why = g === 'plan_gate' ? planGate(task, w) : g === 'rows_gate' ? rowsGate(w.teamDir, task, w.brief) : evidenceGate(w.lines, w.team, task, w.taskHead);
+    const why = g === 'plan_gate' ? planGate(task, w) : g === 'rows_gate' ? rowsGate(w.teamDir, task, w.brief) : evidenceGate(w.lines, w.team, task, w.taskHead, w.testOnce);
     if (why !== '') return why;
   }
   return '';
@@ -143,25 +180,38 @@ export function leadVerdict(lines: readonly Line[], lead: string, task: string):
 
 // "WITHDRAWN", "MERGE" or "FAIL": what ended the lead's newest APPROVE (its own withdrawal, the merge, or a FAIL of a tester); '' while it holds
 export function approvalEnded(lines: readonly Line[], team: { readonly lead: string; readonly seats: readonly { readonly name: string; readonly role: string }[] }, task: string): string {
-  let x = '';
+  let x = '', at = 0;
   for (const l of lines) {
     if (l.intent || !dated(l) || l.task !== task) continue;
-    if (l.seat === team.lead && l.event === 'APPROVE') x = '';
-    else if ((l.seat === team.lead && l.event === 'WITHDRAWN') || l.event === 'MERGE' || (l.event === 'FAIL' && team.seats.some((s) => s.name === l.seat && s.role === 'tester'))) x = l.event;
+    if (l.seat === team.lead && l.event === 'APPROVE') { const seen = arg(l, 'seen'); if (x !== 'FAIL' || seen === '' || at <= Number(seen)) x = ''; } // a FAIL that came while it was made still counts
+    else if ((l.seat === team.lead && l.event === 'WITHDRAWN') || l.event === 'MERGE' || (l.event === 'FAIL' && team.seats.some((s) => s.name === l.seat && s.role === 'tester'))) { x = l.event; at = l.nr; }
   }
   return x;
 }
 
-// "<candidate> <line>": the newest failed candidate that names the task (SENT_BACK, or the tester's CANDIDATE_FAIL
-// task=<task>), while no MERGE of the task came after it; '' when the task was never sent back
-export function sentBackFrom(lines: readonly Line[], task: string): string {
-  let x = '', n = 0;
+// task_returned: it went back to its dev after the lead's newest approval: a SENT_BACK, or the FAIL of a candidate that names it and did not pass later
+export function taskReturned(lines: readonly Line[], lead: string, task: string): boolean {
+  let back = 0; const failed = new Map<string, number>();
   for (const l of lines) {
     if (l.intent || !dated(l)) continue;
-    if (l.task === task && l.event === 'SENT_BACK') { x = field(l, l.argStart).replace(/^from=/, ''); n = l.nr; }
-    else if (l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) { x = l.task; n = l.nr; }
-    else if (l.task === task && l.event === 'MERGE') x = '';
+    if (l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) failed.set(l.task, l.nr); else if (l.event === 'PASS') failed.delete(l.task);
+    if (l.task === task && l.event === 'SENT_BACK') back = l.nr; else if (l.task === task && l.seat === lead && l.event === 'APPROVE') { const seen = arg(l, 'seen'); if (seen === '' || back <= Number(seen)) back = 0; for (const [c, nr] of failed) if (seen === '' || nr <= Number(seen)) failed.delete(c); }
   }
+  return back > 0 || failed.size > 0;
+}
+
+// "<candidate> <line>": the newest failed candidate that names the task (SENT_BACK, or the tester's CANDIDATE_FAIL
+// task=<task>), while no MERGE of the task came after it; '' when the task was never sent back
+export function sentBackFrom(lines: readonly Line[], task: string, once = false): string { // once: a FAIL is over when its candidate passes
+  const open = new Map<string, number>(), sent = new Map<string, number>();
+  for (const l of lines) {
+    if (l.intent || !dated(l)) continue;
+    if (l.task === task && l.event === 'SENT_BACK') { const x = field(l, l.argStart).replace(/^from=/, ''); sent.set(x, l.nr); }
+    else if (l.event === 'CANDIDATE_FAIL' && field(l, l.argStart) === `task=${task}`) open.set(l.task, l.nr);
+    else if (l.task === task && l.event === 'MERGE') { open.clear(); sent.clear(); }
+    else if (once && l.event === 'PASS') open.delete(l.task);
+  }
+  const [x, n] = [...open, ...sent].reduce((a, o) => (o[1] > a[1] ? o : a), ['', 0]);
   return x === '' ? '' : `${x} ${n}`;
 }
 
@@ -181,6 +231,7 @@ export function reviewerApproved(lines: readonly Line[], team: Team, task: strin
 export interface Reports {
   readonly exists: (path: string) => boolean; // [ -e <path> ]
   readonly isFile: (path: string) => boolean; // [ -f <path> ]
+  readonly testOnce: boolean; // test_once on
   readonly reviews: ReadonlyMap<string, string>; // the regular files seats/<name>.review: <name> -> text
 }
 
@@ -206,18 +257,26 @@ const upToSpace = (s: string): string => { const i = s.indexOf(' '); return i < 
 export function defaultTaskLine(role: string, task: string, round: number, seat: string, lines: readonly Line[], teamDir: string, files: Reports): string {
   switch (role) {
     case 'dev': {
-      let sb = '';
-      for (const l of lines) if (!l.intent && dated(l) && l.task === task && /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/.test(l.event)) sb = l.raw;
+      let sb = '', passed = '';
+      const verdict = new Map<string, string>();
+      for (const l of lines) if (!l.intent && dated(l)) {
+        if (/^(PASS|FAIL)$/.test(l.event)) verdict.set(l.task, l.event);
+        if (l.task === task && /^(SENT_BACK|APPROVE|CHANGES|PASS|FAIL|MERGE)$/.test(l.event)) { sb = l.raw; passed = files.testOnce && l.event === 'SENT_BACK' && verdict.get(arg(l, 'from')) === 'PASS' ? arg(l, 'from') : ''; }
+      }
+      if (passed !== '') return `${task} was sent back by the lead from ${passed}, which passed its test: ask the lead which row is wrong, fix it, update your report.`;
       // sent back from a candidate: the newest review is the APPROVE, so the line names the candidate and its step log
       if (sb.includes(` ${task} SENT_BACK from=`)) {
         const from = ' SENT_BACK from=';
         sb = sb.slice(sb.indexOf(from) + from.length);
+        const rep = `${teamDir}/reports/${task}-test.md`, tested = files.testOnce && files.isFile(rep);
+        const rows = tested ? ` Read also the rows that are not pass in ${rep}, if it is about ${upToSpace(sb)}.` : ''; // the step can have failed for the other task
         const li = sb.indexOf(' log=');
         if (li >= 0 && sb.indexOf(',/', li + 5) >= 0) {
           const s = `${upToSpace(sb)} ${sb.slice(li + 5)}`;
-          return `${task} was sent back: its candidate ${upToSpace(s)} failed. Read the logs of the steps that failed, ${s.replaceAll(',/', ', /')}, fix what they show, update your report.`;
+          return `${task} was sent back: its candidate ${upToSpace(s)} failed. Read the logs of the steps that failed, ${s.replaceAll(',/', ', /')}, fix what they show, update your report.${rows}`;
         }
-        if (li >= 0) return `${task} was sent back: its candidate ${upToSpace(sb)} failed. Read the log of the step that failed, ${sb.slice(li + 5)}, fix what it shows, update your report.`;
+        if (li >= 0) return `${task} was sent back: its candidate ${upToSpace(sb)} failed. Read the log of the step that failed, ${sb.slice(li + 5)}, fix what it shows, update your report.${rows}`;
+        if (tested) return `${task} was sent back: its candidate ${upToSpace(sb)} failed. No failed step is on record: if ${rep} is about ${upToSpace(sb)}, read its rows that are not pass; else, or when each row passed, ask the lead what failed. Fix it, update your report.`;
         return `${task} was sent back: its candidate ${upToSpace(sb)} failed. No failed step is on record: ask the lead what failed, fix it, update your report.`;
       }
       if (round > 1 || files.isFile(`${teamDir}/reports/${task}-test.md`)) {

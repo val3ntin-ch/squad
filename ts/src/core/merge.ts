@@ -3,6 +3,7 @@
 // Pure: the files' texts, their hashes and the log come in; a reason, the events or a plan go out.
 import { arg, type Line } from './codec.ts';
 import type { Event } from './dispatch.ts';
+import { acceptanceRows, contractRows } from './guards.ts';
 import { checkLines, readsExit } from './heavy.ts';
 export { approvalEnded, leadVerdict } from './guards.ts'; // bash's one lead_verdict and approval_ended
 
@@ -52,6 +53,39 @@ export function candidateCheck(c: string, f: CandidateFiles): string {
     if (r !== '0') return `check ${k} of ${c} failed (exit ${r === '' ? '?' : r}).`;
   }
   return '';
+}
+
+// once_check: a candidate built with test_once: each of its tasks has its results for this commit, and no row failed; why not, or the rows that the tester left open
+export function onceCheck(c: string, record: string, teamDir: string, read: (path: string) => string | undefined, tester: string, stopped: (task: string) => boolean, isFile: (path: string) => boolean): { readonly why: string; readonly open: string[] } {
+  const open: string[] = [], no = (why: string) => ({ why, open: [] });
+  const sha = kv(record, 'sha');
+  for (const rt of recordTasks(record)) {
+    const task = rt.split(':')[0]!, r = `${teamDir}/reports/${task}-test.rows`, b = `${teamDir}/tasks/${task}.md`, text = read(r), rows = acceptanceRows(read(b) ?? '');
+    const form = `Write it new: '${c} @ ${sha.slice(0, 12)}' on the first line, then a line '<row> <result>' for each row of the brief and the contract (pass, fail, pending, unavailable or inconclusive), and nothing else. A task with a failed row goes back: report FAIL with --task ${task}.`;
+    if (rows.length === 0) return no(`the brief ${b} has no acceptance rows, so nothing says that ${task} was tested: ask the lead to add them.`);
+    const path = `${teamDir}/reports/${task}-contract.md`, contract = read(path) ?? (isFile(path) ? '' : undefined), added = contract === undefined ? { rows: [], why: '' } : contractRows(contract);
+    if (added.why !== '') return no(`${path}: ${added.why}. Each row of its tables needs one word of its own in the first cell (1, 2, C1), below the heads and a |---| line, and each line of a table starts with a |: correct it, and give each row a result in ${r}.`);
+    if (text === undefined) return no(`${task} is tested in ${c}, and ${r} is missing or cannot be read. ${form}`);
+    // one fixed form, and no search in the report: in free text a failed row can be written in endless ways
+    const refuse = (why: string) => no(`${r}: ${why}. ${form}`), seen = new Set<string>(), left: string[] = [];
+    for (const [i, raw] of text.replace(/\n$/, '').split('\n').entries()) {
+      const line = raw.replace(/\r$/, '');
+      if (text !== '' && i === 0) { if (line.length < c.length + 10 || !`${c} @ ${sha}`.startsWith(line)) return refuse('its first line does not name this candidate and its commit'); continue; }
+      if (/^ *$/.test(line)) continue;
+      const [, row = '', result = ''] = /^([A-Za-z0-9.-]+) +(pass|fail|pending|unavailable|inconclusive)$/.exec(line) ?? [];
+      if (row === '') return refuse(`line ${i + 1} is no <row> <result>`);
+      if (seen.has(row)) return refuse(`row ${row} is there twice`);
+      seen.add(row);
+      if (result === 'fail') return refuse(`row ${row} failed`);
+      if (result !== 'pass') left.push(`${task}:${row}(${result})`);
+    }
+    const missing = [...rows, ...added.rows].find((x) => !seen.has(x));
+    if (missing !== undefined) return refuse(`row ${missing} has no result`);
+    // a command of a row that is not in the check list ran under the task's own ID, so no receipt proves it
+    if (!left.some((x) => x.endsWith('(inconclusive)')) && stopped(task)) return no(`a run for ${task} was stopped before it ended, and no run of ${tester} for ${task} passed after it: run it again with 'squad heavy ${tester} ${task}', or report FAIL and name the run.`);
+    open.push(...left);
+  }
+  return { why: '', open };
 }
 
 // The tester's newest PASS or FAIL of the candidate is a PASS of this build (awk's index($0, " build=" b) > 0)

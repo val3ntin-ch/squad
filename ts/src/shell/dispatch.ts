@@ -65,7 +65,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
   const head = (spawnSync('git', allToOs(['-C', repo, 'rev-parse', '-q', '--verify', `refs/heads/task/${task}`]), { encoding: 'latin1' }).stdout ?? '').trim();
   const session = setting('session', basename(repo).replace(/[^A-Za-z0-9._\n-]/g, '-'));
   const guardInput = (): GuardInput => ({
-    lines: readLines(teamDir), team: conf, teamDir, planMode: setting('plan', 'optional'), ownerName: setting('owner_name', 'the owner'), taskHead: head,
+    lines: readLines(teamDir), team: conf, testOnce: setting('test_once', 'off') === 'on', teamDir, planMode: setting('plan', 'optional'), ownerName: setting('owner_name', 'the owner'), taskHead: head,
     brief: isFile(`${teamDir}/tasks/${task}.md`) ? readOr(`${teamDir}/tasks/${task}.md`) ?? '' : undefined, planFile: isFile(`${teamDir}/PLAN.md`),
     approved: (plan) => {
       const p = `${teamDir}/${plan}`, seal = `${envL('HOME')}/.config/squad/approvals/${session}-${basename(plan)}.sha256`;
@@ -100,7 +100,7 @@ export const dispatch = (t: Team, repo: string, argv: readonly string[], self: r
   }
   let text: string, contract: 0 | 1 = 0, rfile = '';
   const reports: Reports = {
-    exists: (p) => existsSync(B(p)), isFile,
+    exists: (p) => existsSync(B(p)), isFile, testOnce: setting('test_once', 'off') === 'on',
     // every seats/*.review, also of a seat that left team.conf while it reviews (bash's glob)
     reviews: new Map(entries(`${teamDir}/seats`).filter((n) => n.endsWith('.review') && isFile(`${teamDir}/seats/${n}`))
       .map((n) => [n.slice(0, -'.review'.length), readOr(`${teamDir}/seats/${n}`) ?? ''] as const)),

@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { arg, type Line } from '../core/codec.ts';
 import { approvalEnded, candidateCheck, intentEvent, mergedAfter, mergedElsewhere, kv, kvAll, leadVerdict, mergeArg, mergedEvents, notLogged, openMergeIntents, recordTasks, repairIntent, testerPassed, type CandidateFiles } from '../core/merge.ts';
+import { taskReturned } from '../core/guards.ts';
 import { allToOs, toOs } from './bytes.ts';
 import { die } from './die.ts';
 import { isPermit, permitSync, readLines, transactSync, type Permit } from './ledger.ts';
@@ -62,6 +63,8 @@ const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.
   const why = candidateCheck(c, files);
   if (why !== '') return yield* die(`merge refused: ${why}`);
   const record = files.record!;
+  // with test_once the approval comes before the test: the lead sees the rows that the tester left open only now
+  if (kvAll(record, 'once') === 'on' && !['', conf.lead].includes(process.env.TEAM_ROLE ?? '')) return yield* die(`merge refused: only ${conf.lead} merges ${c}, after a look at each row that the tester left open.`);
   const log = readLines(teamDir);
   const testers = conf.seats.filter((s) => s.role === 'tester').map((s) => s.name);
   // the verdicts the merge stands on: read first for the message, and again in the lock that writes the intent
@@ -69,6 +72,8 @@ const promote = (t: Team, repo: string, c: string, teamBase0: string) => Effect.
   const approved = (l: readonly Line[], task: string, h: string): string => {
     if (leadVerdict(l, conf.lead, task) !== `APPROVE ${h}`) return `merge refused: the lead's newest verdict on ${task} does not approve the commit in ${c}.`;
     const e = approvalEnded(l, conf, task);
+    // its approval still names this commit, also when it was sent back later
+    if (e === '' && kvAll(record, 'once') === 'on' && taskReturned(l, conf.lead, task)) return `merge refused: ${task} was sent back to its dev, or failed in a candidate, after the lead's approval. Build a candidate without it, or with its fix; when it needs no fix, its dev reports DONE again, or the tester passes its commit alone; then it is reviewed again and you approve it again.`;
     return e === '' ? '' : e === 'MERGE' ? `merge refused: ${task} is merged already. Build a candidate without it, or approve its new commit first.` : `merge refused: ${task} has a ${e} after the lead's approval. Build a candidate without it, or approve it again.`;
   };
   const noPass = passed(log);

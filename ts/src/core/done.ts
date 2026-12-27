@@ -76,9 +76,10 @@ export function doneGate(task: string, status: string, role: string, briefPath: 
 
 // a heavy run of the seat for the task was stopped, and none passed after it. squad does not judge what a run proves; a
 // candidate's PASS has its receipt (candidateCheck)
-export function lastRunStopped(log: readonly Line[], seat: string, task: string): boolean {
+export function lastRunStopped(log: readonly Line[], seat: string, task: string, cand = ''): boolean { // with a candidate: since it was built
   let stopped = false, step = '', before = false, last = false;
   for (const l of log) {
+    if (cand !== '' && l.task === cand && l.event === 'CANDIDATE') stopped = false;
     if (l.intent || !l.date.includes(' ') || l.seat !== seat || l.task !== task || l.event !== 'HEAVY_END') continue;
     const rc = arg(l, 'rc'), of = arg(l, 'step');
     let ok = rc === '0';

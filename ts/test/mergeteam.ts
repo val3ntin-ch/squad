@@ -37,7 +37,7 @@ const hash = (p: string) => createHash('sha256').update(readFileSync(p)).digest(
 export function tsTeam<T extends { repo: string }>(t: T): T { symlinkSync('squad-ts', join(t.repo, '.team/.runtime')); return t; }
 
 // A team whose CANDIDATE-1 (T-1 and T-2, approved by the lead) is built, run (one check, passed) and passed by the tester
-export function team(): Team {
+export function team(conf = ''): Team {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'sqts-merge-')));
   const repo = join(root, 'repo'); const I = join(root, 'repo-team/integration');
   mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'home'));
@@ -60,7 +60,7 @@ export function team(): Team {
   const team = join(repo, '.team');
   mkdirSync(join(team, 'tasks'), { recursive: true });
   writeFileSync(join(repo, '.git/info/exclude'), '.team/\n', { flag: 'a' });
-  writeFileSync(join(team, 'team.conf'), 'seat lead claude lead\nseat dev-a claude dev\nseat tester codex tester\n');
+  writeFileSync(join(team, 'team.conf'), `seat lead claude lead\nseat dev-a claude dev\nseat tester codex tester\n${conf}`);
   writeFileSync(join(team, 'events.log'), Object.entries(heads).map(([t, h]) => `${D} lead ${t} APPROVE head=${h}\n`).join(''));
   writeFileSync(join(team, 'tasks/CANDIDATE-1.md'), '# CANDIDATE-1\n## Acceptance\n| # | Check |\n|---|---|\n| 1 | the suite passes |\n');
   writeFileSync(join(team, 'tasks/CANDIDATE-1.checks'), 'true\n');
