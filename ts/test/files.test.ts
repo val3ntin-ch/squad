@@ -90,3 +90,16 @@ test("bash's put is silent under a locale that is not installed (061)", () => {
     assert.equal(r.status, 0, r.stderr); assert.doesNotMatch(r.stderr, /perl/); assert.equal(readFileSync(join(d, 'f'), 'utf8'), 'é x\n');
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
+
+test("bash's put without perl follows no link that takes the place of its temp file or of its target (061)", () => {
+  const put = /^put\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(new URL('../../src/base.sh', import.meta.url), 'utf8'))![0];
+  for (const [plant, code] of [['rm -f "$n"; ln -s owner "$n"', 1], ['ln -s out f', 0]] as const) { // right after mktemp
+    const d = mkdtempSync(join(tmpdir(), 'sqts-put-'));
+    try {
+      writeFileSync(join(d, 'owner'), 'mine\n'); mkdirSync(join(d, 'out'));
+      const r = spawnSync('bash', ['-c', `${put}\ncommand() { return 1; }; mktemp() { local n; n=$(env mktemp "$@"); ${plant}; echo "$n"; }; put f x`], { cwd: d, encoding: 'utf8', timeout: 10_000 });
+      assert.deepEqual([r.status, readFileSync(join(d, 'owner'), 'utf8'), readdirSync(join(d, 'out'))], [code, 'mine\n', []], plant);
+      if (code === 0) assert.ok(lstatSync(join(d, 'f')).isFile(), plant);
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  }
+});

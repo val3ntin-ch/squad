@@ -61,7 +61,8 @@ Seen on a live team on 25 Dec 2026 (its figures stay out of this repository):
      times for one list of tasks. An approved task that the last candidate left out was left out on purpose; the tasks of a candidate that
      failed or was withdrawn wait again. Only the newest candidate counts: a FAIL of an older one after a newer build is not seen,
      and a candidate that was built and never sent to the tester counts as in test. A task that waits in its dev's queue is not named.
-     Limits: a failed candidate that is queued again for more than 10 minutes can give one reminder too many; a seat that can write the team's folder can forge an APPROVE.
+     Limits: a failed candidate that is queued again for more than 10 minutes can give one reminder too many; a seat that can write the team's folder can forge an APPROVE;
+     a task approved again while its old candidate still fails on it is named, also when `squad candidate` first asks for a new review of it.
 - Out: a second test lane; refusing wrong moves of the state machine (039c); a change to the 15 minutes of ticket 060.
 
 ## Pull requests

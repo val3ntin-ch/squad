@@ -186,9 +186,10 @@ ago_min() { # <"YYYY-MM-DD HH:MM:SS"> -> minutes since, as "12m" or "3h05"
 # The temp file has a name that nobody knows before, and perl makes it new (O_EXCL) and renames over a link: what a seat put at either place is not opened or followed.
 put() { # <file> <line...>
   local f=$1 t; shift; t="$(dirname "$f")/.tmp"
-  if ! command -v perl >/dev/null 2>&1; then   # mktemp does the same
-    { [ ! -d "$f" ] || [ -L "$f" ]; } && t=$(mktemp "$t.XXXXXXXX") || return 1
-    chmod "$(printf '%o' $((0666 & ~0$(umask))))" "$t" && printf '%s\n' "$@" >"$t" && { [ ! -L "$f" ] || rm -f "$f"; } && mv "$t" "$f" || { rm -f "$t"; return 1; }; return 0
+  if ! command -v perl >/dev/null 2>&1; then   # the same: mktemp only makes the name, set -C opens it new, and mv follows no link (GNU -T, BSD -h)
+    { [ ! -d "$f" ] || [ -L "$f" ]; } && t=$(mktemp -u "$t.XXXXXXXX") || return 1
+    ( set -C; printf '%s\n' "$@" >"$t" ) || return 1   # what stands there is not ours
+    mv -fT "$t" "$f" 2>/dev/null || mv -fh "$t" "$f" 2>/dev/null || { rm -f "$t"; return 1; }; return 0
   fi
   LC_ALL=C perl -MFcntl -e 'my ($h, $f, $t) = (undef, splice @ARGV, 0, 2); $t .= "." . int(rand(1e12));
     sysopen($h, $t, O_WRONLY | O_CREAT | O_EXCL, 0666) && print($h map { "$_\n" } @ARGV) && close($h) && rename($t, $f) or do { print STDERR "squad: cannot write $f: $!\n"; unlink $t; exit 1 }' -- "$f" "$t" "$@"

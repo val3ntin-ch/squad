@@ -41,9 +41,7 @@ const repoName = (t: Team): string => basename(dirname(t.teamDir));
 export function ownerWaitTick(t: Team): void {
   const f = `${t.teamDir}/owner-wait`;
   const now = nowS();
-  const text = isFile(f) ? read(f) : undefined; // a read of a pipe never ends
-  if (text === undefined) return;
-  const w = readOwnerWait(text);
+  const w = readOwnerWait(readPlain(f)); // a read of a pipe never ends
   if (w === undefined) return;
   if (waitDispatched(readLines(t.teamDir), w.nr)) {
     rmSync(bytes(f), { force: true }); rmSync(bytes(`${f}.reminded`), { force: true });

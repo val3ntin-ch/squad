@@ -514,7 +514,7 @@ cmd_wait_owner() {
 owner_wait_tick() {
   local f="$TEAM_DIR/owner-wait" at nr last what now r; now=$(date +%s)
   [ -f "$f" ] || return 0
-  { read -r at nr last && IFS= read -r what; } <"$f" || return 0
+  { read -r -t 1 at nr last && IFS= read -r -t 1 what; } <>"$f" || return 0   # <> and -t: as in ready_tick
   past at last
   # squad sends a deferred contract itself (dispatch): it is no answer. When that one failed in the queue, a later one is the lead's
   if [ -n "$(awk -v n="$nr" "$LEDGER_AWK$ASKED_AWK"'E == "CONTRACT_DEFERRED" { own[K] = 1 }
